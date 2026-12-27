@@ -351,7 +351,7 @@ def main():
         shot, err = a.tool("screenshot", page="p1")
         image = next((c for c in shot if c["type"] == "image"), None) if not err else None
         about = json.loads(next((c["text"] for c in shot if c["type"] == "text"), "{}")) if not err else {}
-        t.ok("a picture of its own tab", image and base64.b64decode(image["data"])[:4] == b"\x89PNG", shot if err else about)
+        t.ok("a picture of its own tab", image and image["mimeType"] == "image/jpeg" and base64.b64decode(image["data"])[:3] == b"\xff\xd8\xff", shot if err else about)
         t.ok("with the password blacked out", about.get("blackedOut", 0) >= 1, about)
 
         # ---- refusals, decided in Search

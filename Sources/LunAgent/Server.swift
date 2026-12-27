@@ -52,7 +52,32 @@ final class MCPServer {
         let description: String
         let schema: [String: Any]
         let run: (MCPServer, [String: Any]) throws -> Any
+
+        /// As tools/list gives it. A client asks before each call of a tool
+        /// it knows nothing of, and runs them one by one; these say which
+        /// only look, and which could undo something.
+        var listed: [String: Any] {
+            let looks = MCPServer.looks.contains(name)
+            var hints: [String: Any] = ["readOnlyHint": looks]
+            if !looks { hints["destructiveHint"] = MCPServer.undoes.contains(name) }
+            return ["name": name, "title": title, "description": description, "inputSchema": schema, "annotations": hints]
+        }
+
+        /// open_tab is "Open tab".
+        var title: String {
+            let words = name.replacingOccurrences(of: "_", with: " ")
+            return words.prefix(1).uppercased() + words.dropFirst()
+        }
     }
+
+    /// The tools that change nothing: not a page, not a file, not the window.
+    static let looks: Set<String> = [
+        "dev_context", "list_tabs", "list_profiles", "list_files", "read_page", "outline_page", "read_section", "find_in_page",
+        "console_messages", "network_requests", "network_request", "wait_for", "screenshot", "view_state",
+    ]
+    /// The tools that can do what isn't easily undone: whatever a page's own
+    /// buttons do, and what a page keeps.
+    static let undoes: Set<String> = ["click", "type", "press", "drag", "select_option", "attach_file", "handle_dialog", "evaluate", "storage"]
 
     let lun: LunConnection
     /// An initialize came: the handshake's versions, for this process.
@@ -70,14 +95,17 @@ final class MCPServer {
     }
 
     func serve() {
-        while let raw = readLine() {
-            let line = raw.trimmingCharacters(in: .whitespaces)
-            guard !line.isEmpty else { continue }
-            guard let message = try? JSONSerialization.jsonObject(with: Data(line.utf8)) as? [String: Any] else {
+        let inbox = Inbox(interrupt: { [lun] in lun.interrupt() })
+        Thread.detachNewThread {
+            while let raw = readLine() { inbox.put(raw) }
+            inbox.close()
+        }
+        while let next = inbox.next() {
+            guard let message = next else {
                 reply(nil, error: ["code": -32700, "message": "parse error"])
                 continue
             }
-            // A notification (initialized, cancelled) has no id, and no answer.
+            // A notification (initialized) has no id, and no answer.
             guard let id = message["id"], !(id is NSNull) else { continue }
             let method = message["method"] as? String ?? ""
             let params = message["params"] as? [String: Any] ?? [:]
@@ -99,11 +127,10 @@ final class MCPServer {
             case "ping":
                 reply(id, result: [String: Any]())
             case "tools/list":
-                reply(id, result: ["tools": Self.tools.map {
-                    ["name": $0.name, "description": $0.description, "inputSchema": $0.schema]
-                }])
+                reply(id, result: ["tools": Self.tools.map(\.listed)])
             case "tools/call":
-                reply(id, result: call(params["name"] as? String ?? "", params["arguments"] as? [String: Any] ?? [:]))
+                // Called off, it is owed no answer.
+                if let result = call(params["name"] as? String ?? "", params["arguments"] as? [String: Any] ?? [:]) { reply(id, result: result) }
             default:
                 reply(id, error: ["code": -32601, "message": "no method \(method)"])
             }
@@ -131,11 +158,9 @@ final class MCPServer {
                                "capabilities": ["tools": [String: Any]()], "instructions": Self.instructions,
                                "ttlMs": 3_600_000, "cacheScope": "public", "_meta": server])
         case "tools/list":
-            reply(id, result: ["resultType": "complete", "tools": Self.tools.map {
-                ["name": $0.name, "description": $0.description, "inputSchema": $0.schema]
-            }, "ttlMs": 3_600_000, "cacheScope": "public", "_meta": server])
+            reply(id, result: ["resultType": "complete", "tools": Self.tools.map(\.listed), "ttlMs": 3_600_000, "cacheScope": "public", "_meta": server])
         case "tools/call":
-            var result = call(params["name"] as? String ?? "", params["arguments"] as? [String: Any] ?? [:])
+            guard var result = call(params["name"] as? String ?? "", params["arguments"] as? [String: Any] ?? [:]) else { return }
             result["resultType"] = "complete"
             result["_meta"] = server
             reply(id, result: result)
@@ -157,7 +182,8 @@ final class MCPServer {
         FileHandle.standardOutput.write(data)
     }
 
-    private func call(_ name: String, _ arguments: [String: Any]) -> [String: Any] {
+    /// A tool's result, or nil once its client has called it off.
+    private func call(_ name: String, _ arguments: [String: Any]) -> [String: Any]? {
         func failed(_ said: [String: Any]) -> [String: Any] {
             ["content": [["type": "text", "text": Self.json(said)]], "isError": true]
         }
@@ -168,6 +194,8 @@ final class MCPServer {
             let out = try tool.run(self, arguments)
             if let content = out as? [[String: Any]] { return ["content": content] }
             return ["content": [["type": "text", "text": Self.json(out)]]]
+        } catch is Cancelled {
+            return nil
         } catch let refusal as Refusal {
             return failed(refusal.said)
         } catch {
@@ -217,10 +245,12 @@ final class MCPServer {
         var request: [String: Any] = ["do": "shot", "page": arguments["page"] ?? ""]
         if let full = arguments["full"] { request["full"] = full }
         if let width = number(arguments["width"]), width != 0 { request["width"] = width }
+        if arguments["format"] as? String != "png" { request["format"] = "jpeg" }
         var answer = try server.lun.ask(request)
-        let png = answer.removeValue(forKey: "png") as? String ?? ""
+        let png = answer.removeValue(forKey: "png") as? String
+        let jpeg = answer.removeValue(forKey: "jpeg") as? String
         return [
-            ["type": "image", "data": png, "mimeType": "image/png"],
+            ["type": "image", "data": jpeg ?? png ?? "", "mimeType": jpeg == nil ? "image/png" : "image/jpeg"],
             ["type": "text", "text": json(answer)],
         ]
     }
@@ -284,8 +314,8 @@ final class MCPServer {
     // MARK: - pictures at other widths and colour schemes
 
     /// One picture of a page, after laying it out at `width` or as `device`
-    /// and showing it in `scheme` when given (emulate), with a moment for it
-    /// to settle. `shown`: what emulate said it showed, if it was asked.
+    /// and showing it in `scheme` when given (emulate), once it has
+    /// settled. `shown`: what emulate said it showed, if it was asked.
     static func picture(_ server: MCPServer, page: Any, width: Double?, device: String? = nil, scheme: String?,
                         full: Bool) throws -> (png: Data, answer: [String: Any], shown: [String: Any]) {
         // Not the agent's own step: export_test leaves it out.
@@ -296,9 +326,9 @@ final class MCPServer {
         var shown: [String: Any] = [:]
         if change.count > 2 {
             shown = try headless(server.lun.ask(change))
-            Thread.sleep(forTimeInterval: 0.5)
         }
-        var answer = try server.lun.ask(["do": "shot", "page": page, "full": full])
+        // still: once the page has laid itself out for the change.
+        var answer = try server.lun.ask(["do": "shot", "page": page, "full": full, "still": !shown.isEmpty])
         guard let png = Data(base64Encoded: answer.removeValue(forKey: "png") as? String ?? ""), !png.isEmpty else {
             throw Refusal("no_picture", "Lun gave no picture")
         }
@@ -382,8 +412,8 @@ final class MCPServer {
                 if let hidden = answer["blackedOut"] as? Int, hidden > 0 { shot["blackedOut"] = hidden }
                 shots.append(shot)
                 if inline {
-                    images.append(["type": "image", "data": Pictures.smaller(png, edge: sentEdge).base64EncodedString(),
-                                   "mimeType": "image/png"])
+                    let sent = Pictures.light(png, edge: sentEdge)
+                    images.append(["type": "image", "data": sent.data.base64EncodedString(), "mimeType": sent.kind])
                 }
             }
         }
@@ -803,7 +833,7 @@ final class MCPServer {
                  + "the page as it is, with what was recorded since its last load. Check other widths with emulate first.",
              schema: pageArguments([
                  "reload": ["type": "boolean", "description": "Load the page again first (default true)"],
-                 "seconds": ["type": "integer", "description": "Seconds to wait after the load (default 1)"],
+                 "seconds": ["type": "integer", "description": "Seconds to wait after the load, for a page that goes on working (until it is quiet unless given)"],
                  "accessibility": ["type": "boolean", "description": "Run the accessibility audits (default true)"],
              ]),
              run: passing("check", ["page", "reload", "seconds", "accessibility"], patience: 100)),
@@ -911,9 +941,11 @@ final class MCPServer {
              schema: pageArguments(["accept": ["type": "boolean"], "text": ["type": "string"], "timeout": loadSeconds]),
              run: passing("dialog", ["page", "accept", "text", "timeout"])),
         Tool(name: "screenshot",
-             description: "A PNG of a tab of your own as it is laid out, with password and card fields blacked out. full: true "
+             description: "A picture of a tab of your own as it is laid out, once it has loaded, with password and card fields blacked "
+                 + "out: a JPEG up to 1400 pixels, or with format: png every pixel. full: true "
                  + "pictures the whole page of a headless tab, up to 8000 points tall (cut: true when it is longer).",
              schema: pageArguments([
+                 "format": ["type": "string", "enum": ["jpeg", "png"]],
                  "width": ["type": "number", "description": "Snapshot width in points"],
                  "full": ["type": "boolean", "description": "The whole page, not only what is in view (headless tabs)"],
              ]),
