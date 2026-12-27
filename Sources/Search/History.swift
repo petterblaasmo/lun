@@ -548,9 +548,14 @@ final class History: ObservableObject {
         guard !going.isEmpty else { return }
         for visit in going {
             if let url = URL(string: visit.url) { Favicons.shared.forget(url) }
-            visits[visit.key] = nil
-            forgetText(for: visit.key)
+            if let old = pageText.removeValue(forKey: visit.key) { credit(old, by: -old.weight) }
         }
+        // The hosts once, as in `prune`, and what is left put in place once,
+        // when the rest agrees with it: taken out one by one, each page had
+        // every window told and the hosts of all the others gone through.
+        let gone = Set(going.map(\.key))
+        visitedHosts = Set(pageText.values.lazy.map(\.host).filter { !$0.isEmpty })
+        visits = visits.filter { !gone.contains($0.key) }
         save()
     }
 
