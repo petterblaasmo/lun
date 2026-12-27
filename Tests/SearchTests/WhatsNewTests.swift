@@ -207,15 +207,21 @@ final class WhatsNewTests: XCTestCase {
         XCTAssertNil(browser.pageTab(.notes), "no page of notes")
     }
 
-    func testAfterAnUpdateItOpensInFrontAndOnlyOnce() {
+    func testAfterAnUpdateItOpensBehindWithALineThatGoesToItAndOnlyOnce() throws {
         let browser = Browser(record: WindowRecord())
         defer { browser.closeAll() }
         let before = browser.activeID
         XCTAssertTrue(due("0.6.9", seen: "0.6.8"))
         WhatsNew.arrive(in: browser, version: "0.6.9", store: store)
-        XCTAssertNotEqual(browser.activeID, before)
-        XCTAssertEqual(address(browser.active), "https://lunbrowser.com/changelog#0.6.9")
+        XCTAssertEqual(browser.activeID, before, "you stay where you were")
+        let tab = try XCTUnwrap(browser.tabs.first { address($0) == "https://lunbrowser.com/changelog#0.6.9" })
+        XCTAssertEqual(browser.said?.text, "Updated to Lun 0.6.9")
+        XCTAssertEqual(browser.said?.going, "What's new")
+        XCTAssertEqual(browser.announcedTab, tab.id)
         XCTAssertFalse(WhatsNew.due(welcoming: false, version: "0.6.9", store: store, testing: false))
+        browser.goToAnnounced()
+        XCTAssertEqual(browser.activeID, tab.id, "a click on the line goes to it")
+        XCTAssertNil(browser.announcement)
     }
 
     func testItOpensBehindWhatIsBeingTyped() {

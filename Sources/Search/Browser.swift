@@ -3768,7 +3768,8 @@ final class Browser: NSObject, ObservableObject {
     /// `undo`: something ⌘Z brings back whole, said with its key while the
     /// key does that. `stay`: longer than it would be, for a line to be read
     /// rather than glanced at.
-    func announce(_ text: String, file: URL? = nil, tab: Tab.ID? = nil,
+    /// `going`: what the words that go to `tab` say.
+    func announce(_ text: String, file: URL? = nil, tab: Tab.ID? = nil, going: String = "Go to tab",
                   popup: (tab: Tab.ID, popup: BlockedPopup)? = nil,
                   about: String? = nil, undo: Bool = false, stay: TimeInterval? = nil) {
         let undo = undo && prefs.undoReopensTab && canUndoClose
@@ -3777,7 +3778,7 @@ final class Browser: NSObject, ObservableObject {
         let stay = stay ?? (file != nil ? 4 : tab != nil || popup != nil || undo ? 3 : 1.7)
         let line = SaidLines.Line(text: undo ? SaidLines.naming(Browser.undoKey, after: text) : text,
                                   about: undo ? Browser.undoing : about,
-                                  file: file, tab: tab, popup: popup, stay: stay)
+                                  file: file, tab: tab, going: going, popup: popup, stay: stay)
         tell { $0.say(line, at: $1) }
     }
 

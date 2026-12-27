@@ -3,7 +3,8 @@ import SwiftUI
 // What's new, once, after an update.
 //
 // The first time a newer version opens, lunbrowser.com/changelog opens by
-// itself in a new tab, at that version, and doesn't come back for it. Not
+// itself in a tab behind the one you are on, at that version, with a line at
+// the foot of the page naming it once, and doesn't come back for it. Not
 // after a fresh install: the welcome is for that. The page is asked for
 // first: offline, or before the site has the version (it is written after
 // the release is out), nothing opens and the next launch asks again.
@@ -985,13 +986,16 @@ enum WhatsNew {
         }
     }
 
-    /// The changelog in a new tab, and this version noted as seen. In front,
-    /// unless something is being typed in the address field, which it would
-    /// take away.
+    /// The changelog in a tab behind the one you are on, and this version
+    /// noted as seen. It came in front, which someone who restarts daily got
+    /// almost daily, over whatever they had opened Lun to do. The line says
+    /// what the new tab is, and goes to it; up longer than most, as the
+    /// window has only just come.
     @MainActor static func arrive(in browser: Browser, version: String = Updater.version,
                                   store: UserDefaults = Store.settings) {
         store.set(version, forKey: seenKey)
-        _ = browser.open(page(for: version), foreground: browser.typed.isEmpty)
+        let tab = browser.open(page(for: version), foreground: false)
+        browser.announce("Updated to Lun \(version)", tab: tab.id, going: "What's new", stay: 8)
     }
 
     /// Whether the site's changelog has VERSION's entry. Asked with fixed
