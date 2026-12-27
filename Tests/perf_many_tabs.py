@@ -5,7 +5,8 @@ Build first (`./build.sh`), then
 `python3 Tests/perf_many_tabs.py [N ...] [--rounds R] [--arc] [--only restore,idle,...]`.
 `--against <Lun.app>` times that build too, in turns with this one, and
 prints both side by side: before and after, on the same Mac in the same
-minutes.
+minutes. `--group M` puts M more tabs in one group of the first space, on
+top of the N, the tab in front in its middle: a group several screens tall.
 
 A hidden probe (SEARCH_PROBE=<world>, SEARCH_MEASURE=1 for shipped
 throttling, SEARCH_PERF=1 for PerfLog) starts on a session of N
@@ -32,8 +33,8 @@ Measured, per N:
   ordered in), the busy time and the longest pass. "scrollFirst" is a
   stroke over rows not seen since the space came in, "scrollBack" the ones
   after it, back and forth over the same rows. The list starts at its end,
-  on the tab in front, so the first stroke goes up; each is kept shorter
-  than the list, and one that didn't move it stops the run.
+  its last tab put in front first, so the first stroke goes up; each is
+  kept shorter than the list, and one that didn't move it stops the run.
 - visited: idle again after twelve pages were visited.
 - --arc: a made-up Arc (two profiles, two spaces each, folders, favourites,
   N tabs in all) brought in through the import, timed, then 8 s after.
@@ -68,6 +69,8 @@ sv.use("perf-many-tabs")
 if os.environ.get("PERF_APP"):
     sv.APP = os.environ["PERF_APP"]
     sv.copy_apart.check(sv.APP)
+# The tabs of one tall group more in the first space (--group).
+TALL = 0
 IDS = [sv.FIRST_SPACE.upper(), "5E4C0000-0000-4000-8000-0000000020B2", "5E4C0000-0000-4000-8000-0000000020B3"]
 SHARE = [0.5, 0.3, 0.2]
 
@@ -159,7 +162,13 @@ def world(n):
                                    "collapsed": g == 1})
                 e["groupID"] = groups[g]["id"]
             tabs.append(e)
-        shape = {"tabs": tabs, "active": len(tabs) - 1, "groups": groups}
+        active = len(tabs) - 1
+        if TALL and k == 0:
+            groups.append({"id": str(uuid.UUID(int=900000)).upper(), "name": "Tall", "collapsed": False})
+            active = len(tabs) + TALL // 2
+            tabs += [{"url": f"{BASE}/p/tall/{i}", "title": f"tall group tab {i}, a title of a usual length",
+                      "groupID": groups[-1]["id"]} for i in range(TALL)]
+        shape = {"tabs": tabs, "active": active, "groups": groups}
         json.dump(shape, open(f"{sv.SUPPORT}/" + ("session.json" if k == 0 else f"session-{sid}.json"), "w"))
 
 
@@ -279,7 +288,7 @@ TABS = 0
 
 def summ(rs, keys=("callMs", "longestMs", "busyMs"), part=None):
     if part:
-        SAMPLES.setdefault(sv.APP, {}).setdefault(f"{TABS} tabs, {part}", []).extend(rs)
+        SAMPLES.setdefault(sv.APP, {}).setdefault(f"{TABS} tabs{f', {TALL} more in a group' if TALL else ''}, {part}", []).extend(rs)
     out = {k: med([r[k] for r in rs]) for k in keys} | {"maxLongestMs": max((r["longestMs"] for r in rs), default=None)}
     if all("rows" in r for r in rs):
         out["rows"] = med([r["rows"] for r in rs])
@@ -408,6 +417,10 @@ def timed(n, rnd, out):
                 k: med([r[k] for r in ok if r[k] is not None]) for k in ("aheadMs", "landedMs", "pageMs", "settledMs", "longestMs", "busyMs")}
         out["keyspace"] = ks
     if want("scroll"):
+        # The parts before left another space in, or a pin in front and the
+        # list at its top. In a tall group, from its middle.
+        sv.cmd({"do": "spacetime", "index": 1})
+        sv.cmd({"do": "perfselect", "index": count - 1 - TALL // 2, "seconds": 0.8})
         first, back = [], []
         for j in range(3):
             # Another space and back: this one's rows are made anew, so the
@@ -472,13 +485,14 @@ def compare(before, after):
 
 
 def main():
-    global ONLY
+    global ONLY, TALL
     args = sys.argv[1:]
+    TALL = int(args[args.index("--group") + 1]) if "--group" in args else 0
     rounds = int(args[args.index("--rounds") + 1]) if "--rounds" in args else 1
     outfile = args[args.index("--out") + 1] if "--out" in args else None
     if "--only" in args:
         ONLY = set(args[args.index("--only") + 1].split(","))
-    ns = [int(a) for a in args if a.isdigit() and (args.index(a) == 0 or args[args.index(a) - 1] not in ("--rounds",))]
+    ns = [int(a) for a in args if a.isdigit() and (args.index(a) == 0 or args[args.index(a) - 1] not in ("--rounds", "--group"))]
     ns = ns or [50, 100, 200, 400]
     mine = sv.APP
     apps = [mine]
