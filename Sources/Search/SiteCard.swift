@@ -201,9 +201,11 @@ enum SiteCardPanel {
     private static var follower: Timer?
     private static func keepUnder(_ browser: Browser) {
         follower?.invalidate()
-        follower = Timer.scheduledTimer(withTimeInterval: 0.05, repeats: true) { [weak browser] _ in
+        follower = Timer.scheduledTimer(withTimeInterval: 0.05, repeats: true) { [weak browser] timer in
             MainActor.assumeIsolated {
-                guard let browser, let panel, let field = field(in: browser), let spot = spot(of: field) else { return }
+                // The window or the card gone: nothing left to follow.
+                guard let browser, let panel else { return timer.invalidate() }
+                guard let field = field(in: browser), let spot = spot(of: field) else { return }
                 let (origin, _) = placement(panel.frame.size, under: spot, on: field.window?.screen)
                 if panel.frame.origin != origin { panel.setFrameOrigin(origin) }
             }

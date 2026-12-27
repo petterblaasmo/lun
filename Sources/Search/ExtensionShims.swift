@@ -8452,6 +8452,7 @@ enum ExtensionAuth {
                     entry.finish(.failure(Declined()))
                 }
             }
+            watches[key]?.tolerance = 0.1
         }
     }
 
