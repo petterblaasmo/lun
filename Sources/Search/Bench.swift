@@ -1541,6 +1541,16 @@ final class Bench {
                 }
                 return
             }
+            // "arrive": the version as it comes after an update, which a test
+            // run is never due.
+            if let version = request["arrive"] as? String {
+                let before = browser.activeID
+                WhatsNew.arrive(in: browser, version: version)
+                let tab = browser.tabs.first { $0.id == browser.announcedTab }
+                return answer(["said": browser.said?.text ?? "", "going": browser.said?.going ?? "",
+                               "opened": (tab?.pending ?? tab?.address)?.absoluteString ?? "",
+                               "stayed": browser.activeID == before])
+            }
             guard let path = request["path"] as? String else { answer(["error": "news needs a path"]); return }
             let root = AboutView(whatsNew: {})
             let host = NSHostingView(rootView: root)
