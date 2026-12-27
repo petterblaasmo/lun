@@ -1,0 +1,400 @@
+[
+  {
+    "name": "Made on both sides: both stay",
+    "base": [
+      { "id": "00000000-0000-0000-0000-000000000001", "name": "Personal", "colour": 0 }
+    ],
+    "ours": [
+      { "id": "00000000-0000-0000-0000-000000000001", "name": "Personal", "colour": 0 },
+      { "id": "A0000000-0000-0000-0000-000000000000", "name": "Work", "colour": 0 }
+    ],
+    "theirs": [
+      { "id": "00000000-0000-0000-0000-000000000001", "name": "Personal", "colour": 0 },
+      { "id": "B0000000-0000-0000-0000-000000000000", "name": "Home", "colour": 0 }
+    ],
+    "theirsNewer": true,
+    "merged": [
+      { "id": "00000000-0000-0000-0000-000000000001", "name": "Personal", "colour": 0 },
+      { "id": "A0000000-0000-0000-0000-000000000000", "name": "Work", "colour": 0 },
+      { "id": "B0000000-0000-0000-0000-000000000000", "name": "Home", "colour": 0 }
+    ]
+  },
+  {
+    "name": "Deleted on the other Mac: it goes",
+    "base": [
+      { "id": "00000000-0000-0000-0000-000000000001", "name": "Personal", "colour": 0 },
+      { "id": "A0000000-0000-0000-0000-000000000000", "name": "Work", "colour": 0 }
+    ],
+    "ours": [
+      { "id": "00000000-0000-0000-0000-000000000001", "name": "Personal", "colour": 0 },
+      { "id": "A0000000-0000-0000-0000-000000000000", "name": "Work", "colour": 0 }
+    ],
+    "theirs": [
+      { "id": "00000000-0000-0000-0000-000000000001", "name": "Personal", "colour": 0 }
+    ],
+    "theirsNewer": true,
+    "merged": [
+      { "id": "00000000-0000-0000-0000-000000000001", "name": "Personal", "colour": 0 }
+    ]
+  },
+  {
+    "name": "Deleted here: it goes there too",
+    "base": [
+      { "id": "00000000-0000-0000-0000-000000000001", "name": "Personal", "colour": 0 },
+      { "id": "A0000000-0000-0000-0000-000000000000", "name": "Work", "colour": 0 }
+    ],
+    "ours": [
+      { "id": "00000000-0000-0000-0000-000000000001", "name": "Personal", "colour": 0 }
+    ],
+    "theirs": [
+      { "id": "00000000-0000-0000-0000-000000000001", "name": "Personal", "colour": 0 },
+      { "id": "A0000000-0000-0000-0000-000000000000", "name": "Work", "colour": 0 }
+    ],
+    "theirsNewer": true,
+    "merged": [
+      { "id": "00000000-0000-0000-0000-000000000001", "name": "Personal", "colour": 0 }
+    ]
+  },
+  {
+    "name": "Deleted there, changed here: it goes all the same",
+    "base": [
+      { "id": "00000000-0000-0000-0000-000000000001", "name": "Personal", "colour": 0 },
+      { "id": "A0000000-0000-0000-0000-000000000000", "name": "Work", "colour": 0 }
+    ],
+    "ours": [
+      { "id": "00000000-0000-0000-0000-000000000001", "name": "Personal", "colour": 0 },
+      { "id": "A0000000-0000-0000-0000-000000000000", "name": "Office", "colour": 0 }
+    ],
+    "theirs": [
+      { "id": "00000000-0000-0000-0000-000000000001", "name": "Personal", "colour": 0 }
+    ],
+    "theirsNewer": true,
+    "merged": [
+      { "id": "00000000-0000-0000-0000-000000000001", "name": "Personal", "colour": 0 }
+    ]
+  },
+  {
+    "name": "Deleted here, changed there: it goes all the same",
+    "base": [
+      { "id": "00000000-0000-0000-0000-000000000001", "name": "Personal", "colour": 0 },
+      { "id": "A0000000-0000-0000-0000-000000000000", "name": "Work", "colour": 0 }
+    ],
+    "ours": [
+      { "id": "00000000-0000-0000-0000-000000000001", "name": "Personal", "colour": 0 }
+    ],
+    "theirs": [
+      { "id": "00000000-0000-0000-0000-000000000001", "name": "Personal", "colour": 0 },
+      { "id": "A0000000-0000-0000-0000-000000000000", "name": "Office", "colour": 0 }
+    ],
+    "theirsNewer": true,
+    "merged": [
+      { "id": "00000000-0000-0000-0000-000000000001", "name": "Personal", "colour": 0 }
+    ]
+  },
+  {
+    "name": "Changed here only, their list newer: our change stays",
+    "base": [
+      { "id": "00000000-0000-0000-0000-000000000001", "name": "Personal", "colour": 0 },
+      { "id": "A0000000-0000-0000-0000-000000000000", "name": "Work", "colour": 0 }
+    ],
+    "ours": [
+      { "id": "00000000-0000-0000-0000-000000000001", "name": "Personal", "colour": 0 },
+      { "id": "A0000000-0000-0000-0000-000000000000", "name": "Work", "colour": 3 }
+    ],
+    "theirs": [
+      { "id": "00000000-0000-0000-0000-000000000001", "name": "Personal", "colour": 0 },
+      { "id": "A0000000-0000-0000-0000-000000000000", "name": "Work", "colour": 0 },
+      { "id": "B0000000-0000-0000-0000-000000000000", "name": "Home", "colour": 0 }
+    ],
+    "theirsNewer": true,
+    "merged": [
+      { "id": "00000000-0000-0000-0000-000000000001", "name": "Personal", "colour": 0 },
+      { "id": "A0000000-0000-0000-0000-000000000000", "name": "Work", "colour": 3 },
+      { "id": "B0000000-0000-0000-0000-000000000000", "name": "Home", "colour": 0 }
+    ]
+  },
+  {
+    "name": "Changed there only, our list newer: their change is taken",
+    "base": [
+      { "id": "00000000-0000-0000-0000-000000000001", "name": "Personal", "colour": 0 },
+      { "id": "A0000000-0000-0000-0000-000000000000", "name": "Work", "colour": 0 }
+    ],
+    "ours": [
+      { "id": "00000000-0000-0000-0000-000000000001", "name": "Personal", "colour": 0 },
+      { "id": "A0000000-0000-0000-0000-000000000000", "name": "Work", "colour": 0 },
+      { "id": "B0000000-0000-0000-0000-000000000000", "name": "Home", "colour": 0 }
+    ],
+    "theirs": [
+      { "id": "00000000-0000-0000-0000-000000000001", "name": "Personal", "colour": 0 },
+      { "id": "A0000000-0000-0000-0000-000000000000", "name": "Work", "colour": 3 }
+    ],
+    "theirsNewer": false,
+    "merged": [
+      { "id": "00000000-0000-0000-0000-000000000001", "name": "Personal", "colour": 0 },
+      { "id": "A0000000-0000-0000-0000-000000000000", "name": "Work", "colour": 3 },
+      { "id": "B0000000-0000-0000-0000-000000000000", "name": "Home", "colour": 0 }
+    ]
+  },
+  {
+    "name": "Changed on both sides, theirs newer: theirs, the whole space",
+    "base": [
+      { "id": "00000000-0000-0000-0000-000000000001", "name": "Personal", "colour": 0 },
+      { "id": "A0000000-0000-0000-0000-000000000000", "name": "Work", "colour": 0 }
+    ],
+    "ours": [
+      { "id": "00000000-0000-0000-0000-000000000001", "name": "Personal", "colour": 0 },
+      { "id": "A0000000-0000-0000-0000-000000000000", "name": "Work", "colour": 3 }
+    ],
+    "theirs": [
+      { "id": "00000000-0000-0000-0000-000000000001", "name": "Personal", "colour": 0 },
+      { "id": "A0000000-0000-0000-0000-000000000000", "name": "Office", "colour": 0 }
+    ],
+    "theirsNewer": true,
+    "merged": [
+      { "id": "00000000-0000-0000-0000-000000000001", "name": "Personal", "colour": 0 },
+      { "id": "A0000000-0000-0000-0000-000000000000", "name": "Office", "colour": 0 }
+    ]
+  },
+  {
+    "name": "Changed on both sides, ours newer: ours, the whole space",
+    "base": [
+      { "id": "00000000-0000-0000-0000-000000000001", "name": "Personal", "colour": 0 },
+      { "id": "A0000000-0000-0000-0000-000000000000", "name": "Work", "colour": 0 }
+    ],
+    "ours": [
+      { "id": "00000000-0000-0000-0000-000000000001", "name": "Personal", "colour": 0 },
+      { "id": "A0000000-0000-0000-0000-000000000000", "name": "Work", "colour": 3 }
+    ],
+    "theirs": [
+      { "id": "00000000-0000-0000-0000-000000000001", "name": "Personal", "colour": 0 },
+      { "id": "A0000000-0000-0000-0000-000000000000", "name": "Office", "colour": 0 }
+    ],
+    "theirsNewer": false,
+    "merged": [
+      { "id": "00000000-0000-0000-0000-000000000001", "name": "Personal", "colour": 0 },
+      { "id": "A0000000-0000-0000-0000-000000000000", "name": "Work", "colour": 3 }
+    ]
+  },
+  {
+    "name": "Only one side moved them: its order",
+    "base": [
+      { "id": "00000000-0000-0000-0000-000000000001", "name": "Personal", "colour": 0 },
+      { "id": "A0000000-0000-0000-0000-000000000000", "name": "Work", "colour": 0 },
+      { "id": "B0000000-0000-0000-0000-000000000000", "name": "Home", "colour": 0 }
+    ],
+    "ours": [
+      { "id": "B0000000-0000-0000-0000-000000000000", "name": "Home", "colour": 0 },
+      { "id": "00000000-0000-0000-0000-000000000001", "name": "Personal", "colour": 0 },
+      { "id": "A0000000-0000-0000-0000-000000000000", "name": "Work", "colour": 0 }
+    ],
+    "theirs": [
+      { "id": "00000000-0000-0000-0000-000000000001", "name": "Personal", "colour": 0 },
+      { "id": "A0000000-0000-0000-0000-000000000000", "name": "Office", "colour": 0 },
+      { "id": "B0000000-0000-0000-0000-000000000000", "name": "Home", "colour": 0 }
+    ],
+    "theirsNewer": true,
+    "merged": [
+      { "id": "B0000000-0000-0000-0000-000000000000", "name": "Home", "colour": 0 },
+      { "id": "00000000-0000-0000-0000-000000000001", "name": "Personal", "colour": 0 },
+      { "id": "A0000000-0000-0000-0000-000000000000", "name": "Office", "colour": 0 }
+    ]
+  },
+  {
+    "name": "Both moved them: iCloud's order",
+    "base": [
+      { "id": "00000000-0000-0000-0000-000000000001", "name": "Personal", "colour": 0 },
+      { "id": "A0000000-0000-0000-0000-000000000000", "name": "Work", "colour": 0 },
+      { "id": "B0000000-0000-0000-0000-000000000000", "name": "Home", "colour": 0 }
+    ],
+    "ours": [
+      { "id": "A0000000-0000-0000-0000-000000000000", "name": "Work", "colour": 0 },
+      { "id": "00000000-0000-0000-0000-000000000001", "name": "Personal", "colour": 0 },
+      { "id": "B0000000-0000-0000-0000-000000000000", "name": "Home", "colour": 0 }
+    ],
+    "theirs": [
+      { "id": "B0000000-0000-0000-0000-000000000000", "name": "Home", "colour": 0 },
+      { "id": "00000000-0000-0000-0000-000000000001", "name": "Personal", "colour": 0 },
+      { "id": "A0000000-0000-0000-0000-000000000000", "name": "Work", "colour": 0 }
+    ],
+    "theirsNewer": false,
+    "merged": [
+      { "id": "B0000000-0000-0000-0000-000000000000", "name": "Home", "colour": 0 },
+      { "id": "00000000-0000-0000-0000-000000000001", "name": "Personal", "colour": 0 },
+      { "id": "A0000000-0000-0000-0000-000000000000", "name": "Work", "colour": 0 }
+    ]
+  },
+  {
+    "name": "Two gone at once: lost, none is deleted, and what it adds is taken",
+    "base": [
+      { "id": "00000000-0000-0000-0000-000000000001", "name": "Personal", "colour": 0 },
+      { "id": "A0000000-0000-0000-0000-000000000000", "name": "Work", "colour": 0 },
+      { "id": "B0000000-0000-0000-0000-000000000000", "name": "Home", "colour": 0 }
+    ],
+    "ours": [
+      { "id": "00000000-0000-0000-0000-000000000001", "name": "Personal", "colour": 0 },
+      { "id": "A0000000-0000-0000-0000-000000000000", "name": "Work", "colour": 0 },
+      { "id": "B0000000-0000-0000-0000-000000000000", "name": "Home", "colour": 0 }
+    ],
+    "theirs": [
+      { "id": "00000000-0000-0000-0000-000000000001", "name": "Personal", "colour": 0 },
+      { "id": "C0000000-0000-0000-0000-000000000000", "name": "Travel", "colour": 0 }
+    ],
+    "theirsNewer": true,
+    "merged": [
+      { "id": "00000000-0000-0000-0000-000000000001", "name": "Personal", "colour": 0 },
+      { "id": "C0000000-0000-0000-0000-000000000000", "name": "Travel", "colour": 0 },
+      { "id": "A0000000-0000-0000-0000-000000000000", "name": "Work", "colour": 0 },
+      { "id": "B0000000-0000-0000-0000-000000000000", "name": "Home", "colour": 0 }
+    ]
+  },
+  {
+    "name": "A lost list: what it changed is taken, and the order stays ours",
+    "base": [
+      { "id": "A0000000-0000-0000-0000-000000000000", "name": "Work", "colour": 0 },
+      { "id": "00000000-0000-0000-0000-000000000001", "name": "Personal", "colour": 0 },
+      { "id": "B0000000-0000-0000-0000-000000000000", "name": "Home", "colour": 0 },
+      { "id": "C0000000-0000-0000-0000-000000000000", "name": "Travel", "colour": 0 }
+    ],
+    "ours": [
+      { "id": "A0000000-0000-0000-0000-000000000000", "name": "Work", "colour": 0 },
+      { "id": "00000000-0000-0000-0000-000000000001", "name": "Personal", "colour": 0 },
+      { "id": "B0000000-0000-0000-0000-000000000000", "name": "Home", "colour": 0 },
+      { "id": "C0000000-0000-0000-0000-000000000000", "name": "Travel", "colour": 0 }
+    ],
+    "theirs": [
+      { "id": "00000000-0000-0000-0000-000000000001", "name": "Personal", "colour": 0 },
+      { "id": "C0000000-0000-0000-0000-000000000000", "name": "Trips", "colour": 0 }
+    ],
+    "theirsNewer": true,
+    "merged": [
+      { "id": "A0000000-0000-0000-0000-000000000000", "name": "Work", "colour": 0 },
+      { "id": "00000000-0000-0000-0000-000000000001", "name": "Personal", "colour": 0 },
+      { "id": "B0000000-0000-0000-0000-000000000000", "name": "Home", "colour": 0 },
+      { "id": "C0000000-0000-0000-0000-000000000000", "name": "Trips", "colour": 0 }
+    ]
+  },
+  {
+    "name": "No spaces at all: lost, and none is deleted",
+    "base": [
+      { "id": "00000000-0000-0000-0000-000000000001", "name": "Personal", "colour": 0 },
+      { "id": "A0000000-0000-0000-0000-000000000000", "name": "Work", "colour": 0 }
+    ],
+    "ours": [
+      { "id": "00000000-0000-0000-0000-000000000001", "name": "Personal", "colour": 0 },
+      { "id": "A0000000-0000-0000-0000-000000000000", "name": "Work", "colour": 0 }
+    ],
+    "theirs": [],
+    "theirsNewer": true,
+    "merged": [
+      { "id": "00000000-0000-0000-0000-000000000001", "name": "Personal", "colour": 0 },
+      { "id": "A0000000-0000-0000-0000-000000000000", "name": "Work", "colour": 0 }
+    ]
+  },
+  {
+    "name": "The first and one more gone: the first doesn't count, so they were deleted",
+    "base": [
+      { "id": "00000000-0000-0000-0000-000000000001", "name": "Personal", "colour": 0 },
+      { "id": "A0000000-0000-0000-0000-000000000000", "name": "Work", "colour": 0 },
+      { "id": "B0000000-0000-0000-0000-000000000000", "name": "Home", "colour": 0 }
+    ],
+    "ours": [
+      { "id": "00000000-0000-0000-0000-000000000001", "name": "Personal", "colour": 0 },
+      { "id": "A0000000-0000-0000-0000-000000000000", "name": "Work", "colour": 0 },
+      { "id": "B0000000-0000-0000-0000-000000000000", "name": "Home", "colour": 0 }
+    ],
+    "theirs": [
+      { "id": "B0000000-0000-0000-0000-000000000000", "name": "Home", "colour": 0 }
+    ],
+    "theirsNewer": true,
+    "merged": [
+      { "id": "B0000000-0000-0000-0000-000000000000", "name": "Home", "colour": 0 }
+    ]
+  },
+  {
+    "name": "Two deleted here: they go there too",
+    "base": [
+      { "id": "00000000-0000-0000-0000-000000000001", "name": "Personal", "colour": 0 },
+      { "id": "A0000000-0000-0000-0000-000000000000", "name": "Work", "colour": 0 },
+      { "id": "B0000000-0000-0000-0000-000000000000", "name": "Home", "colour": 0 }
+    ],
+    "ours": [
+      { "id": "00000000-0000-0000-0000-000000000001", "name": "Personal", "colour": 0 }
+    ],
+    "theirs": [
+      { "id": "00000000-0000-0000-0000-000000000001", "name": "Personal", "colour": 0 },
+      { "id": "A0000000-0000-0000-0000-000000000000", "name": "Work", "colour": 0 },
+      { "id": "B0000000-0000-0000-0000-000000000000", "name": "Home", "colour": 0 }
+    ],
+    "theirsNewer": true,
+    "merged": [
+      { "id": "00000000-0000-0000-0000-000000000001", "name": "Personal", "colour": 0 }
+    ]
+  },
+  {
+    "name": "What was deleted here stays deleted, against a lost list too",
+    "base": [
+      { "id": "00000000-0000-0000-0000-000000000001", "name": "Personal", "colour": 0 },
+      { "id": "A0000000-0000-0000-0000-000000000000", "name": "Work", "colour": 0 },
+      { "id": "B0000000-0000-0000-0000-000000000000", "name": "Home", "colour": 0 },
+      { "id": "C0000000-0000-0000-0000-000000000000", "name": "Travel", "colour": 0 }
+    ],
+    "ours": [
+      { "id": "00000000-0000-0000-0000-000000000001", "name": "Personal", "colour": 0 },
+      { "id": "A0000000-0000-0000-0000-000000000000", "name": "Work", "colour": 0 },
+      { "id": "B0000000-0000-0000-0000-000000000000", "name": "Home", "colour": 0 }
+    ],
+    "theirs": [
+      { "id": "00000000-0000-0000-0000-000000000001", "name": "Personal", "colour": 0 },
+      { "id": "C0000000-0000-0000-0000-000000000000", "name": "Travel", "colour": 0 }
+    ],
+    "theirsNewer": true,
+    "merged": [
+      { "id": "00000000-0000-0000-0000-000000000001", "name": "Personal", "colour": 0 },
+      { "id": "A0000000-0000-0000-0000-000000000000", "name": "Work", "colour": 0 },
+      { "id": "B0000000-0000-0000-0000-000000000000", "name": "Home", "colour": 0 }
+    ]
+  },
+  {
+    "name": "No base, as when joining: iCloud's, then ours it doesn't have",
+    "base": null,
+    "ours": [
+      { "id": "00000000-0000-0000-0000-000000000001", "name": "Personal", "colour": 0 },
+      { "id": "A0000000-0000-0000-0000-000000000000", "name": "Office", "colour": 0 },
+      { "id": "B0000000-0000-0000-0000-000000000000", "name": "Home", "colour": 0 }
+    ],
+    "theirs": [
+      { "id": "00000000-0000-0000-0000-000000000001", "name": "Personal", "colour": 0 },
+      { "id": "A0000000-0000-0000-0000-000000000000", "name": "Work", "colour": 0 }
+    ],
+    "theirsNewer": true,
+    "merged": [
+      { "id": "00000000-0000-0000-0000-000000000001", "name": "Personal", "colour": 0 },
+      { "id": "A0000000-0000-0000-0000-000000000000", "name": "Work", "colour": 0 },
+      { "id": "B0000000-0000-0000-0000-000000000000", "name": "Home", "colour": 0 }
+    ]
+  },
+  {
+    "name": "Fields a device doesn't know ride along",
+    "base": [
+      { "id": "00000000-0000-0000-0000-000000000001", "name": "Personal", "colour": 0 },
+      { "id": "A0000000-0000-0000-0000-000000000000", "name": "Work", "colour": 0, "shade": "dusk" },
+      { "id": "B0000000-0000-0000-0000-000000000000", "name": "Home", "colour": 0 }
+    ],
+    "ours": [
+      { "id": "00000000-0000-0000-0000-000000000001", "name": "Personal", "colour": 0 },
+      { "id": "A0000000-0000-0000-0000-000000000000", "name": "Work", "colour": 0, "shade": "dusk" },
+      { "id": "B0000000-0000-0000-0000-000000000000", "name": "House", "colour": 0 }
+    ],
+    "theirs": [
+      { "id": "00000000-0000-0000-0000-000000000001", "name": "Personal", "colour": 0 },
+      { "id": "A0000000-0000-0000-0000-000000000000", "name": "Work", "colour": 0, "shade": "noon" },
+      { "id": "B0000000-0000-0000-0000-000000000000", "name": "Home", "colour": 0 }
+    ],
+    "theirsNewer": true,
+    "merged": [
+      { "id": "00000000-0000-0000-0000-000000000001", "name": "Personal", "colour": 0 },
+      { "id": "A0000000-0000-0000-0000-000000000000", "name": "Work", "colour": 0, "shade": "noon" },
+      { "id": "B0000000-0000-0000-0000-000000000000", "name": "House", "colour": 0 }
+    ]
+  }
+]
