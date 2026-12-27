@@ -401,18 +401,17 @@ final class Extensions: NSObject, ObservableObject {
                 guard let self, !retired else { return }
                 await forgetWorkersIfChanged()
                 await forgetLeftOver()
-                // One after another, a moment apart: started all at once, WebKit
-                // fails some of their workers and never tries them again.
-                let enabled = installed.filter(\.enabled)
+                // One after another, each once the worker before it is up:
+                // started all at once, WebKit fails some of their workers and
+                // never tries them again.
+                let enabled = await wantedFirst(installed.filter(\.enabled))
                 for (n, item) in enabled.enumerated() {
                     // Installed or switched on since, and so loaded already:
                     // WebKit refuses a second at the same address, and one
                     // that runs was then listed as not started.
                     guard contexts[item.id] == nil, loadTickets[item.id] == nil else { continue }
                     await load(item)
-                    if n < enabled.count - 1, contexts[item.id]?.webExtension.hasBackgroundContent == true {
-                        try? await Task.sleep(for: .milliseconds(400))
-                    }
+                    if n < enabled.count - 1 { await settle(item.id) }
                 }
                 guard !retired else { return }
                 markStarted()
@@ -427,6 +426,46 @@ final class Extensions: NSObject, ObservableObject {
         // for, and waited a second or so for a window that doesn't show
         // while the page it restored loaded without its extensions (#199).
         if NSApp.isHidden { begin() } else { Links.onceShown(begin) }
+    }
+
+    /// The order they start in: what you would miss first, first. A password
+    /// manager, those with a script for a page on screen now, those with a
+    /// button showing, then the rest, each as installed. With eight of them
+    /// the last one was ready seconds after the window.
+    private func wantedFirst(_ items: [Installed]) async -> [Installed] {
+        let pages = browsers.flatMap { browser in
+            browser.tabs.filter { browser.visibleTabIDs.contains($0.id) }.compactMap(\.pageAddress)
+        }
+        let access = Dictionary(items.map { ($0.id, siteAccess($0.id)) }, uniquingKeysWith: { first, _ in first })
+        let folders = items.map { ($0.id, package($0.id)) }
+        // Their manifests are read away from the main thread.
+        let here = await Task.detached(priority: .userInitiated) {
+            Set(folders.filter { id, folder in
+                let seen = pages.filter { page in page.host().map { access[id]?.covers($0) ?? true } ?? false }
+                guard !seen.isEmpty, let data = try? Data(contentsOf: folder.appendingPathComponent("manifest.json")),
+                      let manifest = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else { return false }
+                return seen.contains { ExtensionPageScript.mayScript($0, manifest: manifest, hasScripting: false) }
+            }.map(\.0))
+        }.value
+        let managers = Set(items.filter { SiteAccess.needsEverySite(name: $0.name, said: settings(for: $0.id)) }.map(\.id))
+        return Extensions.wantedFirst(items, managers: managers, here: here)
+    }
+
+    nonisolated static func wantedFirst(_ items: [Installed], managers: Set<String>, here: Set<String>) -> [Installed] {
+        let groups = Dictionary(grouping: items) { item in
+            if managers.contains(item.id) { return 0 }
+            if here.contains(item.id) { return 1 }
+            return item.pinned == true ? 2 : 3
+        }
+        return groups.sorted { $0.key < $1.key }.flatMap(\.value)
+    }
+
+    /// Waits for the worker WebKit is starting for this one to be up, or to
+    /// have failed; no longer than the pause every one of them used to take
+    /// in full, up or not.
+    private func settle(_ id: String) async {
+        guard let context = contexts[id], context.webExtension.hasBackgroundContent else { return }
+        _ = await Extensions.startBackground(of: context, within: 0.4)
     }
 
     /// Whether a page loaded now would miss extensions still to load.
