@@ -570,6 +570,7 @@ final class Tab: ObservableObject, Identifiable, HandsKeysBack {
         lastHeard = nil
         built?.draftFrames.removeAll()
         built?.standUp()
+        built?.wheelZoom.forget()
         popupGesture.clear()
         // A woken page has its sessionStorage and its place back; later
         // ones don't get them.
@@ -1504,6 +1505,7 @@ final class Tab: ObservableObject, Identifiable, HandsKeysBack {
         web.onPull = { [weak self] pull in self?.pull = pull }
         web.onOpenStep = { [weak self] url, front in if let self { self.onOpenStep?(self, url, front) } }
         web.leave = leave
+        web.wheelZoom.tab = self
         web.onTouch = { [weak self] in self?.uncover() }
         web.onMenuClosed = { [weak self] in self?.popupGesture.menuClosed() }
         web.onKeys = { [weak self] in if let self { self.onKeys?(self) } }
@@ -1730,11 +1732,8 @@ final class Tab: ObservableObject, Identifiable, HandsKeysBack {
         if showingPDF != now { showingPDF = now }
     }
 
-    /// Whether the page is a PDF that WebKit draws itself, its bar over it.
-    var showsPDF: Bool {
-        guard let web = built, web.responds(to: NSSelectorFromString("_isDisplayingPDF")) else { return false }
-        return (web.value(forKey: "_isDisplayingPDF") as? Bool) == true
-    }
+    /// Whether the page is a PDF that WebKit draws itself (PageView.showsPDF).
+    var showsPDF: Bool { built?.showsPDF ?? false }
 
     func magnify(by factor: CGFloat) { magnify(to: web.pageZoom * factor) }
 
@@ -4479,7 +4478,7 @@ final class PageView: WKWebView {
 
     /// A web process that dies before it presents never answers, so the
     /// page comes in after a second regardless, rather than staying unseen.
-    private func afterNextPresentation(_ then: @escaping () -> Void) {
+    func afterNextPresentation(_ then: @escaping () -> Void) {
         let presented = NSSelectorFromString("_doAfterNextPresentationUpdate:")
         guard responds(to: presented) else { return then() }
         var done = false
@@ -4721,6 +4720,9 @@ final class PageView: WKWebView {
     /// A mouse wheel's notches eased over a few frames (WheelGlide.swift).
     private(set) lazy var glider = WheelGlide(self)
 
+    /// ⌘ and a notch of the wheel zoom the page (WheelZoom.swift).
+    private(set) lazy var wheelZoom = WheelZoom(self)
+
     /// A step of a glided notch, straight to WebKit: it is no swipe.
     func glide(_ event: NSEvent) {
         super.scrollWheel(with: event)
@@ -4728,6 +4730,7 @@ final class PageView: WKWebView {
 
     override func scrollWheel(with event: NSEvent) {
         onTouch?()
+        if wheelZoom.take(event) { return }
         if WheelGlide.on {
             if stops == nil, glider.take(event) { return }
             // Fingers on a trackpad take over from what is left of a notch,
@@ -5310,6 +5313,10 @@ final class ScrollRelay: NSObject, WKScriptMessageHandler {
                 if side == "free", page.magnification > 1, !message.frameInfo.isMainFrame { return }
                 page.answer(free: side == "free")
             }
+            return
+        }
+        if let way = body["zoom"] as? Int {
+            MainActor.assumeIsolated { tab?.built?.wheelZoom.unwanted(closer: way > 0) }
             return
         }
         MainActor.assumeIsolated {

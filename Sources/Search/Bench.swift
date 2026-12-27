@@ -509,7 +509,8 @@ final class Bench {
             // the first: the positions it went through say whether a notch
             // jumped or glided (WheelGlide). "smooth" sets the switch first.
             // "look": false asks the page nothing on the way, for what a
-            // notch costs (Tests/scroll_cost.py). Only on a SEARCH_PROBE run.
+            // notch costs (Tests/scroll_cost.py). "command": with ⌘ held
+            // (WheelZoom). Only on a SEARCH_PROBE run.
             guard Store.testing else { answer(["error": "notches only works on a --test run"]); return }
             guard let tab = find(request, in: browser), let web = tab.built else { answer(missing(request)); return }
             if let on = request["smooth"] as? Bool { WheelGlide.on = on }
@@ -527,6 +528,7 @@ final class Bench {
                 cg.setIntegerValueField(.scrollWheelEventIsContinuous, value: 0)
                 cg.setDoubleValueField(.scrollWheelEventFixedPtDeltaAxis1, value: lines)
                 cg.setIntegerValueField(.scrollWheelEventDeltaAxis1, value: Int64(lines.rounded()))
+                if request["command"] as? Bool == true { cg.flags = .maskCommand }
                 let height = NSScreen.screens.first?.frame.height ?? 0
                 cg.location = CGPoint(x: middle.x, y: height - middle.y)
                 return NSEvent(cgEvent: cg)
@@ -549,7 +551,8 @@ final class Bench {
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.05 + Double(notches) * gap + 0.6) {
                 look.invalidate()
                 // Steps of a notch: positions it went through before the next.
-                answer(["positions": seen, "last": seen.last?[1] ?? -1, "smooth": WheelGlide.on, "steps": web.glider.steps])
+                answer(["positions": seen, "last": seen.last?[1] ?? -1, "smooth": WheelGlide.on, "steps": web.glider.steps,
+                        "zoom": Double(web.pageZoom)])
             }
 
         case "pause-capture":
