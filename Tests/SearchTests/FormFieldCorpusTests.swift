@@ -161,6 +161,53 @@ final class FormFieldCorpusTests: XCTestCase {
         XCTAssertEqual(answer?["value"] as? String, "")
     }
 
+    /// A broker's "Client Code/ User Name" (upstream #2831): a pick from the
+    /// password box puts the name in too, the captcha after it stays empty,
+    /// and the sign-in is said with its name.
+    func testAPickFillsANameBoxThatAlsoSaysCode() async throws {
+        let web = try await load("signin-client-code-name")
+        let answer = try await call(web, """
+        const [name, password, captcha] = document.querySelectorAll('input');
+        password.focus();
+        const done = window.__officeForms.fill('tester', 'fixture-password');
+        document.querySelector('form').dispatchEvent(new Event('submit'));
+        return { done: done, name: name.value, filled: password.value === 'fixture-password', captcha: captcha.value,
+                 captchaOffered: !!window.__officeForms.verdict(captcha) };
+        """) as? [String: Any]
+        XCTAssertEqual(answer?["done"] as? Bool, true)
+        XCTAssertEqual(answer?["name"] as? String, "tester")
+        XCTAssertEqual(answer?["filled"] as? Bool, true)
+        XCTAssertEqual(answer?["captcha"] as? String, "")
+        XCTAssertEqual(answer?["captchaOffered"] as? Bool, false)
+        let submitted = listening?.heard.last { $0["kind"] as? String == "submit" }
+        XCTAssertEqual(submitted?["user"] as? String, "tester")
+    }
+
+    /// "Code" beside the words for a user name is a name box; a code that
+    /// only mentions one still isn't.
+    func testOnlyABoxThatNamesTheUserMaySayCode() async throws {
+        let web = try await load("signin-client-code-name")
+        func offered(_ placeholder: String) async throws -> Bool? {
+            try await call(web, """
+            const box = document.querySelector('[data-probe]');
+            box.placeholder = \(String(reflecting: placeholder));
+            return !!window.__officeForms.verdict(box);
+            """) as? Bool
+        }
+        for name in ["Client Code/ User Name", "Username or employee code", "Dealer code / User ID", "Login ID (branch code first)",
+                     "Brukernavn eller kundekode", "Kundekode / Bruker-ID", "Brugernavn eller kode", "Användarnamn eller kundkod"] {
+            let got = try await offered(name)
+            XCTAssertEqual(got, true, name)
+        }
+        for other in ["Verification code sent to your username", "Promo code for this username", "Username country code",
+                      "Captcha code (not your username)", "One-time code for your user ID", "User code", "SMS code for your username",
+                      "Engangskode til brukernavn", "Bekreftelseskode for brukernavn", "Kode sendt til brukernavnet",
+                      "Brukernavn og landkode", "Kampanjekode for brukernavn", "Postkod för användarnamn", "Brukerkode", "Kundekode"] {
+            let got = try await offered(other)
+            XCTAssertEqual(got, false, other)
+        }
+    }
+
     /// Norwegian, Danish and Swedish names for a sign-in's name box, alone on
     /// a first step; and the words that rule one out, or only look like one.
     func testNordicWordsForANameBox() async throws {
@@ -220,7 +267,8 @@ final class FormFieldCorpusTests: XCTestCase {
                        "checkout-email",
                        // Norwegian, Danish and Swedish, both ways round.
                        "norwegian-first-step", "norwegian-signin-loose", "danish-first-step", "swedish-first-step",
-                       "norwegian-contact", "norwegian-newsletter", "swedish-basket"] {
+                       "norwegian-contact", "norwegian-newsletter", "swedish-basket",
+                       "signin-client-code-name"] {
             XCTAssertTrue(files.contains(needed), "\(needed).html is in the corpus")
         }
     }
