@@ -109,9 +109,9 @@ Or with [Homebrew](https://github.com/petterblaasmo/homebrew-tap), which picks t
 brew install petterblaasmo/tap/lun
 ```
 
-**Used Arc?** It closed on 22 December 2026, but its files are still on your Mac, and Lun reads them there without Arc having to open. On first launch Lun offers to bring over Arc's spaces and pins, in Arc's order and with their folders, its open tabs, bookmarks, history and passwords, and Set up like Arc lays Lun out the way Arc was. [What comes over, and what does not yet](https://lunbrowser.com/arc).
+**Used Arc?** It closed on 22 December 2026, but its files are still on your Mac, and Lun reads them there without Arc having to open. The first launch offers Arc's passwords, bookmarks and history. For its spaces, open File › Bring Things Over…, choose Arc, leave Spaces and pinned tabs ticked and press Bring Over. They come in Arc's order, with their pins and folders; tabs you hadn't pinned stay behind. Set Up Like Arc, on the same page and in the welcome, lays Lun out the way Arc was. [What comes over, and what does not yet](https://lunbrowser.com/arc).
 
-It is early: version 0.6.14. Expect rough edges, and [say what you find](https://github.com/petterblaasmo/lun/issues/new/choose).
+What to know about version 0.6.14: passkeys and Apple Passwords wait on Apple, Sync with iCloud is new and still unproven between two Macs, and the Intel build has only been run translated. [What 1.0 waits for](https://lunbrowser.com/about#one) is a short list. If you find something else, [say so](https://github.com/petterblaasmo/lun/issues/new/choose).
 
 ## A few keys
 
@@ -145,7 +145,9 @@ Without the plugin, `claude mcp add --scope user lun -- /Applications/Lun.app/Co
 
 | | Needs |
 |---|---|
-| Passkeys | An Apple provisioning profile ([#130](https://github.com/petterblaasmo/lun/issues/130)) |
+| Passkeys | Apple's permission for browsers, asked for and not answered yet ([#130](https://github.com/petterblaasmo/lun/issues/130)) |
+| Accounts and codes from Apple Passwords | The same permission |
+| Apple Pay on websites | A permission from Apple too, one it doesn't document ([#1603](https://github.com/petterblaasmo/lun/issues/1603)) |
 
 ## Building it
 
