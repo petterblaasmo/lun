@@ -347,6 +347,9 @@ final class PaneStage: NSView {
     private var snapped = false
     /// Just let go of: the pair then told of it is no move to show.
     fileprivate var dragged = false
+    /// A page already drawn where it is about to be, over the stage (a peek
+    /// kept beside its page, Browser.landPeek): coming in is no move to show.
+    var arrived: Tab.ID?
     /// Which change is the latest: a picture that arrives for an older one
     /// is let go.
     fileprivate var generation = 0
@@ -599,10 +602,7 @@ final class PaneStage: NSView {
         // (DevStatus.swift): the page that much shorter, and SwiftUI draws
         // the line in the room left — not while the page fills the screen,
         // nor on one too short to spare it.
-        for index in tabs.indices where footed(tabs[index]) {
-            let room = DevFoot.room(tabs[index])
-            if frames[index].height > room + DevStatusLine.height * 3 { frames[index].size.height -= room }
-        }
+        for index in tabs.indices { frames[index].size.height = height(of: tabs[index], in: frames[index].height) }
         for (index, slot) in slots.enumerated() {
             let frame = index < frames.count ? frames[index] : .zero
             let visible = index < tabs.count && shown(index) && frame.width > 0
@@ -682,6 +682,34 @@ final class PaneStage: NSView {
         }
     }
 
+    /// Where `tab`'s page would be in the window, from its top left, if the
+    /// stage showed it now: alone, or as one of `split`. What a peek being
+    /// kept grows to before it is on the stage (Browser.keepPeek), so it is
+    /// worked out as layout() places the pages. None where `split` has no
+    /// room, and the stage would show one page of it alone.
+    func place(for tab: Tab, in split: TabSplit? = nil) -> CGRect? {
+        guard let content = window?.contentView else { return nil }
+        var frame = goalArea
+        if let split {
+            guard let index = split.tabs.firstIndex(of: tab.id), immersedID == nil, fits(split.tabs.count) else { return nil }
+            let gutters = CGFloat(split.tabs.count - 1) * Self.gutter
+            let widths = Self.widths(split.sizes, room: frame.width - gutters)
+            frame.origin.x += widths[..<index].reduce(0, +) + CGFloat(index) * Self.gutter
+            frame.size.width = widths[index]
+        }
+        frame.size.height = height(of: tab, in: frame.height)
+        guard frame.width > 0, frame.height > 0 else { return nil }
+        let seen = convert(frame, to: nil)
+        return CGRect(x: seen.minX, y: content.bounds.height - seen.maxY, width: seen.width, height: seen.height)
+    }
+
+    /// A page's height in a slot `height` tall, less the status line it has.
+    private func height(of tab: Tab, in height: CGFloat) -> CGFloat {
+        guard footed(tab) else { return height }
+        let room = DevFoot.room(tab)
+        return height > room + DevStatusLine.height * 3 ? height - room : height
+    }
+
     /// Whether a page has the status line under it.
     private func footed(_ tab: Tab) -> Bool {
         tab.id != immersedID && page(tab) != nil && DevFoot.footed(tab)
@@ -692,26 +720,26 @@ final class PaneStage: NSView {
     private func room(in area: CGRect) -> CGFloat { area.width - CGFloat(max(0, tabs.count - 1)) * Self.gutter }
 
     /// Neither page narrower than `narrowest` while both are on screen.
-    private func clampLeft(_ left: CGFloat, room: CGFloat) -> CGFloat {
-        min(max(left, Self.narrowest), room - Self.narrowest)
+    private static func clampLeft(_ left: CGFloat, room: CGFloat) -> CGFloat {
+        min(max(left, narrowest), room - narrowest)
     }
 
     /// Each page's width from its share, none narrower than `narrowest`:
     /// what a page under it is short is taken from the others, in
     /// proportion to what they have over it. Of two, the first page's
     /// share clamped, as it always was.
-    private func widths(room: CGFloat) -> [CGFloat] {
-        let shares = self.shares
+    private func widths(room: CGFloat) -> [CGFloat] { Self.widths(shares, room: room) }
+    private static func widths(_ shares: [Double], room: CGFloat) -> [CGFloat] {
         if shares.count == 2 {
             let left = clampLeft(room * CGFloat(shares[0]), room: room)
             return [left, room - left]
         }
         var widths = shares.map { room * CGFloat($0) }
-        let short = widths.reduce(0) { $0 + max(0, Self.narrowest - $1) }
+        let short = widths.reduce(0) { $0 + max(0, narrowest - $1) }
         guard short > 0 else { return widths }
-        let spare = widths.reduce(0) { $0 + max(0, $1 - Self.narrowest) }
+        let spare = widths.reduce(0) { $0 + max(0, $1 - narrowest) }
         guard spare > 0 else { return Array(repeating: room / CGFloat(widths.count), count: widths.count) }
-        widths = widths.map { $0 < Self.narrowest ? Self.narrowest : $0 - ($0 - Self.narrowest) / spare * short }
+        widths = widths.map { $0 < narrowest ? narrowest : $0 - ($0 - narrowest) / spare * short }
         return widths
     }
 
@@ -737,7 +765,7 @@ final class PaneStage: NSView {
         // the others stay as they are.
         let start = CGFloat(shares[..<index].reduce(0, +)) * room + CGFloat(index) * Self.gutter
         let both = CGFloat(shares[index] + shares[index + 1]) * room
-        var left = clampLeft(x - area.minX - Self.gutter / 2 - start, room: both)
+        var left = Self.clampLeft(x - area.minX - Self.gutter / 2 - start, room: both)
         let even = both / 2
         if snapped {
             if abs(left - even) > Self.unsnap { snapped = false } else { left = even }
@@ -1157,11 +1185,14 @@ extension PaneStage {
     /// a cut.
     fileprivate func motion(to next: [Tab], split next2: TabSplit?) -> Move? {
         let old = tabs.map(\.id), new = next.map(\.id)
-        defer { dragged = false }
+        defer {
+            dragged = false
+            arrived = nil
+        }
         guard fits(max(2, old.count, new.count)), immersedID == nil, !old.isEmpty else { return nil }
         // One page more, the others as they were: the new one arriving.
         if new.count == old.count + 1, old.allSatisfy(new.contains), let other = new.first(where: { !old.contains($0) }) {
-            return .enter(other)
+            return arrived == other ? nil : .enter(other)
         }
         // One page fewer: that one going, the others taking its room.
         if old.count >= 2, new.count == old.count - 1, new.allSatisfy(old.contains),

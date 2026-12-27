@@ -1567,7 +1567,7 @@ struct ContentView: View {
             .overlay {
                 // Over the page only: the column, the strip and the bookmarks
                 // bar stay as they are, uncovered and in reach.
-                PeekLayer(browser: browser)
+                PeekLayer(browser: browser, corner: cardCorner, squareTop: topCard || rowsInCard || joined)
                     .padding(.leading, sideOnRight ? 0 : chrome.width)
                     .padding(.trailing, sideOnRight ? chrome.width : 0)
                     .padding(.top, chrome.height)

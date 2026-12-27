@@ -3664,7 +3664,7 @@ final class PageView: WKWebView {
             peekSpread = 0
             peekArmed = false
             if open {
-                browser.openPeekGrown()
+                browser.keepPeek()
             } else {
                 withAnimation(Motion.quick) { browser.peekPinch = 0 }
             }

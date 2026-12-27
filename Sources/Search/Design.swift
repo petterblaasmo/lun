@@ -575,6 +575,9 @@ struct Elevated<S: InsettableShape>: ViewModifier {
     /// (PanelGlass) rather than `fill`, and casts its shadow only round
     /// itself: the shape it is cast from, under the pane, would show through.
     var glass: GlassStyle?
+    /// How much of the shadow and the hairline there is, 0 to 1: a peek
+    /// becoming the page it lay over comes down onto it (PeekPanel).
+    var lift: Double = 1
 
     func body(content: Content) -> some View {
         let dark = scheme == .dark
@@ -594,13 +597,14 @@ struct Elevated<S: InsettableShape>: ViewModifier {
                         PanelGlass(style: glass, shape: shape, fill: fill)
                     }
                 } else {
-                    lifted(shape.fill(fill))
+                    lifted(shape.fill(fill)).opacity(lift)
                 }
             }
             .overlay {
                 shape.strokeBorder(dark ? Color.white.opacity(height == .lift ? 0.08 : 0.10)
                                         : Color.black.opacity(height == .lift ? 0.05 : 0.08),
                                    lineWidth: dark ? 1 : 0.5)
+                    .opacity(lift)
                     .allowsHitTesting(false)
             }
     }
@@ -624,9 +628,10 @@ struct Elevated<S: InsettableShape>: ViewModifier {
 
 extension View {
     /// On a card at `height` over what it lies on (see Elevated), of
-    /// `glass` when it is given.
-    func elevated<S: InsettableShape>(_ height: Elevation, in shape: S, fill: Color = Palette.raised, glass: GlassStyle? = nil) -> some View {
-        modifier(Elevated(height: height, shape: shape, fill: fill, glass: glass))
+    /// `glass` when it is given; with less than a whole `lift`, on its way down.
+    func elevated<S: InsettableShape>(_ height: Elevation, in shape: S, fill: Color = Palette.raised, glass: GlassStyle? = nil,
+                                      lift: Double = 1) -> some View {
+        modifier(Elevated(height: height, shape: shape, fill: fill, glass: glass, lift: lift))
     }
 }
 
