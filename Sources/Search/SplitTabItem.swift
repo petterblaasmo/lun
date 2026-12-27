@@ -240,7 +240,7 @@ private struct SplitTabHalf: View {
                 if !editing { browser.extendTabSelection(to: tab, modifiers: $0) }
             })
             .modifier(OptionClick { if !editing { browser.optionClick(tab) } }))
-            .overlay { MiddleClick(tap: true) { browser.closeTab(tab) } }
+            .overlay { MiddleClick(tap: true, drop: browser.prefs.splitView ? (browser, tab) : nil) { browser.closeTab(tab) } }
             .onHover { over in
                 if over { hovered = tab.id }
                 // In the column each line is on its own; across the top the
@@ -248,11 +248,6 @@ private struct SplitTabHalf: View {
                 else if stacked, hovered == tab.id { hovered = nil }
             }
             .contextMenu { TabMenu(browser: browser, tab: tab, close: { browser.closeTab(tab) }) }
-            .background {
-                if browser.prefs.splitView {
-                    SplitDropZone(browser: browser, tab: tab, kind: .strip)
-                }
-            }
     }
 
     var body: some View {
@@ -353,8 +348,8 @@ private struct SplitTabHalf: View {
                         .foregroundStyle(greys.muted)
                 }
                 if !narrow {
-                    PopupSign(browser: browser, tab: tab)
-                    TranslateSign(tab: tab)
+                    if !tab.blockedPopups.isEmpty { PopupSign(browser: browser, tab: tab) }
+                    if tab.translation != nil { TranslateSign(tab: tab) }
                 }
                 // The page is asking something, over its half of the stage.
                 if browser.paneQuestions.contains(where: { $0.tab == tab.id }) {

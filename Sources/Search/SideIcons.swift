@@ -278,7 +278,7 @@ struct IconTile: View, Equatable {
         })
         .modifier(ModifiedTabClick { browser.extendTabSelection(to: tab, modifiers: $0) })
         .modifier(OptionClick { browser.optionClick(tab) })
-        .overlay { MiddleClick(tap: true, act: close) }
+        .overlay { MiddleClick(tap: true, drop: prefs.splitView && !half ? (browser, tab) : nil, act: close) }
         .onHover { over in hovering = over }
         // Begun again for another tab in this tile, and for one just picked:
         // the second of two quick clicks must not meet its cross.
@@ -315,11 +315,6 @@ struct IconTile: View, Equatable {
         .contextMenu { TabMenu(browser: browser, tab: tab, close: close) }
         // A tile has no address to open: its card hangs from it (ideas 1081, 1118).
         .modifier(SiteCardPanel.Square(id: tab.id))
-        .background {
-            if prefs.splitView && !half {
-                SplitDropZone(browser: browser, tab: tab, kind: .strip)
-            }
-        }
         // The title, after the system's tooltip delay. Nothing else comes
         // out under the pointer: no title sliding out, no column widening.
         .help(tip)
