@@ -1314,8 +1314,12 @@ extension Browser {
     /// the profile can go, its home included, as in Arc: the next one in
     /// the order becomes the home, signed in where it was. A space signed
     /// in with the others has no store of its own, so nothing is erased.
-    func deleteSpace(_ id: UUID) {
+    /// Its tabs and pins can be brought back for a while (see
+    /// BringBackSpace.swift). `bySync`: it was deleted on another Mac.
+    func deleteSpace(_ id: UUID, bySync: Bool = false) {
         guard canDeleteSpace(id) else { return }
+        // First of all, with everything still in it.
+        if let space = spaces.first(where: { $0.id == id }) { DeletedSpace.keep(space, asked: self, bySync: bySync) }
         // Asked before the list changes: whether its store is its own or
         // the profile's, which stays.
         let shared = !Spaces.ownsStore(id)
@@ -2363,8 +2367,7 @@ enum SpaceMenu {
             let own = Spaces.ownsStore(here.id)
             menu.addItem(item("Delete “\(here.name)”…") {
                 Ask.sure("Delete “\(here.name)”?",
-                         detail: own ? "Its tabs close, and its cookies and sign-ins are erased from this Mac. History and bookmarks stay."
-                                     : "Its tabs and pins close. Your sign-ins, history and bookmarks stay.",
+                         detail: DeletedSpace.warning(own: own, kept: DeletedSpace.of(here, asked: browser) != nil),
                          confirm: "Delete") {
                     browser.deleteSpace(here.id)
                 }

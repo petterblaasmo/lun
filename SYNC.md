@@ -208,6 +208,8 @@ hold rows and other folders. Which folder a pin is in is the pin's own
   on one side keeps that change, and one changed on both is the newer
   list's. When that differs from the list that came, it goes up, stamped
   now. The record's shape is unchanged; the iPhone never writes `spaces`.
+  A deleted space brought back on the Mac (File › Bring Back a Space) is a
+  new one: it, its pins and its pin folders have new `id`s.
 - **`bookmarks` merges bookmark by bookmark (Mac; the iPhone should).** Taking
   the latest list whole let a phone that had lost its own clear every other
   device's with the one page it bookmarked next (#1743). A list from another

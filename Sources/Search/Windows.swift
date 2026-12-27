@@ -1090,6 +1090,14 @@ enum Browsers {
         return open + stored.dropFirst().filter { seen.insert($0.id).inserted }
     }
 
+    /// A space's rows in last time's other windows, while they haven't been
+    /// brought back (see `save`).
+    static func waitingRows(of space: UUID) -> [Session.Shape] {
+        guard !restored else { return [] }
+        let open = Set(saved.map(\.record.id))
+        return read().dropFirst().filter { !open.contains($0.id) }.compactMap { $0.rows[space.uuidString] }
+    }
+
     /// Soon, not now: a window being dragged moves many times a second.
     static func saveSoon() {
         guard !saving else { return }

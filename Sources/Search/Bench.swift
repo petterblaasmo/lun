@@ -7464,6 +7464,17 @@ final class Bench {
                     answer(["error": "no such space in the menu"]); return
                 }
                 menu.performActionForItem(at: at)
+            case "back":
+                // File › Bring Back a Space as it would open, or a line in
+                // it, by its title, chosen as a click would.
+                let file = NSApp.mainMenu?.items.first { $0.title == "File" }?.submenu
+                file?.update()
+                let back = file?.items.first { $0.title == "Bring Back a Space" }?.submenu
+                back?.update()
+                let titles = back?.items.map(\.title) ?? []
+                guard let title = request["title"] as? String else { answer(["there": back != nil, "titles": titles]); return }
+                guard let back, let at = titles.firstIndex(of: title) else { answer(["error": "no “\(title)” to bring back"]); return }
+                back.performActionForItem(at: at)
             default: break
             }
             let out: [String: Any] = [

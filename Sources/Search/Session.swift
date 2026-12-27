@@ -110,7 +110,13 @@ enum Session {
         }
         // A group around a group is kept while what it holds is.
         let keptGroups = GroupTree.holding(groups, named: Set(tabs.compactMap(\.groupID)))
-        let splits = shape.splits.compactMap { pair -> Split? in
+        return Shape(tabs: tabs, active: -1, groups: keptGroups.isEmpty ? nil : keptGroups, splits: moved(shape.splits, to: places))
+    }
+
+    /// Splits as their tabs lie in another row, by where each went: only
+    /// those with every one of theirs in it.
+    static func moved(_ splits: [Split], to places: [Int: Int]) -> [Split] {
+        splits.compactMap { pair in
             let moved = pair.tabs.compactMap { places[$0] }
             guard moved.count == pair.tabs.count else { return nil }
             var kept = pair
@@ -118,7 +124,6 @@ enum Session {
             kept.focused = pair.focused.flatMap { places[$0] }
             return kept
         }
-        return Shape(tabs: tabs, active: -1, groups: keptGroups.isEmpty ? nil : keptGroups, splits: splits)
     }
 
     static func erase(space: UUID) {

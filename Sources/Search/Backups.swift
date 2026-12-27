@@ -12,10 +12,14 @@ import Foundation
 ///   - Backups/shrunk/<stem>.<stamp>.json: the file as it was before one
 ///     under a quarter of its size took its place, a full row by an empty
 ///     one; the last 30 are kept.
+///   - Backups/deleted/<space>.<stamp>.json: a space deleted, whole, for File
+///     › Bring Back a Space (BringBackSpace.swift). Kept a week.
+///   - Backups/removed/<space>.<stamp>.json: one deleted on another Mac, and
+///     so here by the sync. Kept 30 days, the last 30 of them.
 ///
 /// They hold the addresses of tabs, so they go with what they record: when
-/// history is cleared or you sign out of everything (`wipe`), and when a
-/// profile is deleted (`forget`).
+/// history is cleared (`wipe`), when you sign out of everything
+/// (`signedOut`), and when a profile is deleted (`forget`).
 /// Neither sync ever reads the folder: Sync.swift writes files of its own in
 /// the folder chosen, ICloudSync sends records. Time Machine keeps it, as it
 /// keeps the files themselves.
@@ -38,8 +42,12 @@ struct Backups: Sendable {
 
     /// The days kept, each a day something was saved.
     static let days = 14
-    /// How many are kept of files that shrank.
+    /// How many are kept of files that shrank, and of spaces deleted on
+    /// another Mac.
     static let most = 30
+    /// How long a space deleted here can be brought back, and one deleted on
+    /// another Mac: longer, as it may be a while until you miss it here.
+    static let week: TimeInterval = 7 * 24 * 60 * 60, month: TimeInterval = 30 * 24 * 60 * 60
 
     /// The lists there is one of, for every profile.
     static let lists = ["spaces.json", "pins.json", "pin-folders.json", "windows.json", "profiles.json", "put-away-groups.json"]
@@ -64,6 +72,8 @@ struct Backups: Sendable {
     var folder: URL { home.appendingPathComponent("Backups", isDirectory: true) }
     private var latest: URL { folder.appendingPathComponent("latest", isDirectory: true) }
     private var shrunk: URL { folder.appendingPathComponent("shrunk", isDirectory: true) }
+    private var deleted: URL { folder.appendingPathComponent("deleted", isDirectory: true) }
+    private var removed: URL { folder.appendingPathComponent("removed", isDirectory: true) }
 
     // MARK: - as a file is saved
 
@@ -148,15 +158,95 @@ struct Backups: Sendable {
         keeping(file)?.newest(of: file.lastPathComponent, decode)
     }
 
+    // MARK: - the spaces deleted
+
+    /// A space that can be brought back, as the menu lists it.
+    struct Kept: Identifiable, Equatable, Sendable {
+        let file: URL
+        let name: String
+        let profile: UUID
+        let at: Date
+        /// Deleted on another Mac, and so here by the sync.
+        let bySync: Bool
+        var id: URL { file }
+    }
+
+    /// One was kept, brought back or let go of; posted on any thread.
+    static let keptChanged = Notification.Name("SearchDeletedSpacesChanged")
+    private static func tell() { NotificationCenter.default.post(name: keptChanged, object: nil) }
+
+    /// A space about to be deleted, in a file of its own: on disk once this
+    /// returns true, before anything of it is torn down.
+    @discardableResult
+    func keep(_ space: DeletedSpace, bySync: Bool, now: Date = Date()) -> Bool {
+        guard let data = try? JSONEncoder().encode(space) else { return false }
+        let into = bySync ? removed : deleted
+        defer { Self.tell() }
+        Self.lock.lock()
+        defer { Self.lock.unlock() }
+        try? FileManager.default.createDirectory(at: into, withIntermediateDirectories: true)
+        let file = into.appendingPathComponent("\(space.space.id.uuidString).\(Self.stamp(now)).json")
+        guard (try? data.write(to: file, options: .atomic)) != nil else { return false }
+        letGo(now: now)
+        return true
+    }
+
+    /// The spaces that can be brought back, the last deleted first. One
+    /// that doesn't read, or has nothing in it, isn't among them.
+    func deletedSpaces(now: Date = Date()) -> [Kept] {
+        Self.lock.lock()
+        let files = kept(now: now)
+        Self.lock.unlock()
+        return files.sorted { $0.at > $1.at }.compactMap { kept -> Kept? in
+            guard let space = DeletedSpace.read(kept.url)?.space else { return nil }
+            return Kept(file: kept.url, name: space.name, profile: space.profileID, at: kept.at, bySync: kept.bySync)
+        }
+    }
+
+    /// Brought back: off the list.
+    func drop(_ kept: Kept) {
+        Self.lock.lock()
+        Self.remove(kept.file)
+        Self.lock.unlock()
+        Self.tell()
+    }
+
+    /// Every deleted space's file, whatever its age.
+    private func everyKept() -> [(url: URL, at: Date, bySync: Bool)] {
+        [(deleted, false), (removed, true)].flatMap { folder, bySync in
+            stamped(folder).map { (url: $0.url, at: $0.at, bySync: bySync) }
+        }
+    }
+
+    /// Those still to be kept.
+    private func kept(now: Date) -> [(url: URL, at: Date, bySync: Bool)] {
+        let every = everyKept()
+        return every.filter { !$0.bySync && $0.at > now - Self.week }
+            + every.filter { $0.bySync }.prefix(Self.most).filter { $0.at > now - Self.month }
+    }
+
+    /// The others gone, and what was left half written. True when one was.
+    /// The lock is held.
+    @discardableResult
+    private func letGo(now: Date) -> Bool {
+        let staying = Set(kept(now: now).map(\.url))
+        let going = [deleted, removed].flatMap { Self.list($0, hidden: true) }.filter { !staying.contains($0) }
+        for url in going { Self.remove(url) }
+        return !going.isEmpty
+    }
+
     // MARK: - cleared with what they hold
 
     /// History cleared in a window of `profile`, from `since` on: every copy
     /// with something of that time in it, of every file kept. A copy holds
     /// all of what its file did, so none can be cut to a space or a profile.
     /// The files themselves, whose tabs are open still, are copied afresh.
-    @MainActor static func wipe(of profile: UUID, since: Date = .distantPast) {
+    /// `deleted`: the profile's spaces deleted in that time too. Not for the
+    /// history one space keeps alone: none of them is that space.
+    @MainActor static func wipe(of profile: UUID, since: Date = .distantPast, deleted: Bool = true) {
         settle()
         own.wipe(since: since)
+        if deleted { own.wipeDeleted(of: profile, since: since) }
         // The history set aside for not reading, this profile's alone, and
         // the downloads', whose addresses go with any profile's.
         let spaces = Spaces.read(profile: profile).map { "history-space-\($0.id.uuidString)" }
@@ -172,10 +262,24 @@ struct Backups: Sendable {
         }
     }
 
-    /// Signed out of everything: every copy, as an address can sign in too.
-    @MainActor static func wipe() {
+    /// Signed out of everything in `profile`: every copy, as an address can
+    /// sign in too, and the spaces that profile deleted.
+    @MainActor static func signedOut(of profile: UUID) {
         settle()
         own.wipe()
+        own.wipeDeleted(of: profile)
+    }
+
+    /// The spaces a profile deleted from `since` on.
+    func wipeDeleted(of profile: UUID, since: Date = .distantPast) {
+        Self.lock.lock()
+        for kept in everyKept() where kept.at >= since {
+            // One that can't be looked into may be that profile's, and goes.
+            if let space = DeletedSpace.read(kept.url)?.space, space.profileID != profile { continue }
+            Self.remove(kept.url)
+        }
+        Self.lock.unlock()
+        Self.tell()
     }
 
     /// Every copy with something from `since` on in it, whole: the last save
@@ -217,17 +321,19 @@ struct Backups: Sendable {
             .compactMap { try? JSONDecoder().decode([Space].self, from: $0) }.joined()
         let theirs = known.filter { space in space.profile.map { ids.contains($0) } ?? false }.map(\.id)
         let all = Set(ids + theirs).map(\.uuidString)
+        let spaces = everyKept().map(\.url)
         func names(_ url: URL) -> Bool {
             let name = url.lastPathComponent
             if all.contains(where: { name.contains($0) }) { return true }
-            guard let stem = name.split(separator: ".").first, Self.lists.contains(stem + ".json") else { return false }
+            guard let stem = name.split(separator: ".").first, Self.lists.contains(stem + ".json") || spaces.contains(url) else { return false }
             guard let data = try? Data(contentsOf: url) else { return true }
             return all.contains { data.range(of: Data($0.utf8)) != nil }
         }
         Self.lock.lock()
-        for copy in everything() where names(copy) { Self.remove(copy) }
+        for copy in everything() + spaces where names(copy) { Self.remove(copy) }
         for url in Self.list(home) where Self.aside(url.lastPathComponent) != nil && names(url) { Self.remove(url) }
         Self.lock.unlock()
+        Self.tell()
         renew()
     }
 
@@ -243,7 +349,7 @@ struct Backups: Sendable {
         name.range(of: ".unreadable-").map { String(name[..<$0.lowerBound]) }
     }
 
-    /// Every copy, half made ones included.
+    /// Every copy of a file, half made ones included.
     private func everything() -> [URL] {
         ([latest, shrunk] + dayFolders()).flatMap { Self.list($0, hidden: true) }
     }
@@ -270,12 +376,17 @@ struct Backups: Sendable {
             Self.remove(copy)
         }
         renew()
-        prune()
+        prune(now: now)
     }
 
-    /// The days past the last 14 with something saved in them, gone.
-    func prune() {
+    /// The days past the last 14 with something saved in them, gone, and the
+    /// deleted spaces whose time is up.
+    func prune(now: Date = Date()) {
         for old in dayFolders().dropLast(Self.days) { Self.remove(old) }
+        Self.lock.lock()
+        let fewer = letGo(now: now)
+        Self.lock.unlock()
+        if fewer { Self.tell() }
     }
 
     /// A latest copy of every file there is that has none. The lock is let
