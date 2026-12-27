@@ -135,7 +135,7 @@ def settled(t, name, page, path=None, act=None):
     """Something that never draws a page, or isn't one: no line left over."""
     if act: act()
     else: go(page, path)
-    time.sleep(2)
+    time.sleep(1.5)
     now = line()
     drawn = now.get("drawn") or {"opacity": 0.9 if now["shown"] else 0, "moves": False}
     t.ok(f"{name}: no line left", not now["shown"] and drawn["opacity"] < 0.01 and not drawn["moves"], now)
@@ -200,7 +200,7 @@ def main():
         settled(t, "nothing to show (204)", page, "/nothing")
         settled(t, "a download", page, "/file.bin")
         settled(t, "no server", page, "http://127.0.0.1:9/")
-        settled(t, "stopped", page, act=lambda: (go(page, "/silent?3"), time.sleep(0.6), sv.cmd({"do": "press", "code": 47, "chars": ".", "mods": ["cmd"]})))
+        settled(t, "stopped", page, act=lambda: (go(page, "/silent?3"), time.sleep(0.4), sv.ev(page, "window.stop(); true")))
         settled(t, "History", page, act=lambda: sv.cmd({"do": "ui", "history": True}))
         settled(t, "Settings", page, act=lambda: sv.cmd({"do": "ui", "settings": True}))
         sv.sp("select", id=page); time.sleep(0.5)
