@@ -586,6 +586,19 @@ final class Bench {
             guard let tab = find(request, in: browser) else { answer(missing(request)); return }
             answer(["weight": Heavy.weight(of: tab).map { Double($0) } ?? -1, "line": Double(Heavy.line())])
 
+        case "tabmenu":
+            // A tab's right-click menu, built as it opens and never shown: its
+            // items in order, and how often any menu had asked what a page
+            // holds before this one did (Heavy.menuLine). Test runs only.
+            guard Store.testing else { answer(["error": "tabmenu only works on a --test run"]); return }
+            guard let tab = find(request, in: browser) else { answer(missing(request)); return }
+            guard #available(macOS 14.4, *) else { answer(["error": "tabmenu needs macOS 14.4"]); return }
+            let asked = Heavy.linesAsked
+            let menu = NSHostingMenu(rootView: TabMenu(browser: browser, tab: tab, close: {}))
+            menu.update()
+            answer(["items": menu.items.map { ["title": $0.title, "line": $0.isSeparatorItem, "on": $0.isEnabled, "more": $0.hasSubmenu] },
+                    "asked": asked, "process": tab.built.flatMap(Stuck.process(of:)).map(Int.init) ?? 0])
+
         case "tiles":
             // A new tab's site tiles (HomeTiles.swift), through what the
             // tiles themselves call: list, add, edit, move, remove, open,
