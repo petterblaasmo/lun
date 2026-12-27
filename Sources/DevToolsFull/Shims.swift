@@ -77,9 +77,12 @@ enum Palette {
 /// it. The two switches are the app's own, asked of it each time something
 /// moves: with Reduce animations on in its Settings, or the Mac's Reduce
 /// Motion, nothing here travels either. An app from before it could say
-/// leaves the Mac's setting alone to go by. Every curve the panels move on
-/// is written here and nowhere else, as the app's are in its own (a test
-/// holds both); each is nil when nothing should move.
+/// leaves the Mac's setting alone to go by. The springs have the app's own
+/// numbers (its glide and settle), so the white in these settings moves as
+/// the one in the app's does: written again here, since a package can't
+/// reach the app's, and a test keeps the two alike. Every curve the panels
+/// move on is written here and nowhere else, as the app's are in its own (a
+/// test holds both); each is nil when nothing should move.
 enum Motion {
     static var reduced: Bool {
         MainActor.assumeIsolated { DevHost.host?.reducesMotion }
@@ -91,19 +94,24 @@ enum Motion {
         MainActor.assumeIsolated { DevHost.host?.stillsMotion } ?? false
     }
 
+    /// The Mac short of power: the springs are the app's short ease-out
+    /// then, over before a frame it misses would show.
+    static var light: Bool {
+        MainActor.assumeIsolated { DevHost.host?.lightensMotion } ?? ProcessInfo.processInfo.isLowPowerModeEnabled
+    }
+
     /// Hover, and small things appearing: the app's quick.
     static var quick: Animation? { reduced ? nil : .easeOut(duration: 0.14) }
 
-    /// A sheet over the panels arriving and leaving.
-    static var sheet: Animation? { reduced ? nil : .spring(response: 0.32, dampingFraction: 0.86) }
+    /// A sheet over the panels arriving and leaving: the app's settle.
+    static var sheet: Animation? { reduced ? nil : light ? .easeOut(duration: 0.16) : .spring(response: 0.30, dampingFraction: 0.86) }
 
-    /// The white moving down the settings rail, with a little give at the
-    /// end, so the eye follows it.
-    static var rail: Animation? { reduced ? nil : .spring(response: 0.45, dampingFraction: 0.72) }
+    /// The white moving down the settings rail: the app's glide.
+    static var rail: Animation? { reduced ? nil : light ? .easeOut(duration: 0.16) : .spring(response: 0.34, dampingFraction: 0.82) }
 
     /// A strip of tabs brought to the one picked, and tabs changing places
-    /// under a drag.
-    static var shift: Animation? { reduced ? nil : .easeOut(duration: 0.15) }
+    /// under a drag: the app's quick.
+    static var shift: Animation? { reduced ? nil : .easeOut(duration: 0.14) }
 
     /// A list brought to the rule a link points at.
     static var seek: Animation? { reduced ? nil : .easeOut(duration: 0.2) }
