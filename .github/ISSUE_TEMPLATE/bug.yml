@@ -26,4 +26,4 @@ body:
     id: more
     attributes:
       label: Anything else
-      description: A picture or a recording helps. Leave out anything private.
+      description: A picture or a recording helps. For a slow page, use Help › Report a Slow Page… in Lun and paste its report here. Leave out anything private.
