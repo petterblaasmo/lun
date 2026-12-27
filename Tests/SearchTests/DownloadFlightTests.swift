@@ -51,6 +51,33 @@ final class DownloadFlightTests: XCTestCase {
         XCTAssertEqual(DownloadFlight.opacity(at: 1), 0, accuracy: 0.001)
     }
 
+    /// The first few in full, then shorter for good.
+    func testItIsShorterOnceItHasBeenSeenAFewTimes() {
+        let suite = "DownloadFlightTests.\(UUID().uuidString)"
+        let store = UserDefaults(suiteName: suite)!
+        defer { store.removePersistentDomain(forName: suite) }
+        for _ in 0..<DownloadFlight.full {
+            XCTAssertFalse(DownloadFlight.isShort(in: store))
+            DownloadFlight.threw(in: store)
+        }
+        XCTAssertTrue(DownloadFlight.isShort(in: store))
+        DownloadFlight.threw(in: store)
+        XCTAssertEqual(store.integer(forKey: DownloadFlight.countKey), DownloadFlight.full)
+    }
+
+    func testTheShortOneIsQuickerAndDoesNotSwell() {
+        for light in [false, true] {
+            XCTAssertLessThan(Motion.flight(short: true, light: light), Motion.flight(light: light))
+        }
+        for t in stride(from: CGFloat(0), through: 1, by: 0.05) {
+            XCTAssertLessThanOrEqual(DownloadFlight.scale(at: t, short: true), 1)
+        }
+        XCTAssertEqual(DownloadFlight.scale(at: 1, short: true), DownloadFlight.landing, accuracy: 0.001)
+        let end = DownloadFlight.point(from: click, to: foot, at: 1, lift: DownloadFlight.shortLift)
+        XCTAssertEqual(end.x, foot.x, accuracy: 0.001)
+        XCTAssertEqual(end.y, foot.y, accuracy: 0.001)
+    }
+
     func testItsOffUnlessTurnedOn() {
         let suite = "DownloadFlightTests.\(UUID().uuidString)"
         let store = UserDefaults(suiteName: suite)!

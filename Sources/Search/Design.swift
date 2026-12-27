@@ -1217,9 +1217,10 @@ enum Motion {
     /// shorter in Low Power Mode as the pulse is. It is moved a frame at a
     /// time on its own curve (DownloadFlight.glide), not by an Animation,
     /// since the button it aims at may still be coming in. Never under
-    /// Reduce Motion: nothing is thrown then.
-    static func flight(light: Bool = Motion.light) -> TimeInterval {
-        light ? 0.4 : 0.6
+    /// Reduce Motion: nothing is thrown then. `short`, once it has been seen
+    /// a few times (DownloadFlight.isShort).
+    static func flight(short: Bool = false, light: Bool = Motion.light) -> TimeInterval {
+        short ? (light ? 0.3 : 0.38) : (light ? 0.4 : 0.6)
     }
 
     /// The downloads tab at the window's edge, the column folded away (see
