@@ -670,6 +670,12 @@ private struct QuitAndHelp: Commands {
             .disabled(browser.fullScreen)
         }
         CommandGroup(replacing: .help) {
+            Button("Keyboard Shortcuts") { AddressCommand.page(.keyboard).run(on: browser) }
+            // The site's own list, in a tab, as What's New… is.
+            Button("What Lun Can Do") {
+                browser.open(URL(string: "https://lunbrowser.com/#features")!, foreground: true)
+            }
+            Divider()
             Button("Send Feedback…") { Links.writeFeedback() }
             // For now, until the iPhone beta opens (IPhoneAsk.swift).
             if iphoneAsk {

@@ -736,6 +736,7 @@ struct SettingsPanel: View {
         // browser without it, so there is nothing here to connect.
         case "passwords.apple": return ApplePasswords.shared.entitled ? item.detail : ApplePasswords.needsEntitlement
         case "shield": return shield.trouble ?? item.detail
+        case "note.peek": return "Always there: \(prefs.peekClick.title) it"
         case "updates.version": return versionDetail
         case "arc.import": return arcHere ? item.detail : "Arc isn't on this Mac. Bring Things Over can read an export"
         default: return item.detail
@@ -1038,7 +1039,7 @@ struct SettingsPanel: View {
         case "tabs.clickKeepsName": Switch(on: $prefs.tabClickKeepsName)
         case "tabs.clickRenames": Switch(on: $prefs.tabClickRenames)
         case "tabs.clearKeepsFront": Switch(on: $prefs.clearKeepsFront)
-        case "note.groups", "note.awake": Always()
+        case "note.groups", "note.awake", "note.sleep", "note.rename", "note.closeBack": Always()
         default: EmptyView()
         }
     }
@@ -1107,7 +1108,8 @@ struct SettingsPanel: View {
         case "sites.styles": SiteStylesControl(prefs: prefs)
         case "autocorrect": Switch(on: $prefs.autocorrect)
         case "inlinePredictions": Switch(on: $prefs.inlinePredictions)
-        case "note.panel", "note.translate", "note.sitesearch", "note.links", "note.flick": Always()
+        case "note.panel", "note.translate", "note.sitesearch", "note.links", "note.flick",
+             "note.peek", "note.optionLink", "note.float", "note.topSuggestion": Always()
         default: EmptyView()
         }
     }

@@ -1014,12 +1014,41 @@ enum SettingsIndex {
         .init(id: "note.switcher", group: "mouse", icon: "rectangle.stack",
               title: "Keys in the tab switcher", detail: "Always there: ⌃W, ⌃R, ⌃M and ⌃O while ⌃Tab is up",
               keys: ["switcher.keys"], words: ["ctrl tab", "switcher"], kind: .note, findOnly: true),
+        // The click is said as it is chosen (Settings.detail).
+        .init(id: "note.peek", group: "links", icon: "eye",
+              title: "Peek at a link", detail: "Always there: Shift-click it",
+              words: ["peek", "preview", "shift click"], kind: .note, findOnly: true),
         .init(id: "note.links", group: "links", icon: "link",
               title: "Show where links go", detail: "Always there: a link's address at the bottom of the page",
               keys: ["links.show"], words: ["status bar", "hover"], kind: .note, findOnly: true),
         .init(id: "note.flick", group: "video", icon: "hand.raised.fingers.spread",
               title: "Flick the floating video to a corner", detail: "Always there: two fingers send it to the corner they point at",
               keys: ["float.flicks"], words: ["flick", "corner"], kind: .note, findOnly: true),
+        // What Lun fixed on, or left on, with no switch (RetiredSettings):
+        // asked for by name, they were found nowhere. No keys: those are put
+        // aside or written at launch, and a row that names one is a setting.
+        .init(id: "note.optionLink", group: "links", icon: "rectangle.split.2x1",
+              title: "Open a link in Split View", detail: "Always there: ⌥-click a link, and its page opens beside the one you're reading",
+              words: ["split", "side by side", "option click", "alt click", "open beside"], kind: .note, findOnly: true),
+        .init(id: "note.rename", group: "tabbar", icon: "pencil",
+              title: "Rename a tab", detail: "Always there: double-click a tab, or click the one you're on, and type",
+              words: ["rename", "name", "title", "double click"], kind: .note, findOnly: true),
+        .init(id: "note.sleep", group: "memory", icon: "moon.zzz",
+              title: "Tabs sleep when left alone", detail: "Always there: after half an hour away, sooner with memory short, until you're back",
+              more: "A resting tab lets its page go and comes back where you left it. Pins, sound, calls, downloads and anything typed keep one awake.",
+              words: ["memory", "ram", "suspend", "discard", "hibernate", "unload"], kind: .note, findOnly: true),
+        .init(id: "note.float", group: "video", icon: "pip.exit",
+              title: "A video floats when you leave its tab", detail: "Always there: it comes out as it plays, and goes back when you return",
+              more: "⇧⌘P still floats one by hand.",
+              words: ["pip", "picture in picture", "floating", "mini player", "pop out"], kind: .note, findOnly: true),
+        .init(id: "note.topSuggestion", group: "search", icon: "return",
+              title: "Return takes the top suggestion", detail: "Always there: the place on top as you type. ↑ first, and Return searches instead",
+              more: "An address typed out still goes where it says.",
+              words: ["enter", "return", "first suggestion", "top hit", "autocomplete", "command bar"], kind: .note, findOnly: true),
+        .init(id: "note.closeBack", group: "closing", icon: "arrow.uturn.backward",
+              title: "Closing a tab goes back to the one before", detail: "Always there: to the tab you were on last, not the one beside it",
+              more: "As ⌃Tab would take you. With two pages up together, the other one comes first.",
+              words: ["close", "previous tab", "last tab", "neighbour"], kind: .note, findOnly: true),
     ] as [SettingsItem]).filter(offered)
 
     /// Rows for a feature this Mac's WebKit doesn't have aren't listed at
