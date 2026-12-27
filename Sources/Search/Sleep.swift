@@ -338,18 +338,23 @@ extension Browser {
     /// awake: "Awake: playing sound". A tab that never sleeps looks like a
     /// fault unless something says why. Nothing for a tab with no page to
     /// let go of (blank, asleep already, never loaded), the one on screen,
-    /// or one free to sleep. Something typed and not sent is only known
-    /// once the page has been asked, on the way to sleep (see `sleep`).
+    /// or one free to sleep. Something typed and not sent, or storage that
+    /// can't be kept, is only known once the page has been asked, on the way
+    /// to sleep (see `sleep`).
     func awakeLine(for tab: Tab) -> String? {
         guard !tab.bench, !tab.isBlank, !tab.asleep, tab.built != nil else { return nil }
         guard let reason = awake(because: tab) else {
-            return tab.holdsTyped ? "Awake: \(Browser.typedReason)" : nil
+            if tab.holdsTyped { return "Awake: \(Browser.typedReason)" }
+            return tab.holdsUnkept ? "Awake: \(Browser.unkeptReason)" : nil
         }
         return Browser.plainlyAwake.contains(reason) ? nil : "Awake: \(reason)"
     }
 
     /// What `sleep` answers for a page with something typed and not sent.
     static let typedReason = "holding something typed"
+    /// And for one whose sessionStorage WebKit wouldn't hand over, or that
+    /// holds more of it than is kept (KeptSession).
+    static let unkeptReason = "holding data sleep would lose"
 
     func keepsAwake(_ tab: Tab) -> Bool {
         guard prefs.keepsSitesAwake, let host = tab.awakeHost else { return false }
@@ -444,7 +449,10 @@ extension Browser {
             tab.snapshot { [weak self, weak tab] picture in
                 guard let self, let tab else { done?("gone"); return }
                 if let reason = kept(self, tab) { done?(reason); return }
-                KeptSession.capture(tab) { storage in
+                KeptSession.capture(tab) { storage, lost in
+                  // For this look only: the next one asks again.
+                  tab.unkeptIn = lost ? document : nil
+                  if lost { done?(Browser.unkeptReason); return }
                   KeptPlace.capture(tab) { place in
                     // A draft may have appeared while WebKit took the picture or read storage.
                     tab.unsaved { typed in
@@ -490,6 +498,9 @@ extension Browser {
 // in memory only, never in the session file, and only until the woken page
 // has it; a later page in the same tab never gets it, so nothing the page
 // cleared since comes back.
+//
+// A page WebKit won't hand it over for, or with more of it than `wholeCap`,
+// stays awake: asleep, it would lose a draft or a checkout without a word.
 @MainActor
 enum KeptSession {
     /// What a sleeping tab holds of it.
@@ -511,7 +522,9 @@ enum KeptSession {
 
     /// The way of macOS 14 and 15, for the unit tests on a later one.
     static var scriptOnly = false
-    /// WebKit's answer to `restoreData`, for the unit tests to give or hold back.
+    /// WebKit's answers to `fetchData` and `restoreData`, for the unit tests
+    /// to give or hold back.
+    static var fetchInTest: ((@escaping @MainActor (Data?, Error?) -> Void) -> Void)?
     static var restoreInTest: ((Data, @escaping @MainActor (Error?) -> Void) -> Void)?
 
     private static let read = """
@@ -526,19 +539,36 @@ enum KeptSession {
         })()
         """
 
-    /// Read before the tab's view goes. Without an answer, nothing is kept.
-    static func capture(_ tab: Tab, then: @escaping (Kept?) -> Void) {
-        guard !tab.shy, let web = tab.built else { return then(nil) }
+    /// Read before the tab's view goes. `lost`: WebKit has it and it can't be
+    /// kept, so the page is to stay awake. Its network process answers for
+    /// every kind of page, a blank one, a PDF and one that has died too, with
+    /// an empty copy when there is nothing: only its own end is a refusal.
+    /// Never by the script, which keeps what it can, as it always has.
+    static func capture(_ tab: Tab, then: @escaping (_ kept: Kept?, _ lost: Bool) -> Void) {
+        guard !tab.shy, let web = tab.built else { return then(nil, false) }
         if #available(macOS 26, *), !scriptOnly {
-            web.fetchData(of: .sessionStorage) { data, _ in
-                then(data.flatMap { $0.count <= wholeCap ? .whole($0) : nil })
+            func keep(_ data: Data?) {
+                guard let data, data.count <= wholeCap else { return then(nil, true) }
+                then(.whole(data), false)
+            }
+            fetch(from: web) { data, _ in
+                if let data { return keep(data) }
+                // Refused by a network process that had just ended; asked
+                // again, WebKit starts another.
+                fetch(from: web) { data, _ in keep(data) }
             }
             return
         }
         web.evaluateJavaScript(read, in: nil, in: Web.world) { result in
             let json = (try? result.get()) as? String
-            then(json.flatMap { $0.utf8.count <= cap ? .page($0) : nil })
+            then(json.flatMap { $0.utf8.count <= cap ? .page($0) : nil }, false)
         }
+    }
+
+    @available(macOS 26, *)
+    private static func fetch(from view: WKWebView, then: @escaping @MainActor (Data?, Error?) -> Void) {
+        if let fetchInTest { return fetchInTest(then) }
+        view.fetchData(of: .sessionStorage, completionHandler: then)
     }
 
     /// WebKit's copy into the view made to wake the tab, and then `load`,
@@ -556,8 +586,7 @@ enum KeptSession {
         }
         restore(data, into: view) { error in
             guard error != nil, next != nil else { return go() }
-            // Refused by a network process that had just ended; asked again,
-            // WebKit starts another.
+            // Refused, as `capture` may be: asked once more.
             restore(data, into: view) { _ in go() }
         }
         DispatchQueue.main.asyncAfter(deadline: .now() + limit) { MainActor.assumeIsolated { go() } }

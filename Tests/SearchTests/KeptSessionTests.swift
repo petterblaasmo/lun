@@ -16,6 +16,7 @@ final class KeptSessionTests: XCTestCase {
     override func tearDown() async throws {
         KeptSession.scriptOnly = false
         KeptSession.restoreInTest = nil
+        KeptSession.fetchInTest = nil
         try await super.tearDown()
     }
 
@@ -122,9 +123,80 @@ final class KeptSessionTests: XCTestCase {
         for scriptOnly in [false, true] {
             KeptSession.scriptOnly = scriptOnly
             let kept = await withCheckedContinuation { c in
-                KeptSession.capture(tab) { c.resume(returning: $0 != nil) }
+                KeptSession.capture(tab) { c.resume(returning: $0 != nil || $1) }
             }
-            XCTAssertFalse(kept, "by script: \(scriptOnly)")
+            XCTAssertFalse(kept, "nor kept awake for it, by script: \(scriptOnly)")
+        }
+    }
+
+    /// Refused once, WebKit's network process has only just ended: asked
+    /// again. Refused twice, or handed more than is kept, the page stays
+    /// awake and says so, until a look finds it can be kept.
+    func testAPageWhoseStorageCannotBeKeptStaysAwake() async throws {
+        guard #available(macOS 26, *) else { throw XCTSkip("WebKit hands sessionStorage over from macOS 26") }
+        _ = NSApplication.shared
+        let server = try LocalPageServer(["/plain": Self.plain])
+        defer { server.stop() }
+        let browser = Browser(record: WindowRecord())
+        defer { browser.closeAll() }
+        let tab = SleepFixture.tab(in: browser)
+        try await SleepFixture.open(server.url("/plain"), in: tab)
+        let refusal = CocoaError(.coderInvalidValue)
+
+        let refuses: [(String, Int, (@escaping @MainActor (Data?, Error?) -> Void) -> Void)] = [
+            ("refused", 2, { answer in answer(nil, refusal) }),
+            ("too much", 1, { answer in answer(Data(count: KeptSession.wholeCap + 1), nil) }),
+        ]
+        for (way, times, answer) in refuses {
+            var asked = 0
+            KeptSession.fetchInTest = { asked += 1; answer($0) }
+            let outcome = await SleepFixture.sleep(tab, in: browser)
+            XCTAssertEqual(outcome, Browser.unkeptReason, way)
+            XCTAssertEqual(asked, times, way)
+            XCTAssertNotNil(tab.built, way)
+            XCTAssertFalse(tab.asleep, way)
+            XCTAssertEqual(browser.awakeLine(for: tab), "Awake: holding data sleep would lose", way)
+            XCTAssertNil(browser.awake(because: tab), "looked at again next time, not kept awake for good")
+        }
+
+        // The same page, the next time it is asked: refused once only.
+        var asked = 0
+        let copy = Data("copy".utf8)
+        KeptSession.fetchInTest = { answer in
+            asked += 1
+            if asked == 1 { answer(nil, refusal) } else { answer(copy, nil) }
+        }
+        let outcome = await SleepFixture.sleep(tab, in: browser)
+        XCTAssertEqual(outcome, "asleep")
+        XCTAssertEqual(asked, 2)
+        XCTAssertEqual(tab.sleepingSession?.holds("copy"), true)
+        XCTAssertNil(browser.awakeLine(for: tab))
+    }
+
+    /// WebKit answers for a page with nothing of a site's in it too, and
+    /// neither that nor the script's way keeps one awake.
+    func testAPageWithNothingToKeepSleeps() async throws {
+        _ = NSApplication.shared
+        let browser = Browser(record: WindowRecord())
+        defer { browser.closeAll() }
+        for scriptOnly in [false, true] {
+            KeptSession.scriptOnly = scriptOnly
+            // Never loaded, blank, and of no site.
+            for body in [nil, "", "<title>Nowhere</title>"] {
+                let tab = SleepFixture.tab(in: browser)
+                if let body {
+                    tab.web.loadHTMLString(body, baseURL: nil)
+                    for _ in 0..<250 where tab.web.isLoading || tab.web.url == nil {
+                        try await Task.sleep(for: .milliseconds(20))
+                    }
+                } else {
+                    _ = tab.web
+                }
+                let lost = await withCheckedContinuation { c in
+                    KeptSession.capture(tab) { _, lost in c.resume(returning: lost) }
+                }
+                XCTAssertFalse(lost, "\(body ?? "never loaded"), by script: \(scriptOnly)")
+            }
         }
     }
 

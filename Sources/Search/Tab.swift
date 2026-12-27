@@ -1328,6 +1328,10 @@ final class Tab: ObservableObject, Identifiable, HandsKeysBack {
     var typedIn: UInt64?
     /// Whether that look was at the page the tab still shows.
     var holdsTyped: Bool { built != nil && typedIn == documentGeneration }
+    /// The same, for the document whose sessionStorage a look for sleep
+    /// could not get kept (KeptSession): it would have been lost.
+    var unkeptIn: UInt64?
+    var holdsUnkept: Bool { built != nil && unkeptIn == documentGeneration }
     /// When it was last let go of: unpinned, taken out of its group, its
     /// name taken away. Kept apart from `touched`, which says when you last
     /// looked, for ⌃Tab and for where ⌘W on a pin lands; letting go of a
