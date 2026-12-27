@@ -375,7 +375,7 @@ final class AgentPicks {
       var kept = globalThis[key];
       if (kept && kept.els) {
         var known = kept.els.indexOf(el);
-        if (known < 0) { kept.els.push(el); known = kept.els.length - 1; }
+        if (known < 0) { kept.els.push(el); if (kept.says) kept.says.push(role(el) + ' "' + name(el) + '"'); known = kept.els.length - 1; }
         out.snap = kept.snap; out.index = known;
       }
       el.setAttribute('data-lun-pick', nonce);

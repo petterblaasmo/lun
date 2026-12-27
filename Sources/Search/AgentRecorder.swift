@@ -21,10 +21,10 @@ extension PageScripts {
 
     private static let locateBody = #"""
     (function (key, snap, i) {
-      var kept = globalThis[key];
-      if (!kept || kept.snap !== snap) return JSON.stringify({});
+      var kept = keptRead(key, snap);
+      if (!kept) return JSON.stringify({});
       var el = kept.els[i];
-      if (!el || !el.isConnected) return JSON.stringify({});
+      if (!el || !el.isConnected || turned(kept, i)) return JSON.stringify({});
       var out = { role: role(el), name: name(el), tag: el.tagName.toLowerCase() };
       if (out.name.length >= 160) out.cut = true;
       // A password field has no role in ARIA: Playwright finds it by its label.
@@ -113,6 +113,8 @@ enum AgentRecorder {
             out["submit"] = request["submit"] as? Bool == true
         case "select":
             out["value"] = String((request["value"] as? String ?? "").prefix(1000))
+        case "tick":
+            out["on"] = request["on"] as? Bool == true
         default:
             break
         }
@@ -245,6 +247,8 @@ enum AgentRecorder {
                 act("await \(found!).click();")
             case "hover":
                 act("await \(found!).hover();")
+            case "tick":
+                act("await \(found!).setChecked(\(step["on"] as? Bool == true));")
             case "select":
                 act("await \(found!).selectOption(\(string(step["value"] as? String ?? "")));")
             case "type":

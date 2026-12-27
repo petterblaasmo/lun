@@ -161,9 +161,11 @@ def main():
         t.ok("compare_screenshot: a baseline that isn't a picture", err and code(bad) == "bad_picture", bad)
         a.tool("read_page", page=page)
         stale_read = a.tool("read_page", page=page)[0].get("nodes", [])
-        first_read_handle = f"{page}.s1.e0"
-        dragged, err = a.tool("drag", element=first_read_handle, dx=10, dy=0)
-        t.ok("drag with a handle from an earlier read_page", err and code(dragged) == "stale_element", dragged)
+        for _ in range(5):
+            a.tool("read_page", page=page, text=False)
+        dragged, err = a.tool("drag", element=f"{page}.s1.e0", dx=10, dy=0)
+        t.ok("drag with a handle from long ago", err and code(dragged) == "stale_element", dragged)
+        stale_read = a.tool("read_page", page=page)[0].get("nodes", [])
 
         # ---- a secret typed with real keys is never in the exported test
         pw = next((n["element"] for n in stale_read if n.get("redacted")), "")
