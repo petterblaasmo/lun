@@ -217,6 +217,15 @@ hold rows and other folders. Which folder a pin is in is the pin's own
   now. The record's shape is unchanged; the iPhone never writes `spaces`.
   A deleted space brought back on the Mac (File › Bring Back a Space) is a
   new one: it, its pins and its pin folders have new `id`s.
+  - **A lost list deletes nothing.** When **two or more** of the spaces the
+    Mac has are in that list iCloud last had and missing from the one that
+    comes (the first never counts), or it has no spaces at all, it was lost.
+    What it adds and changes is taken, nothing is deleted, the order stays
+    the Mac's, and the Mac's list goes up again, stamped after the one that
+    came. One space missing was deleted, also when that leaves the first
+    alone.
+  - The price: two spaces deleted while another Mac was away, or faster than
+    it reads, come back from that Mac. They are deleted again one at a time.
 - **Pins and pin folders merge one by one (Mac; the iPhone should).** Taking
   the latest list whole lost a pin made on a device that was offline, and
   closed its page, when another device changed any pin of that space after
@@ -340,6 +349,20 @@ hold rows and other folders. Which folder a pin is in is the pin's own
   at that launch as a store that didn't load. An empty `bookmarks` isn't
   simply taken by a reader: from three bookmarks up it is a lost list
   (above).
+- **What iCloud refuses is offered again (Mac).** A save it says no to (a
+  full iCloud, a record too big) is let go of by `CKSyncEngine`. The Mac
+  keeps the record as unsent and offers it again after 15 minutes, then
+  after twice as long each time, at most four hours, and at each launch:
+  always after a fetch, and with the `at` it had, so what another device
+  chose since wins. Settings names the list until it is in. A save counts
+  for the version that was saved: one of an older list doesn't settle a
+  newer one written meanwhile.
+- **A version a device can't read isn't written over.** A `spaces`,
+  `pins.<space>`, `pinfolders.<space>`, `bookmarks` or `settings` record
+  whose JSON the app can't decode came from a newer one. The Mac applies
+  nothing from it, keeps its own version unsent, and says so in Settings.
+  It sends again once it has read a version it understands: a later one, or
+  that same one after an update.
 - **No echo.** Each app keeps the last JSON it wrote or read per record, in
   its own canonical encoding (sorted keys), and sends only when the new
   JSON differs.
@@ -350,6 +373,24 @@ hold rows and other folders. Which folder a pin is in is the pin's own
   A device that sees the zone gone **turns its sync off** (and says why);
   it doesn't recreate the zone or put its data back. What's on each device
   stays.
+  - **Only a device new to that iCloud makes the zone**: one that has never
+    read or written a record there, once its first fetch has succeeded. Any
+    other takes back a zone still waiting to be made, in the state kept
+    from an earlier run. After another account is signed in to, the device
+    is new again.
+  - **Gone** is `zoneNotFound`, and `userDeletedZone` (deleted in iCloud's
+    own settings).
+  - **Deleted, and made again by another device** while this one was away is
+    the same: sync turns off, and nothing goes up. Told by a record no
+    device deletes by itself (`spaces`, `settings`, `bookmarks`,
+    `pins.<space>`, `pinfolders.<space>`): the server doesn't know one this
+    device has read or written (`unknownItem`), or has one created after
+    it. The others are deleted by themselves (`device.<uuid>`,
+    `history.<uuid>`, `bookmarks.N`), and are sent again as new.
+  - **The deletion isn't done until iCloud says so.** Asked for offline, it
+    leaves sync off here and the data in iCloud: Settings says it is still
+    there, and Delete can be pressed again. It is never tried again by
+    itself, as another device may have started again since.
 - **Spaces.** A space deleted on the Mac leaves `spaces`; the first space is
   never deleted. Its `pins.<space>` record may stay in iCloud; it's ignored.
   An iPhone showing a space that's gone falls back to the first.
