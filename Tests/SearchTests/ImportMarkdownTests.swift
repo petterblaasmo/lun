@@ -8,7 +8,7 @@ import XCTest
 /// files are made up, laid out as Arc lays its own out.
 @MainActor
 final class ImportMarkdownTests: XCTestCase {
-    private var browsers: [Browser] = []
+    private var restores: [() -> Void] = []
     private var folders: [URL] = []
 
     override class func setUp() {
@@ -17,11 +17,9 @@ final class ImportMarkdownTests: XCTestCase {
     }
 
     override func tearDown() async throws {
-        for browser in browsers {
-            _ = browser.bookmarks.withdraw(browser.bookmarks.roots.flatMap(ids))
-            browser.closeAll()
-        }
-        browsers.removeAll()
+        for restore in restores { restore() }
+        restores.removeAll()
+        Disk.drain()
         for folder in folders { try? FileManager.default.removeItem(at: folder) }
         folders.removeAll()
         try await super.tearDown()
@@ -408,7 +406,21 @@ final class ImportMarkdownTests: XCTestCase {
     private func window() -> Browser {
         _ = NSApplication.shared
         let browser = Browser(record: WindowRecord())
-        browsers.append(browser)
+        let home = browser.homeSpaceID, spaces = browser.spaces, marks = Set(browser.bookmarks.roots.flatMap(ids))
+        restores.append { [self] in
+            _ = browser.bookmarks.withdraw(browser.bookmarks.roots.flatMap(ids).filter { !marks.contains($0) })
+            // The spaces that came took the untouched home's place: put
+            // back, or every later test finds the profile's home moved.
+            Profiles.shared.rehome(browser.profileID, to: home)
+            for space in Spaces.read(profile: browser.profileID) where !spaces.contains(where: { $0.id == space.id }) {
+                PinFolders.forget(space.id)
+                Pins.forget(space.id)
+                Session.erase(space: space.id)
+            }
+            browser.spaces = spaces
+            Spaces.write(spaces, profile: browser.profileID)
+            browser.closeAll()
+        }
         return browser
     }
 
