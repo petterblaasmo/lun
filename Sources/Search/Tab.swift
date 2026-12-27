@@ -1179,7 +1179,13 @@ final class Tab: ObservableObject, Identifiable, HandsKeysBack {
     /// The camera and the microphone the page holds, each live, paused or
     /// not in use: what the tab's marks show (CaptureSign), kept current by
     /// `callWatch` with `onCall`.
-    @Published private(set) var capture = Capture()
+    @Published private(set) var capture = Capture() {
+        didSet {
+            if capture.any != (callHold != nil) { callHold = capture.any ? Calls.shared.hold() : nil }
+        }
+    }
+    /// Kept while the page has either (Calls.swift).
+    private var callHold: Calls.Hold?
     private var callWatch: CallWatch?
 
     struct Capture: Equatable {
