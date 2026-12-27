@@ -285,64 +285,99 @@ extension Browser {
     /// is taken on trust; anything else, a .local name or a private address
     /// on the same Wi-Fi included, is asked about, once per site per launch,
     /// and only for the page itself, never for something a page pulled in.
+    ///
+    /// The check is made away from the main thread (CertificateCheck). Until
+    /// it is done WebKit's handler hasn't been called at all, so nothing is
+    /// sent or shown; and the handler is called once on every path
+    /// (ChallengeReply), a no where nobody is left to ask.
     private func trust(
         _ webView: WKWebView,
         _ challenge: URLAuthenticationChallenge,
         _ completionHandler: @escaping (URLSession.AuthChallengeDisposition, URLCredential?) -> Void
     ) {
+        let reply = ChallengeReply(completionHandler)
         guard let trust = challenge.protectionSpace.serverTrust else {
-            completionHandler(.performDefaultHandling, nil)
-            return
-        }
-        if SecTrustEvaluateWithError(trust, nil) {
-            completionHandler(.performDefaultHandling, nil)
+            reply.answer(.performDefaultHandling)
             return
         }
         let host = challenge.protectionSpace.host.lowercased()
+        CertificateCheck.shared.ask(trust) { [weak self, weak webView] verdict in
+            switch verdict {
+            case .trusted:
+                reply.answer(.performDefaultHandling)
+            case .untrusted:
+                guard let self, let webView else { return reply.answer(.cancelAuthenticationChallenge) }
+                self.untrusted(webView, host, trust, reply)
+            }
+        }
+    }
+
+    /// A certificate that doesn't hold up (see `trust`). The excuses, the tab
+    /// and its address are looked at here, once the check is done, and not
+    /// before: any of them may have changed while it ran.
+    private func untrusted(_ webView: WKWebView, _ host: String, _ trust: SecTrust, _ reply: ChallengeReply) {
         // The exact certificate that was shown, not the site: another bad one
         // on the same name asks again.
         let excuse = Dialogs.excuse(host, trust)
         if Dialogs.isLoopback(host) || Dialogs.excused.contains(excuse) {
-            completionHandler(.useCredential, URLCredential(trust: trust))
+            reply.answer(.useCredential, URLCredential(trust: trust))
             return
         }
-        // A picture, a script, a font from a site with a bad certificate is
-        // simply not loaded. Only the page you asked for is worth a question.
-        // A small window's page as well: unasked, it failed as not secure
-        // with no way on, where a tab asks.
-        guard let tab = ownTab(for: webView),
-              (tab.address?.host() ?? tab.pending?.host())?.lowercased() == host
-        else {
-            completionHandler(.performDefaultHandling, nil)
+        guard let tab = askingForItself(webView, host) else {
+            reply.answer(.performDefaultHandling)
             return
         }
+        // One question for all the page's connections meeting this
+        // certificate at once: the others wait on it (TrustAnswers).
+        let id = tab.id
+        let settle: (TrustAnswers.Answer) -> Void = { TrustAnswers.shared.answer(excuse, site: host, tab: id, $0) }
+        guard TrustAnswers.shared.join(excuse, site: host, tab: id, then: { answer in
+            switch answer {
+            case .goOn: reply.answer(.useCredential, URLCredential(trust: trust))
+            case .goBack, .dropped: reply.answer(.cancelAuthenticationChallenge)
+            case .leftToWebKit: reply.answer(.performDefaultHandling)
+            }
+        }) else { return }
         // Wi-Fi that wants a sign-in answers for every site with a
         // certificate of its own, and asking whether to trust it is the wrong
         // question (#508). One look first: held, the page fails as untrusted,
         // as it would have, and says to sign in instead.
         guard CaptivePortal.mayBeHeld(host), !tab.forWiFiSignIn else {
-            askTrust(webView, host, trust, excuse, completionHandler)
+            askTrust(webView, host, excuse, settle)
             return
         }
-        Task { @MainActor [weak self] in
+        Task { @MainActor [weak self, weak webView] in
             let verdict = await CaptivePortal.look()
+            // The look can take seconds. The tab closed or gone elsewhere
+            // meanwhile, there is no page left to ask about.
+            guard let self, let webView, let tab = self.askingForItself(webView, host), tab.id == id else {
+                return settle(.leftToWebKit)
+            }
             if case .signIn(let page) = verdict {
                 tab.wifiSignIn = CaptivePortal.signInPage(page)
-                completionHandler(.performDefaultHandling, nil)
-                return
+                return settle(.leftToWebKit)
             }
             tab.wifiSignIn = nil
-            guard let self else { return completionHandler(.cancelAuthenticationChallenge, nil) }
-            self.askTrust(webView, host, trust, excuse, completionHandler)
+            self.askTrust(webView, host, excuse, settle)
         }
+    }
+
+    /// The tab a site is asked about over: only the page you asked for is
+    /// worth a question. A picture, a script, a font from a site with a bad
+    /// certificate is simply not loaded. A small window's page as well:
+    /// unasked, it failed as not secure with no way on, where a tab asks.
+    private func askingForItself(_ webView: WKWebView, _ host: String) -> Tab? {
+        guard let tab = ownTab(for: webView),
+              (tab.address?.host() ?? tab.pending?.host())?.lowercased() == host
+        else { return nil }
+        return tab
     }
 
     private func askTrust(
         _ webView: WKWebView,
         _ host: String,
-        _ trust: SecTrust,
         _ excuse: String,
-        _ completionHandler: @escaping (URLSession.AuthChallengeDisposition, URLCredential?) -> Void
+        _ settle: @escaping (TrustAnswers.Answer) -> Void
     ) {
         // Over its own tab only, as a page's own questions are (see ask).
         ask(from: webView, show: {
@@ -352,14 +387,11 @@ extension Browser {
                                     detail: "Its certificate isn't trusted by this Mac. Someone could be reading what you send. Continue only if you know why it looks like this.",
                                     confirm: "Continue Anyway", cancel: "Go Back", destructive: true, returnCancels: true)
             Dialogs.show(question, over: webView) { ok in
-                guard ok else {
-                    completionHandler(.cancelAuthenticationChallenge, nil)
-                    return
-                }
+                guard ok else { return settle(.goBack) }
                 Dialogs.excused.insert(excuse)
-                completionHandler(.useCredential, URLCredential(trust: trust))
+                settle(.goOn)
             }
-        }, drop: { completionHandler(.cancelAuthenticationChallenge, nil) })
+        }, drop: { settle(.dropped) })
     }
 
     /// A site behind a name and a password — a staging server, a router. One

@@ -11761,6 +11761,11 @@ extension Browser: WKNavigationDelegate, WKUIDelegate {
                                            reload: action.navigationType == .reload, method: action.request.httpMethod) {
                 self?.popupTab(for: webView)?.popupGesture.clear()
             }
+            // Going somewhere: a Go Back on a bad certificate was for the
+            // load before this one (TrustAnswers).
+            if action.targetFrame?.isMainFrame == true, let tab = self?.ownTab(for: webView) {
+                TrustAnswers.shared.forget(tab: tab.id)
+            }
             // Where the tab's own frame is going, and how: a site that
             // can't be found is tried again only for a plain GET (DNSRetry).
             if policy == .allow, action.targetFrame?.isMainFrame == true, let url = action.request.url,
