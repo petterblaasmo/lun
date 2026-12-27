@@ -12,13 +12,13 @@ iPhone doesn't do yet says so: "(Mac; the iPhone should)". How two lists are
 put together is in `Tests/sync-cases` too, as JSON for the tests of both apps
 to run: the Mac's do, the iPhone's should.
 
-For now (since 29 Nov 2026) neither app starts it by itself: each only where
-somebody turned its switch on, in a build that can sync ("Sync with iCloud"
-in Settings, on the Mac in the welcome too, where it starts off). A choice
-made on a Mac in a build that couldn't sync is not taken up, nor is a switch
-left on by an iPhone build from before (`SyncDefault.asksFirst` in both).
-Until two devices have been tried against iCloud. A device that has it off
-simply doesn't take part.
+On by default for a new Mac install: its switch is on in the welcome, where
+it can be turned off before anything starts. A Mac that had Lun before keeps
+what it had and is told of it in What's New, and a choice made in a build
+that couldn't sync is not taken up by a later one that can. The iPhone, for
+now, starts it only where somebody turned its switch on. Either way it's
+switched in Settings ("Sync with iCloud"). A device that has it off simply
+doesn't take part.
 
 ## Where
 

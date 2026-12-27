@@ -164,7 +164,7 @@ struct WelcomePanel: View {
     private var devices: some View {
         VStack(spacing: 12) {
             Box {
-                Choice("Sync with iCloud", "Open tabs, pins, spaces, bookmarks and a few settings, on your iPhone and other Macs. End-to-end encrypted, in your own iCloud.", on: $syncs)
+                Choice("Sync with iCloud", "Open tabs, pins, spaces, bookmarks, a few settings and your last 500 places, on your iPhone and other Macs. Encrypted, in your own iCloud.", on: $syncs)
                 Rule(inset: 0)
                 Choice("Handoff", "The page in front shows up on your iPhone and iPad.", on: $handsOff)
             }
