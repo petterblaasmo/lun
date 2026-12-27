@@ -760,21 +760,37 @@ private struct PinchFlight: View {
                 .frame(width: at.width, height: at.height)
                 .position(x: at.midX - corner.x, y: at.midY - corner.y)
             }
+            if !under, let ring {
+                shape(progress).strokeBorder(Palette.ink, lineWidth: 2)
+                    .frame(width: ring.width, height: ring.height)
+                    .position(x: ring.midX - corner.x, y: ring.midY - corner.y)
+                    .opacity(PinchPath.ring(progress))
+            }
         }
         .allowsHitTesting(false)
         .accessibilityHidden(true)
     }
 
-    /// The page's corners, turning into its card's.
-    private func shape(_ progress: CGFloat) -> UnevenRoundedRectangle {
-        let foot = PinchPath.between(stage.corner, PinchPath.corner, progress)
-        let top = PinchPath.between(stage.squareTop ? 0 : stage.corner, PinchPath.corner, progress)
-        return UnevenRoundedRectangle(topLeadingRadius: top, bottomLeadingRadius: foot, bottomTrailingRadius: foot,
-                                      topTrailingRadius: top, style: .continuous)
+    /// The ring the card has, being the one picked: one round both of a pair.
+    private var ring: CGRect? {
+        let pages = pages.filter { !$0.extra }.map { PinchPath.between($0.place, $0.card, progress) }
+        return pages.first.map { pages.dropFirst().reduce($0) { $0.union($1) } }
+    }
+
+    /// The page's corners, turning into its card's. Where the two of a pair
+    /// meet on the card, there are none.
+    private func shape(_ progress: CGFloat, of page: PinchToTabs.Flight.Page? = nil) -> UnevenRoundedRectangle {
+        func corner(top: Bool, met: Bool) -> CGFloat {
+            PinchPath.between(top && stage.squareTop ? 0 : stage.corner, met ? 0 : PinchPath.corner, progress)
+        }
+        let last = page?.first == false, first = page?.first == true
+        return UnevenRoundedRectangle(topLeadingRadius: corner(top: true, met: last), bottomLeadingRadius: corner(top: false, met: last),
+                                      bottomTrailingRadius: corner(top: false, met: first), topTrailingRadius: corner(top: true, met: first),
+                                      style: .continuous)
     }
 
     private func moving(_ page: PinchToTabs.Flight.Page, at: CGRect) -> some View {
-        let shape = shape(progress)
+        let shape = shape(progress, of: page)
         // Filling its frame and cut to it from the middle, as the card has it.
         let scale = max(at.width / max(1, page.place.width), at.height / max(1, page.place.height))
         return ZStack {
@@ -801,8 +817,6 @@ private struct PinchFlight: View {
                 }
             }
             .clipShape(shape)
-            // The ring its card has, being the one picked.
-            .overlay { shape.strokeBorder(Palette.ink, lineWidth: 2).opacity(PinchPath.ring(progress)) }
         }
         .opacity(page.extra ? 1 - progress : 1)
     }
