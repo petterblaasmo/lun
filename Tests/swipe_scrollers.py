@@ -23,7 +23,18 @@ to go back to, and gets a swipe back (two fingers to the right) over it:
 - a board panned by a passive wheel handler, as React's onWheel is, which
   can't call preventDefault (Claude Design's canvas): never back, and no
   disc, since what is under the fingers moves with them;
+- a div that scrolls sideways inside a web component's open shadow root, in
+  its middle or reaching its edge as it is flicked: never back; at its left
+  edge: back;
+- a div that says overscroll-behavior-x: contain, at its left edge: never
+  back, as in Safari and Chrome;
+- the div, the grid and the board in a frame of the page, flicked: never back;
+- a page scrolled down that wobbled a little sideways as it set off: stays;
 - a page with nothing to scroll sideways: back, swiped and flicked.
+
+And the page listens to the wheel only around a sideways gesture: scrolled up
+and down it never does (`__officeSwipeArm`, in Lun's own world), since a page
+that listens pays for every scroll.
 """
 import json
 import sys
@@ -45,7 +56,16 @@ PAGES = {
     "/strip": HEAD + """<title>strip</title>
 <div id=s style="overflow-x:auto;width:100vw;height:100vh"><div style="width:6000px;height:100%;
 background:repeating-linear-gradient(90deg,#eee 0 100px,#ccc 100px 200px)"></div></div>
-<script>var s=document.getElementById('s'); s.scrollLeft=+(new URLSearchParams(location.search).get('at')||0);</script>""",
+<script>var q=new URLSearchParams(location.search), s=document.getElementById('s');
+s.style.overscrollBehaviorX=q.get('ob')||''; s.scrollLeft=+(q.get('at')||0);</script>""",
+    # The strip inside a web component's open shadow root.
+    "/component": HEAD + """<title>component</title><div id=host style="display:block;width:100vw;height:100vh"></div>
+<script>var r=document.getElementById('host').attachShadow({mode:'open'});
+r.innerHTML='<div id=s style="overflow-x:auto;width:100vw;height:100vh"><div style="width:6000px;height:100%"></div></div>';
+r.getElementById('s').scrollLeft=+(new URLSearchParams(location.search).get('at')||0);</script>""",
+    # Any of these pages in a frame filling this one.
+    "/framed": HEAD + """<title>framed</title><script>
+document.write('<iframe style="border:0;width:100vw;height:100vh;display:block" src="' + new URLSearchParams(location.search).get('of') + '"></iframe>');</script>""",
     # A grid moved by the page itself: overflow hidden, a wheel handler that
     # takes every event. BUSY: milliseconds it spends on each one.
     "/grid": HEAD + """<title>grid</title>
@@ -100,6 +120,8 @@ def path(id): return ev(id, "location.pathname")
 # flick, over 0.12 s.
 SLOW = {"dx": 300, "dy": 0, "steps": 20, "ms": 600}
 FLICK = {"dx": 300, "dy": 0, "steps": 6, "ms": 120}
+# Down, with a little to the side first and a drift that way all along.
+WOBBLE = {"leadX": 12, "lead": -2, "dx": 75, "dy": -360, "steps": 18, "ms": 420, "glide": 12}
 
 CASES = [
     # (name, page, swipe, goes back)
@@ -113,6 +135,17 @@ CASES = [
     ("a busy page's grid, flicked", "/grid?busy=300", FLICK, False),
     ("a board panned by a passive handler", "/pan", SLOW, False),
     ("a board panned by a passive handler, flicked", "/pan", FLICK, False),
+    ("in a web component, in its middle", "/component?at=3000", SLOW, False),
+    ("in a web component, flicked in its middle", "/component?at=3000", FLICK, False),
+    ("in a web component, reaching its edge flicked", "/component?at=60", FLICK, False),
+    ("in a web component, at its left edge", "/component?at=0", SLOW, True),
+    ("holding its overscroll, at its left edge", "/strip?at=0&ob=contain", SLOW, False),
+    ("holding its overscroll, flicked at its left edge", "/strip?at=0&ob=contain", FLICK, False),
+    ("a sideways div in a frame, flicked", "/framed?of=/strip%3Fat=3000", FLICK, False),
+    ("a sideways div in a frame, reaching its edge flicked", "/framed?of=/strip%3Fat=60", FLICK, False),
+    ("a grid in a frame, flicked", "/framed?of=/grid", FLICK, False),
+    ("a passive board in a frame, flicked", "/framed?of=/pan", FLICK, False),
+    ("scrolled down with a wobble to the side", "/plain", WOBBLE, False),
     ("nothing sideways", "/plain", SLOW, True),
     ("nothing sideways, flicked", "/plain", FLICK, True),
 ]
@@ -131,18 +164,42 @@ def run(page, swipe):
     return before, after, disc
 
 
+def listens(id):
+    """Whether the page listens to the wheel now, and how often it has begun to."""
+    return json.loads(sv.cmd({"do": "eval", "id": id, "world": "search",
+                              "js": "JSON.stringify(window.__officeSwipeArm ? [__officeSwipeArm.on, __officeSwipeArm.times] : null)"})["value"])
+
+
+def listening():
+    """Up and down a page with somewhere to go back to, then sideways."""
+    tab = sv.cmd({"do": "open", "url": f"{BASE}/start"})["id"]
+    sv.cmd({"do": "wait", "id": tab, "seconds": 5})
+    sv.cmd({"do": "go", "id": tab, "url": f"{BASE}/plain"})
+    sv.cmd({"do": "wait", "id": tab, "seconds": 5}); time.sleep(0.5)
+    for dy in (-900, 600, -900):
+        sv.cmd({"do": "wheel", "id": tab, "dx": 0, "dy": dy, "steps": 20, "ms": 300, "glide": 20})
+    t.ok("scrolled up and down: never listens to the wheel", listens(tab) == [False, 0], listens(tab))
+    # Not far enough to go back.
+    sv.cmd({"do": "wheel", "id": tab, "dx": 20, "dy": 0, "steps": 5, "ms": 100})
+    t.ok("a gesture sideways: listens", listens(tab) == [True, 1], listens(tab))
+    time.sleep(2.5)
+    t.ok("two seconds later: no more", listens(tab) == [False, 1], listens(tab))
+    sv.cmd({"do": "close", "id": tab}); time.sleep(0.3)
+
+
 def main():
     only = sys.argv[1:]
     try:
         sv.setup(); sv.launch()
         sv.cmd({"do": "ui", "swipepages": True}); time.sleep(0.3)
+        if not only or "listening" in only: listening()
         for name, page, swipe, goes in CASES:
             if only and not any(o in name for o in only): continue
             before, after, disc = run(page, swipe)
             went = after == "/start"
             print(f"    {name}: {before} -> {after}, disc {disc}")
             t.ok(f"{name}: {'back' if goes else 'stays'}", before == page.split("?")[0] and went == goes, (before, after))
-            if page == "/pan":
+            if "board" in name:
                 t.ok(f"{name}: no disc", disc is False, disc)
     finally:
         t.done(); sv.finish()

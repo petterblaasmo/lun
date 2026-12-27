@@ -4501,6 +4501,13 @@ final class PageView: WKWebView {
     private var back = true
     /// The page's word on whether this swipe is its own. Nil until it says.
     private var free: Bool?
+    /// The page itself has said so this gesture, rather than its silence
+    /// being taken for a word (see tell).
+    private var answered = false
+    /// The page was told to listen to the wheel for this gesture (armSwipe),
+    /// and where on it the fingers were then, in its own points.
+    private var listening = false
+    private var swipePoint = CGPoint.zero
     private var asked: Date?
     /// Already went somewhere, or was refused: nothing more this gesture.
     private var spent = false
@@ -4668,9 +4675,19 @@ final class PageView: WKWebView {
         }
         if went, event.momentumPhase != [] { return }
         // Up or down, by hand or in the glide after it (see scrolledDown).
-        if axis == .down, event.phase == .changed || event.phase == .ended || event.momentumPhase != [] {
+        let gliding = event.momentumPhase != []
+        let upOrDown = abs(event.scrollingDeltaY) > abs(event.scrollingDeltaX)
+        if axis == .down && (event.phase == .changed || event.phase == .ended) || gliding && (axis == .down || upOrDown) {
             scrolledDown = Date()
         }
+        // The first event that leans sideways has the page listen to the
+        // wheel, and before the page gets that event: a grid that takes the
+        // start of a gesture and lets the rest go at its edge is only then
+        // heard taking it. One that goes up or down never does (armSwipe).
+        let leans = !gliding && Swipe.followsTheMac && (canGoBack || leave != nil || canGoForward)
+            && abs(event.scrollingDeltaX) > abs(event.scrollingDeltaY)
+            && (event.phase == .began || event.phase == .changed && !spent && axis == nil && !listening)
+        if leans { armSwipe(at: convert(event.locationInWindow, from: nil)) }
         // The page gets every event first and scrolls as it always did. The
         // swipe is only read, never taken — except while its list is open,
         // when up and down are picking a page, not scrolling this one. The
@@ -4680,7 +4697,7 @@ final class PageView: WKWebView {
         }
         // Only a live trackpad gesture — not its glide afterwards, and not a
         // mouse wheel, which has no beginning or end to speak of.
-        guard event.momentumPhase == [] else { return }
+        guard !gliding else { return }
         // And only while the Mac says a swipe may go between pages.
         guard Swipe.followsTheMac else { return }
 
@@ -4691,6 +4708,8 @@ final class PageView: WKWebView {
             gatheredY = 0
             axis = nil
             free = nil
+            answered = false
+            listening = leans
             asked = nil
             spent = false
             refused = lastTaken.map { Date().timeIntervalSince($0) < 0.15 } ?? false
@@ -4711,37 +4730,11 @@ final class PageView: WKWebView {
                 going = false
                 onPull?(nil)
             }
+            // Its first event can have moved already.
+            if event.phase == .began { track(event) }
         case .changed:
-            guard !spent else { return }
-            if axis == nil {
-                // A few points in, the gesture has shown which way it means
-                // to go. Only a clearly sideways one is read further.
-                gatheredX += abs(event.scrollingDeltaX)
-                gatheredY += abs(event.scrollingDeltaY)
-                sideways += event.scrollingDeltaX
-                guard gatheredX + gatheredY > 6 else { return }
-                axis = gatheredX > gatheredY * (afterScroll ? PageView.plainlySideways : 1.3) ? .across : .down
-                if axis == .down { scrolledDown = Date() }
-                if axis == .down {
-                    spent = true
-                    return
-                }
-                back = sideways > 0
-                // Nowhere to go that way, or the page was scrolling sideways
-                // a moment ago: nothing to show, and nothing more to read
-                // from this gesture.
-                if refused || (back ? !canGoBack && leave == nil : !canGoForward) {
-                    spent = true
-                    return
-                }
-                asked = Date()
-                tell()
-                return
-            }
-            sideways += event.scrollingDeltaX
-            inNewTab = event.modifierFlags.contains(.command)
-            if stops != nil { climb(event) }
-            tell()
+            if leans { listening = true }
+            track(event)
         case .ended:
             inNewTab = event.modifierFlags.contains(.command)
             release()
@@ -4753,13 +4746,56 @@ final class PageView: WKWebView {
         }
     }
 
+    /// A move of the fingers: which way the gesture goes, and how far.
+    private func track(_ event: NSEvent) {
+        guard !spent else { return }
+        sideways += event.scrollingDeltaX
+        inNewTab = event.modifierFlags.contains(.command)
+        if stops != nil {
+            climb(event)
+            tell()
+            return
+        }
+        gatheredX += abs(event.scrollingDeltaX)
+        gatheredY += abs(event.scrollingDeltaY)
+        // A few points in, the gesture has shown which way it means to go.
+        // Only a clearly sideways one is read further, and only for as long
+        // as it is one: a scroll down a grid that wobbled sideways as it set
+        // off went back a page (Search #2636).
+        guard gatheredX + gatheredY > 6 else { return }
+        guard gatheredX > gatheredY * (afterScroll ? PageView.plainlySideways : 1.3) else {
+            axis = .down
+            scrolledDown = Date()
+            spent = true
+            if showing { settle(nil) }
+            return
+        }
+        if axis == nil {
+            axis = .across
+            back = sideways > 0
+            // Nowhere to go that way, or the page was scrolling sideways
+            // a moment ago: nothing to show, and nothing more to read
+            // from this gesture.
+            if refused || (back ? !canGoBack && leave == nil : !canGoForward) {
+                spent = true
+                return
+            }
+            asked = Date()
+        }
+        tell()
+    }
+
     /// The page has said whether the swipe would scroll something.
     func answer(free yes: Bool) {
+        // Not while scrolling up or down: that a grid took that says nothing
+        // of the sideways gesture after it.
+        guard axis != .down else { return }
         if !yes {
             lastTaken = Date()
-            if axis != .down { refused = true }
+            refused = true
         }
-        guard axis != .down, !spent else { return }
+        guard !spent else { return }
+        answered = true
         guard yes else {
             free = false
             spent = true
@@ -4785,6 +4821,8 @@ final class PageView: WKWebView {
     private var travel: CGFloat { max(0, back ? sideways : -sideways) }
 
     private func tell() {
+        let travel = travel
+        peak = max(peak, travel)
         if free == nil, let asked, Date().timeIntervalSince(asked) > 0.18 {
             // A page that never answers — a PDF, a page that failed to load —
             // still has to be leavable by hand.
@@ -4792,8 +4830,6 @@ final class PageView: WKWebView {
         }
         guard free == true else { return }
 
-        let travel = travel
-        peak = max(peak, travel)
         // Drawn all the way back, the disc goes; drawn out again, it returns.
         // Nothing is decided until the fingers lift.
         guard travel >= PageView.show else {
@@ -4881,9 +4917,12 @@ final class PageView: WKWebView {
         // Let go before the list came: it doesn't come now.
         holding?.cancel()
         holding = nil
-        let flicked = !spent && free == true && !afterScroll && travel >= PageView.flick && travel > peak - PageView.giveBack
+        let near = travel > peak - PageView.giveBack
+        let flicked = !afterScroll && travel >= PageView.flick && near
             && (asked.map { Date().timeIntervalSince($0) <= PageView.flickTime } ?? false)
-        guard !spent, free == true, armedNow || flicked || stops != nil else {
+        // A flick can be over before the page has said anything: then it is
+        // for the page's last word, below, to say.
+        guard !spent, !refused, asked != nil, free != false, travel >= PageView.arm && near || flicked || stops != nil else {
             settle(nil)
             return
         }
@@ -4896,10 +4935,11 @@ final class PageView: WKWebView {
         // it was taken for a page with nothing to say, and the swipe went
         // back instead of scrolling the grid (#1219, #1184). Asked once
         // more, it answers after every wheel event it was sent, and says
-        // which were its own.
-        heard { [weak self] in
+        // which were its own. One that has said nothing at all, silent or
+        // swiped before it could hear, is asked what is under the fingers.
+        heard(check: answered ? nil : swipePoint, deltaX: back ? -1 : 1, refuseOnTimeout: free == nil) { [weak self] taken in
             guard let self, pulls == gesture else { return }
-            guard !refused else {
+            guard !refused, !taken else {
                 // Its own after all: the rest of the glide is the page's.
                 went = false
                 settle(nil)
@@ -4941,22 +4981,55 @@ final class PageView: WKWebView {
         return back ? backForwardList.backItem?.url : backForwardList.forwardItem?.url
     }
 
+    /// The page's every frame told to listen to the wheel until a while
+    /// after the last sideways event (Swipe.watch). Only a gesture that may
+    /// be a swipe needs the page's word, and a page that listens all the time
+    /// pays for every scroll up and down. Told on and off for each gesture it
+    /// would pay more still: WebKit makes its map of who listens again each
+    /// time.
+    private func armSwipe(at point: CGPoint) {
+        swipePoint = CGPoint(x: point.x / pageZoom, y: point.y / pageZoom)
+        let arm = "window.__officeSwipeArm && window.__officeSwipeArm(2000"
+        // The page itself at once, so it is told before the event reaches it;
+        // the frames in it once WebKit has said which they are.
+        evaluateJavaScript("\(arm), \(swipePoint.x), \(swipePoint.y)); 0", in: nil, in: Web.world) { _ in }
+        let pick = NSSelectorFromString("_frames:")
+        guard responds(to: pick) else { return }
+        typealias Frames = @convention(c) (AnyObject, Selector, @escaping @convention(block) (AnyObject?) -> Void) -> Void
+        unsafeBitCast(method(for: pick), to: Frames.self)(self, pick) { [weak self] root in
+            MainActor.assumeIsolated {
+                var nodes = [root].compactMap { $0 }, seen = 0
+                while let self, let node = nodes.popLast(), seen < 200 {
+                    seen += 1
+                    if let info = node.value(forKey: "info") as? WKFrameInfo, !info.isMainFrame {
+                        self.evaluateJavaScript("\(arm)); 0", in: info, in: Web.world) { _ in }
+                    }
+                    nodes += node.value(forKey: "childFrames") as? [AnyObject] ?? []
+                }
+            }
+        }
+    }
+
     /// Once the page has said all it has to about the wheel events it was
     /// sent: its answers come back in order, ahead of this one. A page that
     /// can't answer — a PDF, a page that failed — or that is stuck for a
-    /// second is not waited on longer.
-    private func heard(_ then: @escaping () -> Void) {
+    /// second is not waited on longer. `check`: where the fingers were, for
+    /// a page that hasn't said a word. Then told whether the swipe is the
+    /// page's after all, which `refuseOnTimeout` says for one that is stuck.
+    private func heard(check point: CGPoint?, deltaX: Double, refuseOnTimeout: Bool, _ then: @escaping (Bool) -> Void) {
         final class Once { var done = false }
         let once = Once()
-        let finish = {
+        let finish = { (taken: Bool) in
             guard !once.done else { return }
             once.done = true
-            then()
+            then(taken)
         }
-        callAsyncJavaScript(Swipe.heard, arguments: [:], in: nil, in: Web.world) { _ in
-            MainActor.assumeIsolated { finish() }
+        let asked: [String: Any] = ["check": point != nil, "x": Double(point?.x ?? 0), "y": Double(point?.y ?? 0), "dx": deltaX]
+        callAsyncJavaScript(Swipe.heard, arguments: asked, in: nil, in: Web.world) { result in
+            let taken = (try? result.get()) as? Bool ?? false
+            MainActor.assumeIsolated { finish(taken) }
         }
-        DispatchQueue.main.asyncAfter(deadline: .now() + 1) { finish() }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 1) { finish(refuseOnTimeout) }
     }
 
     /// Pinched in, the sides still bounce (Swipe.calm), and a swipe back

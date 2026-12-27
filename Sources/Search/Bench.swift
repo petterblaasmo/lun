@@ -4906,9 +4906,10 @@ final class Bench {
             let each = ms / 1000 / Double(steps)
             // "lead": up or down this far in three events first, the same
             // gesture setting off a little up or down before going sideways.
-            let lead = request["lead"] as? Double ?? 0
-            let leadSteps = lead == 0 ? 0 : 3
-            for _ in 0..<leadSteps { send(2, 0, 0, lead / 3) }
+            // "leadX": sideways with it, or instead.
+            let lead = request["lead"] as? Double ?? 0, leadX = request["leadX"] as? Double ?? 0
+            let leadSteps = lead == 0 && leadX == 0 ? 0 : 3
+            for _ in 0..<leadSteps { send(2, 0, leadX / 3, lead / 3) }
             for n in 1...steps {
                 DispatchQueue.main.asyncAfter(deadline: .now() + each * Double(n)) {
                     send(2, 0, dx / Double(steps), dy / Double(steps))

@@ -3,39 +3,168 @@ import XCTest
 @testable import Search
 
 /// The page's word on a sideways swipe (Swipe.watch): "taken" when the page
-/// keeps it, "free" when it may go back or forward. Here, what the root's
-/// overscroll-behavior says about it, and a page's own wheel handler.
+/// keeps it, "free" when it may go back or forward. Here, when it listens at
+/// all, what overscroll-behavior says about it, a page's own wheel handler,
+/// and boxes inside web components.
 @MainActor
 final class SwipeWatchTests: XCTestCase {
-    /// A page that scrolls nowhere sideways, with the root's
-    /// overscroll-behavior as given, swiped once: what the watch said.
-    /// `pagePansItself` is a handler of the page's calling preventDefault.
-    private func said(overscrollX: String, overscrollY: String, pagePansItself: Bool = false) throws -> [String] {
-        let context = try XCTUnwrap(JSContext())
-        var trouble: String?
-        context.exceptionHandler = { _, error in trouble = error?.toString() }
-        context.evaluateScript("""
-        var heard = [], listeners = {}, timers = [];
-        var root = { nodeType: 1, parentElement: null, scrollWidth: 800, clientWidth: 800, scrollLeft: 0 };
-        var style = { overflowX: 'visible', overscrollBehaviorX: '\(overscrollX)', overscrollBehaviorY: '\(overscrollY)' };
-        var document = { documentElement: root, body: null };
+    /// What every page here has for a window: who listens to what, and the
+    /// timers the watch sets, run when a test says. The app's own word before
+    /// a swipe, `__officeSwipeArm`, is what has the wheel listened to.
+    private static let window = """
+        var heard = [], listeners = {}, timers = [], now = 10000;
         var window = this;
         window.innerWidth = 800;
         window.scrollX = 0;
         window.addEventListener = function (name, listener) { (listeners[name] = listeners[name] || []).push(listener); };
+        window.removeEventListener = function (name, listener) { listeners[name] = (listeners[name] || []).filter(function (l) { return l !== listener; }); };
         window.webkit = { messageHandlers: { officeScroll: { postMessage: function (message) { heard.push(message.side); } } } };
-        function getComputedStyle() { return style; }
-        function setTimeout(run) { timers.push(run); }
-        """)
+        Date.now = function () { return now; };
+        function setTimeout(run, ms) { timers.push({ run: run, at: now + (ms || 0) }); }
+        // On by this many milliseconds, each timer run when it is due.
+        function later(ms) {
+          var end = now + ms;
+          for (;;) {
+            var due = timers.filter(function (t) { return t.at <= end; }).sort(function (a, b) { return a.at - b.at; })[0];
+            if (!due) break;
+            timers.splice(timers.indexOf(due), 1);
+            now = Math.max(now, due.at);
+            due.run();
+          }
+          now = end;
+        }
+        // One sideways event over `target`, the page's own handler after the
+        // watch's, and what the watch said of it.
+        function swipe(target, deltaX, prevented) {
+          heard = [];
+          window.__officeSwipeArm(2000);
+          var event = { deltaX: deltaX, deltaY: 0, target: target, defaultPrevented: false };
+          listeners.wheel.forEach(function (listener) { listener(event); });
+          event.defaultPrevented = !!prevented;
+          later(200);
+          return heard.join();
+        }
+        """
+
+    private func page(_ script: String) throws -> JSContext {
+        let context = try XCTUnwrap(JSContext())
+        context.exceptionHandler = { _, error in XCTFail(error?.toString() ?? "a script threw") }
+        context.evaluateScript(Self.window)
+        context.evaluateScript(script)
         context.evaluateScript(Swipe.watch)
-        context.evaluateScript("""
-        var swipe = { deltaX: 40, deltaY: 0, target: root, defaultPrevented: false };
-        listeners.wheel.forEach(function (listener) { listener(swipe); });
-        // The page's own handler runs after the watch's, which is first.
-        swipe.defaultPrevented = \(pagePansItself);
-        timers.forEach(function (run) { run(); });
+        return context
+    }
+
+    /// Every page pays for a wheel listener at every scroll, up and down
+    /// too: there is none until the app has seen a gesture lean sideways,
+    /// and none two seconds after the last sideways event.
+    func testThePageListensToTheWheelOnlyAroundASidewaysGesture() throws {
+        let context = try page("""
+        var root = { nodeType: 1, parentElement: null, scrollWidth: 800, clientWidth: 800, scrollLeft: 0 };
+        var document = { documentElement: root, body: null };
+        function getComputedStyle() { return { overflowX: 'visible', overscrollBehaviorX: 'auto', overscrollBehaviorY: 'auto' }; }
+        function wheel(x, y) { listeners.wheel.forEach(function (listener) { listener({ deltaX: x, deltaY: y, target: root }); }); }
         """)
-        XCTAssertNil(trouble)
+        func number(_ script: String) -> Int32 { context.evaluateScript(script)?.toInt32() ?? -1 }
+        XCTAssertEqual(number("(listeners.wheel || []).length"), 0, "a page nobody has swiped listens to nothing")
+        XCTAssertEqual(number("__officeSwipeArm.on ? 1 : 0"), 0)
+
+        XCTAssertEqual(number("__officeSwipeArm(2000); listeners.wheel.length"), 1)
+        XCTAssertEqual(number("__officeSwipeArm(2000); listeners.wheel.length"), 1, "told twice, it listens once")
+        XCTAssertEqual(number("later(1500); wheel(-10, 0); later(1500); listeners.wheel.length"), 1, "still swiping")
+        XCTAssertEqual(number("wheel(0, 40); later(600); listeners.wheel.length"), 0, "scrolling up and down doesn't hold on to it")
+        XCTAssertEqual(number("__officeSwipeArm.on ? 1 : 0"), 0)
+        XCTAssertEqual(number("__officeSwipeArm.times"), 1)
+        XCTAssertEqual(number("__officeSwipeArm(2000); listeners.wheel.length"), 1, "and the next swipe is heard")
+    }
+
+    /// A box that keeps its overscroll to itself keeps the swipe at its edge.
+    /// A wrapper that only wants no bounce, and has nothing to scroll
+    /// sideways, doesn't; nor does a word on an element that scrolls nothing.
+    func testABoxHoldingItsOverscrollKeepsTheSwipe() throws {
+        func said(_ overflow: String, _ x: String, _ y: String, wide: Bool) throws -> String {
+            let context = try page("""
+            var root = { nodeType: 1, parentElement: null, scrollWidth: 800, clientWidth: 800, scrollLeft: 0 };
+            var box = { nodeType: 1, parentElement: root, scrollWidth: \(wide ? 1600 : 800), clientWidth: 800, scrollLeft: 0 };
+            var document = { documentElement: root, body: null };
+            function getComputedStyle(el) {
+              return el === box ? { overflowX: '\(overflow)', overscrollBehaviorX: '\(x)', overscrollBehaviorY: '\(y)' }
+                : { overflowX: 'visible', overscrollBehaviorX: 'auto', overscrollBehaviorY: 'auto' };
+            }
+            """)
+            return context.evaluateScript("swipe(box, -40)")?.toString() ?? ""
+        }
+        XCTAssertEqual(try said("auto", "auto", "auto", wide: true), "free", "at rest at its edge")
+        XCTAssertEqual(try said("auto", "contain", "auto", wide: true), "taken")
+        XCTAssertEqual(try said("auto", "none", "none", wide: true), "taken")
+        XCTAssertEqual(try said("hidden", "contain", "auto", wide: false), "taken", "a grid that moves itself")
+        XCTAssertEqual(try said("auto", "none", "none", wide: false), "free", "a page's wrapper")
+        XCTAssertEqual(try said("visible", "contain", "auto", wide: false), "free")
+    }
+
+    /// A page with a box inside a web component's open shadow root: the page
+    /// sees only the component.
+    private func component(left: Int) throws -> JSContext {
+        try page("""
+        var root = { nodeType: 1, parentElement: null, scrollWidth: 800, clientWidth: 800, scrollLeft: 0 };
+        var inside = [];
+        var host = { nodeType: 1, parentElement: root, scrollWidth: 800, clientWidth: 800, scrollLeft: 0 };
+        var shadow = { host: host, addEventListener: function (name, listener) { if (name === 'scroll') inside.push(listener); } };
+        host.shadowRoot = shadow;
+        var box = { nodeType: 1, parentElement: null, scrollWidth: 1600, clientWidth: 800, scrollLeft: \(left), getRootNode: function () { return shadow; } };
+        shadow.elementFromPoint = function () { return box; };
+        var document = { documentElement: root, body: null, elementFromPoint: function () { return host; } };
+        root.getRootNode = function () { return document; };
+        function getComputedStyle(el) { return { overflowX: el === box ? 'auto' : 'visible', overscrollBehaviorX: 'auto', overscrollBehaviorY: 'auto' }; }
+        function swipeInside(deltaX) {
+          heard = [];
+          listeners.wheel[0]({ deltaX: deltaX, deltaY: 0, target: host, composedPath: function () { return [box, shadow, host, root]; } });
+          later(200);
+          return heard.join();
+        }
+        """)
+    }
+
+    func testABoxInsideAWebComponentKeepsASwipeItCanScroll() throws {
+        let middle = try component(left: 300)
+        XCTAssertEqual(middle.evaluateScript("__officeSwipeArm(2000, 400, 300); swipeInside(-40)")?.toString(), "taken")
+        let edge = try component(left: 0)
+        XCTAssertEqual(edge.evaluateScript("__officeSwipeArm(2000, 400, 300); swipeInside(-40)")?.toString(), "free")
+    }
+
+    /// Its scroll events never leave the component, and the page may hear
+    /// its first wheel event with the box at its edge already: it is
+    /// listened to from the moment the app says a swipe may be coming.
+    func testABoxInsideAWebComponentThatJustReachedItsEdgeKeepsTheSwipe() throws {
+        let context = try component(left: 60)
+        XCTAssertEqual(context.evaluateScript("__officeSwipeArm(2000, 400, 300); inside.length")?.toInt32(), 1)
+        XCTAssertEqual(context.evaluateScript("__officeSwipeArm(2000, 400, 300); inside.length")?.toInt32(), 1, "once is enough")
+        XCTAssertEqual(context.evaluateScript("box.scrollLeft = 0; inside[0]({ target: box }); swipeInside(-40)")?.toString(), "taken")
+        XCTAssertEqual(context.evaluateScript("later(1000); __officeSwipeArm(2000, 400, 300); swipeInside(-40)")?.toString(), "free", "at rest")
+    }
+
+    /// A flick can be over before the page has heard any of it: as the
+    /// fingers lift, what was under them is looked at.
+    func testAPageThatHeardNothingIsAskedWhatIsUnderTheFingers() throws {
+        let middle = try component(left: 300)
+        XCTAssertEqual(middle.evaluateScript("__officeSwipeCheck(400, 300, -1)")?.toBool(), true)
+        let edge = try component(left: 0)
+        XCTAssertEqual(edge.evaluateScript("__officeSwipeCheck(400, 300, -1)")?.toBool(), false, "at rest at its left edge: back")
+        XCTAssertEqual(edge.evaluateScript("__officeSwipeCheck(400, 300, 1)")?.toBool(), true, "and it can go the other way")
+        XCTAssertEqual(edge.evaluateScript("__officeSwipeArm(2000, 400, 300); inside[0]({ target: box }); __officeSwipeCheck(400, 300, -1)")?.toBool(), true)
+    }
+
+    /// A page that scrolls nowhere sideways, with the root's
+    /// overscroll-behavior as given, swiped once: what the watch said.
+    /// `pagePansItself` is a handler of the page's calling preventDefault.
+    private func said(overscrollX: String, overscrollY: String, pagePansItself: Bool = false) throws -> [String] {
+        let context = try page("""
+        var root = { nodeType: 1, parentElement: null, scrollWidth: 800, clientWidth: 800, scrollLeft: 0 };
+        var style = { overflowX: 'visible', overscrollBehaviorX: '\(overscrollX)', overscrollBehaviorY: '\(overscrollY)' };
+        var document = { documentElement: root, body: null };
+        function getComputedStyle() { return style; }
+        """)
+        context.evaluateScript("swipe(root, 40, \(pagePansItself))")
         return try XCTUnwrap(context.evaluateScript("heard")?.toArray() as? [String])
     }
 
@@ -68,41 +197,30 @@ final class SwipeWatchTests: XCTestCase {
     /// since the collector may take an address left on the stack for a box
     /// still in use: the odd one may stay, not all of them.
     func testABoxSwipedAtItsEdgeIsNotHeldAfterwards() throws {
-        let context = try XCTUnwrap(JSContext())
-        var trouble: String?
-        context.exceptionHandler = { _, error in trouble = error?.toString() }
-        context.evaluateScript("""
-        var heard = [], listeners = {}, timers = [], boxes = [];
+        let context = try page("""
+        var boxes = [], said = [];
         var root = { nodeType: 1, parentElement: null, scrollWidth: 800, clientWidth: 800, scrollLeft: 0 };
         var document = { documentElement: root, body: null };
-        var window = this;
-        window.innerWidth = 800;
-        window.scrollX = 0;
-        window.addEventListener = function (name, listener) { (listeners[name] = listeners[name] || []).push(listener); };
-        window.webkit = { messageHandlers: { officeScroll: { postMessage: function (message) { heard.push(message.side); } } } };
         function getComputedStyle(el) { return { overflowX: el === root ? 'visible' : 'auto', overscrollBehaviorX: 'auto', overscrollBehaviorY: 'auto' }; }
-        function setTimeout(run) { timers.push(run); }
         function swiped() {
           var box = { nodeType: 1, parentElement: root, scrollWidth: 1600, clientWidth: 800, scrollLeft: 0 };
           boxes.push(new WeakRef(box));
-          listeners.wheel[listeners.wheel.length - 1]({ deltaX: -40, deltaY: 0, target: box, defaultPrevented: false });
-          timers.forEach(function (run) { run(); });
-          timers = [];
+          said.push(swipe(box, -40));
+          later(3000);
         }
         """)
         for _ in 0..<20 {
-            context.evaluateScript("window.__officeSwipe = false")
+            context.evaluateScript("window.__officeSwipe = false; listeners = {}")
             context.evaluateScript(Swipe.watch)
             context.evaluateScript("swiped()")
         }
-        XCTAssertEqual(context.evaluateScript("heard.join()")?.toString(), Array(repeating: "free", count: 20).joined(separator: ","))
+        XCTAssertEqual(context.evaluateScript("said.join()")?.toString(), Array(repeating: "free", count: 20).joined(separator: ","))
         // Enough garbage for a collection: JSGarbageCollect is only a hint.
         for _ in 0..<5 {
             context.evaluateScript("(function () { for (var i = 0, last; i < 1000000; i++) last = { i: i, more: [i] }; })()")
         }
         let held = context.evaluateScript("boxes.filter(function (box) { return box.deref(); }).length")?.toInt32() ?? -1
         XCTAssertTrue((0..<5).contains(held), "\(held) of 20 boxes still held")
-        XCTAssertNil(trouble)
     }
 
     /// What the watch asks of the page as it scrolls. The visual viewport's
@@ -112,37 +230,23 @@ final class SwipeWatchTests: XCTestCase {
     /// is told is as it was: a page that has just moved sideways, or been
     /// panned while pinched in, still keeps the swipe that follows.
     func testScrollingUpAndDownAtTheLeftEdgeAsksNothingThatLaysThePageOut() throws {
-        let context = try XCTUnwrap(JSContext())
-        var trouble: String?
-        context.exceptionHandler = { _, error in trouble = error?.toString() }
-        context.evaluateScript("""
-        var heard = [], listeners = {}, panned = [], timers = [], asked = 0, now = 10000, left = 0;
+        let context = try page("""
+        var panned = [], asked = 0, left = 0;
         var root = { nodeType: 1, parentElement: null, clientWidth: 800, scrollLeft: 0 };
         Object.defineProperty(root, 'scrollWidth', { get: function () { asked++; return 1600; } });
         var style = { overflowX: 'visible', overscrollBehaviorX: 'auto', overscrollBehaviorY: 'auto' };
         var document = { documentElement: root, body: null };
-        var window = this;
-        window.innerWidth = 800;
-        window.scrollX = 0;
         window.visualViewport = { scale: 1, width: 800, addEventListener: function (name, listener) { panned.push(listener); } };
         Object.defineProperty(window.visualViewport, 'pageLeft', { get: function () { asked++; return left; } });
-        window.addEventListener = function (name, listener) { (listeners[name] = listeners[name] || []).push(listener); };
-        window.webkit = { messageHandlers: { officeScroll: { postMessage: function (message) { heard.push(message.side); } } } };
-        Date.now = function () { return now; };
         function getComputedStyle() { return style; }
-        function setTimeout(run) { timers.push(run); }
         function scrolled() { listeners.scroll.forEach(function (listener) { listener({ target: document }); }); }
         // A swipe back at the left edge, and what the watch said of it.
         function swiped() {
-          heard = []; timers = [];
-          var swipe = { deltaX: -40, deltaY: 0, target: root, defaultPrevented: false };
-          listeners.wheel.forEach(function (listener) { listener(swipe); });
-          timers.forEach(function (run) { run(); });
-          now += 1000;
-          return heard[0];
+          var said = swipe(root, -40);
+          later(1000);
+          return said;
         }
         """)
-        context.evaluateScript(Swipe.watch)
         func number(_ script: String) -> Int32 { context.evaluateScript(script)?.toInt32() ?? -1 }
         func word(_ script: String) -> String { context.evaluateScript(script)?.toString() ?? "" }
 
@@ -161,6 +265,5 @@ final class SwipeWatchTests: XCTestCase {
             now += 1000; left = 200; panned.forEach(function (listener) { listener({}); });
             left = 0; panned.forEach(function (listener) { listener({}); }); swiped()
             """), "taken")
-        XCTAssertNil(trouble)
     }
 }
