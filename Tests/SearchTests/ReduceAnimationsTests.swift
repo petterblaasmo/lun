@@ -166,6 +166,37 @@ final class ReduceAnimationsTests: XCTestCase {
         XCTAssertEqual(eased.duration, 0.22)
     }
 
+    /// A view of AppKit's that slides (SlidingHost) does so on SwiftUI's
+    /// own springs, on their short ease-out when the Mac is short of power,
+    /// and not at all where they don't.
+    func testAKindInCoreAnimationsTerms() throws {
+        let path = "transform.translation.y"
+        for (kind, numbers) in [(Motion.Kind.settle, Motion.settling), (.glide, Motion.gliding)] {
+            let spring = try XCTUnwrap(Motion.animation(kind, keyPath: path) as? CASpringAnimation)
+            XCTAssertEqual(spring.keyPath, path)
+            XCTAssertEqual(spring.stiffness, pow(2 * .pi / numbers.response, 2), accuracy: 0.001)
+            XCTAssertEqual(spring.damping, 4 * .pi * numbers.damping / numbers.response, accuracy: 0.001)
+        }
+        XCTAssertEqual(Motion.animation(.quick, keyPath: path)?.duration, 0.14)
+        XCTAssertEqual(Motion.animation(.reveal, keyPath: "opacity")?.duration, 0.12)
+
+        Store.settings.set(true, forKey: Motion.lightKey)
+        defer { Store.settings.removeObject(forKey: Motion.lightKey) }
+        Motion.testLowPower = true
+        for kind in [Motion.Kind.settle, .glide] {
+            let eased = try XCTUnwrap(Motion.animation(kind, keyPath: path))
+            XCTAssertFalse(eased is CASpringAnimation)
+            XCTAssertEqual(eased.duration, 0.16)
+        }
+
+        Motion.testReduceMotion = true
+        XCTAssertNil(Motion.animation(.settle, keyPath: path))
+        XCTAssertNil(Motion.animation(.quick, keyPath: path))
+        XCTAssertNotNil(Motion.animation(.reveal, keyPath: "opacity"), "a fade is kept")
+        Motion.instant = true
+        XCTAssertNil(Motion.animation(.reveal, keyPath: "opacity"))
+    }
+
     /// A developer tools package is told the two switches, so its panels
     /// hold still when the rest of the window does.
     func testADeveloperToolsPackageIsToldTheSame() {

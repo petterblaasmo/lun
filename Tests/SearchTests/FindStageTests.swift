@@ -11,6 +11,19 @@ final class FindStageTests: XCTestCase {
         super.setUp()
     }
 
+    override func setUp() {
+        super.setUp()
+        // Whatever the Mac running the tests has chosen (CI's has Reduce
+        // Motion on).
+        Motion.testReduceMotion = false
+    }
+
+    override func tearDown() {
+        Motion.testReduceMotion = nil
+        Motion.instant = false
+        super.tearDown()
+    }
+
     func testFindBarFollowsFocusedPaneAndStageLayout() async throws {
         _ = NSApplication.shared
         let browser = Browser(record: WindowRecord())
@@ -45,7 +58,143 @@ final class FindStageTests: XCTestCase {
         XCTAssertFalse(bar.isHidden)
         try await assertControlsHit(in: bar, stage: stage)
         stage.showFind(nil)
-        XCTAssertNil(bar.superview)
+        try await waitUntil("the bar goes") { bar.superview == nil }
+    }
+
+    /// ⌘F's bar slides and fades in and out: closed, it is there until it
+    /// has faded, and only to be looked at.
+    func testTheBarIsTakenAwayOnceItIsOut() async throws {
+        let (stage, browser, _, window) = makeStage()
+        defer { window.close() }
+        stage.showFind(browser)
+        let bar = try findBar(in: stage)
+        try await waitUntil("the bar is in its place") { (bar.shown?.opacity ?? 0) > 0.999 && abs(bar.shown?.offset ?? 1) < 0.01 }
+        XCTAssertFalse(bar.leaving)
+        try await assertControlsHit(in: bar, stage: stage)
+
+        stage.showFind(nil)
+        XCTAssertTrue(bar.superview === stage, "still fading")
+        XCTAssertTrue(bar.leaving)
+        XCTAssertTrue(bar.isAccessibilityHidden())
+        let close = bar.convert(closePoint(in: bar), to: stage.superview)
+        let hit = stage.hitTest(close)
+        XCTAssertFalse(hit === bar || hit?.isDescendant(of: bar) == true, "a press goes to what is under it")
+        // The stage laid out again on the way: still over the page's corner.
+        stage.frame.size.width = 700
+        stage.layoutSubtreeIfNeeded()
+        XCTAssertEqual(bar.frame.maxX, 700, accuracy: 0.1)
+        // Told so again, as SwiftUI does on any change to the window.
+        stage.showFind(nil)
+        try await waitUntil("the bar goes") { bar.superview == nil }
+        // And the next one is a bar of its own.
+        stage.showFind(browser)
+        XCTAssertFalse(try findBar(in: stage) === bar)
+    }
+
+    /// ⌘F while the bar is on its way out: the same bar turns round, and the
+    /// end of the way out it was on doesn't take it away.
+    func testFindAgainOnTheWayOutTurnsTheSameBarRound() async throws {
+        let (stage, browser, _, window) = makeStage()
+        defer { window.close() }
+        stage.showFind(browser)
+        let bar = try findBar(in: stage)
+        try await waitUntil("the bar is drawn") { (bar.shown?.opacity ?? 0) > 0.9 }
+        for _ in 0..<3 {
+            stage.showFind(nil)
+            XCTAssertTrue(bar.leaving)
+            // On its way as far as Core Animation knows, without a wait a
+            // busy runner could make longer than the way out.
+            CATransaction.flush()
+            stage.showFind(browser)
+            XCTAssertFalse(bar.leaving)
+        }
+        // Longer than any of the ways out had left.
+        try await Task.sleep(for: .milliseconds(700))
+        XCTAssertTrue(bar.superview === stage, "nothing takes it away later")
+        XCTAssertEqual(stage.subviews.filter { $0 is NSHostingView<FindBar> }.count, 1)
+        XCTAssertFalse(bar.isAccessibilityHidden())
+        XCTAssertEqual(bar.shown?.opacity ?? 0, 1, accuracy: 0.001)
+        XCTAssertEqual(bar.shown?.offset ?? -1, 0, accuracy: 0.01)
+        try await assertControlsHit(in: bar, stage: stage)
+    }
+
+    /// With Reduce animations on, or the Mac's Reduce Motion, it is there
+    /// and gone at once, as every bar is.
+    func testNothingSlidesWhereNothingShouldMove() throws {
+        for still in [{ Motion.testReduceMotion = true }, { Motion.testReduceMotion = false; Motion.instant = true }] {
+            still()
+            let (stage, browser, _, window) = makeStage()
+            defer { window.close() }
+            stage.showFind(browser)
+            let bar = try findBar(in: stage)
+            XCTAssertEqual(bar.layer?.animationKeys() ?? [], [])
+            stage.showFind(nil)
+            XCTAssertNil(bar.superview)
+        }
+    }
+
+    /// Closing empties the search; the bar goes with the words it had, and
+    /// comes back without them.
+    func testTheBarKeepsItsWordsAsItGoes() async throws {
+        let (stage, browser, _, window) = makeStage()
+        defer { browser.closeFind(); window.close() }
+        browser.finding = true
+        browser.needle = "orchid"
+        stage.showFind(browser)
+        let bar = try findBar(in: stage)
+        try await waitUntil("the bar is drawn") { (bar.shown?.opacity ?? 0) > 0.9 }
+
+        browser.closeFind()
+        stage.showFind(nil)
+        XCTAssertEqual(browser.needle, "")
+        XCTAssertEqual(textField(in: bar)?.stringValue, "orchid")
+        XCTAssertEqual(bar.rootView.seeking.needle, "orchid")
+        try await Task.sleep(for: .milliseconds(30))
+        XCTAssertEqual(textField(in: bar)?.stringValue, "orchid")
+        XCTAssertEqual(browser.needle, "", "nor are they written back into the next search")
+
+        browser.finding = true
+        stage.showFind(browser)
+        let back = try findBar(in: stage)
+        XCTAssertTrue(back.rootView.seeking === browser.seeking)
+        try await waitUntil("the field is empty again") { self.textField(in: back)?.stringValue == "" }
+        // Closed and opened before the stage heard of either.
+        browser.needle = "fern"
+        browser.closeFind()
+        browser.finding = true
+        stage.showFind(browser)
+        XCTAssertTrue(try findBar(in: stage) === back)
+        XCTAssertTrue(back.rootView.seeking === browser.seeking)
+        XCTAssertEqual(browser.needle, "")
+    }
+
+    /// The accounts under a sign-in box go the same way. Theirs is a fade,
+    /// which Reduce Motion keeps, with nothing travelling; Reduce animations
+    /// doesn't.
+    func testTheAccountsFadeWithoutTravellingUnderReduceMotion() async throws {
+        let (stage, browser, tab, window) = makeStage()
+        defer { window.close() }
+        let asked = Browser.Suggesting(tab: tab.id, spot: CGRect(x: 40, y: 80, width: 280, height: 30), logins: [],
+                                       host: "example.com", clear: false, appleOffer: "example.com")
+        Motion.testReduceMotion = true
+        stage.showAccounts((browser, asked))
+        let list = try XCTUnwrap(stage.subviews.compactMap { $0 as? AccountHost }.first)
+        XCTAssertEqual(list.layer?.animationKeys() ?? [], [], "there at once")
+        try await waitUntil("the list is drawn") { list.shown != nil }
+        stage.showAccounts(nil)
+        XCTAssertTrue(list.leaving)
+        XCTAssertNil(PaneStage.accountCard(), "the bench finds no list")
+        let moving = try XCTUnwrap(list.layer?.animation(forKey: "slide.offset") as? CABasicAnimation)
+        XCTAssertEqual(moving.toValue as? CGFloat, 0)
+        XCTAssertEqual(moving.duration, 0.12)
+        try await waitUntil("the list goes") { list.superview == nil }
+
+        stage.showAccounts((browser, asked))
+        let next = try XCTUnwrap(stage.subviews.compactMap { $0 as? AccountHost }.first)
+        try await waitUntil("the list is drawn") { next.shown != nil }
+        Motion.instant = true
+        stage.showAccounts(nil)
+        XCTAssertNil(next.superview)
     }
 
     func testCloseButtonClearsFindWithoutClickingPageAfterStatusChanges() async throws {
@@ -105,6 +254,22 @@ final class FindStageTests: XCTestCase {
         XCTAssertNil(browser.findStatus)
         let clicks = try await web.evaluateJavaScript("window.pageClicks")
         XCTAssertEqual(clicks as? Int, 0)
+    }
+
+    /// One page on the stage, in a window off every screen.
+    private func makeStage() -> (PaneStage, Browser, Search.Tab, NSWindow) {
+        _ = NSApplication.shared
+        let browser = Browser(record: WindowRecord())
+        let tab = Tab(bench: true)
+        let stage = PaneStage(frame: CGRect(x: 0, y: 0, width: 800, height: 500))
+        stage.show([tab], split: nil, focused: tab.id)
+        let window = makeWindow(stage)
+        stage.layoutSubtreeIfNeeded()
+        return (stage, browser, tab, window)
+    }
+
+    private func findBar(in stage: PaneStage) throws -> SlidingHost<FindBar> {
+        try XCTUnwrap(stage.subviews.compactMap { $0 as? SlidingHost<FindBar> }.first)
     }
 
     private func makeWindow(_ stage: PaneStage) -> NSWindow {

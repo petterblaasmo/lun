@@ -117,6 +117,22 @@ struct ApplePairingCard: View {
     let pairing: Browser.ApplePairing
     @State private var code = ""
     @FocusState private var typing: Bool
+    /// How the pairing stood when the card was last up. Cancel puts the card
+    /// away and stops the helper in one go, and the card, fading (PaneStage),
+    /// turned to "Not connected" and Try again as it went.
+    @State private var last: Standing?
+
+    private struct Standing: Equatable {
+        let state: ApplePasswords.State
+        let trouble: String?
+        let connecting: Bool
+        let refused: Bool
+    }
+
+    private var standing: Standing {
+        let now = Standing(state: apple.state, trouble: apple.trouble, connecting: apple.connecting, refused: apple.refused)
+        return browser.applePairing == nil ? last ?? now : now
+    }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
@@ -139,7 +155,7 @@ struct ApplePairingCard: View {
                 Spacer(minLength: 0)
             }
             HStack(spacing: 8) {
-                if apple.state == .code || apple.state == .checking {
+                if standing.state == .code || standing.state == .checking {
                     TextField("000000", text: $code)
                         .textFieldStyle(.plain)
                         .font(.system(size: 13, design: .monospaced))
@@ -148,16 +164,16 @@ struct ApplePairingCard: View {
                         .padding(.vertical, 5)
                         .background(Palette.wash, in: RoundedRectangle(cornerRadius: Radius.card, style: .continuous))
                         .focused($typing)
-                        .disabled(apple.state == .checking)
+                        .disabled(standing.state == .checking)
                         .onChange(of: code) { _, typed in
                             let digits = String(typed.filter(\.isNumber).prefix(6))
                             if digits != typed { code = digits }
                             if digits.count == 6 { send() }
                         }
                         .onSubmit(send)
-                } else if !apple.refused, apple.state == .idle || apple.state == .starting {
+                } else if !standing.refused, standing.state == .idle || standing.state == .starting {
                     Pill("Try again", filled: true) { Task { await apple.connect() } }
-                        .disabled(apple.state == .starting)
+                        .disabled(standing.state == .starting)
                 }
                 Spacer(minLength: 0)
                 Pill("Cancel") { browser.endApplePairing(paired: false) }
@@ -168,17 +184,18 @@ struct ApplePairingCard: View {
         .elevated(.float, in: RoundedRectangle(cornerRadius: Radius.card, style: .continuous))
         .offset(x: pairing.spot.minX, y: pairing.spot.maxY + 6)
         .onExitCommand { browser.endApplePairing(paired: false) }
-        .onAppear { if apple.state == .code { typing = true } }
-        .onChange(of: apple.state) { _, state in
+        .onAppear { if standing.state == .code { typing = true } }
+        .onChange(of: standing.state) { _, state in
             code = ""
             if state == .code { typing = true }
         }
+        .onChange(of: standing, initial: true) { _, now in last = now }
     }
 
     private var title: String {
-        switch apple.state {
-        case .idle: return apple.trouble ?? "Not connected"
-        case .starting: return apple.connecting ? "Connecting to Apple Passwords…" : apple.trouble ?? "Connecting to Apple Passwords…"
+        switch standing.state {
+        case .idle: return standing.trouble ?? "Not connected"
+        case .starting: return standing.connecting ? "Connecting to Apple Passwords…" : standing.trouble ?? "Connecting to Apple Passwords…"
         case .code: return "Enter the code your Mac shows"
         case .checking: return "Checking…"
         case .paired: return "Connected"
@@ -186,7 +203,7 @@ struct ApplePairingCard: View {
     }
 
     private var detail: String {
-        switch apple.state {
+        switch standing.state {
         case .starting: return "Your Mac shows a six-digit code in a moment"
         case .code, .checking: return "Six digits, from the Passwords window. Once per launch of Lun."
         default: return "Apple Passwords"

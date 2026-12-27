@@ -832,7 +832,8 @@ final class Browser: NSObject, ObservableObject {
     /// What is looked for and what the page answered, kept apart in
     /// `seeking` for the find bar alone to watch: published here, every
     /// letter typed into Find drew the whole window again, every row and pin.
-    let seeking = FindState()
+    /// A new one each time Find is closed (resetFindState).
+    private(set) var seeking = FindState()
     // The same words written back (the field does, as it appears) aren't
     // a Next: Return and the buttons ask for that themselves.
     var needle: String {
@@ -840,7 +841,7 @@ final class Browser: NSObject, ObservableObject {
         set {
             let old = seeking.needle
             seeking.needle = newValue
-            if !resettingFind, old != newValue { look(forward: true) }
+            if old != newValue { look(forward: true) }
         }
     }
     var matchCase: Bool {
@@ -848,7 +849,7 @@ final class Browser: NSObject, ObservableObject {
         set {
             let old = seeking.matchCase
             seeking.matchCase = newValue
-            if !resettingFind, old != newValue { look(forward: true) }
+            if old != newValue { look(forward: true) }
         }
     }
     var wholeWords: Bool {
@@ -856,7 +857,7 @@ final class Browser: NSObject, ObservableObject {
         set {
             let old = seeking.wholeWords
             seeking.wholeWords = newValue
-            if !resettingFind, old != newValue { look(forward: true) }
+            if old != newValue { look(forward: true) }
         }
     }
     /// Set when the page doesn't hold what was asked for.
@@ -893,23 +894,12 @@ final class Browser: NSObject, ObservableObject {
     /// A new search not yet asked, and Next / Previous presses not yet sent.
     private var findFresh = false
     private var findSteps = 0
-    private var resettingFind = false
     private weak var findWeb: WKWebView?
 
     /// A question to the page not answered yet, or one waiting to be asked.
     var findBusy: Bool { findAsking != nil || findFresh || findSteps != 0 }
 
-    var findStatus: String? {
-        guard !needle.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
-              let result = findResult else { return nil }
-        guard result.available else { return "Search unavailable" }
-        if result.nativeFallback {
-            if wholeWords && !result.wholeWordsAvailable { return "Whole words unavailable" }
-            return result.found ? "Match found" : "No matches"
-        }
-        guard let index = result.index, let count = result.count, count > 0 else { return "No matches" }
-        return "\(index) of \(count)\(result.more ? "+" : "")"
-    }
+    var findStatus: String? { seeking.status }
 
     /// ⌘F on the Settings tab: its Find a setting field takes the keys.
     @Published var settingsFind = 0
@@ -1024,14 +1014,9 @@ final class Browser: NSObject, ObservableObject {
     private func resetFindState() {
         let web = findWeb
         forgetFind()
-        resettingFind = true
+        // The bar keeps the words it has while it fades (PaneStage).
+        seeking = FindState(focus: seeking.focus)
         finding = false
-        needle = ""
-        matchCase = false
-        wholeWords = false
-        resettingFind = false
-        findResult = nil
-        missed = false
         if let web { clearFind(on: web) }
     }
 
