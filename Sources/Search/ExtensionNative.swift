@@ -350,6 +350,8 @@ final class HostPipe: @unchecked Sendable {
     /// by a few at most, and Chrome, which has no limit here, would let one
     /// that hangs take memory for as long as its extension talks to it.
     static let waitingCap = 64 << 20
+    /// The most a pipe holds, so the most that is written at a time.
+    private static let pipeful = 1 << 16
     /// How long a host that is asked to stop may first go on taking what was
     /// sent to it before that. One that keeps up has it all already.
     static let lastWords: TimeInterval = 1
@@ -362,12 +364,14 @@ final class HostPipe: @unchecked Sendable {
     /// Held around each use of the input handle, so it is never written once
     /// closed, and around what waits for it. Never for long: no write waits.
     private let writing = NSLock()
-    /// What the host hasn't taken yet: the bytes on their way and how many of
-    /// them its pipe has, then those that came meanwhile. All empty for a
-    /// host that keeps up.
-    private var going = Data()
+    /// What the host hasn't taken yet, in order, how much of the first piece
+    /// its pipe has, and how many bytes the pieces are. Nothing for a host
+    /// that keeps up. In pieces, each let go of once it has gone: one buffer
+    /// growing as they came left several times its size behind in the
+    /// allocator.
+    private var waiting: [Data] = []
     private var taken = 0
-    private var waiting = Data()
+    private var kept = 0
     /// Tells when the host's pipe has room again. Made for the first message
     /// that didn't fit, and running only while something waits.
     private var writer: DispatchSourceWrite?
@@ -775,7 +779,7 @@ final class HostPipe: @unchecked Sendable {
         // go of the port at once. Only for so long, for a host that hangs.
         writing.lock()
         refusing = true
-        endsOnceWritten = !going.isEmpty
+        endsOnceWritten = !waiting.isEmpty
         let behind = endsOnceWritten
         writing.unlock()
         guard behind else { return end() }
@@ -796,7 +800,7 @@ final class HostPipe: @unchecked Sendable {
             writing.unlock()
             throw Self.exited
         }
-        guard going.count + waiting.count + frame.count <= Self.waitingCap else {
+        guard kept + frame.count <= Self.waitingCap else {
             refusing = true
             forget()
             writing.unlock()
@@ -807,28 +811,34 @@ final class HostPipe: @unchecked Sendable {
             throw ExtensionNative.Refused(why: "Native host stopped reading, with \(Self.waitingCap >> 20) MB waiting for it")
         }
         defer { writing.unlock() }
-        guard going.isEmpty else { return waiting.append(frame) }
-        going = frame
+        kept += frame.count
+        // Small ones share a piece, so that many of them go in one write.
+        if let last = waiting.indices.last, waiting[last].count + frame.count <= Self.pipeful {
+            return waiting[last].append(frame)
+        }
+        waiting.append(frame)
+        guard waiting.count == 1 else { return }
         try push()
-        if !going.isEmpty { watch() }
+        if !waiting.isEmpty { watch() }
     }
 
     /// How many bytes are kept for the host, for the tests.
     var held: Int {
         writing.lock()
         defer { writing.unlock() }
-        return going.count + waiting.count
+        return kept
     }
 
     /// Gives the host's pipe as much of what waits as it has room for now,
     /// and no more than a pipe holds: a host that reads as fast as it is
     /// written to would have the lock held for all of it. Called with
-    /// `writing` held, and something waiting.
+    /// `writing` held.
     private func push() throws {
+        guard let first = waiting.first else { return }
         let fd = input.fileHandleForWriting.fileDescriptor
         var count: Int
         repeat {
-            count = going.withUnsafeBytes { Darwin.write(fd, $0.baseAddress! + taken, min($0.count - taken, 65_536)) }
+            count = first.withUnsafeBytes { Darwin.write(fd, $0.baseAddress! + taken, min($0.count - taken, Self.pipeful)) }
         } while count < 0 && errno == EINTR
         if count < 0 {
             if errno == EAGAIN { return }
@@ -837,17 +847,17 @@ final class HostPipe: @unchecked Sendable {
             throw ExtensionNative.Refused(why: "Error when communicating with the native messaging host.")
         }
         taken += count
-        guard taken == going.count else { return }
-        going = waiting
-        waiting = Data()
+        guard taken == first.count else { return }
+        waiting.removeFirst()
+        kept -= first.count
         taken = 0
     }
 
     /// Lets go of everything that waits. Called with `writing` held.
     private func forget() {
-        going = Data()
-        waiting = Data()
+        waiting = []
         taken = 0
+        kept = 0
     }
 
     /// Writes on as the host reads, on a queue of its own, until nothing
@@ -869,8 +879,8 @@ final class HostPipe: @unchecked Sendable {
         writing.lock()
         guard !inputClosed else { return writing.unlock() }
         var failed: Error?
-        if !going.isEmpty { do { try push() } catch { failed = error } }
-        let done = going.isEmpty
+        do { try push() } catch { failed = error }
+        let done = waiting.isEmpty
         if done, writerRuns {
             writerRuns = false
             writer?.suspend()
