@@ -1426,7 +1426,7 @@ private struct TabPill: View, Equatable {
                 if stands {
                     StandingTab().fill(Palette.ground)
                     // One surface with the page it stands on (DeepUnder).
-                    if tab.liesDeep(walled: prefs.homeTheme != .off) {
+                    if tab.liesDeep {
                         PageGround(browser: browser).clipShape(StandingTab())
                     }
                 } else {

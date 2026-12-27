@@ -1,10 +1,10 @@
 import XCTest
 @testable import Search
 
-/// Where SplitStage draws a page's layers (its blank wall, the field) while
-/// the stage is a turn behind: the stage tells the new page's frame on the
-/// next run-loop turn, and for that one frame a space landing on a blank tab
-/// with a Home theme showed the stage's flat grey (#1301, upstream #2267).
+/// Where SplitStage draws a page's layers (its ground, the field) while the
+/// stage is a turn behind: the stage tells the new page's frame on the next
+/// run-loop turn, and for that one frame a space landing on a blank tab
+/// showed the stage's flat grey (#1301, upstream #2267).
 final class SplitStageFrameTests: XCTestCase {
     private let area = CGRect(x: 0, y: 0, width: 900, height: 600)
 

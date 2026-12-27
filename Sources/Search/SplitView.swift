@@ -42,10 +42,10 @@ struct SplitStage: View {
 
     /// Where a page's layers go. The stage tells a new page's frame a
     /// run-loop turn late (PaneStage.onFrames): with no frame for the page
-    /// that just came, its blank wall and field weren't drawn, and a space
-    /// landing on an empty tab with a Home theme showed the stage's flat
-    /// grey for a frame (#1301). One page in the place of one page takes
-    /// the frame it had; a pair waits for the stage.
+    /// that just came, its ground and field weren't drawn, and a space
+    /// landing on an empty tab showed the stage's flat grey for a frame
+    /// (#1301). One page in the place of one page takes the frame it had;
+    /// a pair waits for the stage.
     static func frame(for id: Tab.ID, in frames: [Tab.ID: CGRect], shown: Int) -> CGRect? {
         if let frame = frames[id] { return frame }
         guard shown == 1, frames.count == 1 else { return nil }

@@ -207,10 +207,8 @@ struct Omnibox: View {
                     // A slow, almost invisible breath under the field. It is
                     // the only thing on an empty tab, and a thing that never
                     // moves at all reads as a picture of an app rather than
-                    // an app. Not over a theme (Settings › Themes): the wall
-                    // moves the eye already, and the ink's haze lay over a
-                    // picture as a white or dark smudge (idea 952).
-                    UnlessThemed(over: over) { Breath() }
+                    // an app.
+                    Breath()
 
                     FieldTint(browser: browser)
                         .clipShape(shape)
@@ -555,20 +553,6 @@ private struct FieldTint: View {
             if scheme == .dark { SpaceWash(browser, hint: true) }
         }
     }
-}
-
-/// Its content only where no theme is behind the field: over a page (⌘L) or
-/// on a plain blank tab. A view of its own, so only it watches the settings.
-private struct UnlessThemed<Content: View>: View {
-    let over: Bool
-    @ViewBuilder let content: () -> Content
-    @ObservedObject private var prefs = Shared.prefs
-
-    var body: some View {
-        if over || !themed { content() }
-    }
-
-    private var themed: Bool { HomeBackground.behind(prefs) }
 }
 
 /// The breath under the field: a soft shape of ink, blurred, moved by Core
