@@ -251,15 +251,17 @@ final class PinchToTabs: ObservableObject {
     /// page as soon as it starts.
     static func listen() { _ = monitor }
     private static let monitor: Any? = NSEvent.addLocalMonitorForEvents(matching: .magnify) { event in
-        MainActor.assumeIsolated {
-            guard let window = event.window, let browser = Browsers.all.first(where: { $0.window === window }) else { return event }
-            // A pinch goes to the window with the keys, wherever the pointer
-            // is: one over a floating video is the video's (Float.steer).
-            if event.phase.contains(.began),
-               NSWindow.windowNumber(at: window.convertPoint(toScreen: event.locationInWindow),
-                                     belowWindowWithWindowNumber: 0) != window.windowNumber { return event }
-            return browser.pinch.hears(event) ? nil : event
-        }
+        MainActor.assumeIsolated { hears(event) } ? nil : event
+    }
+
+    private static func hears(_ event: NSEvent) -> Bool {
+        guard let window = event.window, let browser = Browsers.all.first(where: { $0.window === window }) else { return false }
+        // A pinch goes to the window with the keys, wherever the pointer is:
+        // one over a floating video is the video's (Float.steer).
+        if event.phase.contains(.began),
+           NSWindow.windowNumber(at: window.convertPoint(toScreen: event.locationInWindow),
+                                 belowWindowWithWindowNumber: 0) != window.windowNumber { return false }
+        return browser.pinch.hears(event)
     }
 
     /// A step of a pinch over this window. True when it is no page's: of a
@@ -304,6 +306,7 @@ final class PinchToTabs: ObservableObject {
     /// go to the page: the pinch is taken.
     static func keeps(_ event: NSEvent, on page: PageView) -> Bool {
         if event.phase.contains(.began) {
+            page.endPinch()
             asking = PageView.answersPinches ? Browsers.all.first { $0.pinch.stands(page) }?.pinch : nil
             asking?.start(page)
             return false
@@ -394,6 +397,7 @@ final class PinchToTabs: ObservableObject {
         // Something came over the page since the fingers came down.
         guard origin == .grid ? browser.tabSwitcher.overview : free else { return }
         pinch?.take()
+        page?.losesPinch()
         // The page took its time to answer, and the fingers are there already.
         if pinch?.armed == true { Touch.tap(.latch) }
         // Nothing travels: what the pinch does, it does as it is let go.
@@ -426,10 +430,14 @@ final class PinchToTabs: ObservableObject {
     }
 
     private func toWebKit() {
+        let asked = pinch?.owner == .asking
         pinch?.leave()
         // Its beginning, if the page has answered; or as it does.
-        if let held { page?.pinchToWebKit(held) }
-        held = nil
+        guard let held, let page else { return }
+        self.held = nil
+        if asked { page.losesPinch() }
+        page.endPinch()
+        page.pinchToWebKit(held)
     }
 
     private func letGo(of pinch: TabsPinch, to place: TabsPinch.Place) {
@@ -517,9 +525,10 @@ final class PinchToTabs: ObservableObject {
         guard let picked = pair?.left ?? browser.activeID else { return }
         browser.showAllTabs()
         guard browser.tabSwitcher.overview, browser.tabSwitcher.candidates.contains(picked) else {
-            // No card for it: WebKit's after all.
+            // No card for it.
             browser.tabSwitcher.cancel()
-            return toWebKit()
+            pinch?.drop()
+            return
         }
         let pages = fronts.compactMap { tab -> Flight.Page? in
             guard let web = tab.built, let drawing = drawn[tab.id] else { return nil }
@@ -804,7 +813,10 @@ extension PageView {
     /// asks no more, and none of the rest comes here.
     @objc(_gestureEventWasNotHandledByWebCore:)
     func pinchHandedBack(_ event: NSEvent) {
-        if !PinchToTabs.takes(event, from: self) { pinchToWebKit(event) }
+        if let step = event as? PinchStep, step.closes { return PageView.pinched.remove(self) }
+        if PinchToTabs.takes(event, from: self) { return }
+        if event.phase.contains(.began) { PageView.pinched.add(self) }
+        pinchToWebKit(event)
     }
 
     /// On to WebKit, for its own zoom.
@@ -813,4 +825,65 @@ extension PageView {
         typealias Take = @convention(c) (AnyObject, Selector, NSEvent) -> Void
         unsafeBitCast(method, to: Take.self)(self, PageView.pinchBack, event)
     }
+
+    /// Pages that lost a pinch in the middle of it, and don't know that it is
+    /// over. WebKit takes the next pinch in such a view for more of that one,
+    /// whatever page is there by then: the wheel events it makes of it can't
+    /// be prevented, and a map that zooms with those would lose its pinch.
+    private static let pinched = NSHashTable<PageView>.weakObjects()
+    private static var telling: DispatchWorkItem?
+
+    /// The pinch isn't the page's any more. It is told as soon as this is
+    /// done: a step sent from inside pinchHandedBack goes out twice, and
+    /// WebKit ends the page's process for the second answer (WebPageProxy's
+    /// gestureEventHandlingCompleted, WebKit 21624).
+    func losesPinch() {
+        PageView.pinched.add(self)
+        let tell = DispatchWorkItem { [weak self] in self?.endPinch() }
+        PageView.telling = tell
+        DispatchQueue.main.async(execute: tell)
+    }
+
+    /// Tells it now, if it has lost one and not been told. Not from inside
+    /// pinchHandedBack.
+    func endPinch() {
+        PageView.telling?.cancel()
+        PageView.telling = nil
+        guard PageView.pinched.contains(self) else { return }
+        let middle = convert(CGPoint(x: bounds.midX, y: bounds.midY), to: nil)
+        super.magnify(with: PinchStep.make(.ended, at: middle, in: window, closes: true))
+    }
+}
+
+/// One step of a pinch, as a trackpad would send it: the end a page is told
+/// (PageView.endPinch), and all of one for the bench and the tests, which have
+/// no fingers.
+final class PinchStep: NSEvent {
+    private var part: NSEvent.Phase = []
+    private var by: CGFloat = 0
+    private var spot = NSPoint.zero
+    private weak var host: NSWindow?
+    private let when = ProcessInfo.processInfo.systemUptime
+    /// Tells a page that the pinch it lost is over.
+    private(set) var closes = false
+
+    /// `by` above nought apart, as NSEvent has it; `spot` in `window`.
+    static func make(_ part: NSEvent.Phase, by: CGFloat = 0, at spot: NSPoint, in window: NSWindow?, closes: Bool = false) -> PinchStep {
+        let step = PinchStep()
+        step.closes = closes
+        step.part = part
+        step.by = by
+        step.spot = spot
+        step.host = window
+        return step
+    }
+
+    override var type: NSEvent.EventType { .magnify }
+    override var phase: NSEvent.Phase { part }
+    override var magnification: CGFloat { by }
+    override var window: NSWindow? { host }
+    override var windowNumber: Int { host?.windowNumber ?? 0 }
+    override var locationInWindow: NSPoint { spot }
+    override var modifierFlags: NSEvent.ModifierFlags { [] }
+    override var timestamp: TimeInterval { when }
 }

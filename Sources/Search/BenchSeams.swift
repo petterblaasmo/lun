@@ -108,32 +108,3 @@ enum BenchSeams {
         if target === window { target = nil }
     }
 }
-
-/// One step of a pinch, as a trackpad would send it: for the bench and the
-/// tests, which have no fingers.
-final class PinchStep: NSEvent {
-    private var part: NSEvent.Phase = []
-    private var by: CGFloat = 0
-    private var spot = NSPoint.zero
-    private weak var host: NSWindow?
-    private let when = ProcessInfo.processInfo.systemUptime
-
-    /// `by` above nought apart, as NSEvent has it; `spot` in `window`.
-    static func make(_ part: NSEvent.Phase, by: CGFloat = 0, at spot: NSPoint, in window: NSWindow?) -> PinchStep {
-        let step = PinchStep()
-        step.part = part
-        step.by = by
-        step.spot = spot
-        step.host = window
-        return step
-    }
-
-    override var type: NSEvent.EventType { .magnify }
-    override var phase: NSEvent.Phase { part }
-    override var magnification: CGFloat { by }
-    override var window: NSWindow? { host }
-    override var windowNumber: Int { host?.windowNumber ?? 0 }
-    override var locationInWindow: NSPoint { spot }
-    override var modifierFlags: NSEvent.ModifierFlags { [] }
-    override var timestamp: TimeInterval { when }
-}
