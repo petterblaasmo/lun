@@ -129,9 +129,11 @@ enum MarkdownFile {
     /// outside them.
     ///
     /// What is in "Favorites" is told apart by what Arc repeats. A profile's
-    /// favourites come first in every one of its spaces, so with two spaces
-    /// or more, the pages all of them start with are the favourites; with
-    /// one there is no telling, and they are pinned pages. The rest are the
+    /// favourites come first in every one of its spaces, and the file doesn't
+    /// say whose a space is: the ones that start with the same page are taken
+    /// for one profile's, and the pages all of those start with are its
+    /// favourites. For a space that starts as no other does there is no
+    /// telling, and they are pinned pages. The rest are the
     /// pinned tabs and then today's. Few enough, they all come as pins: a
     /// pin too many is easier to see than a page that went missing. Past
     /// `mostPins` they are today's tabs in all likelihood, which nobody
@@ -145,9 +147,11 @@ enum MarkdownFile {
               list.sections.allSatisfy({ $0.level == 1 && $0.links.isEmpty })
         else { return [] }
         let tops = zip(list.sections, loose).map { $0.sections[$1!].links }
-        var shared = 0
-        if tops.count > 1 {
-            while tops.allSatisfy({ shared < $0.count && $0[shared].url == tops[0][shared].url }) { shared += 1 }
+        let shared = tops.map { top -> Int in
+            guard let first = top.first?.url else { return 0 }
+            let same = tops.filter { $0.first?.url == first }
+            guard same.count > 1 else { return 0 }
+            return top.indices.first { at in !same.allSatisfy { at < $0.count && $0[at].url == top[at].url } } ?? top.count
         }
 
         var room = mostPages
@@ -165,15 +169,15 @@ enum MarkdownFile {
         return list.sections.indices.map { index in
             let section = list.sections[index]
             let name = section.title.isEmpty ? "Space \(index + 1)" : section.title
-            let favorites = items(tops[index].prefix(shared))
-            let pinned = items(tops[index].dropFirst(shared).prefix(mostPins))
+            let favorites = items(tops[index].prefix(shared[index]))
+            let pinned = items(tops[index].dropFirst(shared[index]).prefix(mostPins))
             // Arc files nothing under Favorites, but what is there comes too.
             var inner = section.sections
             let under = inner.remove(at: loose[index]!).sections
             var space = ArcSidebar.Space(name: name, emoji: nil, symbol: Arc.symbol(emoji: nil, name: name), profile: "Default",
                                          pinned: pinned.map(ArcSidebar.Node.item) + folders(under + inner))
             space.favorites = favorites
-            space.open = items(tops[index].dropFirst(shared + mostPins)).map { .init(item: $0, group: nil) }
+            space.open = items(tops[index].dropFirst(shared[index] + mostPins)).map { .init(item: $0, group: nil) }
             return space
         }
     }
