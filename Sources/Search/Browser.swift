@@ -13340,6 +13340,33 @@ extension Browser: WKNavigationDelegate, WKUIDelegate {
         // "it didn't load until I reloaded" can then be traced to why. The
         // kind of failure only, never the site.
         Browser.loadLog.info("A page didn't load: \(nsError.domain, privacy: .public) \(code, privacy: .public), \(provisional ? "before it arrived" : "while it arrived", privacy: .public)")
+        // A page that arrived and lost its connection before the last of it
+        // came: WebKit has shown and run what did come. With something on it,
+        // it stays, and is as finished as it will get: its icon, its place in
+        // History. Covered, a YouTube page went on playing under "No
+        // connection." until a reload (several videos opened in new tabs at
+        // once). Only a blank one says what happened in its place.
+        if !provisional, let tab, let web = tab.built {
+            let document = tab.documentGeneration
+            web.evaluateInSearch(CutShort.script) { [weak self, weak tab] answer in
+                // Another page may have come meanwhile, or this one failed
+                // some other way.
+                guard let self, let tab, tab.built === web, tab.documentGeneration == document, tab.failure == nil else { return }
+                if CutShort.keepsPage(answer) {
+                    self.webView(web, didFinish: nil)
+                } else {
+                    self.sayFailed(tab, nsError, provisional: false)
+                }
+            }
+            return
+        }
+        sayFailed(tab, nsError, provisional: provisional)
+    }
+
+    /// What went wrong, said in place of the page, and what is tried about
+    /// it by itself.
+    private func sayFailed(_ tab: Tab?, _ nsError: NSError, provisional: Bool) {
+        let code = nsError.code
         // A page that never arrived: the tab says where it was going, as
         // WebKit's error has it (idea 1080), before the failure goes up.
         if provisional { tab?.failed(at: nsError.userInfo[NSURLErrorFailingURLErrorKey] as? URL) }
