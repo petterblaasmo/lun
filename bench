@@ -99,7 +99,7 @@
     ./bench pull DX [STEPS] [MS]       test run: two fingers DX points sideways over the page (back is +) — where it went
     ./bench keyeq CHARS CODE [shift]   test run: ⌘CHARS pressed while the page has the keyboard — who took it
     ./bench import BROWSER [WHAT…] [--profile NAME|all] [--replace]
-                                     test run: bookmarks, history, passwords from a made-up profile in the world's Import/
+                                     test run: bookmarks, history, passwords, spaces, boosts from a made-up profile in the world's Import/
                                      (the one used most recently, unless a profile is named, or all)
     ./bench import-preview           test run: each browser found, its profiles, the one used most recently, and what
                                      it holds as the Bring things over sheet counts it — without asking for a key
@@ -497,7 +497,7 @@ def main(argv):
         request["url"] = args[0]
         request["new"] = len(args) == 2
     elif verb == "import":
-        kinds = ("bookmarks", "history", "passwords", "spaces")
+        kinds = ("bookmarks", "history", "passwords", "spaces", "boosts")
         if "--replace" in args:
             request["replace"] = True
             args = [a for a in args if a != "--replace"]
@@ -506,7 +506,7 @@ def main(argv):
             if at + 1 >= len(args): sys.exit("usage: bench import BROWSER [WHAT…] --profile NAME|all")
             request["profile"] = args[at + 1]
             args = args[:at] + args[at + 2:]
-        if not args or any(a not in kinds for a in args[1:]): sys.exit("usage: bench import BROWSER [bookmarks] [history] [passwords] [spaces] [--profile NAME|all]")
+        if not args or any(a not in kinds for a in args[1:]): sys.exit("usage: bench import BROWSER [bookmarks] [history] [passwords] [spaces] [boosts] [--profile NAME|all]")
         request["from"] = args[0]
         request["what"] = args[1:]
     elif verb in ("import-file", "import-file-start"):

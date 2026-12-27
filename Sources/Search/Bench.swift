@@ -3692,6 +3692,11 @@ final class Bench {
                     out["arc"] = "no Arc sidebar"
                 }
             }
+            if what.contains("boosts"), source.keepsBoosts {
+                let took = browser.takeBoosts(ArcBoosts.read())
+                out["boosts"] = ["brought": took.brought, "kept": took.kept, "scripts": took.scripts, "left": took.left,
+                                 "unreadable": took.unreadable, "said": took.line ?? ""]
+            }
             if what.contains("tabs") {
                 // Its open tabs and groups, read as the sheet counts them,
                 // then brought in as Bring Over does.

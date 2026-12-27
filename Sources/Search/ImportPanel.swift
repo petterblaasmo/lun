@@ -47,6 +47,10 @@ struct ImportPanel: View {
     @State private var wantsArc = true
     /// How many spaces and pinned things Arc or Zen has, by browser and profile.
     @State private var arcCounts: [String: SidebarCount] = [:]
+    /// Arc's Boosts, whichever profile: they go with its account (see
+    /// ImportArcBoosts.swift).
+    @State private var wantsBoosts = true
+    @State private var arcBoosts = ArcBoosts.Read.missing
     /// Opened for the extensions: the first browser counted with some is
     /// picked, until you pick one yourself.
     @State private var forExtensions = false
@@ -174,7 +178,8 @@ struct ImportPanel: View {
                             .disabled(bringing || !(wantsPasswords || wantsBookmarks || wantsHistory || (wantsExtensions && !fresh(source).isEmpty)
                                                      || (wantsSignIns && source.bringsSignIns)
                                                      || (wantsArc && arcCounts[key(source, profile(of: source))] != nil)
-                                                     || (wantsTabs && bringsTabs(source))))
+                                                     || (wantsTabs && bringsTabs(source))
+                                                     || (wantsBoosts && bringsBoosts(source))))
                         if bringing { Ring(size: 10) }
                     }
                     Spacer(minLength: 8)
@@ -193,6 +198,7 @@ struct ImportPanel: View {
                 wantsPasswords = false
                 wantsBookmarks = false
                 wantsHistory = false
+                wantsBoosts = false
             }
             look()
         }
@@ -234,6 +240,11 @@ struct ImportPanel: View {
     /// Zen's open tabs leave its pins out, so both can come.
     private func takesArc(_ source: ImportSource) -> Bool {
         wantsArc && source.sessionRepeatsSpaces && arcCounts[key(source, profile(of: source))].map { !$0.isEmpty } == true
+    }
+
+    /// Whether the Boosts switch, on, would bring anything.
+    private func bringsBoosts(_ source: ImportSource) -> Bool {
+        source.keepsBoosts && arcBoosts.held?.boosts.isEmpty == false
     }
 
     /// Whether the open tabs switch, on, would bring anything.
@@ -412,6 +423,10 @@ struct ImportPanel: View {
                 }
                 Rule()
             }
+            if source.keepsBoosts, let boosts = arcBoosts.held {
+                Checked("Boosts", boosts.detail, count: counted(boosts.boosts.count), on: $wantsBoosts, none: !bringsBoosts(source))
+                Rule()
+            }
             // Its open tabs and tab groups: with its spaces, each in its own,
             // or asleep at the end of this space.
             if takesArc(source), let arc = arcCounts[key(source, profile(of: source))] {
@@ -547,6 +562,9 @@ struct ImportPanel: View {
                 looking = false
                 found.forEach(count)
             }
+            guard found.contains(where: \.keepsBoosts) else { return }
+            let boosts = ArcBoosts.read()
+            DispatchQueue.main.async { arcBoosts = boosts }
         }
     }
 
@@ -722,6 +740,15 @@ struct ImportPanel: View {
                 }
             } else if let sidebar = source.arcSidebar(profile: profile) {
                 land(sidebar)
+            }
+        }
+        if wantsBoosts, source.keepsBoosts {
+            // Asked for with no row too, when they couldn't be read: said
+            // here, beside what did come.
+            group.enter()
+            browser.takeArcBoosts { took in
+                if let line = took.line { said[7] = Said(ok: !took.unreadable, text: line) }
+                group.leave()
             }
         }
         // From what was read when the sheet counted, not read again here.
