@@ -402,6 +402,10 @@ final class Extensions: NSObject, ObservableObject {
                 // fails some of their workers and never tries them again.
                 let enabled = installed.filter(\.enabled)
                 for (n, item) in enabled.enumerated() {
+                    // Installed or switched on since, and so loaded already:
+                    // WebKit refuses a second at the same address, and one
+                    // that runs was then listed as not started.
+                    guard contexts[item.id] == nil, loadTickets[item.id] == nil else { continue }
                     await load(item)
                     if n < enabled.count - 1, contexts[item.id]?.webExtension.hasBackgroundContent == true {
                         try? await Task.sleep(for: .milliseconds(400))
@@ -1131,7 +1135,7 @@ final class Extensions: NSObject, ObservableObject {
             actionsChanged += 1
             return true
         } catch {
-            NSLog("Extensions: couldn't load %@: %@", item.id, error.localizedDescription)
+            NSLog("Extensions: couldn't load %@: %@", item.id, Extensions.text(of: error))
             failed(item.id, ticket: ticket, because: error)
             return false
         }
@@ -1183,11 +1187,9 @@ final class Extensions: NSObject, ObservableObject {
 
     /// WebKit's error in a line: the manifest problem it names, where it
     /// names one, rather than its general "couldn't be loaded".
-    static func reason(_ error: Error) -> String {
-        let error = error as NSError
-        let under = (error.userInfo[NSUnderlyingErrorKey] as? NSError)?.localizedDescription
-        let text = [error.localizedDescription, under].compactMap { $0 }.filter { !$0.isEmpty }
-        return text.isEmpty ? "unknown error" : text.joined(separator: " ")
+    nonisolated static func reason(_ error: Error) -> String {
+        let said = [text(of: error), underlying(error)].compactMap { $0 }.filter { !$0.isEmpty }
+        return said.isEmpty ? "unknown error" : said.joined(separator: " ")
     }
 
     @discardableResult
@@ -1276,7 +1278,7 @@ final class Extensions: NSObject, ObservableObject {
             try ExtensionShims.prepare(staged, fresh: true)
             try await admit(staged, as: id, fromStore: true, finalFolder: package(id), confirm: false)
         } catch {
-            browser?.announce(error.localizedDescription)
+            browser?.announce(Extensions.text(of: error))
         }
     }
 
@@ -1300,7 +1302,7 @@ final class Extensions: NSObject, ObservableObject {
             try ExtensionShims.prepare(staged, fresh: true)
             try await admit(staged, as: id, fromStore: true, finalFolder: target, confirm: confirm || !Store.testing)
         } catch {
-            browser?.announce(error.localizedDescription)
+            browser?.announce(Extensions.text(of: error))
         }
     }
 
@@ -1339,7 +1341,7 @@ final class Extensions: NSObject, ObservableObject {
                 try ExtensionShims.prepare(staged, fresh: true)
                 try await admit(staged, as: id, fromStore: false, finalFolder: package(id), confirm: confirm || !Store.testing, source: source, fromApp: fromApp)
             } catch {
-                browser?.announce("Couldn't install the extension: \(error.localizedDescription)")
+                browser?.announce("Couldn't install the extension: \(Extensions.text(of: error))")
             }
         }
     }
@@ -1545,7 +1547,7 @@ final class Extensions: NSObject, ObservableObject {
             if contexts[id] == nil, !context.isLoaded {
                 recovery.unregister(id)
             }
-            noteError("couldn't reload the extension: \(error.localizedDescription)", for: id)
+            noteError("couldn't reload the extension: \(Extensions.text(of: error))", for: id)
         }
     }
 
@@ -1609,6 +1611,32 @@ final class Extensions: NSObject, ObservableObject {
                 userInfo: (item.value(forKey: "userInfo") as? [String: Any]) ?? [:]
             )
         }
+    }
+
+    /// What an error says. One WebKit throws, as it refuses to load an
+    /// extension, is a WKNSError as well, and `localizedDescription` or
+    /// `as NSError` on it bridges it: on macOS 26.7 that gave a bad pointer
+    /// (0x4), and Lun quit instead of saying why.
+    nonisolated static func text(of error: Error) -> String {
+        guard let own = webKits(error) else { return error.localizedDescription }
+        return errors(in: [own] as NSArray).first?.text ?? ""
+    }
+
+    /// What the error under it says, where it names one.
+    nonisolated private static func underlying(_ error: Error) -> String? {
+        guard let own = webKits(error) else {
+            return ((error as NSError).userInfo[NSUnderlyingErrorKey] as? NSError)?.localizedDescription
+        }
+        let info = own.value(forKey: "userInfo") as? NSDictionary
+        return errors(in: [info?[NSUnderlyingErrorKey] as Any] as NSArray).first?.text
+    }
+
+    /// The object itself, for one of WebKit's. An `Error` that came from
+    /// Objective-C is a pointer to it, so this reads it and converts nothing.
+    nonisolated private static func webKits(_ error: Error) -> AnyObject? {
+        let object = unsafeBitCast(error, to: AnyObject.self)
+        guard let kind = object_getClass(object), NSStringFromClass(kind) == "WKNSError" else { return nil }
+        return object
     }
 
     /// WebKit records a worker that failed to start as an error on its
@@ -1840,7 +1868,7 @@ final class Extensions: NSObject, ObservableObject {
             _ = try await page.web.callAsyncJavaScript(Extensions.forgetScript, contentWorld: .defaultClient)
             return true
         } catch {
-            NSLog("Extensions: couldn't clear what %@ kept: %@", id, error.localizedDescription)
+            NSLog("Extensions: couldn't clear what %@ kept: %@", id, Extensions.text(of: error))
             return false
         }
     }
@@ -2102,14 +2130,14 @@ final class Extensions: NSObject, ObservableObject {
                         return
                     }
                     do { try await swapIn(item, staged: staged, found: found, version: version, wants: wants, permissions: current.permissions) }
-                    catch { NSLog("Extensions: update of %@ failed: %@", item.id, error.localizedDescription) }
+                    catch { NSLog("Extensions: update of %@ failed: %@", item.id, Extensions.text(of: error)) }
                 }
                 return true
             }
             try await swapIn(item, staged: staged, found: found, version: version, wants: wants, permissions: current.permissions)
             return true
         } catch {
-            NSLog("Extensions: update of %@ failed: %@", item.id, error.localizedDescription)
+            NSLog("Extensions: update of %@ failed: %@", item.id, Extensions.text(of: error))
             return false
         }
     }

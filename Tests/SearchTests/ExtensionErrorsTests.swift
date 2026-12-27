@@ -41,6 +41,44 @@ final class ExtensionErrorsTests: XCTestCase {
         XCTAssertEqual(Extensions.errors(of: context).count, (context.value(forKey: "errors") as? NSArray)?.count)
     }
 
+    /// What WebKit throws rather than records. Read through Swift's Error,
+    /// these ended the app on macOS 26.7.
+    @MainActor
+    func testAnErrorWebKitThrowsIsReadWithoutBridging() async throws {
+        try Data(#"{"manifest_version": 3, "name": "Twice", "version": "1"}"#.utf8).write(to: root.appendingPathComponent("manifest.json"))
+        let found = try await WKWebExtension(resourceBaseURL: root)
+        let controller = WKWebExtensionController(configuration: .nonPersistent())
+        let address = try XCTUnwrap(URL(string: "webkit-extension://twice/"))
+        let first = WKWebExtensionContext(for: found), second = WKWebExtensionContext(for: found)
+        for context in [first, second] { context.baseURL = address }
+        try controller.load(first)
+        defer { try? controller.unload(first) }
+        do {
+            try controller.load(second)
+            XCTFail("two at one address")
+        } catch {
+            XCTAssertTrue(Extensions.text(of: error).contains("same base URL"), Extensions.text(of: error))
+            XCTAssertEqual(Extensions.reason(error), Extensions.text(of: error))
+        }
+
+        try Data(#"{"manifest_version": 3,"#.utf8).write(to: root.appendingPathComponent("manifest.json"))
+        do {
+            _ = try await WKWebExtension(resourceBaseURL: root)
+            XCTFail("half a manifest")
+        } catch {
+            XCTAssertTrue(Extensions.text(of: error).contains("manifest"), Extensions.text(of: error))
+            XCTAssertTrue(Extensions.reason(error).hasPrefix(Extensions.text(of: error)))
+        }
+    }
+
+    func testAnyOtherErrorSaysWhatItSaid() {
+        XCTAssertEqual(Extensions.text(of: Crx.Refused.notAnID), Crx.Refused.notAnID.localizedDescription)
+        let under = NSError(domain: "b", code: 2, userInfo: [NSLocalizedDescriptionKey: "No comma."])
+        let error = NSError(domain: "a", code: 1, userInfo: [NSLocalizedDescriptionKey: "Unreadable.", NSUnderlyingErrorKey: under])
+        XCTAssertEqual(Extensions.text(of: error), "Unreadable.")
+        XCTAssertEqual(Extensions.reason(error), "Unreadable. No comma.")
+    }
+
     func testAnythingButAnErrorIsSkipped() {
         let error = NSError(domain: WKWebExtensionContext.errorDomain, code: WKWebExtensionContext.Error.backgroundContentFailedToLoad.rawValue, userInfo: [NSLocalizedDescriptionKey: "worker"])
         let read = Extensions.errors(in: [error, "not an error", NSNull(), 3] as NSArray)
