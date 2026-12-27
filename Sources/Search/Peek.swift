@@ -456,6 +456,9 @@ struct PeekLayer: View {
                     let room = geo.frame(in: .global)
                     PeekPanel(browser: browser, tab: tab, corner: corner, squareTop: squareTop, room: room)
                         .transition(.peek(from: Self.anchor(browser.peekOrigin, in: room)))
+                        // Said, or SwiftUI draws it under the dimming as it
+                        // goes: the whole page went dark in one frame.
+                        .zIndex(1)
                 }
             }
         }
