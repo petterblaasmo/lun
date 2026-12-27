@@ -128,57 +128,67 @@ final class FilterListsTests: XCTestCase {
         XCTAssertEqual(second.state.names.count, 2)
     }
 
-    /// WebKit's copy of the JSON takes no room, and the list still works, in
-    /// this launch and the next.
-    func testTheJSONIsGivenBackToTheDisk() async throws {
-        guard try folder.resourceValues(forKeys: [.volumeSupportsSparseFilesKey]).volumeSupportsSparseFiles == true else {
-            throw XCTSkip("This disk leaves no holes in files")
-        }
-        let many = (0..<3000).map { "||site\($0).example^" }.joined(separator: "\n")
-        let one = try file("one.txt", version: "1", many + "\nexample.invalid##.from-the-lists")
-        let first = FilterLists(files: [one], folder: compiled)
-        _ = await found(first)
-        await first.compile()
-        let name = try XCTUnwrap(first.state.names.first)
-        let sizes = try compiled.appendingPathComponent("ContentRuleList-\(name)")
-            .resourceValues(forKeys: [.fileSizeKey, .fileAllocatedSizeKey])
-        let json = FilterRules.convert([many], own: .init()).parts[0].json.utf8.count
-        XCTAssertLessThan(try XCTUnwrap(sizes.fileAllocatedSize), try XCTUnwrap(sizes.fileSize) - json * 9 / 10)
+    // MARK: - After an update of macOS
 
-        let lists = await found(FilterLists(files: [one], folder: compiled))
-        XCTAssertEqual(lists.count, 2)
-        let asked = Asked()
-        let config = WKWebViewConfiguration()
-        config.setURLSchemeHandler(asked, forURLScheme: "probe")
-        let web = WKWebView(frame: .zero, configuration: config)
-        lists.forEach(config.userContentController.add)
-        let seen = try await shown(web)
-        XCTAssertEqual(seen, ["list": "none", "slot": "block"])
-        _ = try await web.callAsyncJavaScript("""
-            const ask = at => new Promise(done => { const i = new Image(); i.onload = i.onerror = done; i.src = at; });
-            await ask('probe://site2999.example/a.png'); await ask('probe://site.example/a.png');
-            """, contentWorld: .page)
-        XCTAssertEqual(asked.sites, ["site.example"], "the last of the list is stopped, one beside it isn't")
+    func testAnotherMacOSCompilesThemAnewWithoutAskingForTheOld() async throws {
+        let one = try file("one.txt", version: "1", "||ads.example^\n##.ad-box")
+        let before = FilterLists(files: [one], folder: compiled, system: "Version 26.1 (Build 25B1)")
+        _ = await found(before)
+        await before.compile()
+        XCTAssertEqual(before.state.names.count, 2)
+
+        let same = FilterLists(files: [one], folder: compiled, system: "Version 26.1 (Build 25B1)")
+        let still = await found(same)
+        XCTAssertEqual(still.map(\.identifier), before.state.names)
+        XCTAssertFalse(same.isWanted)
+
+        let after = FilterLists(files: [one], folder: compiled, system: "Version 26.2 (Build 25C1)")
+        let none = await found(after)
+        XCTAssertTrue(none.isEmpty, "not asked for, though they are there")
+        let there = await names()
+        XCTAssertEqual(there, before.state.names.sorted())
+        XCTAssertTrue(after.isWanted)
+        var handed = 0
+        after.ready = { handed = $0.count }
+        await after.compile()
+        XCTAssertEqual(handed, 2)
+
+        let next = FilterLists(files: [one], folder: compiled, system: "Version 26.2 (Build 25C1)")
+        let again = await found(next)
+        XCTAssertEqual(again.count, 2)
+        let left = await names()
+        XCTAssertEqual(left, next.state.names.sorted(), "nothing of the old is left beside them")
     }
 
-    /// After an update of macOS whose WebKit has another form for them.
-    func testListsWebKitCantReadAnyMoreAreMadeAnew() async throws {
-        let one = try file("one.txt", version: "1", (0..<3000).map { "||site\($0).example^" }.joined(separator: "\n"))
+    func testAStateThatDoesntSayWhichMacOSIsAnothers() async throws {
+        let one = try file("one.txt", version: "1", "||ads.example^")
         let first = FilterLists(files: [one], folder: compiled)
         _ = await found(first)
         await first.compile()
-        let old = compiled.appendingPathComponent("ContentRuleList-\(try XCTUnwrap(first.state.names.first))")
-        let handle = try FileHandle(forUpdating: old)
-        handle.write(Data([1, 0, 0, 0])) // The form's number, first in the file.
-        try handle.close()
+        let file = compiled.appendingPathComponent("state.json")
+        var state = try XCTUnwrap(JSONSerialization.jsonObject(with: Data(contentsOf: file)) as? [String: Any])
+        XCTAssertNotNil(state.removeValue(forKey: "system"))
+        try JSONSerialization.data(withJSONObject: state).write(to: file)
 
         let second = FilterLists(files: [one], folder: compiled)
         let none = await found(second)
         XCTAssertTrue(none.isEmpty)
         XCTAssertTrue(second.isWanted)
-        await second.compile()
-        let again = await found(FilterLists(files: [one], folder: compiled))
-        XCTAssertEqual(again.count, 1)
+    }
+
+    /// What one WebKit can't compile, the next may.
+    func testAVersionGivenUpOnIsTriedAgainOnAnotherMacOS() async throws {
+        let one = try file("one.txt", version: "1", "||ads.example^")
+        let key = try XCTUnwrap(FilterLists.key(files: [one], own: .init()))
+        try FileManager.default.createDirectory(at: compiled, withIntermediateDirectories: true)
+        try JSONEncoder().encode(FilterLists.State(next: key, begun: 3, since: Date(), system: "old"))
+            .write(to: compiled.appendingPathComponent("state.json"))
+        let same = FilterLists(files: [one], folder: compiled, system: "old")
+        _ = await found(same)
+        XCTAssertFalse(same.isWanted)
+        let new = FilterLists(files: [one], folder: compiled, system: "new")
+        _ = await found(new)
+        XCTAssertTrue(new.isWanted)
     }
 
     // MARK: - Failing
@@ -216,7 +226,9 @@ final class FilterListsTests: XCTestCase {
         let key = try XCTUnwrap(FilterLists.key(files: [one], own: .init()))
         try FileManager.default.createDirectory(at: compiled, withIntermediateDirectories: true)
         func leave(_ begun: Int) throws {
-            try JSONEncoder().encode(FilterLists.State(next: key, begun: begun, since: Date())).write(to: compiled.appendingPathComponent("state.json"))
+            let system = ProcessInfo.processInfo.operatingSystemVersionString
+            try JSONEncoder().encode(FilterLists.State(next: key, begun: begun, since: Date(), system: system))
+                .write(to: compiled.appendingPathComponent("state.json"))
         }
         try leave(2)
         let third = FilterLists(files: [one], folder: compiled)
@@ -355,16 +367,6 @@ final class FilterListsTests: XCTestCase {
     }
 
     // MARK: - Pages
-
-    /// Which sites a page got through to.
-    private final class Asked: NSObject, WKURLSchemeHandler {
-        var sites: [String] = []
-        func webView(_ webView: WKWebView, start task: WKURLSchemeTask) {
-            sites.append(task.request.url?.host() ?? "")
-            task.didFailWithError(URLError(.fileDoesNotExist))
-        }
-        func webView(_ webView: WKWebView, stop task: WKURLSchemeTask) {}
-    }
 
     private func page() -> WKWebView {
         WKWebView(frame: .zero, configuration: WKWebViewConfiguration())

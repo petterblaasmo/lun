@@ -13,7 +13,7 @@ import WebKit
 // of Lun the lists compiled before it stay at work until the new ones are ready.
 //
 // They are kept in a folder of Lun's own rather than among WebKit's, where
-// extensions keep theirs: 40 MB that can be made again don't belong in a
+// extensions keep theirs: 56 MB that can be made again don't belong in a
 // backup, and what is left of an older version is Lun's to remove.
 @MainActor
 final class FilterLists {
@@ -41,10 +41,13 @@ final class FilterLists {
         var next: String?
         var begun = 0
         var since: Date?
+        /// The macOS all this is about.
+        var system: String?
     }
 
     private let files: [URL]
     private let folder: URL
+    private let system: String
     private let store: WKContentRuleListStore?
     private(set) var state: State
     /// Lun's own rules, which go in with the lists' (Shield.own).
@@ -56,9 +59,10 @@ final class FilterLists {
     /// Told the compiled lists when they come later than the launch.
     var ready: (([WKContentRuleList]) -> Void)?
 
-    init(files: [URL], folder: URL) {
+    init(files: [URL], folder: URL, system: String = ProcessInfo.processInfo.operatingSystemVersionString) {
         self.files = files
         self.folder = folder
+        self.system = system
         guard !files.isEmpty, files.allSatisfy({ FileManager.default.isReadableFile(atPath: $0.path) }) else {
             store = nil
             state = State()
@@ -81,9 +85,16 @@ final class FilterLists {
 
     /// The lists as they were last compiled, whatever version they are, or
     /// none. Nothing is read but the first lines of each file.
+    ///
+    /// None after an update of macOS too. Its WebKit may have another form for
+    /// compiled lists, and one asked for a list in the old form makes it again
+    /// there and then: all of them at a launch, with nothing blocked meanwhile.
+    /// So it isn't asked, the short list is at work, and they are compiled when
+    /// the Mac is quiet, as a new version is.
     func find(own: FilterRules.Own, _ done: @escaping ([WKContentRuleList]) -> Void) {
         self.own = own
         key = Self.key(files: files, own: own)
+        if state.system != system { state = State(system: system) }
         guard let store, key != nil, !state.names.isEmpty else { return done([]) }
         var found: [String: WKContentRuleList] = [:]
         var left = state.names.count
@@ -226,9 +237,8 @@ final class FilterLists {
                 let part = parts.removeFirst()
                 let name = "\(Self.prefix)\(key)-\(lists.count + 1)"
                 if let list = try await store.compileContentRuleList(forIdentifier: name, encodedContentRuleList: part.json) { lists.append(list) }
-                Self.giveBack(part.json, in: folder.appendingPathComponent("ContentRuleList-\(name)"))
             }
-            state = State(key: key, names: lists.map(\.identifier))
+            state = State(key: key, names: lists.map(\.identifier), system: system)
             save()
             ready?(lists)
             done = true
@@ -243,28 +253,5 @@ final class FilterLists {
         for old in await store.availableIdentifiers() ?? [] where old.hasPrefix(Self.prefix) && !state.names.contains(old) {
             try? await store.removeContentRuleList(forIdentifier: old)
         }
-    }
-
-    /// WebKit keeps the JSON it compiled in front of what came of it: 17 of 56
-    /// MB. It reads it again only when an update of macOS has another form for
-    /// compiled lists, and then at the launch, all of it, with nothing blocked
-    /// meanwhile. So its room on the disk is given back, the rest left where
-    /// it is. After such an update WebKit finds nothing it can read there, the
-    /// short list is at work, and Lun compiles the lists when the Mac is quiet.
-    /// Only where the JSON is found word for word; on a disk that can't leave
-    /// a hole in a file, nothing happens.
-    static func giveBack(_ json: String, in file: URL) {
-        guard let handle = try? FileHandle(forUpdating: file) else { return }
-        defer { try? handle.close() }
-        let source = json.utf8, start = Data(source.prefix(256)), end = Data(source.suffix(256))
-        guard let head = try? handle.read(upToCount: 1024), let at = head.range(of: start)?.lowerBound else { return }
-        let last = at + source.count
-        guard (try? handle.seek(toOffset: UInt64(last - end.count))) != nil, (try? handle.read(upToCount: end.count)) == end else { return }
-        // Whole blocks, or the disk refuses.
-        let block = 4096
-        let from = (at + block - 1) / block * block, to = last / block * block
-        guard to > from else { return }
-        var hole = fpunchhole_t(fp_flags: 0, reserved: 0, fp_offset: off_t(from), fp_length: off_t(to - from))
-        _ = fcntl(handle.fileDescriptor, F_PUNCHHOLE, &hole)
     }
 }
