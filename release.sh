@@ -3,23 +3,32 @@
 #
 #   ./release.sh            the version in VERSION, as a draft release
 #   ./release.sh --beta     a beta of it, as a draft pre-release
+#   ./release.sh --intel    an Intel build as well; without being asked in a
+#                           minor version (0.7.0)
 #   ./release.sh --try      the same files, unnotarised, and nothing uploaded
 #                           (with --beta, a beta's)
 #
 # What it does:
-#   1. ./build.sh release ship, twice: for Apple silicon, then for Intel
-#      (SEARCH_ARCH=x86_64). Each time the app signed with the Developer ID,
-#      the disk image and the ZIP notarised, and the feed written and signed,
-#      naming this release's own files.
-#   2. gh release create v<version> --draft, with both builds' files.
+#   1. ./build.sh release ship, for Apple silicon and, when there is to be
+#      one, for Intel (SEARCH_ARCH=x86_64). Each time the app signed with the
+#      Developer ID, the disk image and the ZIP notarised, and the feed
+#      written and signed, naming this release's own files.
+#   2. gh release create v<version> --draft, with the files of each build.
 #      Apple silicon: Lun.dmg for people; Lun.zip, appcast.json and
 #      appcast.json.zip for the updater. Intel: Lun-Intel.dmg, Lun-Intel.zip,
 #      appcast-intel.json and appcast-intel.json.zip. And the developer tools
 #      packages each feed offers, named for their chip, and each chip's crash
 #      symbols, Lun-<version>-dSYM-<chip>.zip.
 #
-# A release is both builds or neither: nothing is uploaded until both are
-# made, so a failure in the second leaves GitHub as it was.
+# Nothing is uploaded until everything is made, so a failure in the second
+# build leaves GitHub as it was.
+#
+# Every Intel Lun reads its feed from the newest release, and the site, the
+# README and Homebrew take Lun-Intel.dmg from there. So a release without an
+# Intel build of its own carries the last one's on, as it was made and signed:
+# the feed, which names that release's files where they still are, and the disk
+# image. An Intel Lun is then told it is up to date, or gets the last Intel
+# build, and never an address with nothing behind it.
 #
 # A draft is seen by nobody and changes nothing: the updater reads the
 # newest *published* release (Updater.feed), so publishing the draft on
@@ -39,8 +48,8 @@
 #   xcrun notarytool store-credentials "search"
 # and the GitHub CLI signed in: gh auth status.
 #
-# Run on Apple silicon, which builds both: Swift builds for Intel from
-# there, and Rosetta can try the result.
+# Run on Apple silicon, for either chip: Swift builds for Intel from there,
+# and Rosetta can try the result.
 set -euo pipefail
 
 cd "$(dirname "$0")"
@@ -49,15 +58,17 @@ VERSION="$(tr -d '[:space:]' < VERSION)"
 COMMIT="$(git rev-parse HEAD)"
 STEP="ship"
 BETA=""
+INTEL=""
 for ARG in "$@"; do
   case "$ARG" in
     --try) STEP="dmg" ;;
     --beta) BETA=1 ;;
-    *) echo "release.sh takes --beta and --try, not “${ARG}”" >&2; exit 1 ;;
+    --intel) INTEL=1 ;;
+    *) echo "release.sh takes --beta, --intel and --try, not “${ARG}”" >&2; exit 1 ;;
   esac
 done
 
-[ "$(uname -m)" = "arm64" ] || { echo "release.sh builds both releases from an Apple silicon Mac; run it on one" >&2; exit 1; }
+[ "$(uname -m)" = "arm64" ] || { echo "release.sh builds for both chips from an Apple silicon Mac; run it on one" >&2; exit 1; }
 if [ -n "$BETA" ]; then
   # The release it leads to: VERSION's, or the one after the newest that is
   # out when VERSION hasn't been raised past that yet.
@@ -75,6 +86,8 @@ if [ -n "$BETA" ]; then
   VERSION="$VERSION-beta.$((${LAST:-0} + 1))"
 fi
 TAG="v$VERSION"
+# A minor version has an Intel build without being asked, and so do its betas.
+case "${VERSION%-beta.*}" in *.0) INTEL=1 ;; esac
 if [ "$STEP" = "ship" ]; then
   [ -z "$(git status --porcelain)" ] || { echo "uncommitted changes: a release is what is committed" >&2; exit 1; }
   [ -n "$BETA" ] || [ "$(git rev-parse --abbrev-ref HEAD)" = "main" ] || { echo "a release is cut from main; a beta (--beta) from any branch" >&2; exit 1; }
@@ -82,6 +95,29 @@ if [ "$STEP" = "ship" ]; then
   # The draft is pinned to this commit, so GitHub has to have it. Asked now,
   # not once both are built.
   gh api "repos/$REPO/commits/$COMMIT" >/dev/null 2>&1 || { echo "GitHub doesn't have ${COMMIT:0:9}: push it first" >&2; exit 1; }
+fi
+
+# The last release's Intel files, for one without an Intel build of its own.
+# Fetched and looked over now, not once the build is made. A beta carries
+# nothing on: an Intel Lun that takes betas has the release's feed as well.
+KEPT="build/intel-kept"
+KEPTVERSION=""
+if [ -z "$INTEL" ] && [ -z "$BETA" ]; then
+  rm -rf "$KEPT"
+  mkdir -p "$KEPT"
+  gh release download -R "$REPO" -D "$KEPT" -p Lun-Intel.dmg -p appcast-intel.json -p appcast-intel.json.zip \
+    || { echo "couldn't fetch the last release's Intel files; --intel makes new ones" >&2; exit 1; }
+  # The feed an Intel Lun believes is the one in the ZIP: signed as that feed
+  # (Updater.opened), and naming a ZIP that is there and the disk image here.
+  ditto -x -k "$KEPT/appcast-intel.json.zip" "$KEPT/feed"
+  SIGNEDFEED="$KEPT/feed/appcast-intel.json"
+  codesign --verify --strict -R='anchor apple generic and identifier "com.lunbrowser.lun.appcast.intel" and certificate leaf[subject.OU] = "VQL4SPXAL3"' "$SIGNEDFEED" \
+    && cmp -s "$SIGNEDFEED" "$KEPT/appcast-intel.json" \
+    && [ "$(plutil -extract dmgSha256 raw "$SIGNEDFEED")" = "$(shasum -a 256 "$KEPT/Lun-Intel.dmg" | cut -d' ' -f1)" ] \
+    && curl -fsIL -o /dev/null "$(plutil -extract url raw "$SIGNEDFEED")" \
+    || { echo "the last release's Intel files don't hold together; --intel makes new ones" >&2; exit 1; }
+  KEPTVERSION="$(plutil -extract version raw "$SIGNEDFEED")"
+  echo "release: no Intel build in this one; Intel Macs stay on $KEPTVERSION (--intel makes one)"
 fi
 
 # Apple's provisioning profile (issue 130). Without it the release still
@@ -120,7 +156,7 @@ if [ -n "$BETA" ]; then export SEARCH_BETA="$VERSION"; else unset SEARCH_BETA; f
 # One build number for both, so a release is the same build on either chip.
 export SEARCH_BUILD="$(date +%Y%m%d%H%M)"
 ./build.sh release "$STEP"
-SEARCH_ARCH=x86_64 ./build.sh release "$STEP"
+if [ -n "$INTEL" ]; then SEARCH_ARCH=x86_64 ./build.sh release "$STEP"; fi
 
 # The UUID a binary and its dSYM share, or nothing.
 uuid() { dwarfdump --uuid "$1" 2>/dev/null | awk '{ print $2 }'; }
@@ -160,7 +196,8 @@ gather() {
   FILES+=("$OUT/$PACK.dmg" "$OUT/$PACK.zip" "$OUT/$FEED" "$OUT/$FEED.zip" "$OUT"/devtools/*.zip "$SYMBOLS.zip")
 }
 gather arm64 build "Lun${BETA:+-Beta}" "appcast${BETA:+-beta}.json"
-gather x86_64 build/intel "Lun${BETA:+-Beta}-Intel" "appcast${BETA:+-beta}-intel.json"
+if [ -n "$INTEL" ]; then gather x86_64 build/intel "Lun${BETA:+-Beta}-Intel" "appcast${BETA:+-beta}-intel.json"; fi
+if [ -n "$KEPTVERSION" ]; then FILES+=("$KEPT/Lun-Intel.dmg" "$KEPT/appcast-intel.json" "$KEPT/appcast-intel.json.zip"); fi
 
 for FILE in "${FILES[@]}"; do
   [ -f "$FILE" ] || { echo "$FILE is missing" >&2; exit 1; }
@@ -177,6 +214,7 @@ PAGE="build/release-notes.md"
 NOTES="$(awk -v v="## ${VERSION%-beta.*}" '$0 == v { on = 1; next } on && /^## / { exit } on' CHANGELOG.md)"
 {
   printf '%s\n' "${NOTES:-Lun $VERSION}"
+  [ -z "$KEPTVERSION" ] || printf '\nFor Intel Macs, `Lun-Intel.dmg` here is Lun %s, the last one made for them.\n' "$KEPTVERSION"
   printf '\n---\n\nBuilt from %s with %s and %s. [How Lun is built, and how to check a download](https://github.com/%s/blob/main/docs/BUILD.md)\n' \
     "$COMMIT" "$XCODE" "$SWIFT" "$REPO"
   printf '\n<details><summary>SHA-256 of each file</summary>\n\n```\n'

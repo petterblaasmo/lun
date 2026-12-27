@@ -6,7 +6,7 @@ A signature says who made an app, not what is in it. This page says what a relea
 
 `release.sh` makes a release on the maintainer's Mac, from one commit on `main` (a beta's can be on any branch). The release's tag is on that commit, and it refuses to run with changes that aren't committed. From 0.6.15 the foot of each release's notes has the commit, the Xcode and Swift it was built with, and the SHA-256 of every file.
 
-`build.sh` does the work, once for Apple silicon and once for Intel:
+`build.sh` does the work, for Apple silicon and, in the releases that have a new Intel build, once more for Intel:
 
 1. Swift's package manager builds the app, `lun` (what a coding agent runs) and the Dock icon's plug-in, for size (`-Osize`). There are no packages from elsewhere. What others wrote and Lun carries is in `Autoconsent/`, `Mermaid/` and [THIRD_PARTY_NOTICES.md](../THIRD_PARTY_NOTICES.md).
 2. The names are taken out of the binaries. From 0.6.15 they are beside the release, in the `dSYM` ZIPs.

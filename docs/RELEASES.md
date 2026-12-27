@@ -53,9 +53,15 @@ defaults delete com.lunbrowser.lun update.beta
 
 Lun stays on the beta it has until a newer release is out.
 
+## The Intel build
+
+`./release.sh` builds for Intel in a minor version (0.7.0), and in any other when it is asked: `./release.sh --intel`. Ask for one when a fix can't wait for Intel Macs, or when somebody with one says so.
+
+A release without an Intel build carries the last one's disk image and feed on, as they were made and signed. An Intel Lun goes by the feed in the newest release, and the README, the site and Homebrew by the disk image there, so all of them go on working: an Intel Lun is told it is up to date until there is a newer Intel build. Its page on GitHub says which version the Intel download is.
+
 ## Reading a crash report
 
-The app people run has no names in it, only addresses. From 0.6.15 each release has the names beside it, one ZIP for each chip: `Lun-0.6.15-dSYM-arm64.zip` for Apple silicon, `Lun-0.6.15-dSYM-x86_64.zip` for Intel. Unzip the one for the report's version and chip, and ask:
+The app people run has no names in it, only addresses. From 0.6.15 each release has the names beside it, one ZIP for each chip it was built for: `Lun-0.6.15-dSYM-arm64.zip` for Apple silicon, `Lun-0.6.15-dSYM-x86_64.zip` for Intel. Unzip the one for the report's version and chip, and ask:
 
 ```sh
 atos -o Lun-0.6.15-dSYM-arm64/Lun.app.dSYM/Contents/Resources/DWARF/Search -arch arm64 -l 0x1004c0000 0x1012c5bc8
