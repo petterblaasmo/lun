@@ -144,10 +144,10 @@ final class InstanceLockTests: XCTestCase {
         }
         XCTAssertEqual(pid, other.pid, "it is told which Lun to bring forward")
         // And the new path was let go again: the Lun that stops holds nothing.
-        guard case .owner(let free) = try InstanceLock.claim(root: root, in: locks) else {
+        // Not named: a name keeps it until this test ends, ahead of the last claim.
+        guard case .owner = try InstanceLock.claim(root: root, in: locks) else {
             return XCTFail("a Lun that didn't get the folder leaves no lock behind")
         }
-        withExtendedLifetime(free) {}
         other.go()
         guard case .owner(let lock) = try InstanceLock.claim(root: root, in: locks, earlier: old) else {
             return XCTFail("the folder is free once the old Lun has quit")
