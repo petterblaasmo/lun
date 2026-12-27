@@ -1185,6 +1185,8 @@ final class ICloudSync: ObservableObject {
         detach { sync in
             do {
                 try await ICloudSync.outside { try await engine.fetch() }
+                // Turned off meanwhile, or by what came.
+                guard sync.engine === engine else { return }
                 sync.caughtUp()
             } catch {
                 sync.problem = ICloudSync.say(error)
@@ -1824,8 +1826,16 @@ final class ICloudSync: ObservableObject {
 
     /// What one fetch brought, as CloudKit handed it over.
     func received(_ arrivals: [(key: String, data: Data, at: Date, fields: Data?)], gone: [String]) {
+        if arrivals.contains(where: { isRemade($0.key, $0.fields) }) { zoneGone(); return }
         fetched(arrivals, gone: gone)
         synced()
+    }
+
+    /// A record this Mac had in iCloud, there again as a younger one: Lun's
+    /// data was deleted, and sync turned on again on another device, while
+    /// this Mac was away. Met with that, this Mac's lists would all go back.
+    private func isRemade(_ key: String, _ fields: Data?) -> Bool {
+        ledger.joined && ICloudAnswer.staysInZone(key) && CloudKitEngine.isYounger(fields, than: ledger.fields[key])
     }
 
     /// What iCloud said to the records sent: those it took, and those it
@@ -1837,8 +1847,9 @@ final class ICloudSync: ObservableObject {
             switch ICloudAnswer.to(error.code, saving: key, known: ledger.fields[key] != nil) {
             case .conflict:
                 guard let theirs = error.serverRecord else { continue }
-                let found = CloudKitEngine.contents(theirs)
-                conflict(key, serverData: found?.data, serverAt: found?.at ?? .distantPast, fields: CloudKitEngine.fields(of: theirs))
+                let found = CloudKitEngine.contents(theirs), fields = CloudKitEngine.fields(of: theirs)
+                if isRemade(key, fields) { zoneGone(); return }
+                conflict(key, serverData: found?.data, serverAt: found?.at ?? .distantPast, fields: fields)
             case .zoneGone:
                 zoneGone()
                 return
@@ -1880,12 +1891,10 @@ final class ICloudSync: ObservableObject {
         }
     }
 
-    /// Search's zone deleted from another device: everything starts again,
-    /// as a device joining.
     /// Search's zone deleted, from another device (Delete Search's data
-    /// from iCloud) or in iCloud's settings: sync turns off here and says
-    /// why. The zone isn't made again and nothing goes back up; what is on
-    /// this Mac stays (SYNC.md).
+    /// from iCloud) or in iCloud's settings, and made again since or not:
+    /// sync turns off here and says why. The zone isn't made again and
+    /// nothing goes back up; what is on this Mac stays (SYNC.md).
     func zoneGone() {
         guard on else { return }
         engine?.close()
@@ -2069,11 +2078,21 @@ enum ICloudAnswer: Equatable {
     static func to(_ code: CKError.Code, saving key: String, known: Bool) -> ICloudAnswer {
         switch code {
         case .serverRecordChanged: return .conflict
-        case .zoneNotFound: return .zoneGone
-        case .unknownItem: return .sendAsNew
+        // The second: deleted in iCloud's own settings.
+        case .zoneNotFound, .userDeletedZone: return .zoneGone
+        // The zone is there, and what this Mac had in it is not.
+        case .unknownItem: return known && staysInZone(key) ? .zoneGone : .sendAsNew
         case .networkFailure, .networkUnavailable, .serviceUnavailable, .requestRateLimited, .zoneBusy: return .waits
         default: return .refused
         }
+    }
+
+    /// A record no device ever deletes by itself: gone, or there again and
+    /// younger, the zone was deleted and another device has made a new one.
+    /// The others are deleted alone: a device's own, when sync is turned
+    /// off there, and the later parts of a long list of bookmarks.
+    static func staysInZone(_ key: String) -> Bool {
+        ["spaces", "settings", "bookmarks"].contains(key) || key.hasPrefix("pins.") || key.hasPrefix("pinfolders.")
     }
 }
 
@@ -2281,6 +2300,15 @@ final class CloudKitEngine: ICloudEngine, CKSyncEngineDelegate, @unchecked Senda
         guard let fields, let other, let one = record(fields: fields)?.modificationDate,
               let two = record(fields: other)?.modificationDate else { return false }
         return one < two
+    }
+
+    /// Whether a version is of a record made after another was: the same
+    /// name, and not the same record. By iCloud's own clock, with a second
+    /// between them for how a date is kept. Not known of either: no.
+    nonisolated static func isYounger(_ fields: Data?, than other: Data?) -> Bool {
+        guard let fields, let other, let one = record(fields: fields)?.creationDate,
+              let two = record(fields: other)?.creationDate else { return false }
+        return one > two.addingTimeInterval(1)
     }
 
     nonisolated static func contents(_ record: CKRecord) -> (data: Data, at: Date)? {
