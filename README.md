@@ -39,7 +39,7 @@ On screen there are the tabs and the page, and nothing else. Lun runs on WebKit,
     <td width="50%" valign="top">
       <picture>
         <source media="(prefers-color-scheme: dark)" srcset="docs/images/newtab-dark.png">
-        <img src="docs/images/newtab-light.png" alt="A new tab: one card with the address field and a recent place">
+        <img src="docs/images/newtab-light.png" alt="A new tab: one card with the address field and recent places">
       </picture>
       <p><strong>A new tab is one card.</strong><br>Type an address or a search, or pick up where you were. Nothing else asks for your attention.</p>
     </td>
