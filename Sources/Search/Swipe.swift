@@ -234,8 +234,9 @@ enum Swipe {
       // let go `keep` ms after the last one. A wheel listener, even a passive
       // one, has WebKit hand every wheel event to the page's own thread, find
       // what is under it there, and keep a map of the listeners up to date as
-      // the page scrolls: about half of what a long plain page spent on being
-      // scrolled up and down, which is what nearly all scrolling is.
+      // the page scrolls: more than half of what a long Wikipedia article
+      // spent on being scrolled up and down, which is what nearly all
+      // scrolling is. A page of plain lines hardly noticed.
       //
       // WebKit may keep the first event or two of the gesture to itself all
       // the same: which parts of a page listen is told to its scrolling
