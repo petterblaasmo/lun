@@ -8582,6 +8582,24 @@ final class Browser: NSObject, ObservableObject {
         visible(group, among: tabs(in: group.id), off: pairedOff)
     }
 
+    /// The tab in front where only its being in front shows it: inside a
+    /// folded group, or a folded folder of pins. A pick then puts a row in
+    /// or takes one out, and the rows after it move; any other pick moves
+    /// nothing. Nil for a tab shown anyway.
+    var frontFoldedAway: Tab.ID? {
+        guard let front = activeSplit?.left ?? activeID,
+              let tab = tabs.first(where: { $0.id == front }) else { return nil }
+        if tab.pin != nil {
+            guard let folder = tab.pinFolder else { return nil }
+            let folders = pinFolders
+            let around = Set([folder] + PinTree.ancestors(of: folder, in: folders))
+            return folders.contains { $0.collapsed && around.contains($0.id) } ? front : nil
+        }
+        guard prefs.usesTabGroups, let id = group(of: tab) else { return nil }
+        let groups = tabGroups
+        return groups.contains { $0.id == id && $0.collapsed } || GroupTree.hidden(id, in: groups) ? front : nil
+    }
+
     /// Inside a folded group: nothing. A folded group shows the tab in
     /// front if it is its own or in a group inside it.
     private func visible(_ group: TabGroup, among members: [Tab], off: Set<Tab.ID>) -> [Tab] {

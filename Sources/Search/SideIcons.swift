@@ -354,7 +354,7 @@ struct IconTile: View, Equatable {
     private var ground: some View {
         if live {
             LiveGround()
-                .modifier(LiveMatch(id: LivePill.id(browser), in: pill))
+                .modifier(LiveTurn())
         } else if selected {
             RoundedRectangle(cornerRadius: 10, style: .continuous).fill(greys.wash)
         } else if hovering {
@@ -448,12 +448,15 @@ struct IconPair: View {
                  close: { browser.closeTab(tab) }, interactive: interactive, half: true)
             .opacity(separation.leaving.map { leaving in leaving != tab.id && pages.contains { $0.id == leaving } } == true ? 0.35 : 1)
             .background {
-                if focused == tab.id {
-                    RoundedRectangle(cornerRadius: 10, style: .continuous)
-                        .fill(greys.pinLive)
-                        .padding(2)
-                        .modifier(LiveMatch(id: LivePill.id(browser), in: pill))
+                ZStack {
+                    if focused == tab.id {
+                        RoundedRectangle(cornerRadius: 10, style: .continuous)
+                            .fill(greys.pinLive)
+                            .padding(2)
+                            .modifier(LiveTurn())
+                    }
                 }
+                .animation(Motion.quick, value: focused)
             }
     }
 }

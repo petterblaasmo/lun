@@ -1408,6 +1408,10 @@ extension AnyTransition {
                     removal: .opacity.combined(with: .scale(scale: 0.96, anchor: anchor)))
     }
 
+    /// The ground of the tab in front (LiveTurn): there in the first frame
+    /// under the tab picked, faded where it was.
+    static var ground: AnyTransition { .asymmetric(insertion: .identity, removal: .opacity) }
+
     /// A small sign: a badge, a tick, a count.
     static var pop: AnyTransition { pop(from: .center) }
 

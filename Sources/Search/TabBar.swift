@@ -373,7 +373,9 @@ struct TabBar: View {
             $0.disablesAnimations = true
         }
         .animation(Motion.quick, value: landing)
-        .animation(Motion.glide, value: browser.activeID)
+        // As in the column: a pick moves the row only where a folded group
+        // shows the tab picked.
+        .animation(Motion.glide, value: browser.frontFoldedAway)
         // The row makes room for the field on the same spring as everything
         // else. Without this the widths changed between one frame and the next
         // and the tabs appeared to jump aside.
@@ -1301,7 +1303,7 @@ private struct TabPill: View, Equatable {
             }
         }
         .frame(height: stands ? TabBar.band : nil)
-        .background { ground.animation(Motion.quick, value: rowCarrying) }
+        .background { ground.animation(Motion.quick, value: live).animation(Motion.quick, value: rowCarrying) }
         .overlay {
             if selected {
                 RoundedRectangle(cornerRadius: 10, style: .continuous)
@@ -1535,7 +1537,7 @@ private struct TabPill: View, Equatable {
                         .onDisappear { TabBar.liveItems[tab.id] = nil }
                 }
             }
-            .modifier(LiveMatch(id: "live", in: pill, tab: pinned ? nil : tab.id))
+            .modifier(LiveTurn(tab: pinned ? nil : tab.id))
         } else if selected {
             RoundedRectangle(cornerRadius: 10, style: .continuous)
                 .fill(greys.wash)

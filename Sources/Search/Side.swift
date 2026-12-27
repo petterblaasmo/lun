@@ -656,7 +656,9 @@ struct SideBar: View {
         }
         .animation(Motion.quick, value: landing)
         .animation(Motion.quick, value: browser.players.map(\.id))
-        .animation(Motion.glide, value: browser.activeID)
+        // A pick moves nothing but the row a folded group or folder shows it
+        // in: its ground is there at once (LiveTurn).
+        .animation(Motion.glide, value: browser.frontFoldedAway)
         .animation(Motion.glide, value: browser.editingTab)
         .animation(Motion.settle, value: browser.tabs.map(\.id))
         .animation(Motion.settle, value: browser.pinnedCount)
@@ -3310,53 +3312,41 @@ struct RowsBand: Shape {
     }
 }
 
-/// The ground of the tab in front, matched from row to row as another tab
-/// is picked so that it glides there — within a space only. Matched across
-/// a change of space, the ground of the last space's tab in front was
-/// carried over to the new one's, out of step with the rows sliding in,
-/// whose places another space's tabs had just been given (Browser.rowKey).
-enum LivePill {
-    @MainActor static func id(_ browser: Browser) -> String { "live-\(browser.spaceID.uuidString)" }
-}
-
-/// The ground's glide from row to row (LivePill), off where nothing glides:
-/// in the map of every space's rows drawn beside the column (inSpaceMap),
-/// many at once, each with a tab in front, whose grounds would otherwise be
-/// matched with each other and with the column's.
-struct LiveMatch: ViewModifier {
+/// The ground of the tab in front, as another is picked: the tab picked has
+/// its ground in the first frame, and the last one's fades where it was.
+/// Nothing crosses the tabs between. It used to glide from the one to the
+/// other for a third of a second, on every ⌘1–9 and ⌃Tab, and what the eye
+/// followed was the grey rather than the tab (#774).
+///
+/// The fade is Motion.quick, given by whoever draws the ground
+/// (`.animation(_:value:)` on `live`), so another space's rows, which come
+/// in with no animation at all, take theirs at once.
+struct LiveTurn: ViewModifier {
     @Environment(\.inSpaceMap) private var inMap
     @Environment(\.liquidTabs) private var liquid
-    let id: String
-    let space: Namespace.ID
     /// The live tab, for the pane of Liquid Glass laid under it instead
     /// (LiquidTab.swift): its ground says where it is. Nil where the grey
     /// stays, as on a pinned square.
-    let tab: AnyHashable?
-
-    init(id: String, in space: Namespace.ID, tab: AnyHashable? = nil) {
-        self.id = id
-        self.space = space
-        self.tab = tab
-    }
+    var tab: AnyHashable? = nil
 
     func body(content: Content) -> some View {
-        if inMap {
-            content
-        } else if liquid, let tab {
-            // Not matched: the glass doesn't cross the rows, so what is
-            // left of the ground, its reading fill, doesn't either.
-            content
-                .anchorPreference(key: LiveLensKey.self, value: .bounds) { [LiveLensMark(tab: tab, anchor: $0)] }
-        } else {
-            content.matchedGeometryEffect(id: id, in: space)
-        }
+        content
+            .anchorPreference(key: LiveLensKey.self, value: .bounds) { anchor in
+                // Not from the map of every space's rows, which has a tab in
+                // front for each.
+                guard liquid, !inMap, let tab else { return [] }
+                return [LiveLensMark(tab: tab, anchor: anchor)]
+            }
+            // The glass comes in and goes its own way (LensPanes), and what
+            // is left of the ground, its reading fill, with it.
+            .transition(liquid && tab != nil ? .opacity : .ground)
     }
 }
 
 extension EnvironmentValues {
     /// Drawn in the map of every space's rows beside the column
     /// (SideBar.pages), out of sight until a space comes in: not the
-    /// column's own rows, for what glides and what the bench counts.
+    /// column's own rows, for what the glass lies under and the bench counts.
     @Entry var inSpaceMap = false
 }
 
@@ -3470,7 +3460,15 @@ private struct PinSquare: View, Equatable {
                      icon: glyph, ring: squareGround, under: browser.tabNumbers, of: tab.id)
         .frame(width: width, height: height)
         .background {
-            Group {
+            ZStack {
+                // At once under the live ground's fade, and out from under
+                // it at once: cross-faded, the square went pale on its way.
+                if !live {
+                    RoundedRectangle(cornerRadius: corner, style: .continuous)
+                        .fill(selected ? greys.wash :
+                              hovering ? greys.tileHover : greys.tile)
+                        .transition(.identity)
+                }
                 if live {
                     // Darker than the resting squares' grey by as much as a live
                     // row is darker than the white it sits on (Drice: the live
@@ -3483,11 +3481,7 @@ private struct PinSquare: View, Equatable {
                             PinRim(icon: prefs.glyph == .icons ? tab.icon : nil, radius: corner)
                         }
                     }
-                    .modifier(LiveMatch(id: LivePill.id(browser), in: pill))
-                } else {
-                    RoundedRectangle(cornerRadius: corner, style: .continuous)
-                        .fill(selected ? greys.wash :
-                              hovering ? greys.tileHover : greys.tile)
+                    .modifier(LiveTurn())
                 }
             }
             .animation(Motion.quick, value: live)
@@ -3940,7 +3934,7 @@ private struct SideRow: View, Equatable {
                         .onDisappear { SideBar.liveRows[tab.id] = nil }
                 }
             }
-            .modifier(LiveMatch(id: LivePill.id(browser), in: pill, tab: tab.id))
+            .modifier(LiveTurn(tab: tab.id))
         } else if selected {
             RoundedRectangle(cornerRadius: 10, style: .continuous)
                 .fill(greys.wash)

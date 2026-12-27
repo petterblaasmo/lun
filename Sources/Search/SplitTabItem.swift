@@ -9,8 +9,8 @@ import SwiftUI
 /// right half's title, so the left half's cross was out on the right page
 /// and the right one sat on its own words (#1030).
 ///
-/// The page the keys go to wears the live grey, the same one that glides
-/// from tab to tab, so it glides from one half to the other too.
+/// The page the keys go to wears the live grey, there at once as the other
+/// half's fades (LiveTurn).
 ///
 /// The pair reads as one thing: a faint ground of its own under both halves
 /// and an outline round them, with a fine line between the halves while
@@ -213,7 +213,7 @@ private struct SplitTabHalf: View {
             .padding(.trailing, stacked ? 7 : 4)
             .frame(height: stacked ? height : Self.pillHeight)
             .frame(maxWidth: .infinity, alignment: .leading)
-            .background { ground.animation(Motion.quick, value: stacked && focused).animation(Motion.quick, value: joined) }
+            .background { ground.animation(Motion.quick, value: focused).animation(Motion.quick, value: joined) }
             .frame(height: height)
             .contentShape(Rectangle())
     }
@@ -293,7 +293,7 @@ private struct SplitTabHalf: View {
                 }
             }
             .clipShape(shape)
-            .matchedGeometryEffect(id: "live", in: pill)
+            .modifier(LiveTurn())
         } else if browser.selectedTabIDs.contains(tab.id) {
             shape.fill(greys.washOnTile)
         } else if hovering {
