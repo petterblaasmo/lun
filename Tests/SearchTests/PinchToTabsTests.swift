@@ -163,6 +163,8 @@ final class PinchToTabsTests: XCTestCase {
         XCTAssertEqual(PinchPath.lifted(0), 0)
         XCTAssertEqual(PinchPath.lifted(0.5), 1)
         XCTAssertEqual(PinchPath.lifted(1), 0)
+        XCTAssertEqual(PinchPath.ring(0.5), 0)
+        XCTAssertEqual(PinchPath.ring(1), 1, "as its card has it")
     }
 
     func testACardScrolledAwayIsMetAtThePanelsEdge() {

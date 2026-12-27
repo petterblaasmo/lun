@@ -155,6 +155,11 @@ enum PinchPath {
     /// lies flat.
     static func lifted(_ progress: CGFloat) -> CGFloat { min(1, 6 * progress, 6 * (1 - progress)) }
 
+    /// The ring of the card picked, over the last half of the way: round a page
+    /// that has only just let go of its place it is a frame, and nothing it
+    /// has there.
+    static func ring(_ progress: CGFloat) -> CGFloat { max(0, 2 * progress - 1) }
+
     /// Where a pair's pages stand in `area`, by their shares.
     static func panes(_ sizes: [Double], _ axis: TabSplit.Axis, in area: CGRect) -> [CGRect] {
         var at: CGFloat = 0
@@ -797,7 +802,7 @@ private struct PinchFlight: View {
             }
             .clipShape(shape)
             // The ring its card has, being the one picked.
-            .overlay { shape.strokeBorder(Palette.ink, lineWidth: 2).opacity(progress) }
+            .overlay { shape.strokeBorder(Palette.ink, lineWidth: 2).opacity(PinchPath.ring(progress)) }
         }
         .opacity(page.extra ? 1 - progress : 1)
     }
