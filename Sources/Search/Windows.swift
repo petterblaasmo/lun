@@ -61,7 +61,7 @@ struct WindowRecord: Codable {
 /// that acts on "the" window. It passes on that browser's changes, so a menu
 /// item's state follows the window you are in, and what the page in front
 /// changes in the menus (PageInMenus). A tab says that itself, not through
-/// its browser, and an item left grey takes its key with it.
+/// its browser, and a page come to an empty tab had Share and Boost grey.
 @MainActor
 final class Front: ObservableObject {
     static let shared = Front()
@@ -78,8 +78,8 @@ final class Front: ObservableObject {
 
     init() {
         // The rest of what greys an item says nothing as it changes: a tab
-        // that may sleep now, a page an agent has changed. Those have no key
-        // of their own, so they are looked at as the menu bar is used.
+        // that may sleep now, a page an agent has changed. It is looked at as
+        // the menu bar is used.
         opening = NotificationCenter.default.publisher(for: NSMenu.didBeginTrackingNotification).sink { [weak self] note in
             MainActor.assumeIsolated {
                 guard let menu = note.object as? NSMenu, menu === NSApp.mainMenu else { return }
