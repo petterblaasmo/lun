@@ -2082,9 +2082,13 @@ final class Browser: NSObject, ObservableObject {
             return
         }
         tab.fill(user: login.user, password: login.password, onlyOn: tab.pageAddress) { [weak self] worked in
-            if !worked { self?.announce("Couldn't find the sign-in fields anymore") }
+            guard worked else {
+                self?.announce("Couldn't find the sign-in fields anymore")
+                return
+            }
+            // First in the list from now on, once it really went in.
+            Vault.touch(kept)
         }
-        Vault.touch(login)
     }
 
     /// One of the passkeys in the list: the Mac's sheet for it, and the
@@ -10556,10 +10560,9 @@ final class Browser: NSObject, ObservableObject {
             let known = Vault.kept(for: host)
             // Nothing to ask about one that is already known. Only that
             // account's secret is read, not every one kept for the site.
-            if var same = known.first(where: { $0.user == user }).flatMap(Vault.login), same.password == password {
+            if let same = known.first(where: { $0.user == user }), Vault.secret(of: same) == password {
                 // Where it was last used is where it is offered from now on.
-                same.clear = clear
-                Vault.touch(same)
+                Vault.touch(same, clear: clear)
                 return
             }
             let offer = Offer(

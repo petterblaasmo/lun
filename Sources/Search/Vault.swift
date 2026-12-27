@@ -226,9 +226,22 @@ enum Vault {
         return SecItemAdd(fresh as CFDictionary, nil) == errSecSuccess
     }
 
-    /// It was just used to sign in. Lists put it first from now on.
-    static func touch(_ login: Login) {
-        save(host: login.host, user: login.user, password: login.password, used: Date(), clear: login.clear)
+    /// It was just used to sign in. Lists put it first from now on. The time
+    /// alone is written, never the password again, and only to an item still
+    /// there: one forgotten while its page was filled stays forgotten.
+    /// `clear`, where given, is where it was used: over plain http or not.
+    @discardableResult
+    static func touch(_ kept: Kept, clear: Bool? = nil) -> Bool {
+        var fields: [String: Any] = [kSecAttrComment as String: String(Date().timeIntervalSince1970)]
+        if let clear, clear != kept.clear {
+            fields[kSecAttrProtocol as String] = clear ? kSecAttrProtocolHTTP : kSecAttrProtocolHTTPS
+        }
+        return SecItemUpdate([
+            kSecClass as String: kSecClassInternetPassword,
+            kSecAttrServer as String: kept.host,
+            kSecAttrAccount as String: kept.user,
+            kSecAttrLabel as String: label,
+        ] as CFDictionary, fields as CFDictionary) == errSecSuccess
     }
 
     /// Whether the keychain let it go: Remove All… counts only those.
