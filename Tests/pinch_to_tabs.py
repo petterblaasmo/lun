@@ -110,11 +110,12 @@ def main():
         t.ok("in and then out past where it began: WebKit's zoom after all", r["magnification"] > 1.05 and not r["grid"], r)
         sv.cmd({"do": "magnify", "id": here, "scale": 1})
 
-        # Let go, and caught on its way back.
-        r = pinch(IN[:5], after=33)
-        caught = pinch([], end="hold", after=17)
+        # Let go, and caught on its way back. A hidden window gets no frames,
+        # and is stepped on from a twentieth of a second.
+        r = pinch(IN[:5], after=100)
+        caught = pinch([], end="hold", after=200)
         t.ok("a page on its way is held where it is", caught["flying"] and 0 < caught["progress"] < r["way"][0], (r["way"], caught["progress"]))
-        t.ok("…still, under still fingers", abs(caught["way"][0] - caught["progress"]) < 0.001, caught)
+        t.ok("…still, under still fingers", max(caught["way"]) - min(caught["way"]) < 0.001, caught)
         r = pinch([-0.06] * 3, more=True, after=700)
         t.ok("…and goes the other way with them", r["grid"] and not r["flying"], r)
 
