@@ -194,7 +194,7 @@ final class TabSwitcher: ObservableObject {
 
     private var previewRequests: [Tab.ID: UUID] = [:]
     /// Held loosely: a picture still to be taken is no reason to keep a
-    /// closed tab, and the page in it, in memory.
+    /// closed tab. Its page is gone already: closing lets go of that itself.
     private struct Waiting {
         weak var tab: Tab?
     }
