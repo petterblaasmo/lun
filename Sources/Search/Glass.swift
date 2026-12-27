@@ -15,8 +15,7 @@ import SwiftUI
 // (see glassUnder), which slides over the page, where the desktop would show
 // through the page.
 //
-// The layers, bottom up: the Mac's own blur of what is behind the window
-// (none under a page that covers it, see GlassPanes),
+// The layers, bottom up: the Mac's own blur of what is behind the window,
 // the dark layer (black, none unless asked for, so titles read over a
 // bright desktop; only in a dark window, whose titles are light), the tint and the grain. The tint is the space's own colour or gradient:
 // the wash the column, the strip and the bars lay over a solid ground is
@@ -191,9 +190,7 @@ struct GlassGround: View {
         if !frosted, prefs.glassStyle == .liquid, #available(macOS 26, *) {
             LiquidGlass()
         } else {
-            // The window's own ground leaves its pages out of the blur; a
-            // pane that lies over the page has all of it.
-            BehindWindow(holed: !frosted)
+            BehindWindow()
         }
     }
 
@@ -268,65 +265,7 @@ private struct WithinWindow: NSViewRepresentable {
 /// window isn't key, as Arc keeps it: glass that turned grey whenever
 /// another app came forward would be a different window each time.
 private struct BehindWindow: NSViewRepresentable {
-    var holed = false
-
-    func makeNSView(context: Context) -> NSView { holed ? GlassPanes() : GlassPanes.pane() }
-
-    func updateNSView(_ view: NSView, context: Context) {}
-}
-
-/// The window's glass, blurred everywhere but under its pages.
-///
-/// The blur is the window server's: each time anything over it is drawn
-/// again, what is behind the window is read and blurred afresh. Laid whole
-/// under the window it was that for the page's whole area, for every frame
-/// a page scrolled or played, under a page that hides all of it (upstream:
-/// glass with the page as a card lagged on an M1 MacBook Air, the window
-/// server first among what used its GPU). So the blur is a row of panes
-/// round a hole under each page, and only a band inside the page's edge is
-/// still blurred for nobody.
-///
-/// It looks the same. The panes are one blur to the window server, which
-/// shows no seam between them, and a hole is only ever where a page covers
-/// it, itself on an opaque ground of the stage's (PaneStage): all of it, not
-/// faded, and at rest. As soon as anything moves the blur is whole again,
-/// before that frame is drawn, and the holes are cut again only once all
-/// has been still a moment.
-///
-/// A window with no such page has its blur whole, as before: one of the
-/// app's own pages, a blank tab, a page that draws no ground of its own, an
-/// agent's page in yours. So has Liquid Glass, whose panes each bend the
-/// light at their edges and would show every one.
-final class GlassPanes: NSView {
-    /// How far inside a page the blur goes on, where the glass shows beside
-    /// it. The blur mixes in what lies some way from each point, and where a
-    /// hole begins there is nothing to mix in: any less, and the gap round
-    /// the card changed shade as the hole was cut (at 16, by 22 of 255 over
-    /// a hard edge on the desktop; at 32, by 12; at 64, by 1).
-    static let reach: CGFloat = 64
-    /// And where the page goes to the glass's own edge, with none beside it
-    /// to change: past the window's round corners.
-    static let flush: CGFloat = 16
-    /// How long all must be still before the holes are cut.
-    static let calm: TimeInterval = 0.3
-    /// A page with less than this left to cut has no hole.
-    static let least: CGFloat = 40
-
-    /// One above, one below, and one either side of each page there can be:
-    /// made once, so none has to be, with its first frame still to come, as
-    /// the blur is made whole. Those not needed have no size.
-    private let panes = (0..<TabSplit.most + 3).map { _ in GlassPanes.pane() }
-    /// The holes there are now, in this view; none while the blur is whole.
-    private(set) var holes: [CGRect] = []
-    /// The pages that could have one, as last seen.
-    private var seen: [CGRect] = []
-    /// When the holes may be cut, and whether anything is waiting for it.
-    private var due: CFTimeInterval = 0
-    private var waiting = false
-    private var watch: CFRunLoopObserver?
-    private static let all = NSHashTable<GlassPanes>.weakObjects()
-
-    static func pane() -> NSVisualEffectView {
+    func makeNSView(context: Context) -> NSVisualEffectView {
         let view = NSVisualEffectView()
         view.material = .underWindowBackground
         view.blendingMode = .behindWindow
@@ -334,171 +273,7 @@ final class GlassPanes: NSView {
         return view
     }
 
-    override init(frame: NSRect) {
-        super.init(frame: frame)
-        wantsLayer = true
-        for pane in panes { addSubview(pane) }
-        Self.all.add(self)
-        lay([])
-    }
-
-    required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
-
-    override var isFlipped: Bool { true }
-    override func hitTest(_ point: NSPoint) -> NSView? { nil }
-
-    // MARK: - where the holes go
-
-    /// A hole inside each of `pages`, from the leading one on, all from one
-    /// height to another so that the panes between them are; none at all
-    /// where that can't be. On whole points, or two panes met between two
-    /// pixels with a line of neither.
-    static func holes(for pages: [CGRect], in bounds: CGRect) -> [CGRect] {
-        func inside(_ gap: CGFloat) -> CGFloat { gap < 1 ? flush : reach }
-        let cuts = pages.compactMap { page -> CGRect? in
-            let page = page.intersection(bounds)
-            guard !page.isNull else { return nil }
-            let left = (page.minX + inside(page.minX - bounds.minX)).rounded(.up)
-            let right = (page.maxX - inside(bounds.maxX - page.maxX)).rounded(.down)
-            let top = (page.minY + inside(page.minY - bounds.minY)).rounded(.up)
-            let bottom = (page.maxY - inside(bounds.maxY - page.maxY)).rounded(.down)
-            guard right - left > least, bottom - top > least else { return nil }
-            return CGRect(x: left, y: top, width: right - left, height: bottom - top)
-        }.sorted { $0.minX < $1.minX }
-        guard let top = cuts.map(\.minY).max(), let bottom = cuts.map(\.maxY).min(), bottom - top > least,
-              cuts.count <= TabSplit.most, zip(cuts, cuts.dropFirst()).allSatisfy({ $0.maxX < $1.minX }) else { return [] }
-        return cuts.map { CGRect(x: $0.minX, y: top, width: $0.width, height: bottom - top) }
-    }
-
-    /// What is left of `bounds` round `holes`: above and below them all the
-    /// way across, and between those one before, between and after them.
-    static func around(_ holes: [CGRect], in bounds: CGRect) -> [CGRect] {
-        guard let first = holes.first else { return [bounds] }
-        var parts = [CGRect(x: bounds.minX, y: bounds.minY, width: bounds.width, height: first.minY - bounds.minY),
-                     CGRect(x: bounds.minX, y: first.maxY, width: bounds.width, height: bounds.maxY - first.maxY)]
-        var x = bounds.minX
-        for hole in holes {
-            parts.append(CGRect(x: x, y: first.minY, width: hole.minX - x, height: first.height))
-            x = hole.maxX
-        }
-        parts.append(CGRect(x: x, y: first.minY, width: bounds.maxX - x, height: first.height))
-        return parts
-    }
-
-    /// The panes put round `holes`, in one go: on its own way there, a pane
-    /// would leave the glass clear behind it.
-    private func lay(_ holes: [CGRect]) {
-        self.holes = holes
-        let parts = Self.around(holes, in: bounds)
-        NSAnimationContext.runAnimationGroup { context in
-            context.duration = 0
-            context.allowsImplicitAnimation = false
-            CATransaction.setDisableActions(true)
-            for (index, pane) in panes.enumerated() {
-                let part = index < parts.count ? parts[index] : .zero
-                if pane.frame != part { pane.frame = part }
-            }
-        }
-    }
-
-    // MARK: - when
-
-    /// Something moves, or is about to: whole now, holes once it is still.
-    func unsettle() {
-        // Whole or not: born with no size, the blur has to take the view's
-        // at once, or the window opened clear and stayed so until the holes
-        // were cut (upstream #2081).
-        if !holes.isEmpty || panes[0].frame != bounds { lay([]) }
-        due = CACurrentMediaTime() + Self.calm
-        wait()
-    }
-
-    /// One wait at a time, however often it is put off: a slide puts it off
-    /// at every frame.
-    private func wait() {
-        guard !waiting, window != nil else { return }
-        waiting = true
-        DispatchQueue.main.asyncAfter(deadline: .now() + max(0.01, due - CACurrentMediaTime())) { [weak self] in
-            guard let self else { return }
-            waiting = false
-            guard window != nil else { return }
-            guard CACurrentMediaTime() >= due - 0.001 else { return wait() }
-            seen = pages
-            lay(Self.holes(for: seen, in: bounds))
-        }
-    }
-
-    /// The pages that cover the glass for good, where they are drawn.
-    private var pages: [CGRect] {
-        window.flatMap { PaneStage.stages.object(forKey: $0) }?.solid(in: self) ?? []
-    }
-
-    /// Whether they are where they were.
-    private func look() {
-        let now = pages
-        guard now != seen else { return }
-        seen = now
-        unsettle()
-    }
-
-    /// The glass of `window`, whole at once.
-    static func unsettle(_ window: NSWindow?) {
-        for glass in here(window) { glass.unsettle() }
-    }
-
-    /// The pages of `window` were just laid out, which Core Animation has the
-    /// views do after the glass's own look before a frame (`watch`).
-    static func look(_ window: NSWindow?) {
-        for glass in here(window) { glass.look() }
-    }
-
-    private static func here(_ window: NSWindow?) -> [GlassPanes] {
-        guard all.count > 0, let window else { return [] }
-        return all.allObjects.filter { $0.window === window }
-    }
-
-    override func setFrameSize(_ size: NSSize) {
-        let was = bounds.size
-        super.setFrameSize(size)
-        if bounds.size != was { unsettle() }
-    }
-
-    override func viewDidMoveToWindow() {
-        super.viewDidMoveToWindow()
-        if let watch {
-            CFRunLoopObserverInvalidate(watch)
-            self.watch = nil
-        }
-        guard window != nil else { return }
-        // Looked at before every frame rather than told by all that can move
-        // a page, fade it or put another in its place: one that forgot would
-        // leave the desktop to be seen through the window. After the
-        // stage's own at the end of a turn (PinnedDrawing), before Core
-        // Animation's.
-        watch = CFRunLoopObserverCreateWithHandler(nil, CFRunLoopActivity.beforeWaiting.rawValue, true, 1_950_000) { [weak self] _, _ in
-            MainActor.assumeIsolated { self?.look() }
-        }
-        if let watch { CFRunLoopAddObserver(CFRunLoopGetMain(), watch, .commonModes) }
-        unsettle()
-    }
-
-    /// For the bench: the glass in a window, its holes, its panes, and how
-    /// much of it is blurred.
-    static func report(_ window: NSWindow?) -> [[String: Any]] {
-        func box(_ r: CGRect) -> [Double] { [r.minX, r.minY, r.width, r.height].map { Double($0) } }
-        return here(window).map { glass in
-            let parts = glass.panes.map(\.frame).filter { !$0.isEmpty }
-            let whole = glass.bounds.width * glass.bounds.height
-            return ["bounds": box(glass.bounds), "holes": glass.holes.map(box), "pages": glass.pages.map(box), "panes": parts.map(box),
-                    "blurred": whole > 0 ? Double(parts.reduce(0) { $0 + $1.width * $1.height } / whole) : 0]
-        }
-    }
-
-    /// Where the holes are in the window, from its top left, for the bench.
-    static func holes(_ window: NSWindow) -> [CGRect] {
-        here(window).flatMap { glass in glass.holes.map { glass.convert($0, to: nil) } }
-            .map { CGRect(x: $0.minX, y: window.frame.height - $0.maxY, width: $0.width, height: $0.height) }
-    }
+    func updateNSView(_ view: NSVisualEffectView, context: Context) {}
 }
 
 /// The glass's kind: the Mac's frosted blur, or Liquid Glass.
