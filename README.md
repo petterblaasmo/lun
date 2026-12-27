@@ -181,4 +181,6 @@ Bugs, ideas and pull requests are welcome: see [CONTRIBUTING.md](CONTRIBUTING.md
 
 MIT, see [LICENSE](LICENSE). Third-party parts are in [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
 
+Lun began in November 2026 as a fork of [Search](https://github.com/driceroland/Search) by Office Commun, also MIT, and still takes fixes from it. Thank you to everyone who works on Search: without it there would be no Lun.
+
 [![As seen on Open Source Alternatives](https://www.opensourcealternatives.to/badge-osa.svg)](https://www.opensourcealternatives.to)
