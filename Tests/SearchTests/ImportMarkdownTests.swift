@@ -344,6 +344,20 @@ final class ImportMarkdownTests: XCTestCase {
         XCTAssertEqual(browser.spaces.filter { ["Work", "Home"].contains($0.name) }.count, 2)
     }
 
+    /// Fifty pins, fifty open tabs, and the rest where nothing is lost.
+    func testTheOldestOfVeryManyGoToTheArchive() async throws {
+        let browser = window()
+        browser.prefs.usesSpaces = true
+        browser.prefs.listsPins = true
+        browser.prefs.keepsHistory = true
+        browser.archive.clear()
+        defer { browser.archive.clear() }
+        let pages = (0..<120).map { "- https://page\($0).example/\n" }.joined()
+        let took = await browser.takeFile(try file("Arc Data Export.md", "# Reading\n\n## Favorites\n" + pages), as: .spaces)
+        XCTAssertEqual(took.said, "1 new space, 50 pins, 50 tabs, 20 older in Archived Tabs")
+        XCTAssertEqual(browser.archive.tabs.count, 20)
+    }
+
     func testItComesInAsBookmarksOrNotAtAll() async throws {
         let browser = window()
         let spaces = browser.spaces.map(\.name)

@@ -2426,7 +2426,11 @@ final class Browser: NSObject, ObservableObject {
                 fileImportControl = control
                 Browser.activeFileImports[id] = control
                 if take == .spaces {
-                    spacesSaid = takeSpaces(ArcSidebar(favorites: [], spaces: found.spaces))
+                    // Of very many open tabs the older go to Archived Tabs,
+                    // as from Arc itself.
+                    var sidebar = ArcSidebar(favorites: [], spaces: found.spaces)
+                    sidebar.settleOpen()
+                    spacesSaid = takeSpaces(sidebar)
                 } else {
                     found.bookmarks += found.spacesAsBookmarks
                 }
