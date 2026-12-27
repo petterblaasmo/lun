@@ -93,6 +93,7 @@ from password_manager_issues import STEPS, Step, verdict  # noqa: E402
 from password_manager_store import MANAGERS, Unreachable, current, download, same_version  # noqa: E402
 
 BUILT = sv.APP
+STARTED = time.time()
 # The boxes far apart: a card under the first would take the click meant for
 # the second.
 SIGN_IN = """<!doctype html><html lang=en><head><meta charset=utf-8><title>Sign in</title><style>
@@ -116,6 +117,8 @@ class Site(sv.H):
 
 
 sv.srv.RequestHandlerClass = Site
+# A page left while it loads is no news.
+sv.srv.handle_error = lambda *about: None
 # By name: 1Password's passkey script runs on http://localhost only.
 SITE = sv.BASE.replace("127.0.0.1", "localhost")
 
@@ -150,6 +153,7 @@ KNOWN = {
     "control": Known(question={"hello": "worker"}, script={"hello": "page"}, card="#control-card"),
 }
 ASKED = {"__searchPing": True}
+
 
 def until(within: float, look, every: float = 0.25):
     """What `look` gives once it gives something, or the last it gave."""
@@ -200,6 +204,26 @@ const look = (root) => { for (const e of root.querySelectorAll('*')) {
 } }; look(document); return n; })()"""
 
 
+def crashes(bundle: str) -> list:
+    """The crash reports macOS wrote for the app `bundle` and its web
+    processes, each as what stopped and the calls it was in, innermost
+    first: a popup whose process is gone is blank, and says nothing itself."""
+    found = []
+    for path in sorted((Path.home() / "Library/Logs/DiagnosticReports").glob("*.ips")):
+        try:
+            if path.stat().st_mtime < STARTED:
+                continue
+            head, _, body = path.read_text(errors="replace").partition("\n")
+            report = json.loads(body)
+            if report.get("coalitionName") != bundle or json.loads(head).get("bug_type") != "309":
+                continue
+            calls = [f["symbol"].split("(")[0] for f in report["threads"][report["faultingThread"]]["frames"] if f.get("symbol")]
+            found.append(f"{report['procName']} crashed: {' < '.join(calls[:3])}")
+        except (OSError, ValueError, LookupError, TypeError):
+            continue
+    return found
+
+
 class Failed(Exception):
     """A step that didn't do what it does in Chrome."""
 
@@ -223,6 +247,8 @@ class Try:
     # it; None: it never did.
     process: int = 0
     slept_after: int | None = None
+    # Its crash reports told of so far.
+    crashed: int = 0
     # The sign-in page, in the second window.
     tab: str = ""
 
@@ -287,6 +313,12 @@ class Try:
         except (RuntimeError, OSError) as error:
             # The bench refused, was silent for 30 s, or is gone.
             ok, said = (False, str(error)) if sv.pids() else (False, "Lun quit")
+        if ok is False:
+            # A report comes a few seconds after the crash.
+            until(5, lambda: len(crashes(self.bundle)) > self.crashed, 1)
+            reports = crashes(self.bundle)
+            said += "".join(f"; {each}" for each in reports[self.crashed:])
+            self.crashed = len(reports)
         self.steps.append(Step(name, slept, ok, said))
         mark = {True: "ok   ", False: "FAIL ", None: "  -  "}[ok]
         print(f"  {mark}{name + (' (slept)' if slept else ''):18}{said}  [{time.time() - begun:.1f} s]", flush=True)
