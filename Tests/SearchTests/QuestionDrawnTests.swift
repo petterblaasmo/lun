@@ -108,11 +108,13 @@ final class QuestionDrawnTests: XCTestCase {
                                    check: "Start signed out, with its own cookies")),
             ("sign-in", Question("staging.example asks you to sign in", detail: "“Fjord staging”", confirm: "Sign In",
                                  fields: [.init(placeholder: "Name"), .init(placeholder: "Password", secret: true)])),
+            ("feedback", Feedback.question()),
             ("page-alert", Question("kart.example", detail: "Your changes are saved.", confirm: "OK", cancel: nil)),
         ]
         for dark in [false, true] {
             for (name, question) in asked {
                 let host = NSHostingView(rootView: QuestionCard(question: question).background(Palette.frame))
+                XCTAssertLessThanOrEqual(host.fittingSize.width, QuestionCard.reading + 2 * QuestionSheet.shadowRoom, "\(name): its buttons fit the card")
                 let window = NSWindow(contentRect: NSRect(x: -20_000, y: -20_000, width: 420, height: 300),
                                       styleMask: .borderless, backing: .buffered, defer: false)
                 window.isReleasedWhenClosed = false

@@ -836,22 +836,17 @@ final class Links: NSObject, NSApplicationDelegate {
         }
     }
 
-    /// ⌘⇧F, the Help menu, and the About page all come here: a draft issue
-    /// on GitHub that already knows what build this is. The person still
-    /// reads it and presses the button themselves — nothing here sends
-    /// anything.
+    /// The Help menu and Settings › About both come here: an email or an
+    /// issue on GitHub, each a draft that already knows what build this is
+    /// (Report.swift). The person still reads it and sends it themselves;
+    /// nothing here sends anything.
     static func writeFeedback() {
-        var text = URLComponents()
-        text.scheme = "https"
-        text.host = "github.com"
-        text.path = "/petterblaasmo/lun/issues/new"
-        text.queryItems = [
-            URLQueryItem(name: "body", value: "\n\n—\nLun \(Updater.version), build \(Updater.build), macOS \(ProcessInfo.processInfo.operatingSystemVersionString)"),
-        ]
-        guard let url = text.url else { return }
         MainActor.assumeIsolated {
-            if Store.testing { Mail.seen.append("feedback: " + url.absoluteString) }
-            stage.forward(land(url))
+            Feedback.question().ask(over: Feedback.asking) { email in
+                guard email else { return }
+                Feedback.write(Feedback.email(version: Updater.version, build: Updater.build, system: Machine.system,
+                                              chip: Machine.chip, extensions: Machine.extensions))
+            }
         }
     }
 
