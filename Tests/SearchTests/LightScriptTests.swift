@@ -51,6 +51,7 @@ final class LightScriptTests: XCTestCase {
             ("Dusk", Dusk.shared.forced(for: "light.example", true)),
             ("YouTubeAds.page", YouTubeAds.page(hosts: YouTubeAds.hostsThisRun)),
             ("YouTubeAds.skipper", YouTubeAds.skipper(hosts: YouTubeAds.hostsThisRun)),
+            ("YouTubePlayback", YouTubePlayback.script(hosts: YouTubeAds.hostsThisRun)),
             ("MeetPiP.page", MeetPiP.page), ("ChromeOnlySites.page", ChromeOnlySites.page), ("DocsPaste.page", DocsPaste.page),
             ("LocalServers.page", LocalServers.page), ("AgentPicks.watch", AgentPicks.watch),
             ("ImageRelay.watch", ImageRelay.watch), ("StoreRelay.script", StoreRelay.script),
