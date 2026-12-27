@@ -17,11 +17,16 @@ the space on screen and the tab used longest ago sleep, no other, and their
 processes end; the pass stops once the rest are under it; the page on screen
 stays, and so does an old page whose process a page used just now shares.
 
-`--many N` measures instead: N pages (40), a quarter of them pins on screen,
-each used longer ago than the last but short of the clock's half hour, under
-`--limit MB` (900). Prints pages awake, page processes, what they hold and
+`--many N` measures instead: N pages (40), three quarters of them pins on
+screen, each used longer ago than the last, the rest tabs used just now, under
+`--limit MB` (700). Prints pages awake, page processes, what they hold and
 what Lun's own process holds, before and after two looks. PERF_APP=/path/to/
 Lun.app measures another build.
+
+What should stay awake is a pin on screen or used just now, here and there:
+those are what macOS's own warning that memory is short leaves alone (Pressure
+in Heavy.swift). It puts any other tab to sleep after five minutes, and on a
+Mac that is building something it comes and goes.
 """
 import ctypes
 import json
@@ -105,7 +110,7 @@ def world(limit):
     sv.launch(measure=True)
 
 
-def pages(limit):
+def pages(limit, pinned=("heavy-pin", "heavy-newer", "parent")):
     world(limit)
     ids, pids = {}, {}
     for name in ["heavy-pin", "heavy-old", "heavy-newer", "heavy-recent", "parent"]:
@@ -115,7 +120,8 @@ def pages(limit):
     time.sleep(3)
     ids["child"] = next(iter(set(tabs()) - before), None)
     ids["front"], pids["front"] = opened("front")
-    sv.cmd({"do": "pin", "id": ids["heavy-pin"]})
+    for name in pinned:
+        sv.cmd({"do": "pin", "id": ids[name]})
     # Short of the half hour after which the clock alone puts a tab to sleep.
     for name, minutes in {"parent": 24, "child": 1, "heavy-pin": 22, "heavy-old": 20, "heavy-newer": 10, "heavy-recent": 2}.items():
         sv.sp("age", id=ids[name], seconds=minutes * 60)
@@ -136,7 +142,7 @@ def asleep(ids):
 
 
 def under(t):
-    ids, pids = pages(3000)
+    ids, pids = pages(3000, ("heavy-pin", "heavy-old", "heavy-newer", "parent"))
     full = show("under it, before", pids)
     t.ok(f"under: the pages hold more than {LIMIT} MB, and less than 3000", LIMIT < full < 3000, full)
     time.sleep(80)
@@ -177,18 +183,19 @@ def many(n, limit, each):
         ids.append(id)
         pids |= new
     front, new = opened("front")
-    for id in ids[: n // 4]:
+    pins = ids[: n * 3 // 4]
+    for id in pins:
         sv.cmd({"do": "pin", "id": id})
     for i, id in enumerate(ids):
-        # 26 minutes ago for the first, 6 for the last: the clock takes none.
-        sv.sp("age", id=id, seconds=60 * (26 - 20 * i / max(1, n - 1)))
+        # 26 minutes ago for the first pin, 6 for the last.
+        sv.sp("age", id=id, seconds=60 * (26 - 20 * i / max(1, len(pins) - 1)) if id in pins else 30)
     app = sv.pids()[0]
 
     def state(when):
         now = tabs()
         alive = [p for p in processes() if footprint(p) is not None]
         row = {"when": when, "tabs": len(now), "awake": sum(1 for x in now.values() if x["built"]),
-               "pinsAwake": sum(1 for id in ids[: n // 4] if now[id]["built"]), "processes": len(alive),
+               "pinsAwake": sum(1 for id in pins if now[id]["built"]), "processes": len(alive),
                "pagesMB": sum(footprint(p) or 0 for p in alive), "appMB": footprint(app), "frontAwake": now[front]["built"]}
         # In the order they were used, which are asleep: the oldest, unbroken.
         order = [now[id]["asleep"] for id in ids]
@@ -196,7 +203,8 @@ def many(n, limit, each):
         print(json.dumps(row), flush=True)
 
     state("before")
-    # Two looks, and time for the first to put them all to sleep.
+    # Two looks, and time for the first to put them all to sleep. Those used
+    # just now are still short of five minutes then.
     time.sleep(150)
     state("after")
 
@@ -206,7 +214,7 @@ def main():
     val = lambda k, d: int(args[args.index(k) + 1]) if k in args else d
     if "--many" in args:
         try:
-            many(val("--many", 40), val("--limit", 900), val("--each", 20))
+            many(val("--many", 40), val("--limit", 700), val("--each", 20))
         finally:
             sv.finish()
         return
