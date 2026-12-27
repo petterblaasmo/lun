@@ -24,13 +24,20 @@ t = sv.T()
 def windows(): return sv.cmd({"do": "windows"})["windows"]
 def tabs(n=0): return [u.rsplit("/", 1)[-1] for u in windows()[n]["tabs"] if u.startswith("http")]
 def space(**request): return sv.cmd({"do": "space", **request})
+def work():
+    """The tabs of the windows with Work on screen: the menu acts in the one
+    in front, which is the last opened, or any after a relaunch."""
+    return [tabs(n) for n in range(len(windows())) if space(window=n + 1)["current"] == "Work"]
 def names(): return [s["name"] for s in space(window=1)["spaces"]]
 
 
 def menu(want=None, within=5):
-    """The menu's lines: read off the main thread, so a moment later."""
+    """The menu's lines: read off the main thread, so a moment later. Asked
+    to fill itself first, as macOS asks before it opens one: a hidden app's
+    never opens, and shows what it held at launch."""
     end = time.time() + within
     while True:
+        sv.cmd({"do": "menus"}); time.sleep(0.3)
         said = space(action="back", window=1)
         if want is None or said["there"] == want or time.time() > end: return said
         time.sleep(0.2)
@@ -54,18 +61,17 @@ def main():
 
         space(action="back", title="Work, deleted today", window=1); time.sleep(1)
         t.ok("brought back, last in the order", names() == ["Personal", "Work"], names())
-        t.ok("and on screen", space(window=1)["current"] == "Work", space(window=1)["current"])
-        t.ok("with every tab", tabs(0) == ["a", "b", "c"], tabs(0))
+        t.ok("and on screen in one window, with every tab", work() == [["a", "b", "c"]], work())
         t.ok("and off the menu", not menu(False)["there"], menu())
 
-        space(action="delete", window=1); time.sleep(0.6)
+        space(action="delete", window=2); time.sleep(0.6)
         sv.quit(); sv.launch()
         said = menu(True)
         t.ok("there at the next launch", said["titles"] == ["Work, deleted today"], said)
         space(action="back", title="Work, deleted today", window=1); time.sleep(1)
-        t.ok("and brought back then", tabs(0) == ["a", "b", "c"], tabs(0))
+        t.ok("and brought back then", work() == [["a", "b", "c"]], work())
         sv.quit(); sv.launch()
-        t.ok("where it stays", names() == ["Personal", "Work"] and tabs(0) == ["a", "b", "c"], (names(), tabs(0)))
+        t.ok("where it stays", names() == ["Personal", "Work"] and work() == [["a", "b", "c"]], (names(), work()))
         t.ok("no window on screen", not any(w["shown"] for w in windows()), windows())
     finally:
         t.done(); sv.finish()
