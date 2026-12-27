@@ -71,8 +71,10 @@ final class ClosedManySaidTests: XCTestCase {
     func testBothPagesOfASplit() {
         withBrowser { browser, tabs in
             browser.prefs.splitView = true
-            let before = tabs.map(\.address)
             browser.pair(tabs[2], with: tabs[1], onLeft: false)
+            // Side by side they are loaded, and WebKit writes the # of these
+            // empty pages its own way.
+            let before = tabs.map(\.address)
             browser.closeSplit()
             XCTAssertEqual(browser.announcement, "2 tabs closed · ⌘Z")
             undo(browser, brings: before)

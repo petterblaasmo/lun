@@ -101,6 +101,8 @@ final class FoldToldTests: XCTestCase {
 
     /// What the reporter tried: Settings › the layout they already had.
     func testTheLayoutPickedAgainBringsTheTabsOut() {
+        Browsers.register(browser)
+        defer { Browsers.discard(browser) }
         browser.toggleFold()
         XCTAssertTrue(browser.folded)
         Browser.showTabs()
