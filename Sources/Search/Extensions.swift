@@ -1969,6 +1969,27 @@ final class Extensions: NSObject, ObservableObject {
         return now.timeIntervalSince(checked ?? .distantPast) > checkEvery
     }
 
+    /// Whether a version comes after the one installed, as Chrome orders
+    /// them: numbers with dots between, compared one by one, a part left out
+    /// counting as 0 (1.10 comes after 1.9, and 1.2.0 is 1.2). What isn't
+    /// written that way is never newer; Chrome takes no such version.
+    nonisolated static func newer(_ version: String, than installed: String) -> Bool {
+        func parts(_ text: String) -> [Int]? {
+            let parts = text.split(separator: ".", omittingEmptySubsequences: false).map { part in
+                part.allSatisfy { ("0"..."9").contains($0) } ? Int(part) : nil
+            }
+            return parts.contains(nil) ? nil : parts.compactMap { $0 }
+        }
+        guard let new = parts(version) else { return false }
+        // Written down as "?" for one that named no version.
+        guard let old = parts(installed) else { return true }
+        for index in 0..<max(new.count, old.count) {
+            let (a, b) = (index < new.count ? new[index] : 0, index < old.count ? old[index] : 0)
+            if a != b { return a > b }
+        }
+        return false
+    }
+
     /// Once a day, the store is asked whether anything installed from it has
     /// a newer version; if so it is fetched, checked and swapped in. One that
     /// asks for more than it was installed with is asked about first. The day
@@ -2036,10 +2057,11 @@ final class Extensions: NSObject, ObservableObject {
                 .map({ String(xml[$0]) })
         else { return false }
         // noupdate, or an error about this one (gone from the store): an answer.
+        // So is an older version: a developer's own way back is a higher number.
         guard check.contains("status=\"ok\""),
               let version = check.range(of: #"\bversion="([^"]+)""#, options: .regularExpression)
                 .map({ String(check[$0].dropFirst(9).dropLast()) }),
-              version != item.version
+              Extensions.newer(version, than: item.version)
         else {
             setHeld(item.id, nil)
             return true
@@ -2054,6 +2076,13 @@ final class Extensions: NSObject, ObservableObject {
             let found = try await WKWebExtension(resourceBaseURL: staged)
             guard let current = installed.first(where: { $0.id == item.id }), current.fromStore,
                   current.version == item.version else { return true }
+            // What came, by its own manifest: the store's word for it isn't
+            // what would run.
+            guard Extensions.newer(found.version ?? "", than: current.version) else {
+                NSLog("Extensions: update of %@ is %@, not newer than %@", item.id, found.version ?? "?", current.version)
+                setHeld(item.id, nil)
+                return true
+            }
             // Everything it could do, sites included, against what it was
             // allowed when it was added or last asked about.
             let wants = Set(Extensions.grants(found, in: staged))
