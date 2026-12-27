@@ -156,7 +156,7 @@ final class YouTubeAdsTests: XCTestCase {
         let before = Set(run(c, "Object.getOwnPropertyNames(this)").toArray().compactMap { $0 as? String })
         c.evaluateScript(YouTubeAds.page(hosts: YouTubeAds.hosts))
         let after = Set(run(c, "Object.getOwnPropertyNames(this)").toArray().compactMap { $0 as? String })
-        XCTAssertEqual(after.subtracting(before), ["ytInitialPlayerResponse", "ytInitialData"])
+        XCTAssertEqual(after.subtracting(before), ["ytInitialPlayerResponse", "ytInitialData", "ytcfg"])
         XCTAssertFalse(YouTubeAds.page(hosts: YouTubeAds.hosts).contains("eval"))
         XCTAssertFalse(YouTubeAds.page(hosts: YouTubeAds.hosts).contains("Function("))
         XCTAssertFalse(YouTubeAds.page(hosts: YouTubeAds.hosts).contains("webkit"))
@@ -249,7 +249,8 @@ final class YouTubeAdsTests: XCTestCase {
         // No pre-roll taken out: nothing to start again.
         c.evaluateScript("location.search = '?v=z'; shown = 'z'; video = { paused: false, readyState: 0, currentTime: 0 }; JSON.parse(answer('z', false)); wait(3000);")
         XCTAssertEqual(run(c, "loads.length").toInt32(), 1)
-        // A playlist's video: loadVideoById would lose the list.
+        // A playlist's video in a player with no playVideoAt: loadVideoById
+        // would lose the list.
         c.evaluateScript("location.search = '?v=w&list=PL1'; shown = 'w'; JSON.parse(answer('w', true)); wait(3000);")
         XCTAssertEqual(run(c, "loads.length").toInt32(), 1)
         // Never there: the watch gives up, nothing left running.
@@ -457,6 +458,234 @@ final class YouTubeAdsTests: XCTestCase {
         XCTAssertEqual(run(c, "loads.join()").toString(), "full1", "kicked once, then left paused")
     }
 
+    /// A page with a player and a clock of its own, for the restart: `video`
+    /// is held until a test says otherwise, `loads` and `places` are what the
+    /// player was asked to open.
+    private func heldContext(path: String, search: String = "") -> JSContext {
+        let c = context(host: "www.youtube.com")
+        c.evaluateScript("""
+        location.pathname = '\(path)'; location.search = '\(search)'; location.href = '\(path)\(search)';
+        function URLSearchParams(q) { var m = {}; String(q).replace(/^\\?/, '').split('&').forEach(function (kv) { var p = kv.split('='); if (p[0]) m[p[0]] = p[1] || ''; }); this.m = m; }
+        URLSearchParams.prototype.get = function (k) { return k in this.m ? this.m[k] : null; };
+        var timers = [], clock = 1e12, listeners = {};
+        Date.now = function () { return clock; };
+        function setTimeout(f) { timers.push(f); }
+        function tick() { clock += 100; var now = timers; timers = []; now.forEach(function (f) { f(); }); }
+        function wait(ms) { for (var i = 0; i < ms / 100; i++) tick(); }
+        var loads = [], places = [], shown = null, list = null, at = -1;
+        var held = { paused: false, readyState: 0, currentTime: 0, videoWidth: 0 };
+        var plays = { paused: false, readyState: 4, currentTime: 2, videoWidth: 1280 };
+        var video = held;
+        var player = {
+          getVideoData: function () { return { video_id: shown }; },
+          loadVideoById: function (a) { loads.push(typeof a === 'object' ? a.videoId : a); },
+          getPlaylist: function () { return list; },
+          getPlaylistIndex: function () { return at; },
+          playVideoAt: function (i) { places.push(i); },
+          querySelector: function () { return video; }
+        };
+        var players = { movie_player: player };
+        var document = {
+          getElementById: function (id) { return players[id] || null; },
+          addEventListener: function (n, f) { (listeners[n] = listeners[n] || []).push(f); }
+        };
+        window.addEventListener = document.addEventListener;
+        function emit(n) { (listeners[n] || []).forEach(function (f) { f(); }); }
+        function answer(id) {
+          return nativeStringify.call(JSON, { responseContext: {}, playabilityStatus: { status: 'OK' },
+                                              adPlacements: [{ a: 1 }], videoDetails: { videoId: id } });
+        }
+        """)
+        c.evaluateScript(YouTubeAds.page(hosts: YouTubeAds.hosts))
+        return c
+    }
+
+    /// The next in a playlist, held: opened again at its place in the list,
+    /// never through loadVideoById, which drops the queue.
+    func testAPlaylistsHeldVideoIsStartedAgainInItsPlace() {
+        let c = heldContext(path: "/watch", search: "?v=p1&list=PL1")
+        c.evaluateScript("list = ['p1', 'p2', 'p3']; at = 0; shown = 'p1'; location.search = '?v=p2&list=PL1&index=2'; JSON.parse(answer('p2')); wait(500);")
+        c.evaluateScript("shown = 'p2'; at = 1; wait(900);")
+        XCTAssertEqual(run(c, "places.length").toInt32(), 0, "given a second to start on its own")
+        c.evaluateScript("wait(600);")
+        XCTAssertEqual(run(c, "places.join() + '|' + loads.length").toString(), "1|0")
+        // The list elsewhere than at this video: waited for, never guessed.
+        c.evaluateScript("places = []; location.search = '?v=p3&list=PL1&index=3'; shown = 'p3'; JSON.parse(answer('p3')); wait(2000);")
+        XCTAssertEqual(run(c, "places.length + loads.length").toInt32(), 0)
+        c.evaluateScript("at = 2; wait(200);")
+        XCTAssertEqual(run(c, "places.join() + '|' + loads.length").toString(), "2|0")
+        // With a time to start at, playVideoAt would lose it: left alone.
+        c.evaluateScript("places = []; location.search = '?v=p1&list=PL1&t=30'; shown = 'p1'; at = 0; JSON.parse(answer('p1')); wait(3000);")
+        XCTAssertEqual(run(c, "places.length + loads.length + timers.length").toInt32(), 0)
+    }
+
+    /// The first page of a playlist, its pre-roll taken out: the same.
+    func testAPlaylistsFirstPageIsStartedAgainInItsPlace() {
+        let c = heldContext(path: "/watch", search: "?v=p2&list=PL1&index=2")
+        c.evaluateScript("var ytInitialPlayerResponse = nativeParse(answer('p2')); shown = 'p2'; emit('DOMContentLoaded'); wait(300);")
+        XCTAssertEqual(run(c, "places.length").toInt32(), 0, "the player has no list yet")
+        c.evaluateScript("list = ['p1', 'p2']; at = 1; wait(100);")
+        XCTAssertEqual(run(c, "places.join() + '|' + loads.length").toString(), "1|0")
+        c.evaluateScript("video = plays; wait(5000);")
+        XCTAssertEqual(run(c, "places.length + timers.length").toInt32(), 1)
+
+        let timed = heldContext(path: "/watch", search: "?v=p2&list=PL1&t=40")
+        timed.evaluateScript("var ytInitialPlayerResponse = nativeParse(answer('p2')); shown = 'p2'; list = ['p2']; at = 0; emit('DOMContentLoaded'); wait(5000);")
+        XCTAssertEqual(run(timed, "places.length + loads.length").toInt32(), 0)
+    }
+
+    /// A Short has a player of its own (upstream #2278).
+    func testAHeldShortIsStartedAgainInTheShortsPlayer() {
+        let c = heldContext(path: "/shorts/first")
+        c.evaluateScript("""
+        var shorts = []; players['shorts-player'] = Object.assign({}, player, { loadVideoById: function (a) { shorts.push(a.videoId); } });
+        JSON.parse(answer('next')); wait(500);
+        """)
+        XCTAssertEqual(run(c, "shorts.length").toInt32(), 0, "not that Short's page yet")
+        c.evaluateScript("location.pathname = '/shorts/next'; shown = 'next'; wait(800);")
+        XCTAssertEqual(run(c, "shorts.length").toInt32(), 0)
+        c.evaluateScript("wait(500);")
+        XCTAssertEqual(run(c, "shorts.join() + '|' + loads.length").toString(), "next|0")
+        // One that plays is left alone; one fetched long before it is come
+        // to is looked at when the page gets there.
+        c.evaluateScript("shorts = []; video = plays; location.pathname = '/shorts/fine'; shown = 'fine'; JSON.parse(answer('fine')); wait(3000);")
+        c.evaluateScript("JSON.parse(answer('early')); clock += 20000; tick(); video = held; location.pathname = '/shorts/early'; shown = 'early'; emit('yt-navigate-finish'); wait(1300);")
+        XCTAssertEqual(run(c, "shorts.join() + '|' + loads.length").toString(), "early|0")
+    }
+
+    /// YouTube's own `var ytcfg = {d, get, set}`, as its watch page writes
+    /// it: the flag for counting an unannounced pre-roll goes off wherever
+    /// set() puts it, and everything else stays as it was set.
+    func testTheUnannouncedPreRollCheckIsTurnedOffInYouTubesConfig() {
+        let c = context(host: "www.youtube.com")
+        c.evaluateScript(YouTubeAds.page(hosts: YouTubeAds.hosts))
+        c.evaluateScript("""
+        var ytcfg={d:function(){return window.yt&&yt.config_||ytcfg.data_||(ytcfg.data_={})},get:function(k,o){return k in ytcfg.d()?ytcfg.d()[k]:o},set:function(){var a=arguments;if(a.length>1)ytcfg.d()[a[0]]=a[1];else{var k;for(k in a[0])ytcfg.d()[k]=a[0][k]}}};
+        window.ytcfg.set('EMERGENCY_BASE_URL', '/error_204');
+        ytcfg.set({"WEB_PLAYER_CONTEXT_CONFIGS":{"WATCH":{"serializedExperimentFlags":"a=true&html5_enable_t1_enf_on_sabr=true&b=1","jsUrl":"/s/player/x/base.js"}},"EXPERIMENT_FLAGS":{"html5_enable_t1_enf_on_sabr":true,"kept":true}});
+        """)
+        XCTAssertEqual(run(c, "nativeStringify(ytcfg.get('WEB_PLAYER_CONTEXT_CONFIGS'))").toString(),
+                       #"{"WATCH":{"serializedExperimentFlags":"a=true&html5_enable_t1_enf_on_sabr=false&b=1","jsUrl":"/s/player/x/base.js"}}"#)
+        XCTAssertEqual(run(c, "nativeStringify(ytcfg.get('EXPERIMENT_FLAGS'))").toString(), #"{"html5_enable_t1_enf_on_sabr":false,"kept":true}"#)
+        XCTAssertEqual(run(c, "ytcfg.get('EMERGENCY_BASE_URL') + ytcfg.get('missing', 7)").toString(), "/error_2047")
+
+        let other = context(host: "example.com")
+        other.evaluateScript(YouTubeAds.page(hosts: YouTubeAds.hosts))
+        XCTAssertEqual(run(other, "Object.getOwnPropertyDescriptor(window, 'ytcfg') === undefined").toBool(), true)
+    }
+
+    /// A page whose fetch is recorded: `sent` is what went out, `answers`
+    /// what comes back (in parts, as get_watch does), `got` what the page
+    /// was given, `read` how many parts were looked at.
+    private func askingContext(asks: Bool = true) -> JSContext {
+        let c = context(host: "www.youtube.com")
+        c.evaluateScript("""
+        function URL(u, base) {
+          var s = String(u); if (s[0] === '/') s = base.split('/').slice(0, 3).join('/') + s;
+          var parts = /^[a-z]+:\\/\\/([^\\/]*)([^?]*)/.exec(s) || [s, '', s];
+          this.hostname = parts[1]; this.pathname = parts[2]; this.toString = function () { return s; };
+        }
+        window.TextDecoder = function () {}; TextDecoder.prototype.decode = function (v) { return typeof v === 'string' ? v : String.fromCharCode.apply(null, v); };
+        window.TextEncoder = function () {}; TextEncoder.prototype.encode = function (t) { return Uint8Array.from(t.split('').map(function (x) { return x.charCodeAt(0); })); };
+        location.href = 'https://www.youtube.com/watch?v=a';
+        var sent = [], answers = [], got, read = 0;
+        function reply(status, parts) {
+          return { status: status, ok: status >= 200 && status < 300, clone: function () {
+            var left = [].concat(parts);
+            return { body: { getReader: function () { return {
+              read: function () { if (!left.length) return Promise.resolve({ done: true }); read++; return Promise.resolve({ done: false, value: left.shift() }); },
+              cancel: function () { return Promise.resolve(); } }; } } };
+          } };
+        }
+        function says(status) { return '{"responseContext":{"a":{"status":"x"}},"playabilityStatus":{"playableInEmbed":true,"status":"' + status + '"},"adPlacements":[]}'; }
+        window.fetch = function (input, init) {
+          sent.push({ url: String(input), init: init, body: init && init.body });
+          return Promise.resolve(answers.length ? answers.shift() : reply(200, says('OK')));
+        };
+        function ask(body, url) { got = undefined; window.fetch(url || '/youtubei/v1/player?prettyPrint=false', { method: 'POST', body: body, signal: 's' }).then(function (r) { got = r; }); }
+        function text(o) { return nativeStringify.call(JSON, o); }
+        function request(client, id) {
+          return { context: { client: { clientName: client, clientVersion: '2.2' }, user: { lockedSafetyMode: false } }, videoId: id, params: '8gEDYWJj',
+            playbackContext: { contentPlaybackContext: { referer: 'https://www.youtube.com/watch?v=a', vis: 0, lactMilliseconds: '-1' } }, racyCheckOk: true };
+        }
+        function visOf(body) { var o = nativeParse(body); return (o.playerRequest || o).playbackContext.contentPlaybackContext.vis; }
+        """)
+        c.evaluateScript(YouTubeAds.page(hosts: YouTubeAds.hosts, asks: asks))
+        return c
+    }
+
+    /// The player's request for a video goes out as from a tab behind
+    /// another, where YouTube schedules no pre-roll: that one number, and
+    /// nothing else in the request or beside it.
+    func testThePlayersRequestAsksForAVideoWithoutAPreRoll() {
+        let c = askingContext()
+        c.evaluateScript("ask(text(request('WEB', 'v1')));")
+        XCTAssertEqual(run(c, "sent.length + ' ' + visOf(sent[0].body)").toString(), "1 3")
+        XCTAssertEqual(run(c, "sent[0].body.replace('\"vis\":3', '\"vis\":0') === text(request('WEB', 'v1'))").toBool(), true)
+        XCTAssertEqual(run(c, "sent[0].init.method + sent[0].init.signal + ' ' + got.status").toString(), "POSTs 200")
+        // As bytes: bytes again. (gzip needs a page: Tests/youtube_ads.py.)
+        c.evaluateScript("ask(new TextEncoder().encode(text(request('MWEB', 'v2'))));")
+        XCTAssertEqual(run(c, "(sent[1].body instanceof Uint8Array) + ' ' + visOf(new TextDecoder().decode(sent[1].body))").toString(), "true 3")
+        // A click's and a playlist's next: the player's request in get_watch's.
+        c.evaluateScript("""
+        var inner = request('WEB', 'gw'), outer = { context: inner.context, playerRequest: inner, watchNextRequest: { videoId: 'gw' } }; delete inner.context;
+        ask(text(outer), 'https://www.youtube.com/youtubei/v1/get_watch?prettyPrint=false');
+        """)
+        XCTAssertEqual(run(c, "visOf(sent[2].body)").toInt32(), 3)
+        XCTAssertEqual(run(c, "sent[2].body.replace('\"vis\":3', '\"vis\":0') === text(outer)").toBool(), true)
+    }
+
+    /// Music, an embed, another path or site, a request already asking so,
+    /// one that isn't a player's or can't be read, and any at all with the
+    /// hidden setting off: sent as they came, the very same body.
+    func testEveryOtherRequestGoesAsItCame() {
+        let c = askingContext()
+        c.evaluateScript("""
+        var hidden = request('WEB', 'h'); hidden.playbackContext.contentPlaybackContext.vis = 3;
+        var bare = request('WEB', 'b'); delete bare.playbackContext;
+        var bodies = [text(request('WEB', 'n')), text(request('WEB', 'x')), text(request('WEB_REMIX', 'm')), text(request('WEB_EMBEDDED_PLAYER', 'e')), text(hidden), text(bare), '{}', 'not json'];
+        var urls = ['/youtubei/v1/next', 'https://example.com/youtubei/v1/player'];
+        bodies.forEach(function (b, i) { ask(b, urls[i]); });
+        """)
+        XCTAssertEqual(run(c, "sent.length + ' ' + bodies.every(function (b) { return sent.some(function (s) { return s.body === b; }); })").toString(), "8 true")
+        let off = askingContext(asks: false)
+        off.evaluateScript("var plain = text(request('WEB', 'v3')); ask(plain);")
+        XCTAssertEqual(run(off, "sent.length === 1 && sent[0].body === plain").toBool(), true)
+    }
+
+    /// An answer that isn't OK (an age gate, a refusal): the same request as
+    /// it came, and its answer is the page's. The next is asked for again;
+    /// after an HTTP 4xx, no more on the page.
+    func testARefusedAnswerIsAskedForAgainAsItCame() {
+        let c = askingContext()
+        c.evaluateScript("answers = [reply(200, says('LOGIN_REQUIRED')), reply(200, says('LOGIN_REQUIRED'))]; var second = answers[1], gated = text(request('WEB', 'g')); ask(gated);")
+        XCTAssertEqual(run(c, "sent.length + ' ' + visOf(sent[0].body) + ' ' + (sent[1].body === gated) + ' ' + (got === second)").toString(), "2 3 true true")
+        c.evaluateScript("ask(text(request('WEB', 'v')));")
+        XCTAssertEqual(run(c, "sent.length + ' ' + visOf(sent[2].body)").toString(), "3 3", "per request, not per page")
+        // A server that fails says nothing about how it was asked: kept.
+        c.evaluateScript("answers = [reply(503, '')]; ask(text(request('WEB', 'f')));")
+        XCTAssertEqual(run(c, "sent.length + ' ' + got.status").toString(), "4 503")
+        c.evaluateScript("answers = [reply(400, '')]; var first = text(request('WEB', 'y')); ask(first);")
+        XCTAssertEqual(run(c, "sent.length + ' ' + (sent[5].body === first) + ' ' + got.status").toString(), "6 true 200")
+        c.evaluateScript("var after = text(request('WEB', 'z')); ask(after);")
+        XCTAssertEqual(run(c, "sent.length + ' ' + (sent[6].body === after)").toString(), "7 true")
+    }
+
+    /// get_watch sends the player's part first and the page's later: the
+    /// answer is handed on once the first says OK, not when all is in.
+    func testAnAnswerIsReadOnlyAsFarAsItsStatus() {
+        let c = askingContext()
+        c.evaluateScript("""
+        var whole = '[{"playerResponse":' + says('OK') + '},', cut = whole.indexOf('"status":"OK"') + 5;
+        answers = [reply(200, [whole.slice(0, cut), whole.slice(cut), '{"watchNextResponse":{}}]'])]; var first = answers[0];
+        ask(text(request('WEB', 'v')));
+        """)
+        XCTAssertEqual(run(c, "sent.length + ' ' + (got === first) + ' ' + read").toString(), "1 true 2")
+        // One that never says is kept.
+        c.evaluateScript("answers = [reply(200, ['[1,', '2]'])]; first = answers[0]; ask(text(request('WEB', 'w')));")
+        XCTAssertEqual(run(c, "sent.length + ' ' + (got === first)").toString(), "2 true")
+    }
+
     func testRulesBlockAdPathsAndNeverTheVideo() throws {
         // The page's hiding rule matches every address; it blocks none.
         let filters = YouTubeAds.rules
@@ -499,6 +728,30 @@ final class YouTubeAdsTests: XCTestCase {
         }
         for tile in ["ytd-rich-item-renderer", "ytd-video-renderer", "ytd-compact-video-renderer", "ytd-item-section-renderer"] {
             XCTAssertFalse(selectors.contains(tile), tile)
+        }
+    }
+
+    /// YouTube's blocker test runs in its player's frame, which may be on
+    /// another site's page: the exception goes by the frame's own address
+    /// (upstream #2520), and by its host alone.
+    func testTheBlockerTestIsLetThroughInYouTubesOwnFrames() throws {
+        let rule = try XCTUnwrap(YouTubeAds.rules.first { ($0["action"] as? [String: Any])?["type"] as? String == "ignore-previous-rules" })
+        let trigger = try XCTUnwrap(rule["trigger"] as? [String: Any])
+        XCTAssertEqual(trigger["url-filter"] as? String, "^https?://static\\.doubleclick\\.net/instream/ad_status\\.js")
+        XCTAssertNil(trigger["if-domain"], "if-domain goes by the page's address, not the frame's")
+        let frames = try XCTUnwrap(trigger["if-frame-url"] as? [String]).map { try NSRegularExpression(pattern: $0) }
+        func through(_ url: String) -> Bool {
+            frames.contains { $0.firstMatch(in: url, range: NSRange(url.startIndex..., in: url)) != nil }
+        }
+        for url in ["https://www.youtube.com/watch?v=x", "https://youtube.com/watch?v=x", "https://m.youtube.com/watch?v=x",
+                    "https://www.youtube.com/embed/x", "https://www.youtube-nocookie.com/embed/x", "https://www.youtube.com:443/embed/x"] {
+            XCTAssertTrue(through(url), url)
+        }
+        for url in ["https://example.com/?url=https://www.youtube.com/embed/x", "https://notyoutube.com/embed/x",
+                    "https://youtube.com.example.com/embed/x", "https://youtube.com:x@example.com/embed/x",
+                    "https://www.youtube.com:1@example.com/embed/x", "https://example.com/?.youtube.com/embed/x",
+                    "https://example.com/#.youtube.com/", "https://example.com/youtube.com/embed/x"] {
+            XCTAssertFalse(through(url), url)
         }
     }
 
