@@ -1224,6 +1224,11 @@ final class AgentControl: ObservableObject {
                     session.steps.end(trail, error: code == "ok" ? nil : code, at: ProcessInfo.processInfo.systemUptime)
                     if session.trail == trail { session.trail = nil }
                 }
+                var out = out
+                if code == "ok", Self.carriesNotes.contains(verb) {
+                    let notes = AgentNotes.shared.takeForStep(session)
+                    if !notes.isEmpty { out["person_notes"] = AgentNotes.handed(notes) }
+                }
                 Self.log.notice("\(verb, privacy: .public) \(request["page"] as? String ?? request["element"] as? String ?? "", privacy: .public) \(code, privacy: .public)")
                 self.say(self.reply(out, to: request), to: session)
                 session.working = false
@@ -1826,8 +1831,11 @@ final class AgentControl: ObservableObject {
     private func peeked(_ session: AgentSession, passed: Set<String>) {
         let hello = session.hello
         session.hello = nil
+        // Your notes to it are your own words, so any you remembered has them;
+        // your dev tabs only with your dev servers.
         guard !dormant, let entry = AgentTrust.match(client: session.client, launcher: session.launcher, passed: passed,
-                                                     among: AgentTrust.shared.remembered), entry.devServers == true else {
+                                                     among: AgentTrust.shared.remembered),
+              entry.devServers == true || !AgentNotes.shared.notes.isEmpty else {
             hello?(AgentRefusal(code: "not_remembered", message: "Not let in without asking with the person's dev servers",
                                 hint: "Use Lun's tools once, and ask the person to tick Use my dev servers under More… before they allow it.").said)
             DispatchQueue.main.async { [weak self, weak session] in
@@ -1838,15 +1846,25 @@ final class AgentControl: ObservableObject {
         var seen = entry
         seen.path = session.launcher?.path ?? entry.path
         AgentTrust.shared.used(seen)
-        devContext(nil) { [weak self, weak session] out in
+        AgentNotes.shared.hooked = session.client
+        let say: ([String: Any]) -> Void = { [weak self, weak session] out in
             var out = out
             out["peeked"] = true
+            let notes = AgentNotes.shared.take(session?.client ?? entry.client)
+            if !notes.isEmpty { out["notes"] = AgentNotes.told(notes) }
             hello?(out)
             DispatchQueue.main.async {
                 if let self, let session { self.end(session, "looked") }
             }
         }
+        if entry.devServers == true { devContext(nil, say) } else { say([:]) }
     }
+
+    /// The verbs whose answers an agent has as they are: your notes go with
+    /// the next of them (AgentNotes.takeForStep).
+    private static let carriesNotes: Set<String> = ["read", "outline", "click", "type", "press", "scroll", "wait_for", "go", "back", "forward",
+                                                    "tabs", "open", "console", "network", "evaluate", "dev_context", "view_state", "hover",
+                                                    "select", "drag", "fill"]
 
     /// Your dev tabs, the one you are looking at first, each with what its
     /// recording says went wrong since its last load: console errors and
@@ -3560,6 +3578,20 @@ final class AgentControl: ObservableObject {
         let picks = AgentPicks.shared
         let wait = min(max(request["wait"] as? Double ?? 0, 0), 120)
         let after = request["after"] as? Int ?? picks.given[session.id] ?? 0
+        // Your notes before anything: new ones, or the last given again for
+        // their pictures, when nothing was sent since.
+        func noted(_ notes: [AgentNotes.Note], again: Bool) {
+            var out = AgentNotes.handed(notes)
+            out["pngs"] = notes.map { $0.pick.png?.base64EncodedString() ?? "" }
+            if again { out["seenBefore"] = true }
+            answer(out)
+        }
+        let notes = AgentNotes.shared.takeForStep(session)
+        if !notes.isEmpty { return noted(notes, again: false) }
+        if wait == 0, request["after"] == nil, case let given = AgentNotes.shared.again(session), let last = given.last,
+           last.pick.at > picks.sent[session.id]?.at ?? .distantPast {
+            return noted(given, again: true)
+        }
         if wait == 0, request["after"] == nil, let pick = picks.sent[session.id], pick.id <= after {
             var out = selected(pick, session)
             out["seenBefore"] = true
@@ -3582,6 +3614,11 @@ final class AgentControl: ObservableObject {
             if let pick = picks.sent[session.id], pick.id > after {
                 picks.given[session.id] = max(picks.given[session.id] ?? 0, pick.id)
                 return done(selected(pick, session))
+            }
+            let notes = AgentNotes.shared.takeForStep(session)
+            if !notes.isEmpty {
+                if wait > 0 { picks.stopListening(id) }
+                return noted(notes, again: false)
             }
             guard Date().timeIntervalSince(started) < wait else {
                 let said = wait > 0 ? "Nothing was sent to you within \(Int(wait)) s" : "Nothing has been sent to you yet"

@@ -225,6 +225,9 @@ struct DevStatusLine: View {
     private var tools: some View {
         let url = tab.pageAddress
         return HStack(spacing: 2) {
+            if AgentNotes.can(tab) {
+                AgentNoteChip(tab: tab)
+            }
             tool("hammer", packages.inspectorTitle, keys: "view.inspector") { browser.toggleInspector() }
             tool("arrow.clockwise", "Reload Ignoring Cache", keys: "view.reloadOrigin") { tab.reload(fromOrigin: true) }
             tool("xmark", "Turn Off Developer Mode for This Site", keys: "view.developerMode") {

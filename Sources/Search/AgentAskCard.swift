@@ -81,7 +81,8 @@ extension PageScripts {
 
     private static let askedBody = #"""
     (function (key, snap, i) {
-      var kept = globalThis[key];
+      // From an earlier read too, where handles outlive the next one.
+      var kept = typeof keptRead === 'function' ? keptRead(key, snap) : globalThis[key];
       var el = kept && kept.snap === snap ? kept.els[i] : null;
       if (!el || !el.isConnected) return JSON.stringify({ gone: true });
       var r = el.getBoundingClientRect(), out = { box: [r.left, r.top, r.width, r.height] };

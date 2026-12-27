@@ -108,6 +108,13 @@ final class AgentPicks {
                 out.append(item)
             }
         }
+        if AgentNotes.can(tab) {
+            let note = Item(title: "Note for Agent…") { [weak tab] in
+                if let tab { AgentNotes.shared.start(tab, clicked: true) }
+            }
+            note.toolTip = "Write what you want of this; it goes with your next message"
+            out.append(note)
+        }
         let copy = Item(title: "Copy for Agent") { [weak self, weak tab] in
             guard let tab else { return }
             self?.copy(tab)
@@ -261,7 +268,7 @@ final class AgentPicks {
     // MARK: - for a chat app
 
     /// The pick as text to paste into any agent's chat.
-    static func markdown(_ details: [String: Any]) -> String {
+    static func markdown(_ details: [String: Any], html whole: Bool = true) -> String {
         var lines = ["An element from \(details["title"] as? String ?? "a page") (\(details["url"] as? String ?? "")), picked in Lun:"]
         if let selector = details["selector"] as? String { lines.append("- Selector: `\(selector)`") }
         if let locator = details["playwright"] as? String { lines.append("- Playwright: `\(locator)`") }
@@ -287,7 +294,7 @@ final class AgentPicks {
         if let parents = details["parents"] as? [String], !parents.isEmpty {
             lines.append("- Inside: " + parents.joined(separator: " < "))
         }
-        if let html = details["html"] as? String, !html.isEmpty {
+        if whole, let html = details["html"] as? String, !html.isEmpty {
             lines.append("")
             lines.append("```html")
             lines.append(html)

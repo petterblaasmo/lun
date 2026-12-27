@@ -106,6 +106,9 @@ struct SplitStage: View {
                         // Where a coding agent acts on the page (AgentMarks).
                         AgentMarkLayer(tab: tab, page: frame)
                             .environment(\.spaceTint, browser.washSpace.tint)
+                        // What you point at for one, and your notes (AgentNotes).
+                        AgentNoteLayer(tab: tab, page: frame)
+                            .environment(\.spaceTint, browser.washSpace.tint)
                         // What it asks before it submits there (AgentAsk).
                         AgentAskLayer(tab: tab, page: frame)
                             .environment(\.spaceTint, browser.washSpace.tint)
