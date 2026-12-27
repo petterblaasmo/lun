@@ -1,7 +1,7 @@
 import XCTest
 @testable import Search
 
-/// File › Export Settings… and Import Settings… (SettingsFile): what goes
+/// File › Export › Settings… and Import Settings… (SettingsFile): what goes
 /// into the file and what stays out, a file read back into settings that
 /// moved since, and a file with lines this Lun doesn't take. All in the
 /// unit tests' own settings suite (TestWorld), never the app's.

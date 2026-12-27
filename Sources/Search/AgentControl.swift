@@ -1296,7 +1296,7 @@ final class AgentControl: ObservableObject {
 
     /// File › Stop Agent: every agent let in. A question still up stays,
     /// for Don't Allow or Don't Allow All; with nobody let in, its key does
-    /// nothing, as the item it stands for is greyed out.
+    /// nothing, as the item it stands for isn't there.
     func stopSession() {
         for each in sessions where each.consent.state == .allowed { end(each, "stopped from the window") }
     }

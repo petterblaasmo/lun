@@ -2141,6 +2141,17 @@ final class Bench {
                 ? LittleWindow.all.last?.windowNumber ?? 0
                 : (request["sheet"] as? Bool == true ? browser.window?.attachedSheet : nil)?.windowNumber
                     ?? (browser.window ?? Links.window)?.windowNumber ?? 0
+            // "menubar": handed to the menu bar alone, as AppKit does once no
+            // window has taken it; "took" says whether a line there had it.
+            if request["menubar"] as? Bool == true {
+                let event = NSEvent.keyEvent(
+                    with: .keyDown, location: .zero, modifierFlags: flags, timestamp: ProcessInfo.processInfo.systemUptime,
+                    windowNumber: number, context: nil, characters: chars, charactersIgnoringModifiers: chars,
+                    isARepeat: false, keyCode: UInt16(code))
+                let took = event.map { NSApp.mainMenu?.performKeyEquivalent(with: $0) ?? false } ?? false
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) { answer(["took": took]) }
+                return
+            }
             // "letgo": the modifiers let go of, as a flags change with
             // none left, after the press.
             let types: [NSEvent.EventType] = request["letgo"] as? Bool == true
@@ -3759,7 +3770,7 @@ final class Bench {
             }
 
         case "export-spaces":
-            // File › Export Spaces… without its panel: the file is .json or
+            // File › Export › Spaces… without its panel: the file is .json or
             // a bookmarks page by its name. With no path, only the spaces as
             // they would be written. Only on a SEARCH_PROBE run.
             guard Store.testing else { answer(["error": "export-spaces only works on a --test run"]); return }
@@ -3769,10 +3780,10 @@ final class Bench {
             answer(out)
 
         case "export-history":
-            // File › Export History… (HistoryExport.swift, Tests/history_export.py)
+            // File › Export › History… (HistoryExport.swift, Tests/history_export.py)
             // with its save panel answered by "path". "menu": true presses
-            // the File menu's own item; otherwise the window's export runs as
-            // the panel's OK runs it. Answers with the File menu's item, the
+            // the menu's own item; otherwise the window's export runs as the
+            // panel's OK runs it. Answers with File › Export's item, the
             // command, the name the panel would offer and what was said.
             // Only on a SEARCH_PROBE run.
             guard Store.testing else { answer(["error": "export-history only works on a --test run"]); return }
@@ -3785,17 +3796,19 @@ final class Bench {
             ]
             let fileMenu = NSApp.mainMenu?.items.first { $0.title == "File" }?.submenu
             fileMenu?.update()
-            let index = fileMenu?.items.firstIndex { $0.title == "Export History…" }
-            if let fileMenu, let index {
-                out["item"] = fileMenu.items[index].title
-                out["enabled"] = fileMenu.items[index].isEnabled
+            let exports = fileMenu?.items.first { $0.title == "Export" }?.submenu
+            exports?.update()
+            let index = exports?.items.firstIndex { $0.title == "History…" }
+            if let exports, let index {
+                out["item"] = exports.items[index].title
+                out["enabled"] = exports.items[index].isEnabled
             }
             if request["menu"] as? Bool == true {
-                guard let fileMenu, let index else { answer(out.merging(["error": "no Export History… in the File menu"]) { $1 }); return }
+                guard let exports, let index else { answer(out.merging(["error": "no History… in File › Export"]) { $1 }); return }
                 // Left set until the press has run, whenever SwiftUI runs it:
                 // without it the press would put a save panel up.
                 HistoryExport.benchAnswer = file
-                fileMenu.performActionForItem(at: index)
+                exports.performActionForItem(at: index)
                 DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) {
                     out["pressed"] = HistoryExport.benchAnswer == nil
                     HistoryExport.benchAnswer = nil
@@ -3841,7 +3854,7 @@ final class Bench {
                     "drawn": AppIconArt.drawn])
 
         case "settings-file":
-            // File › Export Settings… and Import Settings… without their
+            // File › Export › Settings… and Import Settings… without their
             // panels or the question: "export" writes the file to a path;
             // "import" reads one and says what it would change, and takes
             // it as Import would when "take" is true. Only on a SEARCH_PROBE run.
@@ -4161,7 +4174,8 @@ final class Bench {
 
         case "menus":
             // Every menu of the menu bar, by title, after SwiftUI has filled
-            // it. Reads only.
+            // it. "deep": one of them by name, with its submenus' lines and
+            // the keys beside them. Reads only.
             guard Store.testing else { answer(["error": "menus only works on a --test run"]); return }
             var menus: [String: [String]] = [:]
             // Items that put a window in full screen, wherever they are,
@@ -4180,7 +4194,8 @@ final class Bench {
                                        "hidden": entry.isHidden, "enabled": entry.isEnabled])
                 }
             }
-            answer(["menus": menus, "fullScreenItems": fullScreen,
+            let deep = NSApp.mainMenu?.items.first { $0.title == request["deep"] as? String }?.submenu
+            answer(["menus": menus, "fullScreenItems": fullScreen, "lines": deep.map(Bench.lines(of:)) ?? [],
                     "settingsPages": SettingsPanel.Page.allCases.map(\.rawValue),
                     "settingsPage": browser.settingsPage.rawValue])
 
@@ -8403,7 +8418,7 @@ final class Bench {
             browser.answer(question, ok: request["ok"] as? Bool ?? true, text: request["text"] as? String)
             reply()
         case "add":
-            // Tabs › Add Page to Split View: an empty page beside the one
+            // Tabs › Split View › Add Page: an empty page beside the one
             // with the keys, while the split on screen has room.
             browser.addPaneToSplit()
             reply()
@@ -8969,6 +8984,20 @@ final class Bench {
             if fits(line) { return line }
         }
         return fits("…") ? "…" : ""
+    }
+
+    /// A menu's lines as they read, for "menus": a divider as "—", and each
+    /// other's title, the key beside it, and whether it is ticked or greyed
+    /// out; a submenu's own lines within it, filled as opening it would.
+    static func lines(of menu: NSMenu) -> [[String: Any]] {
+        menu.delegate?.menuNeedsUpdate?(menu)
+        return menu.items.filter { !$0.isHidden }.map { item in
+            guard !item.isSeparatorItem else { return ["title": "—"] }
+            let key = KeyCombo(activation: item.keyEquivalent, flags: item.keyEquivalentModifierMask)
+            var line: [String: Any] = ["title": item.title, "key": key?.display ?? "", "on": item.state == .on, "enabled": item.isEnabled]
+            if let sub = item.submenu { line["lines"] = lines(of: sub) }
+            return line
+        }
     }
 
     static func short(_ tab: Tab) -> String {

@@ -2,7 +2,7 @@ import AppKit
 import Foundation
 import UniformTypeIdentifiers
 
-// File › Export History…, and the Export… beside Clear… in Settings and in
+// File › Export › History…, and the Export… beside Clear… in Settings and in
 // History's tools: a profile's history saved as the history file Safari's
 // File › Export Browsing Data holds. It is also the file Bring Things
 // Over › File… reads back (ImportFile.history), so what goes out can come
@@ -123,7 +123,7 @@ enum HistoryExport {
 }
 
 extension Browser {
-    /// File › Export History…: the window's profile's history, as a file
+    /// File › Export › History…: the window's profile's history, as a file
     /// Safari's export would hold and Bring Things Over reads back.
     func exportHistory() {
         if Store.testing, let file = HistoryExport.benchAnswer {

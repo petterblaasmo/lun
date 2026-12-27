@@ -2,7 +2,7 @@ import AppKit
 import LunIcon
 import UniformTypeIdentifiers
 
-// Your settings saved to a file and read back: File › Export Settings… and
+// Your settings saved to a file and read back: File › Export › Settings… and
 // File › Import Settings…, and the same in Settings beside Export Spaces
 // (#309). For setting up Lun on another Mac, or after a reinstall, and for
 // sending with a bug report.
@@ -342,7 +342,7 @@ enum SettingsFile {
 }
 
 extension Browser {
-    /// File › Export Settings….
+    /// File › Export › Settings….
     func exportSettings() {
         let panel = NSSavePanel()
         panel.canCreateDirectories = true

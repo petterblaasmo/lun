@@ -1,7 +1,7 @@
 import AppKit
 import UniformTypeIdentifiers
 
-// Every space saved to a file: File › Export Spaces… and Settings › Bring
+// Every space saved to a file: File › Export › Spaces… and Settings › Bring
 // Things Over. Two kinds of file.
 //
 //  - A bookmarks page (.html), the Netscape format every browser imports
@@ -331,7 +331,7 @@ enum SpacesExport {
 typealias SearchSpace = Space
 
 extension Browser {
-    /// File › Export Spaces…: a bookmarks page any browser takes, or
+    /// File › Export › Spaces…: a bookmarks page any browser takes, or
     /// Lun's own file, chosen in the save panel.
     func exportSpaces() {
         let panel = NSSavePanel()

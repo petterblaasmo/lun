@@ -1118,7 +1118,7 @@ final class Browser: NSObject, ObservableObject {
         boosting = host
     }
 
-    /// View › Boost This Site…, ⌥⌘B: up, or put away.
+    /// View › Boost › Boost This Site…, ⌥⌘B: up, or put away.
     func toggleBoost(_ section: BoostPanel.Section? = nil) {
         guard boosting == nil else { boosting = nil; return }
         openBoost(section)
@@ -2351,7 +2351,7 @@ final class Browser: NSObject, ObservableObject {
         panel.prompt = "Bring In"
         panel.message = "A file another browser exported: bookmarks (.html), passwords (.csv), Safari's File › Export Browsing Data (.zip), or a Lun spaces file (.json)."
         guard panel.runModal() == .OK, let url = panel.url else { return }
-        // Lun's own spaces file (File › Export Spaces…): its spaces.
+        // Lun's own spaces file (File › Export › Spaces…): its spaces.
         if let said = takeSpacesFile(url) { announce(said); return }
         Task { announce((await takeFile(url)).said) }
     }
@@ -5967,7 +5967,7 @@ final class Browser: NSObject, ObservableObject {
         rememberSession()
     }
 
-    /// Tabs › Add Page to Split View: with a split on screen that has
+    /// Tabs › Split View › Add Page: with a split on screen that has
     /// room, an empty page beside the one with the keys, to its right, as
     /// ⌥⌘N puts one beside a page alone.
     func addPaneToSplit() {

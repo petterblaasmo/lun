@@ -223,7 +223,8 @@ struct Command: Identifiable {
     static func named(_ id: String) -> Command? { byID[id] }
     private static let byID = Dictionary(uniqueKeysWithValues: all.map { ($0.id, $0) })
 
-    /// The same commands, keys and order as the menus (see App.swift).
+    /// The same commands, keys and order as the menus (see App.swift), by
+    /// their whole names: a submenu says part of it there (Export › Spaces…).
     static let all: [Command] = [
         Command("app.settings", "Settings…", .app, KeyCombo(",")) { $0.tuning = true },
         Command("app.extensions", "Extensions…", .app, nil) { $0.showExtensions() },
