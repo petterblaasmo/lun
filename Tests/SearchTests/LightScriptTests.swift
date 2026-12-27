@@ -61,6 +61,63 @@ final class LightScriptTests: XCTestCase {
         return all
     }
 
+    /// CSS as a person can have it: rules over several lines, one that
+    /// starts as a comment of a script does, blanks that lead, and every
+    /// letter that means something in one kind of string or another.
+    private static let css = """
+    .ad { display: none }
+    // .kept { color: red }
+        .indented::after {
+    \tcontent: "`${x}` \\\\ \\'";
+      }
+    /*office-guard {"s":".a","p":"div\\n\\n// said","k":"1"}*/
+    a::after { content: "å – ø\u{2028}" }
+    """
+
+    /// A person's own text reaches the page letter for letter: the rules of
+    /// Hide Elements, and a site's own CSS.
+    func testAPersonsCSSReachesThePageAsItIs() throws {
+        let reader = try XCTUnwrap(JSContext())
+        try Self.check("Veiling.style", Veiling.style(Self.css), in: reader)
+        try Self.check("SiteStyles", SiteStyles.script(Self.css), in: reader)
+        let last = "'b' // not a comment\r\n  // nor this\n\n  "
+        for css in [Self.css, last, "// only\n// these", "  ", ""] {
+            for light in [false, true] {
+                let dress = { (source: String) in light ? LightScript.of(source) : source }
+                let context = try XCTUnwrap(JSContext())
+                // Only what the scripts hand the CSS to: the sheet and the
+                // guard of Hide Elements, and the element of a site's CSS.
+                context.evaluateScript("""
+                var window = this, sheets = {}, guarded = null, sheet = null;
+                window.__officeSheet = function (id, css) { sheets[id] = css; };
+                window.__officePrint = function () {};
+                window.__officeGuard = function (css) { guarded = css; };
+                var document = { readyState: 'complete', getElementById: function () { return sheet; },
+                  createElement: function () { return sheet = {}; }, documentElement: { appendChild: function () {} } };
+                """)
+                context.evaluateScript(dress(Veiling.style(css)))
+                context.evaluateScript(dress(SiteStyles.script(css.isEmpty ? "a" : css)))
+                XCTAssertNil(context.exception?.toString())
+                let got = ["sheets['office-veil']", "guarded", "sheet.textContent"].map { context.evaluateScript($0)?.toString() }
+                XCTAssertEqual(got, [css, css, css.isEmpty ? "a" : css], light ? "without the comments" : "whole")
+            }
+        }
+    }
+
+    /// Text from outside stays on one line of a script, so no line of it is
+    /// ever taken for the script's own: the script has as many lines with a
+    /// long text as with a short one.
+    func testTextFromOutsideIsNeverALineOfTheScript() {
+        func lines(_ source: String?) -> Int { (source ?? "").split(separator: "\n", omittingEmptySubsequences: false).count }
+        XCTAssertEqual(lines(Veiling.style(Self.css)), lines(Veiling.style("a")))
+        XCTAssertEqual(lines(SiteStyles.script(Self.css)), lines(SiteStyles.script("a")))
+        XCTAssertEqual(lines(Dusk.shared.forced(for: Self.css, true)), lines(Dusk.shared.forced(for: "a", true)))
+        XCTAssertEqual(lines(YouTubeAds.page(hosts: [Self.css])), lines(YouTubeAds.page(hosts: ["a"])))
+        if #available(macOS 15.4, *) {
+            XCTAssertEqual(lines(ExtensionExternal.matcher(for: [Self.css: [Self.css]])), lines(ExtensionExternal.matcher(for: ["a": ["a"]])))
+        }
+    }
+
     /// What each may weigh in the page, in bytes: the heavy ones with a
     /// tenth or two to grow in, any other `rest`.
     private static let budgets = [

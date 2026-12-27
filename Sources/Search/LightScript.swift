@@ -15,8 +15,10 @@ import Foundation
 /// an error still names the right line. It reads no JavaScript, so a string
 /// in backticks that runs over several lines would lose what its lines start
 /// with: none of Lun's scripts has one, and LightScriptTests holds them to
-/// it. Never for anything that isn't Lun's own: a script of the person's, or
-/// a library, whose comments can be its licence.
+/// it. Text from outside that a script carries, a person's CSS for one, goes
+/// in as a string on one line (SiteStyles.literal), which nothing is taken
+/// from. Never for a script that isn't Lun's own: one of the person's, or a
+/// library, whose comments can be its licence.
 enum LightScript {
     nonisolated static func of(_ source: String) -> String {
         var source = source

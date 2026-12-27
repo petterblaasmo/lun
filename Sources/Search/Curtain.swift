@@ -267,18 +267,17 @@ final class VeilRelay: NSObject, WKScriptMessageHandler {
 
 enum Veiling {
     /// A stylesheet put in before the document has a body, so nothing is ever
-    /// seen arriving and then leaving.
+    /// seen arriving and then leaving. The rules are a string on one line of
+    /// the script, however many lines they are: LightScript takes a line of
+    /// the script that starts with `//` out, never one of the person's.
     static func style(_ css: String) -> String {
-        let escaped = css
-            .replacingOccurrences(of: "\\", with: "\\\\")
-            .replacingOccurrences(of: "`", with: "\\`")
-            .replacingOccurrences(of: "$", with: "\\$")
-        return """
+        """
         (function () {
           \(sheets)
           \(marks)
-          window.__officeSheet('office-veil', `\(escaped)`);
-          window.__officeGuard(`\(escaped)`);
+          var css = \(SiteStyles.literal(css));
+          window.__officeSheet('office-veil', css);
+          window.__officeGuard(css);
         })();
         """
     }
