@@ -2578,15 +2578,22 @@ final class Browser: NSObject, ObservableObject {
     /// a sign-in gone wrong or a site stuck in a bad state needs a fresh
     /// start without signing out of every other site, as Clear Browsing
     /// Data does. Only the store the tab loads from, as another space keeps
-    /// a sign-in of its own. The page then loads again, from nothing.
+    /// a sign-in of its own. The page then loads again, from nothing: asked
+    /// first, before anything is cleared, when it has unsaved form entries.
     func clearSiteData(of tab: Tab) {
         guard let url = tab.pageAddress, let host = url.host() else { return }
         let store = tab.store
         let site = SiteCard.site(url)
-        Task { @MainActor [weak self, weak tab] in
-            await Self.clearSite(host, in: store)
-            tab?.reload()
-            self?.say("Cookies and data cleared for \(site)", of: tab)
+        askUnsaved(
+            reloading: tab, "Clear Site Data?",
+            detail: "This page has unsaved form entries. It will reload without \(site)’s cookies and data, so the entries may be lost.",
+            confirm: "Clear"
+        ) { [weak self, weak tab] in
+            Task { @MainActor in
+                await Self.clearSite(host, in: store)
+                tab?.reload()
+                self?.say("Cookies and data cleared for \(site)", of: tab)
+            }
         }
     }
 
