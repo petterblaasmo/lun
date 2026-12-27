@@ -24,6 +24,11 @@ import WebKit
 // answer, Search forgetting that element. While something plays, the keys are
 // WebKit's to give, and stay here.
 //
+// A held player given its next source (the next song of a playlist in a tab
+// behind) is let go of then, before it plays: started muted and unmuted a
+// moment later, WebKit pauses it, as nobody clicked, and the list stood still
+// until the person came back. A source that never plays takes no keys.
+//
 // Only what has played is muted: a player that never made a sound, or one on
 // a page the tab has moved on to, was never the Now Playing one. Out of reach
 // are a player kept inside a shadow root and one never put in the page (new
@@ -203,14 +208,18 @@ final class MediaKeys: NSObject, WKScriptMessageHandler {
         own.delete(el);
         if (mine) e.stopImmediatePropagation();
       }, true);
+      function release(el) {
+        if (held.has(el)) { held.delete(el); set(el, false); }
+      }
       function plays(e) {
         // Only the element's own play counts: a page's synthetic 'play'
         // event neither marks it as played nor unmutes what Search holds.
         if (!e.isTrusted) return;
-        var el = e.target;
-        played.add(el);
-        if (held.has(el)) { held.delete(el); set(el, false); }
+        played.add(e.target);
+        release(e.target);
       }
+      // Its next source, before that plays: see the top of this file.
+      function moves(e) { if (e.isTrusted) release(e.target); }
       function changed(e) {
         // Unmuted by the page, or its controls, while held: theirs wins.
         if (held.has(e.target) && !e.target.muted) held.delete(e.target);
@@ -224,6 +233,8 @@ final class MediaKeys: NSObject, WKScriptMessageHandler {
           if (!watched.has(el)) {
             watched.add(el);
             el.addEventListener('play', plays, true);
+            el.addEventListener('emptied', moves, true);
+            el.addEventListener('loadstart', moves, true);
             el.addEventListener('volumechange', changed, true);
           }
           set(el, true);
@@ -239,6 +250,8 @@ final class MediaKeys: NSObject, WKScriptMessageHandler {
           if (relay) relay.postMessage('plays');
         }
       }, true);
+      document.addEventListener('emptied', moves, true);
+      document.addEventListener('loadstart', moves, true);
       document.addEventListener('volumechange', changed, true);
       // The page's own document says whether a video of its own is playing,
       // each time that changes: leaving the tab then reaches for the
