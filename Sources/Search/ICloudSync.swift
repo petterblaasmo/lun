@@ -2287,7 +2287,8 @@ enum ICloudAnswer: Equatable {
         case .zoneNotFound, .userDeletedZone: return .zoneGone
         // The zone is there, and what this Mac had in it is not.
         case .unknownItem: return known && staysInZone(key) ? .zoneGone : .sendAsNew
-        case .networkFailure, .networkUnavailable, .serviceUnavailable, .requestRateLimited, .zoneBusy: return .waits
+        case .networkFailure, .networkUnavailable, .serviceUnavailable, .requestRateLimited, .zoneBusy,
+             .notAuthenticated, .operationCancelled: return .waits
         default: return .refused
         }
     }

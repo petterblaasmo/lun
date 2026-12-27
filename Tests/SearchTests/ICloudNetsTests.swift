@@ -587,7 +587,10 @@ final class ICloudNetsTests: XCTestCase {
             XCTAssertEqual(ICloudAnswer.to(code, saving: "device.A", known: true), .zoneGone)
         }
         XCTAssertEqual(ICloudAnswer.to(.serverRecordChanged, saving: "spaces", known: true), .conflict)
-        XCTAssertEqual(ICloudAnswer.to(.networkFailure, saving: "spaces", known: true), .waits)
+        // What CKSyncEngine tries again by itself, as Apple's own sample has it.
+        for code: CKError.Code in [.networkFailure, .networkUnavailable, .serviceUnavailable, .zoneBusy, .notAuthenticated, .operationCancelled] {
+            XCTAssertEqual(ICloudAnswer.to(code, saving: "spaces", known: true), .waits)
+        }
         XCTAssertEqual(ICloudAnswer.to(.quotaExceeded, saving: "spaces", known: true), .refused)
     }
 
