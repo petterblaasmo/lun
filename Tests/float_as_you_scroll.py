@@ -162,7 +162,7 @@ def main():
 
     def start(tab):
         """The page in front drawn, its film dressed up and playing."""
-        seam(0.1, drawn=True, visible=True)
+        seam(0.1, drawn=True, visible=True, parked=False)
         for _ in range(60):
             if sv.ev(tab, "document.querySelector('video').play(); document.querySelector('video').readyState >= 2 && !document.querySelector('video').paused") is True:
                 break
@@ -263,6 +263,9 @@ def main():
         sv.ev(tab, "history.back(); 1")
         time.sleep(1.5)
         kept = sv.ev(tab, "window.__here === 1")
+        # WebKit ends picture in picture as it keeps a page; the dressed one has to be told.
+        if kept:
+            world(tab, "document.querySelector('video').webkitPresentationMode = 'inline'; 0")
         new, _ = start(tab)
         t.ok(f"back again ({'the page as it was' if kept else 'loaded anew'}): nothing goes by itself", new == [], new)
         scroll(tab, 0)
