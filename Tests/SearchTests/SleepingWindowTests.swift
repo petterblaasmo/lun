@@ -47,7 +47,7 @@ final class SleepingWindowTests: XCTestCase {
         // The last to sleep, with nothing to keep: once, only the tabs of
         // this one's window still had what they kept after it.
         let empty = try await asleep(in: first, at: "/empty", empty: true)
-        XCTAssertNil(KeptSession.script(for: empty))
+        XCTAssertFalse(empty.sleepingSession?.holds("step") ?? false)
         XCTAssertNil(KeptPlace.script(for: empty))
 
         for (tab, path) in [(one, "/one"), (two, "/two")] {
@@ -69,7 +69,7 @@ final class SleepingWindowTests: XCTestCase {
             let configuration = WKWebViewConfiguration()
             configuration.websiteDataStore = .nonPersistent()
             let tab = Tab(configuration: configuration)
-            tab.restore(url: there, title: "Asleep", session: "[]", place: "[]")
+            tab.restore(url: there, title: "Asleep", session: .page("[]"), place: "[]")
             XCTAssertTrue(tab.asleep)
             XCTAssertNotNil(tab.sleepingSession)
             XCTAssertNotNil(tab.sleepingPlace)

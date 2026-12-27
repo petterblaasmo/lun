@@ -291,6 +291,6 @@ final class PageDraftTests: XCTestCase {
         XCTAssertEqual(afterDraft, "asleep")
         XCTAssertNil(tab.built)
         XCTAssertNil(browser.awakeLine(for: tab))
-        XCTAssertTrue(try XCTUnwrap(KeptSession.script(for: tab)).contains("review"))
+        XCTAssertTrue(try XCTUnwrap(tab.sleepingSession).holds("review"))
     }
 }

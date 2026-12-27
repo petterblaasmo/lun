@@ -186,7 +186,7 @@ final class PageHandoverTests: XCTestCase {
     func testAWindowCatchingUpGetsWhatTheSleepingPageKept() async throws {
         let (one, two, live, twin) = try await pair()
         one.newTab()
-        live.sleep(picture: nil, session: "[\"kept\"]", place: "[\"place\"]")
+        live.sleep(picture: nil, session: .page("[\"kept\"]"), place: "[\"place\"]")
         live.touch()
         two.catchUp(twin)
         XCTAssertTrue(twin.asleep)

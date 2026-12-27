@@ -474,21 +474,45 @@ extension Browser {
 // (`interactionState`), but the view made to wake it starts a new browsing
 // session, and sessionStorage goes with the old one. Some sites keep a draft,
 // a form half filled or a step of a checkout only there, so waking lost it.
-// WebKit has no way to hand sessionStorage from one view to the next (nothing
-// on WKWebView or its data store), so the page's own is read as it falls
-// asleep and written back as it wakes, before any of its scripts run.
 //
-// The page itself only: frames inside it lose theirs, as before. Not for a
-// private tab, so nothing of one is held after its view goes. Not past
-// `cap`: sleep is there to give memory back. Held in memory only, never in
-// the session file, and only until the woken page commits; a later page in
-// the same tab never gets it, so nothing the page cleared since comes back.
-// Read and written in Search's world, where a page can't stand in for the
-// functions used, and storage is the same in every world.
+// From macOS 26 WebKit hands a view's over whole (`fetchData`), for the next
+// one to start with (`restoreData`): every site the tab has been to, the
+// frames of other sites in its pages, and all a site may keep, 5 MB. Its
+// network process holds it, so a page that hangs or has died is not asked,
+// and no script runs in one. Before that there is no way from one view to
+// the next, so the page's own is read as it falls asleep and written back as
+// it wakes, before any of its scripts run: the page itself only, its frames
+// lose theirs, and not past `cap`. That is done in Search's world, where a
+// page can't stand in for the functions used, and storage is the same in
+// every world.
+//
+// Not for a private tab, so nothing of one is held after its view goes. Held
+// in memory only, never in the session file, and only until the woken page
+// has it; a later page in the same tab never gets it, so nothing the page
+// cleared since comes back.
 @MainActor
 enum KeptSession {
-    /// Past this, a page's storage isn't kept: about half a megabyte.
+    /// What a sleeping tab holds of it.
+    enum Kept {
+        /// WebKit's own copy, for `restoreData` to take back.
+        case whole(Data)
+        /// The page's, as the script read it: `[origin, [[key, value], …]]` as JSON.
+        case page(String)
+    }
+
+    /// Past this, what the script read isn't kept: about half a megabyte.
     static let cap = 512 * 1024
+    /// And WebKit's copy: three sites' worth, each with all it may keep.
+    /// Sleep is there to give memory back.
+    static let wholeCap = 16 * 1024 * 1024
+    /// How long a woken page waits for WebKit to take it back. A few
+    /// milliseconds is usual; the page loads without it rather than not at all.
+    static let limit: TimeInterval = 1
+
+    /// The way of macOS 14 and 15, for the unit tests on a later one.
+    static var scriptOnly = false
+    /// WebKit's answer to `restoreData`, for the unit tests to give or hold back.
+    static var restoreInTest: ((Data, @escaping @MainActor (Error?) -> Void) -> Void)?
 
     private static let read = """
         (() => {
@@ -502,20 +526,54 @@ enum KeptSession {
         })()
         """
 
-    /// Read the current page before its view goes: `[origin, [[key, value], …]]`
-    /// as JSON. A page that doesn't answer keeps nothing.
-    static func capture(_ tab: Tab, then: @escaping (String?) -> Void) {
+    /// Read before the tab's view goes. Without an answer, nothing is kept.
+    static func capture(_ tab: Tab, then: @escaping (Kept?) -> Void) {
         guard !tab.shy, let web = tab.built else { return then(nil) }
+        if #available(macOS 26, *), !scriptOnly {
+            web.fetchData(of: .sessionStorage) { data, _ in
+                then(data.flatMap { $0.count <= wholeCap ? .whole($0) : nil })
+            }
+            return
+        }
         web.evaluateJavaScript(read, in: nil, in: Web.world) { result in
             let json = (try? result.get()) as? String
-            then(json.flatMap { $0.utf8.count <= cap ? $0 : nil })
+            then(json.flatMap { $0.utf8.count <= cap ? .page($0) : nil })
         }
     }
 
-    /// For the woken tab's next document (Tab.arm), ahead of its scripts:
-    /// only for the same origin, and only into a session that's still empty.
+    /// WebKit's copy into the view made to wake the tab, and then `load`,
+    /// its first navigation: at once when there is none to give back.
+    static func bringBack(_ tab: Tab, into view: WKWebView, then load: @escaping @MainActor () -> Void) {
+        guard #available(macOS 26, *), case .whole(let data)? = tab.sleepingSession, tab.built === view else { return load() }
+        // The view's from here on, whatever it goes on to load.
+        tab.sleepingSession = nil
+        // Let go of once called: the timer below would hold the view with it.
+        var next: (@MainActor () -> Void)? = load
+        let go: @MainActor () -> Void = {
+            let load = next
+            next = nil
+            load?()
+        }
+        restore(data, into: view) { error in
+            guard error != nil, next != nil else { return go() }
+            // Refused by a network process that had just ended; asked again,
+            // WebKit starts another.
+            restore(data, into: view) { _ in go() }
+        }
+        DispatchQueue.main.asyncAfter(deadline: .now() + limit) { MainActor.assumeIsolated { go() } }
+    }
+
+    @available(macOS 26, *)
+    private static func restore(_ data: Data, into view: WKWebView, then: @escaping @MainActor (Error?) -> Void) {
+        if let restoreInTest { return restoreInTest(data, then) }
+        view.restoreData(data, completionHandler: then)
+    }
+
+    /// What the script read, for the woken tab's next document (Tab.arm),
+    /// ahead of its scripts: only for the same origin, and only into a
+    /// session that's still empty.
     static func script(for tab: Tab) -> String? {
-        guard let json = tab.sleepingSession else { return nil }
+        guard case .page(let json)? = tab.sleepingSession else { return nil }
         return """
             (() => {
               try {
@@ -527,13 +585,14 @@ enum KeptSession {
             """
     }
 
-    /// The woken page committed (Tab.didCommit): its copy goes, and the
-    /// answer says the tab should arm again without it. A blank page on the
-    /// way there doesn't count.
+    /// The woken page committed (Tab.didCommit): what is left of its copy
+    /// goes, and the answer says the tab should arm again without the
+    /// script. A blank page on the way there doesn't count.
     static func committed(_ tab: Tab) -> Bool {
-        guard tab.sleepingSession != nil, let url = tab.built?.url, url.absoluteString != "about:blank" else { return false }
+        guard let kept = tab.sleepingSession, let url = tab.built?.url, url.absoluteString != "about:blank" else { return false }
         tab.sleepingSession = nil
-        return true
+        if case .page = kept { return true }
+        return false
     }
 }
 

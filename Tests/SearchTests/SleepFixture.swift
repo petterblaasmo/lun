@@ -21,8 +21,9 @@ enum SleepFixture {
     /// Sent to `url`, and there.
     static func open(_ url: URL, in tab: Search.Tab, file: StaticString = #filePath, line: UInt = #line) async throws {
         size(tab)
+        let before = tab.documentGeneration
         tab.go(to: url)
-        try await arrived(tab, at: url, file: file, line: line)
+        try await arrived(tab, at: url, after: before, file: file, line: line)
     }
 
     /// What `Browser.sleep` answers: "asleep", or why not.
@@ -34,14 +35,16 @@ enum SleepFixture {
     /// waits that long for a window first (Tab.continueLoadAndVerify).
     static func wake(_ tab: Search.Tab, file: StaticString = #filePath, line: UInt = #line) async throws {
         let url = try XCTUnwrap(tab.address, file: file, line: line)
+        let before = tab.documentGeneration
         XCTAssertTrue(tab.wake(), file: file, line: line)
         size(tab)
-        try await arrived(tab, at: url, file: file, line: line)
+        try await arrived(tab, at: url, after: before, file: file, line: line)
     }
 
-    static func arrived(_ tab: Search.Tab, at url: URL, file: StaticString = #filePath, line: UInt = #line) async throws {
+    /// A document of its own at `url`, come in since the tab's `before`th.
+    static func arrived(_ tab: Search.Tab, at url: URL, after before: UInt64, file: StaticString = #filePath, line: UInt = #line) async throws {
         for _ in 0..<500 {
-            if tab.committed == url, let web = tab.built, web.url == url, !web.isLoading, !tab.loading { return }
+            if tab.documentGeneration != before, let web = tab.built, web.url == url, !web.isLoading, !tab.loading { return }
             try await Task.sleep(for: .milliseconds(20))
         }
         XCTFail("\(url) never arrived", file: file, line: line)
@@ -60,5 +63,15 @@ enum SleepFixture {
 
     private static func size(_ tab: Search.Tab) {
         tab.web.frame = NSRect(x: 0, y: 0, width: 800, height: 600)
+    }
+}
+
+extension KeptSession.Kept {
+    /// Whether `text`, in plain letters, is somewhere in it.
+    func holds(_ text: String) -> Bool {
+        switch self {
+        case .whole(let data): data.range(of: Data(text.utf8)) != nil
+        case .page(let json): json.contains(text)
+        }
     }
 }
