@@ -269,6 +269,9 @@ extension StayBehind.Stage {
             // Regardless: ordered in the plain way, an app that isn't in
             // front gets its window behind the one that is.
             window.orderFrontRegardless()
+            // The panel asking which space the next link goes to, up since
+            // this one was sent on its way, keeps the keys (LinkChooserPanel).
+            if let asking = NSApp.keyWindow as? LauncherPanel, asking.isVisible { return }
             window.makeKey()
             window.makeMain()
         },
