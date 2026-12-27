@@ -1173,6 +1173,13 @@ final class StageView: NSView {
         guard wanted != nil else { return super.keyDown(with: event) }
     }
 
+    /// The page here is about to be another stage's, and this one is on its
+    /// way out: it doesn't put that right at its next layout, which took the
+    /// page back and out of the window with it (Browser.landPeek).
+    func handOver(_ page: NSView) {
+        if wanted === page { wanted = nil }
+    }
+
     func show(_ page: NSView?) {
         if let page, page === parting {
             parting = nil

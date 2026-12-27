@@ -387,6 +387,8 @@ extension Browser {
         // Kept from a grouped tab, it joins that group, as a link opened
         // from there does (see open).
         if prefs.usesTabGroups, !page.shy, let from { page.groupID = from.groupID }
+        // The panel is laid out once more before it goes.
+        if let web = page.built { (web.superview as? StageView)?.handOver(web) }
         // Where it will be already, or never going to move: no fade and no
         // shrink on the way from the one to the other.
         var still = Transaction()
