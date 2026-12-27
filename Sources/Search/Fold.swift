@@ -105,6 +105,7 @@ extension Browser {
 
     /// ⌘S. The column, or the strip across the top, out of the way, or back.
     func toggleFold() {
+        FirstWeek.shared.used(.fold)
         // Asked to keep the tabs in sight: the column goes to icons only and
         // back to its titles, the layout Settings calls Icons only, and is
         // not folded away. One folded before the switch was turned on comes

@@ -1121,6 +1121,7 @@ final class Browser: NSObject, ObservableObject {
         if veiling { stopHiding() }
         boostSection = section ?? .main
         boosting = host
+        FirstWeek.shared.used(.boost)
     }
 
     /// View › Boost › Boost This Site…, ⌥⌘B: up, or put away.
@@ -8176,6 +8177,7 @@ final class Browser: NSObject, ObservableObject {
         move(tab, toGroup: id)
         // A tab that can't be in a group (a pin, a private one) leaves none behind.
         removeEmptyGroup(id)
+        FirstWeek.shared.used(.groups)
         writeSession(now: true)
         return id
     }
@@ -10728,6 +10730,9 @@ final class Browser: NSObject, ObservableObject {
     }
 
     private func guess() {
+        // Only ever under an empty field's places (see weekTip).
+        var tip: FirstWeek.Tip?
+        defer { if typing.tip != tip { typing.tip = tip } }
         // ⌘K asks nobody (see askEngine, at the end).
         if summoning || typed.trimmingCharacters(in: .whitespaces).isEmpty {
             suggester.stop()
@@ -10779,6 +10784,7 @@ final class Browser: NSObject, ObservableObject {
                 picked = 0
                 typing.pickedByTyping = true
             }
+            tip = weekTip()
             return
         }
         // "red": Reddit's search, a Tab away.
@@ -11941,6 +11947,7 @@ extension Browser: WKNavigationDelegate, WKUIDelegate {
            let from = tab(for: webView), !peekInFront {
             decisionHandler(.cancel)
             DispatchQueue.main.async { [weak self] in self?.peek(url, from: from) }
+            FirstWeek.shared.used(.peek)
             return
         }
         // ⌥ alone on a link, with Settings › Keyboard & Mouse saying so: the

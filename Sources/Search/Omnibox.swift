@@ -13,6 +13,10 @@ final class FieldState: ObservableObject {
     /// the arrow keys: Return takes it, and the field keeps what was typed.
     @Published var pickedByTyping = false
     @Published var siteOffer: SearchSite?
+    /// The first week's line under the places, before anything is typed
+    /// (FirstWeek.swift). Not one of `offers`: no key walks to it, and
+    /// Return never takes it.
+    @Published var tip: FirstWeek.Tip?
 }
 
 /// One field, in the middle, and the few places it thinks you mean. It takes
@@ -303,6 +307,12 @@ struct Omnibox: View {
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .padding(.horizontal, large ? 14 : 12)
                     .padding(.vertical, large ? 11 : 9)
+            }
+            // Last, under a line of its own: what comes and goes here moves
+            // no row over it.
+            if large, let tip = typing.tip {
+                Rectangle().fill(Palette.rule).frame(height: 1).padding(.horizontal, 12).padding(.vertical, 6)
+                WeekTipRow(tip: tip, take: Browser.takes(tip) ? { browser.take(tip) } : nil) { browser.drop(tip) }
             }
         }
         // The arrow over the rows: from the field's caret the pointer kept

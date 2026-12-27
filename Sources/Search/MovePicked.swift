@@ -98,6 +98,7 @@ extension Browser {
         // An empty new tab left for the split goes a moment later
         // (dropLeftBlank), which is part of it: read again after that.
         guard kind == .split else { return }
+        FirstWeek.shared.used(.split)
         let step = before.id
         DispatchQueue.main.async { [weak self] in
             guard let self, Browser.lastMove?.id == step else { return }

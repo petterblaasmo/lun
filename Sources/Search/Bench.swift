@@ -3303,6 +3303,8 @@ final class Bench {
                     "ending": browser.ending ?? "",
                     // ⌘K's line when it has no page to offer.
                     "note": browser.switcherNote ?? "",
+                    // The first week's line under the places (FirstWeek).
+                    "tip": browser.typing.tip?.rawValue ?? "", "tipDone": FirstWeek.shared.done.sorted(),
                     "asked": browser.suggester.asked, "cancelled": browser.suggester.cancelled,
                     "tooSlow": browser.suggester.tooSlow,
                     "on": browser.prefs.engineSuggests, "shy": browser.active?.shy ?? false,
@@ -3331,6 +3333,11 @@ final class Bench {
                 browser.submit()
                 DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) { answer(state()) }
             case "esc": browser.dismiss(); answer(state())
+            // The line under them all, chosen, or its cross pressed.
+            case "tip":
+                guard let tip = browser.typing.tip else { answer(state(["error": "no line"])); return }
+                if request["drop"] as? Bool == true { browser.drop(tip) } else { browser.take(tip) }
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) { answer(state()) }
             case "sendable":
                 answer(["sendable": EngineSuggest.sendable(request["text"] as? String ?? "")])
             default: answer(state())

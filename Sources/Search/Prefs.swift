@@ -910,7 +910,11 @@ final class Preferences: ObservableObject {
     /// The first launch has been walked through. Until then the welcome
     /// stands over the window.
     @Published var welcomed: Bool {
-        didSet { store.set(welcomed, forKey: "welcomed") }
+        didSet {
+            store.set(welcomed, forKey: "welcomed")
+            // Only a new install gets here with it off: its first week.
+            if welcomed, !oldValue { FirstWeek.shared.begin() }
+        }
     }
     /// macOS's own autocorrect, inside web pages: the little "Not ×" that
     /// capitalises what you meant to leave lower-case. As the Mac has it
