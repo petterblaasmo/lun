@@ -45,7 +45,7 @@ def main():
             sv.cmd({"do": "perfselect", "index": i, "seconds": 0.3})
     elif scenario == "scroll":
         for j in range(6):
-            sv.cmd({"do": "paceframes", "kind": "scroll", "stage": False, "dy": -14 if j % 2 == 0 else 14,
+            sv.cmd({"do": "paceframes", "kind": "scroll", "stage": False, "dy": 14 if j % 2 == 0 else -14,  # up first: it starts at the end
                     "steps": 40, "glide": 50})
     elif scenario == "newtab":
         for j in range(10):
