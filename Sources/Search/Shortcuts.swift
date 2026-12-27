@@ -240,7 +240,7 @@ struct Command: Identifiable {
         Command("file.openFile", "Open File…", .file, KeyCombo("o")) { $0.openFile() },
         Command("file.closeTab", "Close Tab", .file, KeyCombo("w")) { $0.closeFront() },
         Command("file.closeWindow", "Close Window", .file, KeyCombo("w", shift: true)) { $0.closeWindow() },
-        Command("file.import", "Bring Things Over…", .file, nil) { $0.bringingIn = "" },
+        Command("file.import", "Import from Another Browser…", .file, nil) { $0.bringingIn = "" },
         Command("file.exportSpaces", "Export Spaces…", .file, nil) { $0.exportSpaces() },
         Command("file.exportHistory", "Export History…", .file, nil) { $0.exportHistory() },
         Command("file.exportSettings", "Export Settings…", .file, nil) { $0.exportSettings() },

@@ -152,6 +152,8 @@ enum AddressCommand: Equatable {
         "view.clearSiteData": "cookies storage reset", "view.look": "light theme appearance",
         // Its name until it opened a window (#352).
         "file.newPrivateTab": "tab incognito",
+        // Names that changed, for whoever learned the old one.
+        "file.import": "bring things over",
     ]
 
     /// A menu command, offered only where the menu has it, and enabled.

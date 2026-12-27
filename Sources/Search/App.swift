@@ -145,9 +145,9 @@ struct SearchApp: App {
                     .shortcut("file.openFile")
                 Divider()
                 // Another browser's bookmarks, history, passwords and the
-                // rest, as Safari's File › Import From: the one sheet every
-                // other way in opens too.
-                Button("Bring Things Over…") { browser.bringingIn = "" }
+                // rest, as Safari's File › Import From: Bring Things Over,
+                // the one page every other way in opens too.
+                Button("Import from Another Browser…") { browser.bringingIn = "" }
                     .shortcut("file.import")
                 Button("Import Settings…") { browser.importSettings() }
                     .shortcut("file.importSettings")

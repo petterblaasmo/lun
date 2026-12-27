@@ -738,7 +738,7 @@ struct SettingsPanel: View {
         case "shield": return shield.trouble ?? item.detail
         case "note.peek": return "Always there: \(prefs.peekClick.title) it"
         case "updates.version": return versionDetail
-        case "arc.import": return arcHere ? item.detail : "Arc isn't on this Mac. Bring Things Over can read an export"
+        case "arc.import": return arcHere ? item.detail : "Arc isn't on this Mac. File › Import from Another Browser… can read an export"
         default: return item.detail
         }
     }
@@ -814,8 +814,8 @@ struct SettingsPanel: View {
             }
         case "general.import":
             // Coming from another browser, now or any time later: the same
-            // page as File › Bring Things Over… and the Welcome's.
-            Pill("Bring Things Over…") { browser.lead(to: InternalPage(.importing)) }
+            // page as File › Import from Another Browser… and the Welcome's.
+            Pill("Import…") { browser.lead(to: InternalPage(.importing)) }
         case "general.exportSpaces":
             Pill("Export Spaces…") { browser.exportSpaces() }
         case "general.settingsFile":

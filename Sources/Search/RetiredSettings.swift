@@ -36,8 +36,8 @@ enum RetiredSettings {
         "sidebar.roomy",
         // Said twice: the Mac's own setting, or another row, decides.
         "scrollbars.fade", "tabs.highContrast", "motion.instant", "pins.linksNewTab", "launcher.little",
-        // Drawn inside another row now (Show the bookmarks bar, Bring
-        // things over, Open the address field from any app).
+        // Drawn inside another row now (Show the bookmarks bar, Import from
+        // another browser, Open the address field from any app).
         "bookmarks.side", "arc.import", "launcher.key",
         // From before.
         "address.width", "glyph", "news.updates", "news.iphone",

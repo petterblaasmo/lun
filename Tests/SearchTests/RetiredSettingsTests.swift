@@ -381,8 +381,8 @@ final class RetiredSettingsTests: XCTestCase {
             print("ROWS \(page.rawValue) \(rows.count): \(rows.map(\.id).joined(separator: " "))")
         }
         // 41 since the cut of 1 Dec 2026, from 96: about thirty choices,
-        // the actions beside them (Bring Things Over, Clear History…, Your
-        // passwords and the rest) and Developer's three. A row added takes
+        // the actions beside them (Import…, Clear…, Your passwords and the
+        // rest) and Developer's three. A row added takes
         // one of Lun's calls back, so it is counted here. 43 in 0.1.11: App
         // icon, one row that opens the icon picker, and Links from other apps
         // open in Little Lun (Zen's switch for the same thing), off unless

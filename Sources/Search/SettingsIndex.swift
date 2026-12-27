@@ -144,14 +144,14 @@ enum SettingsIndex {
               more: "macOS asks you to confirm. Pick another app in Mail › Settings › General › Default email reader to undo it.",
               words: ["email", "mailto", "gmail", "mail", "default email", "handler"], parent: "mail.webmail"),
         .init(id: "general.import", group: "browser", icon: "square.and.arrow.down.on.square",
-              title: "Bring things over", detail: "Bookmarks, history, passwords and extensions from another browser",
+              title: "Import from another browser", detail: "Its bookmarks, history, passwords and extensions",
               more: "From another browser on this Mac, or from a file it exported. Nothing leaves your Mac.",
-              words: ["import", "chrome", "safari", "arc", "migrate", "spaces", "pins", "bring arc"]),
+              words: ["import", "chrome", "safari", "arc", "migrate", "spaces", "pins", "bring arc", "bring things over"]),
         .init(id: "general.exportSpaces", group: "browser", icon: "square.and.arrow.up.on.square",
               title: "Export spaces", detail: "Every space, its pins, folders and open tabs, to a file",
-              more: "A bookmarks file any browser imports, a folder per space with its pins and folders and its open tabs in a folder of their own; or Lun's own spaces file, which keeps colours and icons and comes back in through Bring Things Over › File…. Also in File › Export › Spaces….",
+              more: "A bookmarks file any browser imports, a folder per space with its pins and folders and its open tabs in a folder of their own; or Lun's own spaces file, which keeps colours and icons and comes back in through File › Import from Another Browser…. Also in File › Export › Spaces….",
               words: ["export", "backup", "spaces", "pins", "bookmarks", "html", "save", "leave", "moving"], parent: "general.import"),
-        // In the File menu, as Bring Things Over and Export Spaces are; a
+        // In the File menu, as importing and exporting spaces are; a
         // row of its own would be one past the rows Settings has room for,
         // so only the find field shows it, with its buttons.
         .init(id: "general.settingsFile", group: "browser", icon: "gearshape.2",
@@ -826,7 +826,7 @@ enum SettingsIndex {
               words: ["permissions", "camera", "microphone", "location", "reset", "forget", "show sites"]),
         .init(id: "clear.history", group: "clear", icon: "clock.arrow.circlepath",
               title: "History", detail: "Every address you have been to",
-              more: "Export… saves every page, its title and when you last saw it, as a history file (.json) — the shape Safari's export holds, which Bring Things Over › File… reads back. One file per profile. Clear… chooses how far back to forget. Also in File › Export › History…. Keep no history writes no page down from then on: not in History, the address field's endings or the tabs Lun puts away. Cookies and sign-ins stay, as they never do in a private tab. What is kept already stays until cleared.",
+              more: "Export… saves every page, its title and when you last saw it, as a history file (.json) — the shape Safari's export holds, which File › Import from Another Browser… reads back. One file per profile. Clear… chooses how far back to forget. Also in File › Export › History…. Keep no history writes no page down from then on: not in History, the address field's endings or the tabs Lun puts away. Cookies and sign-ins stay, as they never do in a private tab. What is kept already stays until cleared.",
               keys: ["history.keep"],
               words: ["clear history", "export", "save", "backup", "json", "download", "archive",
                       "keep no history", "don't keep history", "no history", "history off", "never remember", "stay signed in"]),

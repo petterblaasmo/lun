@@ -221,6 +221,13 @@ final class SettingsIndexTests: XCTestCase {
         XCTAssertTrue(SettingsIndex.find("zzzz nothing").isEmpty)
     }
 
+    /// A row given a new name is still found by the one people learned.
+    func testARenamedRowIsFoundByItsOldName() {
+        for (old, id) in [("bring things over", "general.import")] {
+            XCTAssertTrue(SettingsIndex.find(old).contains { $0.id == id }, old)
+        }
+    }
+
     /// What is always on and has no switch is found by the words someone
     /// would type for it, said to be there, and in no row on a page.
     func testWhatIsAlwaysOnIsFoundByItsWords() throws {

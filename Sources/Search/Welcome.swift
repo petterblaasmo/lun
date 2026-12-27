@@ -287,7 +287,7 @@ struct WelcomePanel: View {
     /// The browsers found on this Mac, each under its own icon: any number
     /// of them can be picked, and are brought from one after another.
     /// Spaces, open tabs and which profile are in the full page
-    /// (File › Bring Things Over…).
+    /// (File › Import from Another Browser…).
     private var browsers: some View {
         let picked = Set(picks.map(\.id))
         let row = HStack(spacing: 10) {
@@ -513,7 +513,7 @@ struct WelcomePanel: View {
             }
             let source = queue[index]
             // The profile used most recently, without asking: the page in
-            // File › Bring Things Over… is where another is chosen.
+            // File › Import from Another Browser… is where another is chosen.
             let profile = source.usual
             let group = DispatchGroup()
             if wantsPasswords && source.importsPasswords {
