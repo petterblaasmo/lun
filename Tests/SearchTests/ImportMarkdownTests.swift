@@ -91,9 +91,27 @@ final class ImportMarkdownTests: XCTestCase {
         ], "a folder with nothing in it isn't made")
     }
 
+    /// Two profiles in Arc, each with favourites of its own: known by the
+    /// spaces that start alike, wherever they are in the file, and not a row
+    /// in each of them.
+    func testEachProfilesFavouritesAreItsOwn() throws {
+        func space(_ name: String, _ pages: String...) -> String {
+            "# \(name)\n\n## Favorites\n" + pages.map { "- https://\($0).example/\n" }.joined() + "\n"
+        }
+        let file = space("Work", "mail", "board", "plan") + space("Home", "music", "photos", "recipes")
+            + space("Studio", "mail", "board", "prints") + space("Garden", "music", "photos") + space("Alone", "diary", "board")
+        let spaces = MarkdownFile.spaces(try MarkdownFile.parse(file))
+        XCTAssertEqual(spaces.map { $0.favorites?.compactMap { $0.url.host() } }, [
+            ["mail.example", "board.example"], ["music.example", "photos.example"],
+            ["mail.example", "board.example"], ["music.example", "photos.example"], [],
+        ])
+        XCTAssertEqual(spaces.map { lines($0.pinned) },
+                       [["plan.example"], ["recipes.example"], ["prints.example"], [], ["diary.example", "board.example"]])
+    }
+
     /// Without a second space, or with lists that start differently, nothing
     /// says which are favourites: they are pinned pages, and none is lost.
-    func testFavouritesAreOnlyWhatEverySpaceStartsWith() throws {
+    func testFavouritesAreOnlyWhatSpacesStartWithTogether() throws {
         let differ = "# A\n\n## Favorites\n- https://a.example/\n- https://both.example/\n\n# B\n\n## Favorites\n- https://b.example/\n- https://both.example/\n"
         let two = MarkdownFile.spaces(try MarkdownFile.parse(differ))
         XCTAssertEqual(two.map { $0.favorites?.count }, [0, 0])

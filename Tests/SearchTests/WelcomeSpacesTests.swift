@@ -267,7 +267,7 @@ final class WelcomeSpacesTests: XCTestCase {
                        ["3 spaces, 24 pins, and 60 open tabs, the 10 oldest archived."])
         XCTAssertEqual(WelcomeFind.lines([find("Arc", counts: ["": many, "Default": many])], alone: true,
                                          took: SidebarTook(spaces: 3, pins: 24, open: 50, archived: 10)),
-                       ["3 spaces, 24 pins, and 50 open tabs. 10 older in Archived Tabs."])
+                       ["3 spaces, 24 pins, and 50 open tabs. 10 older in Archived Tabs for 30 days."])
         // And Arc's Boosts, which are no profile's.
         var arc = find("Arc")
         arc.took(.init(profiles: [.init(id: "Default", name: "Personal")], usual: "Default", counts: ["": open, "Default": open], boosts: 4))
@@ -302,6 +302,9 @@ final class WelcomeSpacesTests: XCTestCase {
         XCTAssertEqual(WelcomeFind.lines([find("Arc", profiles: folders)], alone: true), ["Counting…", "Looking in the other profiles…"])
         XCTAssertEqual(WelcomeFind.lines([arc], alone: true), ["3 spaces and 24 pins.", "2 more spaces in its other profiles."])
         XCTAssertEqual(WelcomeFind.lines([arc], alone: false).last, "2 more spaces in Arc's other profiles.")
+        // Brought over, its tile and its pop-up are done with: where to go on.
+        XCTAssertEqual(WelcomeFind.lines([arc], alone: true, took: SidebarTook(spaces: 3, pins: 24)),
+                       ["3 spaces and 24 pins.", "2 more spaces in its other profiles: File › Bring Things Over…"])
         XCTAssertEqual(arc.shows, "Most recent: Personal")
         XCTAssertEqual(arc.profile, "Default")
         arc.chosen = "Work"
@@ -313,12 +316,20 @@ final class WelcomeSpacesTests: XCTestCase {
         arc.chosen = ""
         XCTAssertNil(arc.profile, "every one")
         XCTAssertEqual(arc.shows, "All profiles")
-        XCTAssertEqual(WelcomeFind.lines([arc], alone: true), ["5 spaces and 30 pins.", "From all profiles. Bookmarks and history are put together."])
+        XCTAssertEqual(WelcomeFind.lines([arc], alone: true), ["5 spaces and 30 pins.", "Profiles stay apart. Bookmarks and history are put together."])
+        XCTAssertEqual(WelcomeFind.lines([arc], alone: true, took: SidebarTook(spaces: 5, pins: 30)),
+                       ["5 spaces and 30 pins.", "The other profiles' spaces are in File › Profile."], "they aren't in this window")
         let lone = find("Arc", profiles: folders, counts: ["": .init(spaces: 1), "Default": .init(spaces: 1)])
         XCTAssertEqual(WelcomeFind.lines([lone], alone: true).last, "No more spaces in the other profiles.")
+        var all = lone
+        all.chosen = ""
+        XCTAssertEqual(WelcomeFind.lines([all], alone: true, took: SidebarTook(spaces: 1)).last,
+                       "Profiles stay apart. Bookmarks and history are put together.", "one profile has them all")
         // Dia's can't be counted, only said to be there.
         let dia = find("Dia", asksKey: true, profiles: ["Default", "Work"], counts: ["": .init(spaces: 2), "Default": .init(spaces: 1), "Work": .init(spaces: 1)])
         XCTAssertEqual(WelcomeFind.lines([dia], alone: true).last, "More spaces in its other profiles.")
+        XCTAssertEqual(WelcomeFind.lines([dia], alone: true, took: SidebarTook(spaces: 1)).last,
+                       "More spaces in its other profiles: File › Bring Things Over…")
     }
 
     /// What the page reads of a made-up Arc: known at once from its files,

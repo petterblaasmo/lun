@@ -122,6 +122,24 @@ final class DefaultForAWeekTests: XCTestCase {
         }
     }
 
+    /// Nobody coming from Arc is asked, a week later, whether they want a
+    /// closed browser back. Lun is made the default all the same.
+    func testArcHasClosedAndIsNoBrowserToGoBackTo() {
+        mac.opens = Handler(id: "company.thebrowser.Browser", path: "/Applications/Arc.app", name: "Arc")
+        let week = launch()
+        XCTAssertNil(week.previous)
+        var ours: Bool?
+        week.tryLun { ours = $0 }
+        XCTAssertEqual(ours, true)
+        XCTAssertNil(week.note)
+        mac.pass(8 * day)
+        XCTAssertNil(week.card)
+        XCTAssertFalse(week.over)
+
+        mac.opens = Handler(id: "company.thebrowser.dia", path: "/Applications/Dia.app", name: "Dia")
+        XCTAssertEqual(week.previous?.name, "Dia")
+    }
+
     // MARK: - seven days
 
     func testTheCardComesAfterSevenDaysAndNotBefore() {
