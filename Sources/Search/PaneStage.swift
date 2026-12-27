@@ -372,8 +372,9 @@ final class PaneStage: NSView {
         if let monitor { NSEvent.removeMonitor(monitor) }
     }
 
+    /// AppKit asks for this again at any time, after `paint` too.
     override func updateLayer() {
-        layer?.backgroundColor = Palette.NS.ground.cgColor
+        paintGround()
     }
 
     // MARK: - what is shown
@@ -485,6 +486,12 @@ final class PaneStage: NSView {
         paint()
     }
 
+    /// The pages' own ground behind them, and none round cards: it showed as
+    /// four square specks outside their round corners.
+    private func paintGround() {
+        layer?.backgroundColor = (corner > 0 ? NSColor.clear : Palette.NS.ground).cgColor
+    }
+
     /// The cards' edges and shadows, in this appearance's colours; nothing
     /// without corners, where the pages fill the stage as they always did.
     private func paint() {
@@ -493,7 +500,7 @@ final class PaneStage: NSView {
         effectiveAppearance.performAsCurrentDrawingAppearance {
             let edge = NSColor.labelColor.withAlphaComponent(CardEdge.edge).cgColor
             let ground = Palette.NS.ground.cgColor
-            layer?.backgroundColor = card ? NSColor.clear.cgColor : ground
+            paintGround()
             let hairline = 1 / max(1, window?.backingScaleFactor ?? 2)
             for slot in slots {
                 slot.layer?.borderWidth = card ? hairline : 0
