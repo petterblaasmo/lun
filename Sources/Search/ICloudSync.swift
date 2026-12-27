@@ -727,8 +727,7 @@ final class ICloudSync: ObservableObject {
     /// turned on again.
     nonisolated static let offKey = "icloud.off"
     /// Set when the switch was turned on in a build that could sync
-    /// (`turnOn`), and not by a choice that waited: what `start` goes by
-    /// while SyncDefault.asksFirst.
+    /// (`turnOn`), and not by a choice that waited: what `start` goes by.
     nonisolated static let askedKey = "icloud.sync.asked"
 
     /// Set from when Lun's data was to be deleted from iCloud until it was.
@@ -897,11 +896,11 @@ final class ICloudSync: ObservableObject {
         guard on, available, engine == nil, !Sync.shared.on else { return }
         let saved = load()
         // A choice that waited: made on the welcome, on by default there,
-        // in a build that couldn't sync. Not taken up by the first build
-        // that can (SyncDefault.asksFirst): the switch reads off, and on is
-        // a click in Settings. Not a Mac that has synced: its ledger says
-        // it joined, or its switch was turned on where it could.
-        if SyncDefault.asksFirst, !defaults.bool(forKey: ICloudSync.askedKey), saved?.joined != true {
+        // in a build that couldn't sync. Never taken up by the first build
+        // that can, which may come months later: the switch reads off, and
+        // on is a click in Settings. Not a Mac that has synced: its ledger
+        // says it joined, or its switch was turned on where it could.
+        if !defaults.bool(forKey: ICloudSync.askedKey), saved?.joined != true {
             on = false
             defaults.removeObject(forKey: ICloudSync.onKey)
             return
@@ -1013,7 +1012,8 @@ final class ICloudSync: ObservableObject {
     /// build can reach iCloud; where it can't (a build not signed for it,
     /// a test run), the choice is kept and waits, with no engine and no
     /// error: Settings says why, as it does for the switch. A later build
-    /// that can starts it at launch (`start`). Never with the folder sync.
+    /// that can doesn't start it by itself (`start`). Never with the folder
+    /// sync.
     func turnOnOrWait() {
         guard !on, !Sync.shared.on else { return }
         if available { turnOn(); return }

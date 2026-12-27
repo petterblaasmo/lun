@@ -15,20 +15,13 @@ final class SyncDefaultTests: XCTestCase {
     private var suite = ""
     private var store: UserDefaults!
 
-    private var asksFirst = SyncDefault.asksFirst
-
     override func setUp() {
         super.setUp()
         suite = "com.lunbrowser.lun.test.sync-default-\(getpid())-\(UUID().uuidString)"
         store = UserDefaults(suiteName: suite)
-        // As it is meant to be in the end, on for a new install; what holds
-        // while sync starts only from its own switch is under "asks first".
-        asksFirst = SyncDefault.asksFirst
-        SyncDefault.asksFirst = false
     }
 
     override func tearDown() {
-        SyncDefault.asksFirst = asksFirst
         store.removePersistentDomain(forName: suite)
         store = nil
         super.tearDown()
@@ -225,7 +218,7 @@ final class SyncDefaultTests: XCTestCase {
     }
 
     /// Everyone who installed Lun while the welcome's switch started off
-    /// (29 Nov 2026 until it was offered) and left it so. They are new as
+    /// (from 29 Nov 2026 until it was offered) and left it so. They are new as
     /// SyncDefault counts it, and past the welcome.
     func testAnUpdateStartsNothingForANewInstallThatLeftTheSwitchOff() {
         _ = starts()
