@@ -1717,8 +1717,7 @@ final class ICloudSync: ObservableObject {
 
     private func load() -> ICloudLedger? {
         guard let file else { return nil }
-        Disk.settle(file)
-        guard let data = try? Data(contentsOf: file),
+        guard let data = Disk.contents(of: file),
               let saved = try? JSONDecoder().decode(ICloudLedger.self, from: data) else { return nil }
         // Copied from another Mac: its tabs are that Mac's, not this one's.
         let own = saved.claimed(by: mac).deviceKey

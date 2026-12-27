@@ -930,7 +930,12 @@ struct LittleView: View {
                 }
         }
         .background(Palette.frame)
-        .overlay(alignment: .bottom) { if let note { LittleToast(note: note) } }
+        .overlay(alignment: .bottom) {
+            VStack(spacing: 0) {
+                if let note { LittleToast(note: note) }
+                SavingLine().padding(.bottom, 24)
+            }
+        }
         .ignoresSafeArea()
     }
 

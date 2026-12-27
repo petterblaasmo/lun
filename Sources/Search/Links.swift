@@ -245,7 +245,10 @@ final class Links: NSObject, NSApplicationDelegate {
         // What an import left in the temporary folder when Search stopped
         // in the middle of it — a Safari export's passwords in the clear
         // among it — goes (Security).
-        DispatchQueue.global(qos: .utility).async { ImportFile.sweepScratch() }
+        DispatchQueue.global(qos: .utility).async {
+            ImportFile.sweepScratch()
+            Disk.clearLeftovers(in: Store.folder)
+        }
         Trim.start()
         MainActor.assumeIsolated {
             Store.networkOnFirstInput()

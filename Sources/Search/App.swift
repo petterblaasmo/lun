@@ -1371,6 +1371,8 @@ struct ContentView: View {
                 hint("Click anything to hide it   ⌥-click all like it   ↑↓ wider, narrower   ⌘Z undo   esc done")
                     .transition(.bar(.bottom))
             }
+            // Under the rest, which come and go over it.
+            if fullscreenTab == nil { SavingLine() }
         }
         .padding(.bottom, 30)
         .modifier(OverFoot(browser: browser))

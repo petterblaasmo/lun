@@ -318,8 +318,10 @@ enum Store {
     ///
     /// `open` is how the file is read, for a test or the history's own.
     static func read<T>(_ file: URL, _ decode: (Data) -> T?, from open: (URL) throws -> Data = { try Data(contentsOf: $0) }) -> T? {
-        // As it was last saved, when that save is still on its way (see Disk).
-        Disk.settle(file)
+        // As it was last saved: when that save is still on its way it lands
+        // first, and when the disk was full it is the save, not the older
+        // file (see Disk).
+        if let kept = Disk.waiting(for: file).flatMap(decode) { return kept }
         // From the first list a launch reads, while there still is one.
         let spare = spare
         // With no lock held: the history is read this way beside everything
@@ -508,6 +510,15 @@ enum Store {
 ///   is made beside it and renamed into its place, so a crash halfway
 ///   through leaves the old file as it was;
 /// - a read after `settle` finds the write this thread last asked for.
+///
+/// A write that fails (a full disk, nearly always) takes what it got down
+/// away again, leaves the old file as it was, and waits here to be tried
+/// again, 5 s later and then more and more slowly (`owed`), until it lands or
+/// a newer one of the same file takes its place. Meanwhile the disk has the
+/// older file, so a read in this run asks `contents`, which is the write
+/// that waits: a space gone back to has the tabs it was left with, not the
+/// ones from when there was last room. While tries keep failing the windows
+/// say so (`trouble`, SavingLine.swift).
 enum Disk {
     private static let queue = DispatchQueue(label: "search.disk", qos: .utility)
     /// The rows of tabs and the windows: small, asked for at every tab
@@ -522,6 +533,43 @@ enum Disk {
     /// The newest write of a file, or its removal, while it is still on a
     /// queue: which one, and on which queue (see settle).
     nonisolated(unsafe) private static var unwritten: [URL: (turn: Int, brisk: Bool)] = [:]
+
+    /// A write that failed, to be tried again: what `write` was asked for,
+    /// and its `put`.
+    private struct Owed {
+        let turn: Int
+        let brisk: Bool
+        let encode: @Sendable () -> Data?
+        let put: @Sendable () -> Void
+    }
+    /// The newest write of each file that failed, until it lands or is
+    /// overtaken.
+    nonisolated(unsafe) private static var owed: [URL: Owed] = [:]
+    /// How often each file's writes have failed since one landed, by path.
+    nonisolated(unsafe) private static var retries = CookieWriteRetries()
+    /// The try each file waits for, by number: one at a time, however many
+    /// writes of it fail meanwhile. One called off finds another number here.
+    nonisolated(unsafe) private static var clocks: [URL: Int] = [:]
+    /// Files whose first try again failed too, and why.
+    nonisolated(unsafe) private static var failing: [URL: Trouble] = [:]
+    /// The waits between tries, cut short by the tests.
+    nonisolated(unsafe) static var pace: Double = 1
+
+    /// Why nothing can be saved.
+    enum Trouble: Equatable {
+        case full, other
+
+        init(_ code: Int32) { self = code == ENOSPC || code == EDQUOT ? .full : .other }
+    }
+
+    /// What keeps files from being saved, once a try again has failed too: a
+    /// disk with no room for a moment is nothing to tell anyone. Nil again
+    /// when every file has landed.
+    static var trouble: Trouble? {
+        lock.lock()
+        defer { lock.unlock() }
+        return failing.values.contains(.full) ? .full : failing.values.first
+    }
     /// Set on both queues: a read from inside a write has nothing to wait for.
     private static let onQueue: DispatchSpecificKey<Bool> = {
         let key = DispatchSpecificKey<Bool>()
@@ -542,6 +590,7 @@ enum Disk {
         let turn = count
         newest[file] = turn
         unwritten[file] = now ? nil : (turn, brisk)
+        owed[file] = nil
         lock.unlock()
         // Overtaken: something newer of this file was asked for since.
         let current: @Sendable () -> Bool = {
@@ -549,7 +598,7 @@ enum Disk {
             defer { lock.unlock() }
             return newest[file] == turn
         }
-        let put: @Sendable () -> Void = {
+        @Sendable func put() {
             guard current(), let data = encode() else { return }
             // Written beside it with no lock held, and only put in its place
             // under the lock: held for the whole write, a write at once on the
@@ -558,15 +607,25 @@ enum Disk {
             let folder = file.deletingLastPathComponent()
             let aside = folder.appendingPathComponent(".\(file.lastPathComponent).\(turn).writing")
             try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
-            let write = { (try? data.write(to: aside)) != nil }
-            guard write() || Store.spare.lent(write) else { return }
+            let first = lay(data, at: aside)
+            let refused = first == EMFILE || first == ENFILE ? Store.spare.lent { lay(data, at: aside) } : first
             // Its copies, with no lock held: the last runs after the rename.
-            Backups.before(replacing: file, with: data.count)
-            defer { Backups.wrote(file, data.count) }
+            if refused == nil { Backups.before(replacing: file, with: data.count) }
+            defer { if refused == nil { Backups.wrote(file, data.count) } }
             lock.lock()
             defer { lock.unlock() }
-            if newest[file] == turn, rename(aside.path, file.path) == 0 { return }
+            if refused == nil, newest[file] == turn, rename(aside.path, file.path) == 0 {
+                // Written.
+                landed(file)
+                return
+            }
+            let code = refused ?? errno
+            // Overtaken, or failed: either way nothing is left beside it.
             try? FileManager.default.removeItem(at: aside)
+            if newest[file] == turn {
+                // Failed.
+                missed(file, Owed(turn: turn, brisk: brisk, encode: encode, put: put), code, now: now)
+            }
         }
         if now {
             put()
@@ -580,10 +639,99 @@ enum Disk {
         }
     }
 
+    /// `data` whole in a file of its own at `aside`: nil, or why not, with
+    /// what there was room for still there.
+    private static func lay(_ data: Data, at aside: URL) -> Int32? {
+        let descriptor = open(aside.path, O_WRONLY | O_CREAT | O_TRUNC | O_CLOEXEC, mode_t(0o666))
+        guard descriptor >= 0 else { return errno }
+        var refused: Int32? = data.withUnsafeBytes { bytes in
+            var written = 0
+            while written < bytes.count {
+                let count = Darwin.write(descriptor, bytes.baseAddress! + written, min(bytes.count - written, 1 << 30))
+                if count > 0 { written += count } else if count == 0 { return EIO } else if errno != EINTR { return errno }
+            }
+            return nil
+        }
+        // Some volumes only say here that there was no room.
+        if close(descriptor) != 0, refused == nil, errno != EINTR { refused = errno }
+        return refused
+    }
+
+    // MARK: writes that failed (all with the lock held)
+
+    /// A write of `file` is on disk, or the file is to go: nothing of it
+    /// waits any more. If it had been failing there may be room again, so
+    /// what else waits is tried now, and not up to five minutes from now with
+    /// the line still up.
+    private static func landed(_ file: URL) {
+        owed[file] = nil
+        guard retries.failures[file.path] != nil else { return }
+        retries.succeeded(file.path)
+        clocks[file] = nil
+        if failing.removeValue(forKey: file) != nil { tell() }
+        for other in owed.keys { tryAgain(other, after: 0) }
+        if retries.failures.isEmpty { NSLog("Lun: nothing waits to be saved any more") }
+    }
+
+    private static func missed(_ file: URL, _ write: Owed, _ code: Int32, now: Bool) {
+        // Said once, not for each file and each try: a full disk takes them
+        // all. And for a write at once, which may be the last of a quit.
+        if retries.failures.isEmpty || (now && owed[file]?.turn != write.turn) {
+            NSLog("Lun: couldn't save %@: %@ (%d)", file.lastPathComponent, String(cString: strerror(code)), code)
+        }
+        owed[file] = write
+        // Another write of a file that is waiting for its next try already:
+        // that try is this one's now, no sooner and no later.
+        guard clocks[file] == nil else { return }
+        let wait = retries.failed(file.path)
+        if retries.failures[file.path] ?? 0 > 1, failing.updateValue(Trouble(code), forKey: file) != Trouble(code) { tell() }
+        tryAgain(file, after: wait)
+    }
+
+    private static func tryAgain(_ file: URL, after wait: TimeInterval) {
+        guard let write = owed[file] else { return }
+        count += 1
+        let clock = count
+        clocks[file] = clock
+        // Holding on to the file's name only: the write itself, a whole
+        // history perhaps, goes when a newer one takes its place.
+        (write.brisk ? brisk : queue).asyncAfter(deadline: .now() + wait * pace) {
+            lock.lock()
+            guard clocks[file] == clock else { return lock.unlock() }
+            clocks[file] = nil
+            let write = owed[file]
+            lock.unlock()
+            write?.put()
+        }
+    }
+
+    /// The windows hear what `trouble` is now.
+    private static func tell() {
+        DispatchQueue.main.async { MainActor.assumeIsolated { SavingTrouble.shared.follow(trouble) } }
+    }
+
+    // MARK: -
+
+    /// What was last saved of a file: on disk, or while the newest write of it
+    /// waits to be tried again, that write. Nil when there is neither.
+    static func contents(of file: URL) -> Data? {
+        waiting(for: file) ?? (try? Data(contentsOf: file))
+    }
+
+    /// The newest write of a file that failed and waits for its next try.
+    static func waiting(for file: URL) -> Data? {
+        settle(file)
+        lock.lock()
+        let write = owed[file]
+        lock.unlock()
+        return write?.encode()
+    }
+
     /// Before a file is read: the newest write of it, if that one is still
     /// on a queue, lands first, so what is read is what was last saved (or
     /// nothing, after `remove`). With nothing of it waiting, which is nearly
-    /// always, this returns at once.
+    /// always, this returns at once. One that failed is not on the disk after
+    /// this either: read `contents`.
     static func settle(_ file: URL) {
         _ = onQueue
         guard DispatchQueue.getSpecific(key: onQueue) == nil else { return }
@@ -602,6 +750,7 @@ enum Disk {
         let turn = count
         newest[file] = turn
         unwritten[file] = now ? nil : (turn, false)
+        landed(file)
         lock.unlock()
         let take: @Sendable () -> Void = {
             lock.lock()
@@ -613,15 +762,35 @@ enum Disk {
         if now { take() } else { queue.async(execute: take) }
     }
 
-    /// Everything asked for so far, written — for the way out.
+    /// Everything asked for so far, written — for the way out. What failed
+    /// before and still waits is tried once more, on its own queue, as every
+    /// try of one write is: two at a time would write to the same file.
     static func drain() {
         queue.sync {}
         brisk.sync {}
+        lock.lock()
+        let left = owed.values.sorted { $0.turn < $1.turn }
+        lock.unlock()
+        for write in left { (write.brisk ? brisk : queue).sync { write.put() } }
     }
 
     /// The rows of tabs and the windows asked for so far, written: for the
     /// bench, whose scripts read those files themselves.
     static func drainRows() {
         brisk.sync {}
+    }
+
+    /// What a run that died in the middle of a write left beside its files,
+    /// half a history perhaps, taken away at the next launch. Only by the
+    /// name `write` gives it, turn and all, and only once a minute old:
+    /// another Lun may be in the middle of one (a test world has no lock).
+    static func clearLeftovers(in folder: URL, now: Date = Date()) {
+        let files = FileManager.default
+        guard let all = try? files.contentsOfDirectory(at: folder, includingPropertiesForKeys: [.contentModificationDateKey, .isRegularFileKey]) else { return }
+        for file in all where file.lastPathComponent.wholeMatch(of: #/\..+\.[0-9]+\.writing/#) != nil {
+            guard let known = try? file.resourceValues(forKeys: [.contentModificationDateKey, .isRegularFileKey]), known.isRegularFile == true,
+                  let written = known.contentModificationDate, now.timeIntervalSince(written) > 60 else { continue }
+            try? files.removeItem(at: file)
+        }
     }
 }

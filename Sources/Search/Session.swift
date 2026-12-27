@@ -133,8 +133,8 @@ enum Session {
         Disk.remove(file(space), now: true)
     }
 
-    /// A row saved a moment ago and still on its way to the disk is read as
-    /// saved, not as it was before. A file that's there but doesn't read is
+    /// A row saved a moment ago and still on its way to the disk, or waiting
+    /// for room on it, is read as saved, not as it was before. A file that's there but doesn't read is
     /// not the same as no file: something wrote it, and overwriting it on
     /// the next save without a trace is how yesterday's tabs actually
     /// disappear (Store.read, for each space's file by itself).

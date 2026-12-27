@@ -1937,6 +1937,8 @@ final class Bench {
                 "bookmarkCard": browser.bookmarkCard != nil,
                 "bookmarkCount": browser.bookmarks.count,
                 "import": browser.bringingIn != nil,
+                // The line at the foot while nothing can be saved (SavingLine).
+                "cantSave": SavingTrouble.shared.trouble?.words ?? "",
                 "field": browser.editing,
                 "suggesting": browser.suggesting != nil,
                 "offering": browser.offering != nil,
