@@ -136,7 +136,6 @@ private struct LoadedHistory: Sendable {
     var weights: [String: Double] = [:]
     var visitedHosts: Set<String> = []
     var cleaned = false
-    var corrupt = false
 }
 
 // Quitting may need the result before the main queue gets its turn. The work
@@ -818,11 +817,10 @@ final class History: ObservableObject {
 
     nonisolated private static func read(_ file: URL, epoch: Date, mostVisits: Int, read: (URL) -> Data?) -> LoadedHistory {
         var result = LoadedHistory()
-        guard let data = read(file) else { return result }
-        guard let list = try? JSONDecoder().decode([Visit].self, from: data) else {
-            result.corrupt = true
-            return result
-        }
+        // There and not readable, it is set aside or held (Store.read), not
+        // taken for no history and written over at the next visit.
+        guard let list = Store.read(file, { try? JSONDecoder().decode([Visit].self, from: $0) },
+                                    from: { try read($0) ?? Data(contentsOf: $0) }) else { return result }
         // Keys written by an older Search can meet under the new rule:
         // they are merged, never trusted to be unique.
         var loaded = Dictionary(list.map { saved in
@@ -859,7 +857,6 @@ final class History: ObservableObject {
         let result = job.result()
         loading = nil
         guard !retired else { duringLoad = []; return }
-        if result.corrupt { Store.quarantine(file) }
         publishingLoad = true
         pageText = result.pageText
         weights = result.weights

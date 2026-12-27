@@ -170,11 +170,23 @@ enum Spaces {
 
     private static var file: URL { Store.file("spaces.json") }
 
+    /// The list as spaces.json has it, empty when there is none. One that
+    /// doesn't read is set aside (Store.read): the other spaces' tabs, pins
+    /// and sign-ins are still on this Mac, and that list is the way back to
+    /// them. Held where it is, nothing is written, and the list as last
+    /// changed in this run is the one there is.
+    private static func saved() -> [Space] {
+        if let unwritten, Store.held(file) { return unwritten }
+        return Store.read(file) { try? JSONDecoder().decode([Space].self, from: $0) } ?? []
+    }
+    /// What `write` was given while spaces.json is held.
+    nonisolated(unsafe) private static var unwritten: [Space]?
+
     /// Every space of every profile, in the order the user arranged them —
     /// made on the spot if there is no list yet. The first space is the
     /// profile's home, not necessarily the leftmost one: it can be moved.
     static func read() -> [Space] {
-        let saved = (try? Data(contentsOf: file)).flatMap { try? JSONDecoder().decode([Space].self, from: $0) } ?? []
+        let saved = saved()
         guard !saved.isEmpty else { return [Space.first()] }
         var foundHome = false
         var spaces = saved.compactMap { space -> Space? in
@@ -203,7 +215,7 @@ enum Spaces {
     /// One profile's spaces in their saved order: what a window of that
     /// profile shows, and all it shows.
     static func read(profile: UUID) -> [Space] {
-        let saved = (try? Data(contentsOf: file)).flatMap { try? JSONDecoder().decode([Space].self, from: $0) } ?? []
+        let saved = saved()
         let mine = read().filter { $0.profileID == profile }
         guard !keepsOrder(in: saved) else { return mine }
         let home = home(of: profile, or: mine.first?.id)
@@ -235,15 +247,11 @@ enum Spaces {
     /// The whole list, every profile's spaces.
     static func write(_ spaces: [Space]) {
         guard let data = try? JSONEncoder().encode(spaces) else { return }
-        // A list that didn't read was read as the first space alone. It is
-        // set aside before this one takes its place: the other spaces'
-        // tabs, pins and sign-ins are still on this Mac, and that list is
-        // the way back to them.
-        if let old = try? Data(contentsOf: file), (try? JSONDecoder().decode([Space].self, from: old)) == nil {
-            Store.quarantine(file)
-        }
-        try? FileManager.default.createDirectory(at: file.deletingLastPathComponent(), withIntermediateDirectories: true)
-        try? data.write(to: file, options: .atomic)
+        // Read before it is written over, by a caller that hasn't: one that
+        // doesn't read is then set aside, or held.
+        _ = saved()
+        unwritten = Store.held(file) ? spaces : nil
+        Disk.write(file, now: true) { data }
         MainActor.assumeIsolated {
             known = Dictionary(spaces.map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
             lastRead = [:]

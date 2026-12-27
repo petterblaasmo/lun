@@ -285,10 +285,14 @@ enum Store {
     /// do about a folder that won't take a rename.
     static func quarantine(_ file: URL) {
         guard FileManager.default.fileExists(atPath: file.path) else { return }
-        let stamp = Int(Date().timeIntervalSince1970)
-        let aside = file.deletingLastPathComponent()
-            .appendingPathComponent("\(file.deletingPathExtension().lastPathComponent).unreadable-\(stamp).json")
-        try? FileManager.default.moveItem(at: file, to: aside)
+        var stamp = Int(Date().timeIntervalSince1970)
+        func aside() -> URL {
+            file.deletingLastPathComponent()
+                .appendingPathComponent("\(file.deletingPathExtension().lastPathComponent).unreadable-\(stamp).json")
+        }
+        // Two of one file in the same second: neither takes the other's name.
+        while FileManager.default.fileExists(atPath: aside().path) { stamp += 1 }
+        try? FileManager.default.moveItem(at: file, to: aside())
     }
 
     /// A list read whole at launch and written whole at every change: what
@@ -297,37 +301,97 @@ enum Store {
     /// is saved: read as empty and written over at the next change, it took
     /// everything it held with it. If it can't be set aside it is `held`.
     /// An empty file has nothing to keep, and is as good as none.
-    static func read<T>(_ file: URL, _ decode: (Data) -> T?) -> T? {
+    ///
+    /// A file that wouldn't open is not a file that is damaged. With too
+    /// many files open in Lun or on the Mac, nothing opens for a moment, so
+    /// it is tried twice more within a twentieth of a second: a launch waits
+    /// that once, and only then. Still so, it is held as it is for this run,
+    /// not set aside: there is nothing wrong with it, and the next launch
+    /// reads it. Anything else (no permission, a disk error) will be the
+    /// same in a moment, and is set aside, which asks nothing of what is in
+    /// the file.
+    ///
+    /// `open` is how the file is read, for a test or the history's own.
+    static func read<T>(_ file: URL, _ decode: (Data) -> T?, from open: (URL) throws -> Data = { try Data(contentsOf: $0) }) -> T? {
+        // As it was last saved, when that save is still on its way (see Disk).
+        Disk.settle(file)
+        // With no lock held: the history is read this way beside everything
+        // else a launch reads, and takes a good part of a second.
+        var found = look(at: file, decode, open)
+        for pause: useconds_t in [10_000, 40_000] {
+            guard case .shut(let why) = found, passing(why) else { break }
+            usleep(pause)
+            found = look(at: file, decode, open)
+        }
+        if case .kept(let value) = found { return value }
         reading.lock()
         defer { reading.unlock() }
-        let files = FileManager.default
-        guard files.fileExists(atPath: file.path) else {
+        // Once more, now that nobody else is at it: another thread may have
+        // set the same file aside since, and a new one be in its place.
+        found = look(at: file, decode, open)
+        var why: Int32?
+        switch found {
+        case .kept(let value): return value
+        case .missing:
             stuck.remove(file)
             return nil
-        }
-        if let data = try? Data(contentsOf: file) {
-            if let kept = decode(data) { return kept }
-            if data.isEmpty { return nil }
+        case .empty: return nil
+        case .damaged: break
+        case .shut(let error): why = error
         }
         // Read again and again in a run, and tried once: it is set aside at
         // the next launch that can, with nothing of this run in its place.
         guard !stuck.contains(file) else { return nil }
-        quarantine(file)
-        let moved = !files.fileExists(atPath: file.path)
+        let waits = passing(why)
+        if !waits { quarantine(file) }
+        let moved = !FileManager.default.fileExists(atPath: file.path)
         if !moved { stuck.insert(file) }
-        NSLog("Lun: %@ didn't read; %@", file.lastPathComponent, moved ? "set aside" : "it couldn't be set aside, and isn't written over")
+        NSLog("Lun: %@ didn't read; %@", file.lastPathComponent,
+              moved ? "set aside" : waits ? "it is left for the next launch, and isn't written over" : "it couldn't be set aside, and isn't written over")
         return nil
     }
 
+    private enum Found<T> {
+        case missing, empty, kept(T), damaged
+        /// There, and wouldn't open: the system's word for why, if it gave one.
+        case shut(Int32?)
+    }
+
+    private static func look<T>(at file: URL, _ decode: (Data) -> T?, _ open: (URL) throws -> Data) -> Found<T> {
+        guard FileManager.default.fileExists(atPath: file.path) else { return .missing }
+        do {
+            let data = try open(file)
+            if let kept = decode(data) { return .kept(kept) }
+            return data.isEmpty ? .empty : .damaged
+        } catch {
+            let error = error as NSError
+            let cause = error.userInfo[NSUnderlyingErrorKey] as? NSError ?? error
+            return .shut(cause.domain == NSPOSIXErrorDomain ? Int32(cause.code) : nil)
+        }
+    }
+
+    /// Whether a file that wouldn't open says nothing about the file.
+    private static func passing(_ why: Int32?) -> Bool {
+        why.map { [EMFILE, ENFILE, ENOMEM, EINTR, EAGAIN].contains($0) } ?? false
+    }
+
     /// Whether a file `read` couldn't read nor set aside is still there:
-    /// nothing is written over it then, and it isn't removed.
+    /// nothing is written over it then (Disk.write sees to that), and it
+    /// isn't removed. What it would have held may be used as it is in memory
+    /// for the rest of the run.
     static func held(_ file: URL) -> Bool {
         reading.lock()
         defer { reading.unlock() }
-        return stuck.contains(file) && FileManager.default.fileExists(atPath: file.path)
+        guard stuck.contains(file) else { return false }
+        if FileManager.default.fileExists(atPath: file.path) { return true }
+        // Gone since, by hand or with what it was for: the next one written
+        // in its place is this run's own.
+        stuck.remove(file)
+        return false
     }
 
-    private static let reading = NSLock()
+    /// Taken again by its own thread: `read` may write a file as it reads it.
+    private static let reading = NSRecursiveLock()
     nonisolated(unsafe) private static var stuck: Set<URL> = []
 
     /// Settings live apart too: a test that changes what the tabs wear or
@@ -366,6 +430,8 @@ enum Store {
 /// What holds, whichever thread asks and whichever queue writes
 /// (DiskTests):
 /// - the newest write asked for of a file is the one left on disk;
+/// - a file that didn't read and couldn't be set aside is never written
+///   over (Store.held);
 /// - a write overtaken before its turn is never encoded;
 /// - the file is whole at every moment, the old one or the new: each write
 ///   is made beside it and renamed into its place, so a crash halfway
@@ -397,6 +463,9 @@ enum Disk {
     /// thread: quitting doesn't wait for a queue. `brisk`, for a small file
     /// wanted on disk within the moment (see the queue).
     static func write(_ file: URL, now: Bool = false, brisk: Bool = false, _ encode: @escaping @Sendable () -> Data?) {
+        // One that is there and didn't read, nor could be set aside: here,
+        // for every list there is, rather than remembered by each of them.
+        guard !Store.held(file) else { return }
         lock.lock()
         count += 1
         let turn = count

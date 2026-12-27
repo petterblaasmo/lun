@@ -128,20 +128,13 @@ enum Session {
         Disk.remove(file(space), now: true)
     }
 
+    /// A row saved a moment ago and still on its way to the disk is read as
+    /// saved, not as it was before. A file that's there but doesn't read is
+    /// not the same as no file: something wrote it, and overwriting it on
+    /// the next save without a trace is how yesterday's tabs actually
+    /// disappear (Store.read, for each space's file by itself).
     static func read(space: UUID = Space.firstID) -> Shape {
-        let file = file(space)
-        // A row saved a moment ago and still on its way to the disk is
-        // read as saved, not as it was before.
-        Disk.settle(file)
-        guard let data = try? Data(contentsOf: file) else { return Shape(tabs: [], active: 0) }
-        guard let shape = try? JSONDecoder().decode(Shape.self, from: data) else {
-            // A file that's there but won't decode is not the same as no
-            // file: something wrote it, and overwriting it on the next save
-            // without a trace is how yesterday's tabs actually disappear.
-            Store.quarantine(file)
-            return Shape(tabs: [], active: 0)
-        }
-        return shape
+        Store.read(file(space)) { try? JSONDecoder().decode(Shape.self, from: $0) } ?? Shape(tabs: [], active: 0)
     }
 
     /// `now` writes on the calling thread. Quitting doesn't wait for a
