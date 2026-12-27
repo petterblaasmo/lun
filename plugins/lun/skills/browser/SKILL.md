@@ -11,14 +11,16 @@ The `lun` MCP server is the person's own Lun browser, used with their permission
 
 If they let you use their dev servers, their own tabs on localhost (and 127.0.0.1, .localhost, .test) are yours to work in, and recorded from their first load whether or not you were connected. Before each prompt the plugin's hook puts those tabs and their newest console errors and failed requests in your context, the one they're looking at first. When they talk about "the site" or "this page", that's the one.
 
-- `dev_context` gives the same with page handles: start there, then `read_page`, `console_messages`, `network_requests` (their cookies and authorization headers are hidden) and `check` (no Lighthouse in their tab) on that handle.
+- `dev_context` gives the same with page handles: start there, then `outline_page`, `console_messages`, `network_requests` (their cookies and authorization headers are hidden) and `check` (no Lighthouse in their tab) on that handle.
 - You may click and type in their dev tab, and `navigate` it to other addresses on this Mac. Mocks, throttling, emulation, devices, `evaluate` and storage stay in headless tabs of your own: `open_tab` the same address for those.
 - The hook says nothing until they've ticked **Use my dev servers** and **Always allow** for you once.
 
 ## Work in a headless tab of your own
 
 - `open_tab` with a `url` opens a headless tab: invisible, with cookies and storage of its own that last until you `disconnect`, and developer tools recorded from its first request. Use `live: true` only when the person should watch in their window.
-- Handles: `p1` is a page, `p1.s3.e12` an element from the latest `read_page`. Each `read_page` ends the element handles of the one before, so read again after the page changes.
+- Start with `outline_page`: far fewer words than `read_page`. Handles: `p1` is a page, `p1.s3.e12` an element. An element's handle works until the element is gone or five more reads have come.
+- `click`, `type` with `submit`, `press`, `select_option`, `drag` and `navigate` answer with `changed` (`+` new, `!` a dialog or alert, `~` different, `-` gone, with handles) or, when they led to another page, its `outline`. Act on that rather than reading the page again.
+- A form is one call: `fill_form` with every field, and `submit: true` when it should go.
 - `disconnect` when you are done. Your headless tabs close; live ones stay for the person.
 
 ## Signed in
@@ -57,6 +59,8 @@ A device is its size and user agent only: WebKit has no public way to change the
 
 When they mean an element on a page ("this button", "the card that's off"), call `get_selection` with `pick: true`: Lun puts a picker on the page they're looking at, they point at it (↑ for what holds it) and click, and you get it. Tell them first that the picker is coming. They can also right-click it in Lun and choose **Send to** you; then call `get_selection` with `wait` (say 60). You get a picture of it, its selector and Playwright locator, its text, box, styles and parents, and its source file, line and components when the page's framework says (React, Vue, Svelte). In a tab of yours you have read, you also get an element handle to click or type into straight away. Go to the source file it names before you search the codebase.
 
+They can also write notes on several things at once (**Notes for Agent**). Those come by themselves: with their next message, through the plugin's hook, or as `person_notes` in your next answer from Lun while you work. Each `note` is their words, a request to you; do all of them, in order, and say which are done. `get_selection` gives a picture of each.
+
 ## Where the person is
 
 When the person keeps the Agent Lab open (Keep Open), it's a hub: its tabs, cookies and storage last between connections, and you're given its tabs when you connect (`list_tabs`). They may have been browsing in it themselves. Call `view_state` on a tab before you act: its address, viewport and device, scroll, and `you`: what they last clicked, what they selected and what has the keys. Carry on from there rather than starting over.
@@ -70,7 +74,7 @@ When you've clicked through a flow that should keep working, `export_test` write
 - `console_messages` (`level: "error"`) and `network_requests` (`failed: true`) cover everything since the tab opened; `since` reads only what's new. `network_request` gives one request's headers and body.
 - `mock_request` answers matching requests with your own response or an error, to test empty, failing or slow states. `clear_mocks` removes them.
 - `throttle` adds latency or goes offline. `storage` reads and clears cookies, local storage and IndexedDB.
-- `evaluate` runs JavaScript in the page; prefer `read_page`, `click`, `type` and `drag` for anything a person would do.
+- `evaluate` runs JavaScript in the page; prefer `outline_page`, `click`, `fill_form`, `type` and `drag` for anything a person would do.
 - `performance_trace`, `coverage` and `lighthouse` measure. WebKit has no layout shift entries, so there's no CLS.
 
 ## From a terminal or a script

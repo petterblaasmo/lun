@@ -308,6 +308,10 @@ struct Command: Identifiable {
         Command("view.developerMode", "Developer Mode", .view, KeyCombo("i", shift: true, option: true)) {
             $0.toggleDeveloperMode()
         },
+        // Pointing at things on the page for a coding agent (AgentNotes).
+        Command("view.agentNotes", "Notes for Agent", .view, KeyCombo("n", option: true, control: true)) { $0.toggleNotes() },
+        // No key until you give one: the line under the page has it.
+        Command("view.agentCompare", "Compare With Before", .view, nil) { $0.toggleBefore() },
 
         Command("tabs.back", "Back", .tabs, KeyCombo("[")) { $0.back() },
         Command("tabs.forward", "Forward", .tabs, KeyCombo("]")) { $0.forward() },

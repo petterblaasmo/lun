@@ -363,6 +363,14 @@ struct SearchApp: App {
                 Button("Developer Mode") { browser.toggleDeveloperMode() }
                     .shortcut("view.developerMode")
                     .disabled(DevMode.host(of: browser.active?.pageAddress) == nil)
+                if browser.prefs.agents {
+                    Button("Notes for Agent") { browser.toggleNotes() }
+                        .shortcut("view.agentNotes")
+                        .disabled(!AgentNotes.can(browser.active))
+                    Button("Compare With Before") { browser.toggleBefore() }
+                        .shortcut("view.agentCompare")
+                        .disabled(browser.active.map { BeforeAfter.shared.can($0) } != true)
+                }
                 // Only with a developer tools package installed (Settings ›
                 // About › Developer, see DevToolsPackages.swift).
                 if let package = DevToolsPackages.shared.primary, DevToolsPackages.shared.usable(package.offer.id) {
@@ -1363,6 +1371,7 @@ struct ContentView: View {
             }
         }
         .padding(.bottom, 30)
+        .modifier(OverFoot(browser: browser))
         .animation(Motion.settle, value: browser.veiling)
         .animation(Motion.settle, value: browser.asking)
         .animation(Motion.settle, value: browser.offering)
@@ -2575,6 +2584,15 @@ struct ContentView: View {
             }
             if browser.snapping {
                 browser.stopSnapping()
+                return true
+            }
+            if let tab = browser.activeID, BeforeAfter.shared.comparing == tab {
+                BeforeAfter.shared.done()
+                return true
+            }
+            if let tab = browser.activeID, AgentNotes.shared.pointing == tab {
+                // The card first, then the pointing.
+                if AgentNotes.shared.draft != nil { AgentNotes.shared.cancel() } else { AgentNotes.shared.done() }
                 return true
             }
             if browser.boosting != nil {

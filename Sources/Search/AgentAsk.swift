@@ -4,9 +4,9 @@ import SwiftUI
 // coding agent sends a form (a submit button, a Save, Send or Pay, a field
 // typed with submit, or Enter pressed), Lun asks you, naming what it is
 // about to press, and it goes on only once you say Submit: in the bar over
-// its page as you watch it (AgentWatchBar), at the foot of your window
-// while a tab of yours it asks about is in front (AgentSubmitQuestion), or
-// on the page's row under its card. Wherever its notification takes you,
+// its page as you watch it (AgentWatchBar), on a card beside the button in a
+// tab of yours in front, with what the form would send (AgentAskCard), or on
+// the page's row under its card. Wherever its notification takes you,
 // the question is there to answer. Turned on or off for a site from the
 // site's card; kept between launches, in Lun's own settings, never as a row
 // of its own in Settings.
@@ -32,17 +32,35 @@ final class AgentAsk: ObservableObject {
         let client: String
         /// The agent asking (AgentSession.id), whose need it is.
         let session: UUID
+        /// The button by its name alone, or Enter.
+        let press: String
+        /// What the form would send, as the page has it now; nil with none.
+        fileprivate(set) var form: AgentAskForm?
         fileprivate var resume: (() -> Void)?
         fileprivate var refuse: ((AgentRefusal) -> Void)?
 
-        init(what: String, host: String, client: String, session: UUID) {
+        init(what: String, host: String, client: String, session: UUID, press: String? = nil, form: AgentAskForm? = nil) {
             self.what = what
+            self.press = press ?? what
+            self.form = form
             self.host = host
             self.client = client
             self.session = session
         }
 
         var waiting: Bool { resume != nil }
+
+        /// The question on its card (AgentAskCard).
+        var title: String {
+            let who = client.isEmpty ? "the agent" : client
+            return form == nil ? "Let \(who) press \(press)?" : "Let \(who) submit this form?"
+        }
+
+        /// On its page's row under its agent, which is named over it.
+        var short: String { form == nil ? "Press \(press)?" : "Submit this form?" }
+
+        /// Which button, and where, with it out of sight.
+        var place: String { form == nil ? "On \(host)" : "With \(press) on \(host)" }
 
         /// What it asks, said in full: what it would press, where, and
         /// whether it still waits for the answer.
@@ -79,13 +97,22 @@ final class AgentAsk: ObservableObject {
 
     func question(for tab: Tab) -> Question? { questions[tab.id] }
 
+    /// What the form would send now: you may fill in what it left empty
+    /// while it asks.
+    func tell(_ tab: Tab, form: AgentAskForm?) {
+        guard let question = questions[tab.id], question.form != form else { return }
+        objectWillChange.send()
+        question.form = form
+    }
+
     /// A step held in a tab of yours in front in `browser`, to ask about at
-    /// its foot: none while its stage shows an agent's page, whose bar asks.
+    /// its foot: none while its stage shows an agent's page, whose bar asks,
+    /// nor one asked beside its button on the page.
     func pending(in browser: Browser) -> (Tab, Question)? {
         guard AgentLab.shared.shownIn != ObjectIdentifier(browser) else { return nil }
         let shown = browser.visibleTabIDs
         for tab in browser.tabs where shown.contains(tab.id) {
-            if let question = questions[tab.id] { return (tab, question) }
+            if let question = questions[tab.id], !AgentMarks.shared.holds(tab.id) { return (tab, question) }
         }
         return nil
     }
@@ -94,6 +121,7 @@ final class AgentAsk: ObservableObject {
     /// `resume` runs once you say Submit while it waits, `refuse` answers it
     /// if you say no, or once it has waited long enough.
     func clear(_ tab: Tab, client: String, session: UUID, what: String, submits: Bool,
+               press: String? = nil, form: AgentAskForm? = nil,
                resume: @escaping () -> Void, refuse: @escaping (AgentRefusal) -> Void) -> Bool {
         guard submits, let host = Self.site(tab.address), sites.contains(host) else { return true }
         let key = Self.key(tab.id, session, what)
@@ -113,7 +141,7 @@ final class AgentAsk: ObservableObject {
         if let old = questions[tab.id], old.session != session {
             AgentNeeds.shared.resolve(old.session, tab: tab.id, .submit)
         }
-        let question = Question(what: what, host: host, client: client, session: session)
+        let question = Question(what: what, host: host, client: client, session: session, press: press, form: form)
         question.resume = resume
         question.refuse = refuse
         questions[tab.id] = question
@@ -171,6 +199,18 @@ final class AgentAsk: ObservableObject {
         declined = declined.filter { !$0.contains("|\(session)|") }
     }
 
+    /// Its client called off what waits for an answer: nobody is asked any
+    /// more, and an answer given just after never lets the next try through.
+    func withdraw(session: UUID) {
+        for (id, question) in questions where question.session == session && question.waiting {
+            question.resume = nil
+            question.refuse = nil
+            questions[id] = nil
+            AgentMarks.shared.release(id)
+            AgentNeeds.shared.resolve(session, tab: id, .submit)
+        }
+    }
+
     /// Its agent gone: nothing left asked in its tabs.
     func forget(_ tabs: Set<Tab.ID>) {
         for id in tabs {
@@ -217,51 +257,26 @@ struct AgentAskSiteList: View {
     }
 }
 
-/// A step held in a tab of yours, in front in this window: asked at the foot
-/// of the window, as the agent's first question is (AgentQuestion), since a
-/// tab of yours has no bar of the agent's over it. A page of the agent's own
-/// asks in the bar over it as you watch it (AgentWatchBar).
+/// A step held in a tab of yours, in front in this window, whose button is
+/// out of sight or isn't one (Enter): asked at the foot of the window, as the
+/// agent's first question is (AgentQuestion). Beside its button otherwise
+/// (AgentAskLayer). A page of the agent's own asks in the bar over it as you
+/// watch it (AgentWatchBar).
 struct AgentSubmitQuestion: View {
     @ObservedObject var browser: Browser
     @ObservedObject private var asks = AgentAsk.shared
+    @ObservedObject private var marks = AgentMarks.shared
     @ObservedObject private var lab = AgentLab.shared
 
     var body: some View {
         Group {
             if let (tab, question) = asks.pending(in: browser) {
-                card(tab, question)
+                AgentAskCard(tab: tab, question: question)
+                    .environment(\.spaceTint, browser.washSpace.tint)
+                    .padding(.horizontal, 16)
                     .transition(.bar(.bottom))
             }
         }
         .animation(Motion.settle, value: asks.pending(in: browser)?.0.id)
-    }
-
-    private func card(_ tab: Tab, _ question: AgentAsk.Question) -> some View {
-        VStack(alignment: .leading, spacing: 12) {
-            HStack(alignment: .top, spacing: 10) {
-                Image(systemName: "cursorarrow.rays")
-                    .font(.system(size: 13))
-                    .foregroundStyle(Palette.muted)
-                    .padding(.top, 2)
-                VStack(alignment: .leading, spacing: 4) {
-                    Text("\(question.client.isEmpty ? "An agent" : question.client) asks before submitting")
-                        .font(.system(size: 12.5, weight: .medium))
-                        .foregroundStyle(Palette.ink)
-                    Text(question.said)
-                        .font(.system(size: 12))
-                        .foregroundStyle(Palette.muted)
-                        .fixedSize(horizontal: false, vertical: true)
-                }
-            }
-            HStack(spacing: 8) {
-                Spacer(minLength: 8)
-                Pill("Don’t", large: true) { AgentAsk.shared.deny(tab) }
-                Pill("Submit", filled: true, large: true) { AgentAsk.shared.allow(tab) }
-            }
-        }
-        .frame(maxWidth: 420, alignment: .leading)
-        .padding(16)
-        .elevated(.float, in: RoundedRectangle(cornerRadius: Radius.panel, style: .continuous))
-        .padding(.horizontal, 16)
     }
 }

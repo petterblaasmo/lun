@@ -88,6 +88,19 @@ enum WhatsNew {
     /// Newest first: the card opens on the first and ‹ goes down the list.
     static let releases: [Release] = [
         Release(
+            version: "0.6.14",
+            date: "27 December",
+            headline: "Say it on the page.",
+            lead: "Click anything on a page and write what you want changed. Your coding agent gets every note with your next message.",
+            painting: "baade-winter-900.webp",
+            features: [
+                Feature(symbol: "plus.bubble", title: "Notes for your agent", keys: ["⌃", "⌥", "⌘", "N"], line: ", or right-click what you mean"),
+                Feature(symbol: "rectangle.split.2x1", title: "Compare", line: "Your dev page, before and after the agent"),
+                Feature(symbol: "bolt", title: "Faster agents", line: "An answer as soon as the page is done"),
+            ],
+            more: ["Asks beside the button it submits with", "A page you take over fills the window", "One line for Developer Mode and agents"]
+        ),
+        Release(
             version: "0.6.13",
             date: "25 December",
             headline: "Play stays with your video.",

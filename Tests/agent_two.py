@@ -59,7 +59,10 @@ PAGES = {
                 "document.title=\"Orders – Fjordline Books\";this.outerHTML=\"<main><h1>Welcome back, Ingrid</h1>"
                 "<p id=in>Signed in</p></main>\"'><h1>Sign in</h1><p>With your shop account</p>"
                 "<label>Email<input id=email value='ingrid@fjordline.example'></label>"
-                "<label>Password<input type=password value='not-a-real-one'></label><button id=go>Sign in</button></form>",
+                "<label>Password<input type=password value='not-a-real-one'></label><button id=go>Sign in</button></form>"
+                # Where its button is, said as the page is given another size.
+                "<script>const go=document.getElementById('go');new ResizeObserver(()=>{if(!go.isConnected)return;"
+                "const r=go.getBoundingClientRect();fetch('/at?'+[r.x,r.y,innerWidth])}).observe(document.documentElement)</script>",
     "/spring": f"<title>Spring catalogue – Fjordline Books</title>{STYLE}{HEAD}<main><h1>Spring catalogue</h1></main>",
     "/shop": f"<title>New reader – Fjordline Books</title>{STYLE}{HEAD}<form onsubmit='event.preventDefault();"
              "document.getElementById(\"sent\").textContent=Number(document.getElementById(\"sent\").textContent)+1'>"
@@ -68,8 +71,14 @@ PAGES = {
 }
 
 
+# Where the sign-in page's button has been: x, y and the page's width.
+at = []
+
+
 class Page(BaseHTTPRequestHandler):
     def do_GET(self):
+        if self.path.startswith("/at?"):
+            at.append([float(n) for n in self.path[4:].split(",")])
         body = ("<!doctype html><html lang=en>" + PAGES.get(self.path.split("?")[0], "<title>Fjordline Books</title>")).encode()
         self.send_response(200)
         self.send_header("Content-Type", "text/html; charset=utf-8")
@@ -168,8 +177,6 @@ def main():
         t.ok("two of one name: the second has a number", names() == ["Claude Code", "Claude Code 2"], names())
         titles = [c.tool("read_page", page=p)[0].get("title") for c, p in ((a, pa), (b, pb))]
         t.ok("their pages have the same title", titles[0] and titles[0] == titles[1], titles)
-        # Where the first's button is, for your own click on it later.
-        sign = node(a.tool("read_page", page=pa)[0], "button", "Sign in")["box"]
         picture("two-agents")
         film("two", 3)
 
@@ -218,7 +225,9 @@ def main():
         look(pa, "Claude Code")
         t.ok("back to the one you hold, still yours", watching().get("held") is True, watching())
         film("held", 2)
-        agents("watch", do2="click", x=sign[0] + 20, y=sign[1] + 15)
+        # The page you hold has the window's room, so its button has moved.
+        t.ok("the page you hold has another size than the agent's", until(lambda: at and at[-1][2] != 1280, 5), at)
+        agents("watch", do2="click", x=at[-1][0] + 20, y=at[-1][1] + 15)
         time.sleep(0.6)
         film("signed-in", 3)
         agents("watch", do2="back")

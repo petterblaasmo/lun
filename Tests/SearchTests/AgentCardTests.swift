@@ -206,8 +206,8 @@ final class AgentCardTests: XCTestCase {
         XCTAssertTrue(AgentStatus.listed(7, all: false) == (5, true))
         XCTAssertTrue(AgentStatus.listed(7, all: true) == (7, true))
         XCTAssertEqual(AgentStatus.cardHeight(row: 32), 32)
-        XCTAssertEqual(AgentStatus.cardHeight(row: 32, pages: 2), 32 + 2 * 22 + 4)
-        XCTAssertEqual(AgentStatus.cardHeight(row: 32, pages: 7), 32 + 6 * 22 + 4)
+        XCTAssertEqual(AgentStatus.cardHeight(row: 32, pages: 2), 32 + 2 * AgentStatus.tabRow + AgentStatus.foot)
+        XCTAssertEqual(AgentStatus.cardHeight(row: 32, pages: 7), 32 + 6 * AgentStatus.tabRow + AgentStatus.foot)
     }
 
     /// Done keeps the pages it left signed in as you, under it; the next
@@ -222,7 +222,7 @@ final class AgentCardTests: XCTestCase {
         page.asYou = true
         done.finished(client: "Claude Code", pages: [page], in: browser, summary: AgentSummary(LabSteps()))
         XCTAssertEqual(done.done(in: browser)?.left.map(\.id), [page.id])
-        XCTAssertEqual(AgentDoneStatus.height(in: browser, row: 32), AgentDoneStatus.cardHeight(row: 32) + AgentStatus.tabRow + 4)
+        XCTAssertEqual(AgentDoneStatus.height(in: browser, row: 32), AgentDoneStatus.cardHeight(row: 32) + AgentStatus.tabRow + AgentStatus.foot)
         done.arrived(in: browser)
         let kept = try XCTUnwrap(done.done(in: browser), "a page left: it stays")
         done.close(kept)

@@ -506,6 +506,7 @@ extension Browser {
         guard prefs.capturesPages, let tab = active, tab.isWeb else { return }
         // One pointing mode at a time.
         if veiling { toggleHiding() }
+        AgentNotes.shared.done()
         snapping = true
         snapTab = tab
         tab.web.callInSearch(SnapGeometry.script + """

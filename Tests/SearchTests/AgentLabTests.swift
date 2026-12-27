@@ -1,4 +1,5 @@
 import AppKit
+import SwiftUI
 import WebKit
 import XCTest
 @testable import Search
@@ -83,6 +84,53 @@ final class AgentLabTests: XCTestCase {
     }
 
     // MARK: - the stage
+
+    /// The question over the page takes a click on its card alone: the rest
+    /// is the page's.
+    func testOnlyTheQuestionsCardTakesAClick() {
+        _ = NSApplication.shared
+        let around = NSView(frame: NSRect(x: 0, y: 0, width: 400, height: 300))
+        let host = LabHost(rootView: Color.red)
+        host.frame = around.bounds
+        around.addSubview(host)
+        host.takes = { CGRect(x: 100, y: 20, width: 200, height: 80) }
+        XCTAssertNotNil(host.hitTest(NSPoint(x: 150, y: 250)), "50 from the top: on the card")
+        XCTAssertNil(host.hitTest(NSPoint(x: 150, y: 50)), "50 from the foot: the page's")
+        XCTAssertNil(host.hitTest(NSPoint(x: 50, y: 250)), "beside it")
+        host.takes = { .zero }
+        XCTAssertNil(host.hitTest(NSPoint(x: 150, y: 250)), "none up")
+    }
+
+    /// Taken over, a page the size of a window fills the stage as a tab of
+    /// yours does; its agent has it back at its own size, at once. A phone's
+    /// stays a phone.
+    func testAPageOfYoursFillsTheStageAndGoesBackToItsSize() {
+        _ = NSApplication.shared
+        for (size, fills) in [(NSSize(width: 1280, height: 800), true), (NSSize(width: 393, height: 852), false)] {
+            let stage = LabStage(frame: NSRect(x: 0, y: 0, width: 1000, height: 700))
+            let web = WKWebView(frame: NSRect(origin: .zero, size: size))
+            stage.show(web)
+            stage.layoutSubtreeIfNeeded()
+            XCTAssertEqual(web.frame.size, size, "watched: at the agent's size")
+            XCTAssertFalse(stage.captionPill.isHidden)
+
+            stage.yours = true
+            stage.layoutSubtreeIfNeeded()
+            XCTAssertEqual(web.frame.size, fills ? stage.bounds.size : size)
+            XCTAssertEqual(stage.captionPill.isHidden, fills)
+            stage.setFrameSize(NSSize(width: 900, height: 600))
+            stage.layoutSubtreeIfNeeded()
+            XCTAssertEqual(web.frame.size, fills ? NSSize(width: 900, height: 600) : size, "with the window")
+
+            stage.yours = false
+            XCTAssertEqual(web.frame.size, size, "handed back: its own before the agent has it")
+
+            stage.yours = true
+            stage.layoutSubtreeIfNeeded()
+            stage.show(nil)
+            XCTAssertEqual(web.frame.size, size, "off the stage while yours: its own")
+        }
+    }
 
     func testAHeadlessPageIsShownInTheLabSeenAndPutBackAtItsSize() async throws {
         _ = NSApplication.shared

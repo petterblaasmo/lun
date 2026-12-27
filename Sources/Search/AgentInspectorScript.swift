@@ -289,6 +289,27 @@ enum AgentInspectorScript {
         return {requests: shown, omitted: matching.length - shown.length, dropped: requestsDropped, last: counter};
     }
 
+    // The requests since `since` still under way that the page is waiting on
+    // to show something (AgentQuiet): what it fetches from its own site,
+    // scripts and styles from any, and a document while one may be on its
+    // way; pictures and fonts only for a picture of it. A tracker's never
+    // count.
+    function pending({since = 0, host = "", documents = false, pictures = false} = {}) {
+        const site = (name) => /^[\d.:[\]]+$/.test(name) ? name : name.split(".").slice(-2).join(".");
+        const near = (url) => {
+            try {
+                return site(new URL(url).hostname) === site(host);
+            } catch {
+                return false;
+            }
+        };
+        return requests.filter((entry) => entry.n > since && entry.state === "pending" && (
+            /^(script|stylesheet)$/i.test(entry.type) ||
+            (/^(xhr|fetch)$/i.test(entry.type) && near(entry.url)) ||
+            (documents && entry.type === "Document" && near(entry.url)) ||
+            (pictures && /^(image|font)$/i.test(entry.type)))).length;
+    }
+
     function targetById(id) {
         if (id == null)
             return null;
@@ -945,6 +966,9 @@ enum AgentInspectorScript {
         consoleMessages: async (options) => { await caughtUp(); return consoleMessages(options); },
         networkRequests: async (options) => { await caughtUp(); return networkRequests(options); },
         networkRequest: async (id, body) => { await caughtUp(); return networkRequest(id, body); },
+        // Not caught up first: asked many times while a page settles.
+        count: () => counter,
+        pending,
         // The Agent Lab's status line: errors and requests since the load.
         tally: () => {
             const since = loadStart();

@@ -1000,6 +1000,56 @@ final class Bench {
                 if let profile = AgentProfiles.shared.named(request["name"] as? String ?? "") {
                     Task { @MainActor in await AgentProfiles.shared.delete(profile.id) }
                 }
+            // Before and after (BeforeAfter) on the page in front: "keep"
+            // it as your message's going does, "toggle" comparing, "split".
+            case "before":
+                switch request["step"] as? String ?? "" {
+                case "keep": BeforeAfter.shared.sent()
+                case "toggle": browser.toggleBefore()
+                case "split": BeforeAfter.shared.split = request["at"] as? Double ?? 0.5
+                default: break
+                }
+            // Notes for an agent (AgentNotes) on the page in front: "point"
+            // at X Y of it, "up" that many holders; "choose"; "write" its
+            // text; "keep", "cancel", "done", "copy", "edit" the Nth.
+            case "notes":
+                let notes = AgentNotes.shared
+                switch request["step"] as? String ?? "" {
+                case "start": browser.toggleNotes()
+                case "point":
+                    notes.point(CGPoint(x: request["x"] as? Double ?? 0, y: request["y"] as? Double ?? 0))
+                case "step": notes.step(request["by"] as? Int ?? 1)
+                // A hand's: the pointer moved to X Y of the page, and with
+                // "click" pressed there, on whatever view is under it; a
+                // key by its code, to whatever has the keyboard.
+                case "hand":
+                    if let web = browser.active?.built, let window = web.window, let frame = window.contentView?.superview {
+                        let x = request["x"] as? Double ?? 0, y = request["y"] as? Double ?? 0
+                        let at = web.convert(NSPoint(x: x, y: web.isFlipped ? y : web.bounds.height - y), to: nil)
+                        let under = frame.hitTest(frame.convert(at, from: nil))
+                        for type in [NSEvent.EventType.mouseMoved] + (request["click"] as? Bool == true ? [.leftMouseDown] : []) {
+                            guard let event = NSEvent.mouseEvent(with: type, location: at, modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime,
+                                                                 windowNumber: window.windowNumber, context: nil, eventNumber: 0, clickCount: 1, pressure: 1)
+                            else { continue }
+                            if type == .mouseMoved { under?.mouseMoved(with: event) } else { under?.mouseDown(with: event) }
+                        }
+                    }
+                case "press":
+                    if let window = browser.window, let code = request["code"] as? Int,
+                       let event = NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime,
+                                                    windowNumber: window.windowNumber, context: nil, characters: request["characters"] as? String ?? "",
+                                                    charactersIgnoringModifiers: request["characters"] as? String ?? "", isARepeat: false, keyCode: UInt16(code)) {
+                        window.firstResponder?.keyDown(with: event)
+                    }
+                case "choose": notes.choose()
+                case "write": notes.draft?.text = request["text"] as? String ?? ""
+                case "keep": notes.save()
+                case "cancel": notes.cancel()
+                case "done": notes.done()
+                case "copy": notes.copy()
+                case "edit": if let n = request["n"] as? Int, notes.notes.indices.contains(n - 1) { notes.edit(notes.notes[n - 1].id) }
+                default: break
+                }
             // Send to Agent in an agent's own tab (the bench never right-clicks
             // one): the element a right-click there would have found, by
             // selector, sent to the connected agent.
@@ -1029,6 +1079,8 @@ final class Bench {
             out["turnsOnDrawn"] = agents.dormant && agents.allowButton?.window != nil
             // What Copy for Agent last put on this run's own clipboard.
             out["copied"] = AgentPicks.board.string(forType: .string) ?? ""
+            out["notes"] = AgentNotes.shared.state
+            out["before"] = BeforeAfter.shared.state
             out["profiles"] = AgentProfiles.shared.profiles.map(\.name)
             // The stage watching an agent's page in your window (AgentLab).
             out["stage"] = ["open": AgentLab.shared.isOpen, "watching": AgentLab.shared.hosted.map { Bench.short($0) } ?? "",
@@ -5223,11 +5275,11 @@ final class Bench {
                                     image?.draw(in: rect)
                                     // "marks": what is drawn over the page, as the
                                     // window has it above the page (AgentMarks).
-                                    if request["marks"] as? Bool == true { AgentMarks.picture(tab, size: rect.size)?.draw(in: rect) }
+                                    if request["marks"] as? Bool == true { AgentMarks.picture(tab, size: rect.size, tint: browser.washSpace.tint)?.draw(in: rect) }
                                     for other in others.taken {
                                         other.image.draw(in: other.rect)
                                         if request["marks"] as? Bool == true {
-                                            AgentMarks.picture(other.tab, size: other.rect.size)?.draw(in: other.rect)
+                                            AgentMarks.picture(other.tab, size: other.rect.size, tint: browser.washSpace.tint)?.draw(in: other.rect)
                                         }
                                     }
                                     NSGraphicsContext.restoreGraphicsState()

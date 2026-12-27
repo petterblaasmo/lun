@@ -97,6 +97,17 @@ enum Pictures {
         return CGImageDestinationFinalize(destination) ? data as Data : nil
     }
 
+    /// The picture to send an agent to look at: its longer side at most
+    /// `edge` pixels, as a JPEG, or as it came when that can't be made.
+    static func light(_ data: Data, edge: Int) -> (data: Data, kind: String) {
+        let small = smaller(data, edge: edge)
+        let out = NSMutableData()
+        guard let source = CGImageSourceCreateWithData(small as CFData, nil), let image = CGImageSourceCreateImageAtIndex(source, 0, nil),
+              let destination = CGImageDestinationCreateWithData(out, UTType.jpeg.identifier as CFString, 1, nil) else { return (small, "image/png") }
+        CGImageDestinationAddImage(destination, image, [kCGImageDestinationLossyCompressionQuality: 0.82] as CFDictionary)
+        return CGImageDestinationFinalize(destination) ? (out as Data, "image/jpeg") : (small, "image/png")
+    }
+
     /// The picture with its longer side at most `edge` pixels; as it is
     /// when it is no longer.
     static func smaller(_ data: Data, edge: Int) -> Data {

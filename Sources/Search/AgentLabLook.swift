@@ -388,8 +388,15 @@ final class LabModel: ObservableObject {
     /// No agent's any more (AgentDone): the page is yours to use without
     /// taking it over.
     @Published var free = false
+    /// The colour of the space of the window it is watched in: the bar and
+    /// the marks are drawn in views of their own, which its environment
+    /// doesn't reach.
+    @Published var tint: Color?
     /// Where you last clicked, in the page's CSS pixels, and on which tab.
     @Published var you: LabYou?
+    /// Where the question's card is on the stage, from its top left: empty
+    /// with none up. Read by the hit test only, so nothing is redrawn for it.
+    var card: CGRect = .zero
 
     var pick: (Tab.ID) -> Void = { _ in }
     var press: () -> Void = {}
@@ -412,9 +419,6 @@ enum LabColours {
     static let muted = Color(nsColor: Palette.NS.stageInk)
     static let line = Color(nsColor: Palette.NS.stageLine)
     static let fill = Color(nsColor: Palette.NS.stageFill)
-    /// The agent's own colour: the Mac's accent, as a pointer of its own
-    /// would be drawn in the page.
-    static let agent = Color(nsColor: .controlAccentColor)
     static let idle = Color(nsColor: Palette.NS.stageInk)
 }
 
@@ -437,14 +441,14 @@ struct LabMarksView: View {
         ZStack(alignment: .topLeading) {
             if on, let box = marks.box {
                 let lit = LabGeometry.box(box, zoom: marks.zoom, viewport: model.viewport, screen: model.screen).insetBy(dx: -2, dy: -2)
-                RoundedRectangle(cornerRadius: Radius.card, style: .continuous)
-                    .fill(LabColours.agent.opacity(0.08))
-                    .overlay(RoundedRectangle(cornerRadius: Radius.card, style: .continuous).strokeBorder(LabColours.agent, lineWidth: 2))
+                AgentOutline()
                     .frame(width: lit.width, height: lit.height)
                     .offset(x: lit.minX, y: lit.minY)
                     .animation(Motion.glide, value: marks.moves)
             }
-            if model.hasPage, let you = model.you, you.tab == model.shownTab {
+            // For the agent's watcher only: your own pointer says it while
+            // the page is yours.
+            if model.hasPage, !model.held, !model.free, let you = model.you, you.tab == model.shownTab {
                 let spot = LabGeometry.point(you.point, zoom: you.zoom, viewport: model.viewport, screen: model.screen)
                 HStack(alignment: .top, spacing: 0) {
                     LabPointer(fill: LabColours.text, edge: Color(nsColor: Palette.NS.stage))
@@ -465,13 +469,14 @@ struct LabMarksView: View {
                     .id(marks.clicks)
                     .offset(x: spot.x - 22, y: spot.y - 22)
                     .opacity(marks.clicks > 0 ? 1 : 0)
-                LabPointer(fill: LabColours.agent, edge: .white)
+                LabPointer(fill: AgentOutline.colour(model.tint), edge: .white)
                     .offset(x: spot.x - 4, y: spot.y - 2)
                     .animation(Motion.slow, value: marks.moves)
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         .overlay(alignment: .bottom) { foot }
+        .environment(\.spaceTint, model.tint)
         .allowsHitTesting(false)
     }
 
@@ -503,6 +508,55 @@ struct LabMarksView: View {
     }
 }
 
+/// What the agent asks before it submits on the page shown, as over a tab
+/// of yours (AgentAskCard): beside the button, outlined, or at the stage's
+/// foot with the button out of sight.
+struct LabAskView: View {
+    @ObservedObject var model: LabModel
+    @ObservedObject private var asks = AgentAsk.shared
+    @ObservedObject private var marks = AgentMarks.shared
+
+    var body: some View {
+        let tab = AgentLab.shared.hosted.flatMap { $0.id == model.shownTab && model.hasPage ? $0 : nil }
+        let question = tab.flatMap { asks.question(for: $0) }
+        let box = tab.flatMap { tab in
+            marks.marks[tab.id].flatMap { $0.held ? $0 : nil }.map {
+                LabGeometry.box($0.box, zoom: AgentMarks.scale(tab), viewport: model.viewport, screen: model.screen).insetBy(dx: -4, dy: -4)
+            }
+        }
+        ZStack(alignment: .topLeading) {
+            if let tab, let question {
+                if let box {
+                    AgentOutline()
+                        .frame(width: box.width, height: box.height)
+                        .offset(x: box.minX, y: box.minY)
+                        .allowsHitTesting(false)
+                    Beside(box: box) { card(tab, question, beside: true) }
+                        .transition(.card)
+                } else if !marks.moving.contains(tab.id) {
+                    card(tab, question, beside: false)
+                        .padding(.bottom, 16)
+                        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottom)
+                        .transition(.bar(.bottom))
+                }
+            }
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+        .coordinateSpace(.named(Self.space))
+        .animation(Motion.quick, value: box == nil)
+        .animation(Motion.quick, value: question == nil)
+        .environment(\.spaceTint, model.tint)
+    }
+
+    private static let space = "lab.ask"
+
+    private func card(_ tab: Tab, _ question: AgentAsk.Question, beside: Bool) -> some View {
+        AgentAskCard(tab: tab, question: question, beside: beside)
+            .onGeometryChange(for: CGRect.self) { $0.frame(in: .named(Self.space)) } action: { [model] in model.card = $0 }
+            .onDisappear { [model] in model.card = .zero }
+    }
+}
+
 /// A pointer drawn as the system's arrow, in a fill with an edge round it.
 struct LabPointer: View {
     let fill: Color
@@ -520,11 +574,12 @@ struct LabPointer: View {
 /// A ring that grows and fades where the agent clicked: made afresh for
 /// each click, still where nothing should move.
 private struct LabRipple: View {
+    @Environment(\.spaceTint) private var tint
     @State private var grown = false
 
     var body: some View {
         Circle()
-            .strokeBorder(LabColours.agent, lineWidth: 2)
+            .strokeBorder(AgentOutline.colour(tint), lineWidth: 2)
             .frame(width: 44, height: 44)
             .scaleEffect(grown ? 1.4 : 0.3)
             .opacity(grown ? 0 : 0.9)
@@ -671,9 +726,17 @@ private struct LabStepRow: View {
 /// in the way of a click when it is only marks.
 final class LabHost<Content: View>: NSHostingView<Content> {
     var passesClicks = false
+    /// The part that takes a click, from the top left; nil for all of it.
+    var takes: (() -> CGRect)?
 
     override func hitTest(_ point: NSPoint) -> NSView? {
-        passesClicks ? nil : super.hitTest(point)
+        if passesClicks { return nil }
+        if let takes {
+            var spot = convert(point, from: superview)
+            if !isFlipped { spot.y = bounds.height - spot.y }
+            guard takes().contains(spot) else { return nil }
+        }
+        return super.hitTest(point)
     }
 
     override var mouseDownCanMoveWindow: Bool { false }

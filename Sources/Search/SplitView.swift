@@ -102,9 +102,18 @@ struct SplitStage: View {
                             .transaction { $0.animation = nil }
                         // Developer Mode's line, in the room the stage
                         // left under the page (PaneStage.footed).
-                        DevFoot(browser: browser, tab: tab, page: frame, corner: corner)
+                        DevFoot(browser: browser, tab: tab, page: frame, corner: corner, inCard: squareTop)
                         // Where a coding agent acts on the page (AgentMarks).
                         AgentMarkLayer(tab: tab, page: frame)
+                            .environment(\.spaceTint, browser.washSpace.tint)
+                        // The page as it was before one changed it (BeforeAfter).
+                        BeforeAfterLayer(tab: tab, page: frame, corner: corner)
+                        // What you point at for one, and your notes (AgentNotes).
+                        AgentNoteLayer(tab: tab, page: frame)
+                            .environment(\.spaceTint, browser.washSpace.tint)
+                        // What it asks before it submits there (AgentAsk).
+                        AgentAskLayer(tab: tab, page: frame)
+                            .environment(\.spaceTint, browser.washSpace.tint)
                     }
                 }
                 // Move, take out or close the page under the pointer, with

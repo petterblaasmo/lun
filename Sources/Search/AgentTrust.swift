@@ -369,7 +369,7 @@ struct KeychainVault: AgentVault {
     }
 }
 
-/// For the tests: somewhere in memory.
+/// For the tests and the probes: somewhere in memory.
 final class MemoryVault: AgentVault {
     var data: Data?
     var usable = true
@@ -387,7 +387,10 @@ final class MemoryVault: AgentVault {
 
 @MainActor
 final class AgentTrust: ObservableObject {
-    static let shared = AgentTrust(vault: KeychainVault.agents)
+    /// The keychain's; in a probe's world that asks for it, in memory, as a
+    /// development build has nowhere safe to keep an agent (Store.testing).
+    static let shared = AgentTrust(vault: Store.testing && ProcessInfo.processInfo.environment["SEARCH_TRUST_IN_MEMORY"] == "1"
+        ? MemoryVault() : KeychainVault.agents)
 
     @Published private(set) var remembered: [RememberedAgent] = []
     private let vault: AgentVault

@@ -46,6 +46,8 @@ final class AgentPicks {
     /// while one waits, the agent has it at once; otherwise only once it
     /// asks, as nothing in MCP lets Lun tell it first.
     private var listening: [UUID: Int] = [:]
+    /// Agents that stopped waiting for a pick they asked for.
+    fileprivate var abandoned: Set<UUID> = []
     private var counter = 0
 
     /// How long a right-click's element is taken as the one meant.
@@ -105,6 +107,13 @@ final class AgentPicks {
                 item.submenu = menu
                 out.append(item)
             }
+        }
+        if AgentNotes.can(tab) {
+            let note = Item(title: "Note for Agent…") { [weak tab] in
+                if let tab { AgentNotes.shared.start(tab, clicked: true) }
+            }
+            note.toolTip = "Write what you want of this; it goes with your next message"
+            out.append(note)
         }
         let copy = Item(title: "Copy for Agent") { [weak self, weak tab] in
             guard let tab else { return }
@@ -259,7 +268,7 @@ final class AgentPicks {
     // MARK: - for a chat app
 
     /// The pick as text to paste into any agent's chat.
-    static func markdown(_ details: [String: Any]) -> String {
+    static func markdown(_ details: [String: Any], html whole: Bool = true) -> String {
         var lines = ["An element from \(details["title"] as? String ?? "a page") (\(details["url"] as? String ?? "")), picked in Lun:"]
         if let selector = details["selector"] as? String { lines.append("- Selector: `\(selector)`") }
         if let locator = details["playwright"] as? String { lines.append("- Playwright: `\(locator)`") }
@@ -285,7 +294,7 @@ final class AgentPicks {
         if let parents = details["parents"] as? [String], !parents.isEmpty {
             lines.append("- Inside: " + parents.joined(separator: " < "))
         }
-        if let html = details["html"] as? String, !html.isEmpty {
+        if whole, let html = details["html"] as? String, !html.isEmpty {
             lines.append("")
             lines.append("```html")
             lines.append(html)
@@ -373,7 +382,7 @@ final class AgentPicks {
       var kept = globalThis[key];
       if (kept && kept.els) {
         var known = kept.els.indexOf(el);
-        if (known < 0) { kept.els.push(el); known = kept.els.length - 1; }
+        if (known < 0) { kept.els.push(el); if (kept.says) kept.says.push(role(el) + ' "' + name(el) + '"'); known = kept.els.length - 1; }
         out.snap = kept.snap; out.index = known;
       }
       el.setAttribute('data-lun-pick', nonce);
@@ -488,6 +497,12 @@ extension AgentPicks {
         case failed
     }
 
+    /// Its client stopped waiting for the pick it asked for: the picker is
+    /// taken down.
+    func abandon(_ session: UUID) {
+        if listening[session] != nil { abandoned.insert(session) }
+    }
+
     /// The picker on the tab's page until something is picked, stopped or
     /// `timeout` runs out; picked, it is sent to `session`.
     func pick(_ tab: Tab, for session: AgentSession, timeout: TimeInterval, fromRightClick: Bool = false) async -> Picked {
@@ -498,9 +513,10 @@ extension AgentPicks {
             return .failed
         }
         let ends = Date().addingTimeInterval(timeout)
+        abandoned.remove(session.id)
         while Date() < ends {
             try? await Task.sleep(nanoseconds: 200_000_000)
-            guard AgentControl.shared.sessions.contains(where: { $0 === session }) else { break }
+            guard AgentControl.shared.sessions.contains(where: { $0 === session }), abandoned.remove(session.id) == nil else { break }
             switch await Self.run(web, "window.__lunPickerState || ''") as? String ?? "" {
             case "picking":
                 continue

@@ -47,7 +47,9 @@ enum LabFit {
 /// page's own size and its frame the size shown, so the page is still
 /// laid out at its own width, pictures of it are still full size, and a
 /// point in it (a click of yours, or one the agent hands the view) still
-/// converts to the page's own coordinates.
+/// converts to the page's own coordinates. Once it is yours to use, a page
+/// the size of a window fills the stage as a tab of yours does, laid out at
+/// the stage's size, and goes back to its own before the agent has it again.
 final class LabStage: NSView {
     let bezel = NSView()
     /// The page's corners clipped, unscaled.
@@ -75,6 +77,24 @@ final class LabStage: NSView {
     /// it. Only ever drawn while you have a live page taken over
     /// (AgentRules.offersLogins); CardsOverPage draws nothing otherwise.
     private var cards: CardsHost?
+    /// The page is yours to use: taken over, or no agent's any more.
+    var yours = false {
+        didSet {
+            guard yours != oldValue else { return }
+            // At once, not at the next layout: the agent may act before it.
+            if !yours { restore() }
+            needsLayout = true
+        }
+    }
+    /// The size its agent has it at, while it fills the stage.
+    private var own: CGSize?
+
+    /// The page back at its agent's size, if it filled the stage.
+    func restore() {
+        guard let own else { return }
+        self.own = nil
+        if holds { web?.setFrameSize(own) }
+    }
 
     /// Takes a click only on what it draws: the rest is the page's.
     final class CardsHost: NSHostingView<CardsOverPage> {
@@ -146,6 +166,7 @@ final class LabStage: NSView {
     func show(_ web: WKWebView?) {
         if let watching { NotificationCenter.default.removeObserver(watching) }
         watching = nil
+        restore()
         self.web = web
         if let web {
             web.removeFromSuperview()
@@ -208,6 +229,20 @@ final class LabStage: NSView {
             laidOut(.zero, 1, .zero)
             return
         }
+        if yours, own != nil || LabDevices.kind(web.frame.size) == .desktop, bounds.width >= 1, bounds.height >= 1 {
+            if own == nil { own = web.frame.size }
+            if web.frame.size != bounds.size { web.setFrameSize(bounds.size) }
+            for view in [bezel, captionPill] { view.isHidden = true }
+            screen.frame = bounds
+            screen.layer?.cornerRadius = 0
+            holder.frame = screen.bounds
+            holder.bounds = NSRect(origin: .zero, size: bounds.size)
+            web.setFrameOrigin(.zero)
+            cards?.frame = holder.bounds
+            cover.frame = screen.frame
+            laidOut(bounds.size, 1, bounds)
+            return
+        }
         let viewport = web.frame.size
         let scale = LabFit.scale(viewport, in: bounds.size)
         let size = LabFit.shown(viewport, scale: scale)
@@ -240,7 +275,8 @@ final class LabStage: NSView {
 /// one bar over the page (the agent, what it is doing or asks, its steps,
 /// Take Over or Hand Back, Stop, and back to your tab), and the stage under
 /// it, drawn dark whatever the Mac's appearance, so the page is never taken
-/// for one of yours.
+/// for one of yours; and over the page, what its agent asks before it
+/// submits, beside the button it would press.
 final class LabView: NSView {
     static let barHeight: CGFloat = 40
 
@@ -248,15 +284,25 @@ final class LabView: NSView {
     let stage = LabStage(frame: NSRect(x: 0, y: 0, width: 800, height: 600))
     let bar: LabHost<AgentWatchBar>
     let marks: LabHost<LabMarksView>
+    let ask: LabHost<LabAskView>
 
     override init(frame: NSRect) {
         bar = LabHost(rootView: AgentWatchBar(model: model))
         marks = LabHost(rootView: LabMarksView(model: model))
+        ask = LabHost(rootView: LabAskView(model: model))
         super.init(frame: frame)
         wantsLayer = true
         stage.appearance = NSAppearance(named: .darkAqua)
         marks.appearance = NSAppearance(named: .darkAqua)
         marks.passesClicks = true
+        // At the top of the window, as with the sidebar on, the bar was given
+        // the title bar's inset: its words sat squeezed against its foot, and
+        // it stopped short of the page.
+        bar.safeAreaRegions = []
+        marks.safeAreaRegions = []
+        ask.safeAreaRegions = []
+        // Only its card takes a click; the rest is the page's.
+        ask.takes = { [model] in model.card }
         stage.marks = marks
         stage.laidOut = { [weak self] viewport, scale, screen in
             guard let model = self?.model else { return }
@@ -268,7 +314,7 @@ final class LabView: NSView {
                 model.set(\.screen, screen)
             }
         }
-        for view in [stage, bar] as [NSView] { addSubview(view) }
+        for view in [stage, ask, bar] as [NSView] { addSubview(view) }
     }
 
     @available(*, unavailable)
@@ -279,6 +325,7 @@ final class LabView: NSView {
         let width = bounds.width
         bar.frame = NSRect(x: 0, y: bounds.height - Self.barHeight, width: width, height: Self.barHeight)
         stage.frame = NSRect(x: 0, y: 0, width: width, height: max(0, bounds.height - Self.barHeight))
+        ask.frame = stage.frame
     }
 
     /// What the bar and the cover say for the page shown.
@@ -299,6 +346,7 @@ final class LabView: NSView {
 /// to fit: watching never resizes what the agent sees. Covered while it is
 /// only watched (AgentWatch.Cover), so nothing you do reaches it until you
 /// press Take Over; it is never shown for you, and it never takes your focus.
+/// Yours, it fills the stage (LabStage.yours) until you hand it back.
 @MainActor
 final class AgentLab: NSObject, ObservableObject {
     static let shared = AgentLab()
@@ -342,6 +390,9 @@ final class AgentLab: NSObject, ObservableObject {
 
     /// The view the window's stage puts in the page's place while you watch.
     func stageView() -> LabView { made() }
+
+    /// The colour of the space it is watched in, for the bar and the marks.
+    func wear(_ tint: Color?) { view?.model.set(\.tint, tint) }
 
     /// Whether a page is on the stage of your window: it is counted as seen
     /// there, as in the room, so it never slows for being watched in a
@@ -505,6 +556,7 @@ final class AgentLab: NSObject, ObservableObject {
     func release(_ id: Tab.ID, staying: Bool = false) {
         guard let tab = hosted, tab.id == id, let view else { return }
         let here = view.stage.holds
+        view.stage.restore()
         let size = tab.web.frame.size
         // The keys out of the page, and with them any password lock (#693).
         if tab.web.window?.firstResponder === tab.web { tab.web.window?.makeFirstResponder(nil) }
@@ -550,6 +602,7 @@ final class AgentLab: NSObject, ObservableObject {
         }
         model.set(\.free, free)
         if free { view.stage.cover.isHidden = true }
+        view.stage.yours = free || (tab != nil && state?.held == true)
         model.set(\.busy, session?.busy ?? false)
         model.set(\.away, hosted != nil && tab == nil)
         model.set(\.shownTab, hosted?.id)
@@ -746,6 +799,9 @@ struct AgentStageHost: NSViewRepresentable {
 
     func updateNSView(_ box: NSView, context: Context) {
         let view = AgentLab.shared.stageView()
+        // After this pass, not in it: the model redraws views of its own.
+        let tint = context.environment.spaceTint
+        DispatchQueue.main.async { AgentLab.shared.wear(tint) }
         guard view.superview !== box else { return }
         view.removeFromSuperview()
         view.frame = box.bounds

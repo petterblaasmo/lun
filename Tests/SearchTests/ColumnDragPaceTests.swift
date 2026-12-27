@@ -36,20 +36,23 @@ final class ColumnDragPaceTests: XCTestCase {
     }
 
     func testCarryingARowPublishesNothingUntilItIsLetGo() async throws {
-        let browser = makeBrowser(tabs: 25)
+        let browser = makeBrowser(tabs: 15)
         browser.select(browser.tabs[0])
         // Tall enough for every row: scrolled to the row pressed, as a slow
-        // Mac did, another place is under the hand.
-        let window = makeWindow(browser, height: 1000)
+        // Mac did, another place is under the hand. And no taller than a
+        // small screen: with 25 rows and 768 points the press fell under
+        // the last row in sight, and nothing was carried.
+        let window = makeWindow(browser, height: 700)
         try await settle()
         let order = browser.tabs.map(\.id)
         let step = browser.layout.sideRow + 2  // and the gap under it (SideBar.gap)
-        // The middle of the twenty-first row, carried up ten rows.
-        var y = step * 20 + step / 2
+        // The middle of the thirteenth row, carried up ten rows.
+        var y = step * 12 + step / 2
         try await send(.leftMouseDown, at: point(y: y, in: window), in: window)
         // Picking it up selects it, which is the window's business, not the
         // carry's: from here the count is the carry's alone.
         try await settle()
+        XCTAssertEqual(browser.activeID, order[12], "The row pressed is the one picked up")
         published = 0
         let moves = 60
         for _ in 0..<moves {
@@ -63,8 +66,8 @@ final class ColumnDragPaceTests: XCTestCase {
         try await settle()
         XCTAssertGreaterThan(published, 0, "Moved when the hand lets go")
         var after = order
-        after.remove(at: 20)
-        after.insert(order[20], at: 10)
+        after.remove(at: 12)
+        after.insert(order[12], at: 2)
         XCTAssertEqual(browser.tabs.map(\.id), after, "It lands where it was shown it would")
     }
 

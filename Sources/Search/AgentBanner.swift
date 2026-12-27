@@ -80,8 +80,10 @@ struct AgentStatus: View {
         }
     }
 
-    /// A page's row on the card.
-    static let tabRow: CGFloat = 22
+    /// A page's row under its agent: a tab's, a little lower.
+    static let tabRow: CGFloat = 28
+    /// Under the last of them, before what is next in the column.
+    static let foot: CGFloat = 4
     /// Rows on a card before "Show all".
     static let most = 5
     /// Icons under the mark in a column of icons, before "+n".
@@ -96,7 +98,7 @@ struct AgentStatus: View {
     /// The card's height in the column: one row, and its pages' rows.
     static func cardHeight(row: CGFloat, pages: Int = 0, all: Bool = false) -> CGFloat {
         let (rows, more) = listed(pages, all: all)
-        return row + CGFloat(rows + (more ? 1 : 0)) * tabRow + (pages > 0 ? 4 : 0)
+        return row + CGFloat(rows + (more ? 1 : 0)) * tabRow + (pages > 0 ? foot : 0)
     }
 
     /// Every card's in a window's column, each with the gap above the next.
@@ -239,7 +241,9 @@ private struct AgentStatusFace: View {
 }
 
 /// An agent's row and its pages: at the column's foot, and in the popover
-/// from its pill or its mark. The dot, its name, what you should know (it
+/// from its pill or its mark. Rows of the column like the tabs over them,
+/// on the same lines, with no box round them: the agent's name heads its
+/// pages as a group's does its tabs. The dot, its name, what you should know (it
 /// needs you; it was let in because you allowed it before), the last file
 /// it saved as a small mark; and Stop under the pointer, or always in the
 /// popover. VoiceOver reads the row as one, with Stop as its action.
@@ -281,23 +285,11 @@ struct AgentCard: View {
                     }
                     if more { moreRow(pages.count) }
                 }
-                .padding(.bottom, 4)
+                .padding(.bottom, popover ? 0 : AgentStatus.foot)
             }
         }
-        .padding(.leading, 10)
-        .padding(.trailing, 6)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(
-            RoundedRectangle(cornerRadius: Radius.card, style: .continuous)
-                .fill(hovering && !popover ? greys.hover : .clear)
-        )
-        .overlay {
-            if !popover {
-                RoundedRectangle(cornerRadius: Radius.card, style: .continuous)
-                    .strokeBorder(Palette.hairline, lineWidth: 1)
-            }
-        }
-        .contentShape(RoundedRectangle(cornerRadius: Radius.card, style: .continuous))
+        .contentShape(Rectangle())
         .hovers($hovering)
         .animation(Motion.quick, value: hovering)
         .accessibilityElement(children: .contain)
@@ -306,7 +298,7 @@ struct AgentCard: View {
     private var head: some View {
         HStack(spacing: 8) {
             AgentDot(lit: session.busy || needsYou)
-                .frame(width: 14)
+                .frame(width: AgentPageRow.icon)
             // What is said after the name goes first when the column is too
             // narrow for both; then the name is cut at its end.
             ViewThatFits(in: .horizontal) {
@@ -320,6 +312,8 @@ struct AgentCard: View {
             if let file = session.files.last, !showsStop { saved(file) }
             if showsStop { stop.transition(.opacity) }
         }
+        .padding(.leading, 10)
+        .padding(.trailing, 6)
         .frame(height: row)
         .contentShape(Rectangle())
         .background(ClickSpot { [session, popover] in if !popover { session.stopButton = $0 } })
@@ -336,10 +330,10 @@ struct AgentCard: View {
 
     private var name: some View {
         Text(session.name)
-            .font(.system(size: title))
+            .font(.system(size: title, weight: .medium))
             .lineLimit(1)
             .truncationMode(session.number > 1 ? .middle : .tail)
-            .foregroundStyle(hovering || popover ? Palette.ink : Palette.muted)
+            .foregroundStyle(hovering || popover ? Palette.ink : Palette.soft)
     }
 
     /// Needs you, in the space's colour; or "Allowed", for one let in
@@ -390,8 +384,8 @@ struct AgentCard: View {
             Text(session.showsAllPages ? "Show fewer" : "Show all \(count)")
                 .font(.system(size: 12))
                 .foregroundStyle(Palette.muted)
+                .padding(.leading, 10 + AgentPageRow.icon + 8)
                 .frame(maxWidth: .infinity, minHeight: AgentStatus.tabRow, alignment: .leading)
-                .padding(.leading, 22)
                 .contentShape(Rectangle())
         }
         .buttonStyle(Gives(to: 0.97))
@@ -432,10 +426,13 @@ struct AgentNeedsBadge: View {
     }
 }
 
-/// One of an agent's own pages, on its card: its icon, ringed as an
-/// agent's, and its title; asked about, the ask's first line instead, with
-/// a mark in the space's colour. A click shows it in your window's stage,
-/// and its row is lit while it is there.
+/// One of an agent's own pages, on its card: its icon, with the dot while
+/// the agent works in it, and its title; asked about, the ask's first line
+/// instead, with a mark in the space's colour. A click shows it in your
+/// window's stage, and while it is there its row is the one you are on, as
+/// a tab's is. A tab of yours says so at its end, so that every title
+/// starts on the one line. One you took over and left has Hand Back there,
+/// as its agent waits for as long as you have it.
 struct AgentPageRow: View {
     @ObservedObject var tab: Tab
     /// Whose page it is, as the window calls it (AgentSession.name).
@@ -453,6 +450,9 @@ struct AgentPageRow: View {
     @Environment(\.spaceTint) private var tint
     @State private var hovering = false
 
+    /// As wide as a tab's icon in the column.
+    static let icon: CGFloat = 16
+
     /// What a page is called: its title, or failing that its address.
     @MainActor
     static func name(of tab: Tab) -> String {
@@ -463,6 +463,7 @@ struct AgentPageRow: View {
 
     private var line: String {
         guard let need else { return Self.name(of: tab) }
+        if need.kind == .submit, let question = asks.question(for: tab) { return question.short }
         return String(need.text.split(separator: "\n", omittingEmptySubsequences: true).first ?? Substring(need.text))
     }
 
@@ -477,20 +478,20 @@ struct AgentPageRow: View {
         HStack(spacing: 0) {
             Button(action: act) {
                 HStack(spacing: 8) {
-                    Mark(icon: tab.icon, letter: tab.monogram, size: 14, globe: true)
-                        .overlay(alignment: .bottomTrailing) { if !yours { AgentMark(tab: tab) } }
-                    if yours {
+                    Mark(icon: tab.icon, letter: tab.monogram, size: Self.icon, globe: true)
+                        .overlay(alignment: .bottomTrailing) { if !yours, tab.agentWorking, !held { AgentMark(tab: tab) } }
+                    Text(line)
+                        .font(.system(size: 13, weight: need == nil && !lit ? .regular : .medium))
+                        .foregroundStyle(need != nil || hovering || lit ? Palette.ink : Palette.muted)
+                        .lineLimit(1)
+                        .truncationMode(.tail)
+                    Spacer(minLength: 0)
+                    if yours, need == nil {
                         Image(systemName: "arrow.up.right")
                             .font(.system(size: 9, weight: .semibold))
                             .foregroundStyle(Palette.muted)
                             .accessibilityLabel("Your tab")
                     }
-                    Text(line)
-                        .font(.system(size: 12, weight: need == nil ? .regular : .medium))
-                        .foregroundStyle(need != nil || hovering ? Palette.ink : Palette.muted)
-                        .lineLimit(1)
-                        .truncationMode(.tail)
-                    Spacer(minLength: 0)
                     if tab.asYou, need == nil {
                         Image(systemName: "person.crop.circle")
                             .font(.system(size: 11))
@@ -501,7 +502,8 @@ struct AgentPageRow: View {
                         badge
                     }
                 }
-                .padding(.trailing, 4)
+                .padding(.leading, 10)
+                .padding(.trailing, need?.kind == .submit || left ? 4 : 10)
                 .frame(maxWidth: .infinity, minHeight: AgentStatus.tabRow, maxHeight: AgentStatus.tabRow, alignment: .leading)
                 .contentShape(Rectangle())
             }
@@ -515,20 +517,42 @@ struct AgentPageRow: View {
                         Text(AgentAsk.Question.stopped)
                     }
                     Button("Submit") { AgentAsk.shared.allow(tab) }
-                    Button("Don’t") { AgentAsk.shared.deny(tab) }
+                    Button("Don’t Submit") { AgentAsk.shared.deny(tab) }
                 } label: { badge }
-                    .menuStyle(.borderlessButton)
+                    // A borderless menu drew the mark in ink, not its colour.
+                    .menuStyle(.button)
+                    .buttonStyle(.plain)
                     .menuIndicator(.hidden)
                     .fixedSize()
-                    .padding(.trailing, 4)
+                    .padding(.trailing, 10)
                     .help("Submit? " + (asks.question(for: tab)?.said ?? need.text))
+            } else if left {
+                Button("Hand Back") { AgentWatch.shared.press(tab.id, take: false) }
+                    .buttonStyle(Gives(to: 0.97))
+                    .focusable(false)
+                    .font(.system(size: 12, weight: .medium))
+                    .foregroundStyle(greys.accent(tint))
+                    .fixedSize()
+                    .padding(.trailing, 10)
+                    .help("You have this page; \(client) waits until you hand it back")
             }
         }
-        .background(RoundedRectangle(cornerRadius: Radius.control, style: .continuous)
-            .fill(lab.hosted === tab ? greys.wash : hovering ? greys.hover : .clear))
+        .background {
+            if lit {
+                LiveGround()
+            } else if hovering {
+                RoundedRectangle(cornerRadius: Radius.card, style: .continuous).fill(greys.hover)
+            }
+        }
         .hovers($hovering)
         .help(tip)
     }
+
+    /// On your stage now.
+    private var lit: Bool { lab.hosted === tab }
+    /// Yours, and not in front: nothing else says that its agent waits.
+    private var left: Bool { !lit && held }
+    private var held: Bool { AgentWatch.shared.held(tab.id) }
 
     private var badge: some View { AgentNeedsBadge() }
 }

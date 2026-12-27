@@ -114,6 +114,8 @@ In the public domain (the painters died long ago), from Wikimedia Commons,
 as lunbrowser.com shows them: 900 px wide, as WebP (JPEG where noted), kept in WhatsNew/ for
 lunbrowser.com/changelog. The app doesn't carry them.
 
+- `baade-winter-900.webp`: Winter, by Knud Baade, 1834, cropped.
+  https://commons.wikimedia.org/wiki/File:Knud_Baade_-_Winter_-_NMK.2022.0384_-_National_Museum_of_Art,_Architecture_and_Design.jpg
 - `skredsvig-snow-900.webp`: Snow, by Christian Skredsvig, 1901, cropped.
   https://commons.wikimedia.org/wiki/File:Christian_Skredsvig_-_Snow_-_NG.M.00855_-_National_Museum_of_Art,_Architecture_and_Design.jpg
 - `gude-inlet-900.webp`: From the Inlet of Oslo (Innseilingen til Christiania), by Hans Gude, 1874, cropped.
