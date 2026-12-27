@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 """Sync with iCloud between two Macs, played by two hidden probes: pin folders
 (idea 903) made, renamed, nested, deleted, a pin moved in and out, pins
-that arrive before their folder, and two Macs that both have pins turned on
-at the same moment.
+that arrive before their folder, a change made on each Mac while one of them
+is offline, and two Macs that both have pins turned on at the same moment.
 
 Build first (`./build.sh`), then `python3 Tests/icloud_two_macs.py`. Two test
 worlds stand for two Macs, as in sync_two_macs.py (which plays the folder
@@ -19,6 +19,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import time
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
@@ -41,6 +42,7 @@ FIRST = "00000000-0000-0000-0000-000000000001"
 def pf(sv, **f): return sv.cmd({"do": "pinfolder", **f})
 def pair(sv, action, **f): return sv.cmd({"do": "icloudpair", "action": action, **f})
 def folders(sv): return {f["name"]: f["parent"] for f in pf(sv, action="state")["folders"]}
+def tabs(sv): return {t["title"] for t in sv.cmd({"do": "tabs"})["tabs"]}
 def saved(sv): return {title: folder for title, folder in pf(sv, action="state")["saved"]}
 def lines(sv): return [l[:3] for l in pf(sv, action="state")["lines"]]
 
@@ -122,6 +124,32 @@ try:
     t.ok("renamed on B, renamed on A", "Later on B" in folders(A), folders(A))
     t.ok("A's pin still in it", saved(A).get("b") == "Later on B", saved(A))
 
+    # A offline: a pin and a folder made there wait, offered and stamped (two
+    # seconds after the change) but not in iCloud. Then B changes the same two
+    # lists, later, and B's reach iCloud first. Neither Mac removed anything.
+    mine, theirs = A.page("made-on-a"), B.page("made-on-b")
+    pf(A, action="pin", id=mine)
+    pf(A, action="new", name="Made on A")
+    time.sleep(3)
+    pf(B, action="pin", id=theirs)
+    pf(B, action="rename", name="Office", to="Office on B")
+    pair(B, "sync")
+    pair(A, "fetch")
+    t.ok("offline: A keeps the pin it made while away", "made-on-a" in saved(A), saved(A))
+    t.ok("…its page still open", "made-on-a" in tabs(A), sorted(tabs(A)))
+    t.ok("…and has B's", "made-on-b" in saved(A), saved(A))
+    t.ok("offline: A keeps the folder it made while away", "Made on A" in folders(A), folders(A))
+    t.ok("…and has B's new name for the other", "Office on B" in folders(A), folders(A))
+    pair(A, "sync")
+    pair(B, "fetch")
+    t.ok("B gets A's pin and keeps its own", {"made-on-a", "made-on-b"} <= set(saved(B)), saved(B))
+    t.ok("B gets A's folder", {"Made on A", "Office on B"} <= set(folders(B)), folders(B))
+    settled = [pair(sv, "sync")["sent"] for sv in (A, B)] + [pair(sv, "fetch") and pair(sv, "sync")["sent"] for sv in (A, B)]
+    lists = [key for sent in settled for key in sent if key.startswith("pin")]
+    t.ok("…and then neither writes any more", lists == [], settled)
+    pf(B, action="rename", name="Office on B", to="Office")
+    a_to_b(); pair(B, "sync"); pair(A, "fetch")
+
     # Two Macs that both have pins, turned on at the same moment: sync off
     # on both, a pin made on each, then both join an empty iCloud before
     # either's records are there. A's get there first; B's stamps are the
@@ -136,9 +164,10 @@ try:
     st = pair(B, "sync")
     t.ok("B, refused for A's pins, sends the two together", f"pins.{FIRST}" in st["sent"], st["sent"])
     pair(A, "fetch")
-    t.ok("A keeps its pins and has B's", sorted(saved(A)) == ["a", "b", "x", "y"], saved(A))
-    t.ok("B keeps its pins and has A's", sorted(saved(B)) == ["a", "b", "x", "y"], saved(B))
-    t.ok("the folders both had are there once", sorted(folders(A)) == sorted(folders(B)) == ["Later on B", "Office"], (folders(A), folders(B)))
+    pins = ["a", "b", "made-on-a", "made-on-b", "x", "y"]
+    t.ok("A keeps its pins and has B's", sorted(saved(A)) == pins, saved(A))
+    t.ok("B keeps its pins and has A's", sorted(saved(B)) == pins, saved(B))
+    t.ok("the folders both had are there once", sorted(folders(A)) == sorted(folders(B)) == ["Later on B", "Made on A", "Office"], (folders(A), folders(B)))
     t.ok("…with its pin in it on both", saved(A).get("b") == "Later on B" and saved(B).get("b") == "Later on B", (saved(A), saved(B)))
 finally:
     t.done()
