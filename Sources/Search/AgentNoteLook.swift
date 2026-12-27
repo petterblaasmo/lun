@@ -47,9 +47,11 @@ struct AgentNoteLayer: View {
                         .transition(.card)
                 }
             }
+            // Clear of the bar, which would lie over its buttons.
+            .padding(.bottom, pointing ? AgentNoteBar.room : 0)
             if pointing {
                 AgentNoteBar(page: page.size)
-                    .padding(.bottom, 16)
+                    .padding(.bottom, AgentNoteBar.foot)
                     .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottom)
                     .transition(.bar(.bottom))
             }
@@ -250,6 +252,9 @@ struct AgentNoteChip: View {
 /// At the page's foot while you point: what to do, then how many there are
 /// and when the agent has them.
 struct AgentNoteBar: View {
+    /// Under it, and what it takes of the page's foot in all.
+    static let foot: CGFloat = 16, room: CGFloat = 60
+
     let page: CGSize
     @ObservedObject private var notes = AgentNotes.shared
     @ObservedObject private var agents = AgentControl.shared
