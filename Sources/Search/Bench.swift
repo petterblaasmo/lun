@@ -6652,14 +6652,20 @@ final class Bench {
             // drawn off screen. "made": one made up for a picture instead.
             // "appearance": "light" or "dark" rather than the Mac's.
             guard Store.testing else { answer(["error": "question only works on a --test run"]); return }
-            let made = (request["made"] as? [String: Any]).map { made in
-                Question(made["title"] as? String ?? "", detail: made["detail"] as? String,
-                         confirm: made["confirm"] as? String ?? "OK", cancel: made["cancel"] as? String,
-                         destructive: made["destructive"] as? Bool ?? false, returnCancels: made["returnCancels"] as? Bool ?? false,
-                         fields: (made["fields"] as? [[String: Any]] ?? []).map {
-                             .init(placeholder: $0["placeholder"] as? String ?? "", initial: $0["initial"] as? String ?? "",
-                                   secret: $0["secret"] as? Bool ?? false)
-                         })
+            var made: Question?
+            if let asked = request["made"] as? [String: Any] {
+                let fields = (asked["fields"] as? [[String: Any]] ?? []).map { field in
+                    Question.Field(placeholder: field["placeholder"] as? String ?? "", initial: field["initial"] as? String ?? "",
+                                   secret: field["secret"] as? Bool ?? false)
+                }
+                let aside = (asked["aside"] as? String).map { title in Question.Aside(title: title, show: { _ in }) }
+                let question = Question(asked["title"] as? String ?? "", detail: asked["detail"] as? String,
+                                        confirm: asked["confirm"] as? String ?? "OK", cancel: asked["cancel"] as? String,
+                                        destructive: asked["destructive"] as? Bool ?? false,
+                                        returnCancels: asked["returnCancels"] as? Bool ?? false,
+                                        fields: fields, check: asked["check"] as? String, aside: aside)
+                question.checked = asked["checked"] as? Bool ?? false
+                made = question
             }
             guard let question = made ?? Dialogs.lastInTest else { answer(["error": "nothing asked yet"]); return }
             var said: [String: Any] = ["title": question.title, "detail": question.detail ?? "",
