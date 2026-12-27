@@ -45,6 +45,8 @@ enum MarkdownFile {
     static let limit = 16 << 20
     static let mostLinks = 20_000
     static let deepest = 64
+    /// A line longer than this is no list's, and couldn't be cancelled in.
+    static let longest = 1 << 18
     /// As many as Arc's own sidebar gives (see Arc.parse).
     static let mostPages = 5000
     /// How many pages after the favourites are taken for pinned ones.
@@ -209,14 +211,14 @@ enum MarkdownFile {
             // list goes in as far as it likes.
             let indented = lines[index].hasPrefix("    ") || lines[index].hasPrefix("\t")
             var line = lines[index].trimmingCharacters(in: .whitespaces)
-            while line.hasPrefix(">") { line = line.dropFirst().trimmingCharacters(in: .whitespaces) }
+            if line.hasPrefix(">") { line = String(line.drop { $0 == ">" || $0.isWhitespace }) }
 
             if let mark = fence {
                 if line.hasPrefix(mark), line.allSatisfy({ $0 == mark.first }) { fence = nil }
                 continue
             }
             if let mark = fenceMark(line) { fence = mark; continue }
-            guard !line.isEmpty else { continue }
+            guard !line.isEmpty, line.utf8.count <= longest else { continue }
 
             let found: Line
             if !indented, let heading = heading(line) {

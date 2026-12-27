@@ -283,9 +283,12 @@ final class ImportMarkdownTests: XCTestCase {
         let deep = (1...200).map { String(repeating: "#", count: $0) + " \($0)\n- https://example.com/\($0)" }.joined(separator: "\n")
         var depth = 0
         var level = try MarkdownFile.parse(deep).sections
-        XCTAssertEqual(try MarkdownFile.parse(deep).count, 200, "past the deepest, pages stay in the last folder but one")
+        XCTAssertEqual(try MarkdownFile.parse(deep).count, 200, "a folder too deep is a neighbour of the deepest, its page kept")
         while !level.isEmpty { depth += 1; level = level.flatMap(\.sections) }
         XCTAssertEqual(depth, MarkdownFile.deepest)
+
+        let endless = String(repeating: ">", count: 2_000_000) + "\n" + String(repeating: "https://a.example/ ", count: 200_000) + "\n- https://example.com/"
+        XCTAssertEqual(try MarkdownFile.parse(endless).links.map(\.url.absoluteString), ["https://example.com/"])
 
         let big = try folder().appendingPathComponent("big.md")
         XCTAssertTrue(FileManager.default.createFile(atPath: big.path, contents: nil))
