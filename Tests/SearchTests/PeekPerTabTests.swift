@@ -34,9 +34,11 @@ final class PeekPerTabTests: XCTestCase {
         host = NSHostingView(rootView: PeekLayer(browser: browser, corner: 0, squareTop: false).frame(width: 1000, height: 700))
         window.contentView = host
         browser.window = window
-        server = try LocalPageServer(Dictionary(uniqueKeysWithValues: ["one", "two", "three", "peek-one", "peek-two"].map {
+        var pages = Dictionary(uniqueKeysWithValues: ["one", "two", "three", "peek-one", "peek-two"].map {
             ("/" + $0, LocalPageServer.Page(type: "text/html", body: "<!doctype html><title>\($0)</title><p>\($0)"))
-        }))
+        })
+        pages["/peek-icon"] = LocalPageServer.Page(type: "text/html", body: "<!doctype html><title>icon</title><link rel=icon href='\(try icon())'>")
+        server = try LocalPageServer(pages)
         first = try await tab("/one")
         second = try await tab("/two")
     }
@@ -107,6 +109,14 @@ final class PeekPerTabTests: XCTestCase {
         XCTAssertNotEqual(browser.peekOrigin, from)
         browser.select(first)
         XCTAssertEqual(browser.peekOrigin, from)
+    }
+
+    /// Its tab's row wears it, so it is asked for as a tab's is, on a site
+    /// never been to as well.
+    func testItsIconIsAskedFor() async throws {
+        Favicons.shared.forgetAll()
+        let page = try await peek("/peek-icon", from: first)
+        try await until("its own icon comes in") { page.icon != nil }
     }
 
     func testATabTakesItsWaitingPeekWithIt() async throws {
@@ -191,6 +201,16 @@ final class PeekPerTabTests: XCTestCase {
     /// One from each tab, the second's in front.
     private func twoPeeks() async throws -> (Search.Tab, Search.Tab) {
         (try await peek("/peek-one", from: first), try await peek("/peek-two", from: second))
+    }
+
+    /// A picture of a page's own, written into it.
+    private func icon() throws -> String {
+        let rep = try XCTUnwrap(NSBitmapImageRep(bitmapDataPlanes: nil, pixelsWide: 32, pixelsHigh: 32,
+                                                 bitsPerSample: 8, samplesPerPixel: 4, hasAlpha: true,
+                                                 isPlanar: false, colorSpaceName: .deviceRGB,
+                                                 bytesPerRow: 0, bitsPerPixel: 0))
+        for x in 0..<32 { for y in 0..<32 { rep.setColor(x > y ? .systemRed : .systemBlue, atX: x, y: y) } }
+        return "data:image/png;base64," + (try XCTUnwrap(rep.representation(using: .png, properties: [:]))).base64EncodedString()
     }
 
     /// The web pages the peek's layer holds.
