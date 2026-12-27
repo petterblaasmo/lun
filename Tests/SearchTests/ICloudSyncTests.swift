@@ -1640,7 +1640,7 @@ final class ICloudSyncTests: XCTestCase {
         sync.turnOn()
         XCTAssertFalse(sync.on)
         XCTAssertFalse(sync.isScheduled)
-        XCTAssertEqual(sync.summary(folderSyncOn: false, otherwise: "x"), "Needs a build of Lun signed for iCloud")
+        XCTAssertEqual(sync.summary(otherwise: "x"), "Needs a build of Lun signed for iCloud")
     }
 
     func testTurningOffTakesOnlyThisMacsTabsAway() async {
@@ -1670,7 +1670,7 @@ final class ICloudSyncTests: XCTestCase {
         XCTAssertNil(defaults.object(forKey: ICloudSync.onKey))
         XCTAssertTrue(sync.others.isEmpty, "the other devices' tabs go with it")
         XCTAssertFalse(sync.joined)
-        XCTAssertEqual(sync.summary(folderSyncOn: false, otherwise: "x"), ICloudSync.deletedElsewhere)
+        XCTAssertEqual(sync.summary(otherwise: "x"), ICloudSync.deletedElsewhere)
         // Nothing goes back up, now or later.
         sync.publish()
         XCTAssertEqual(engine.saved, [])
@@ -2048,18 +2048,6 @@ final class ICloudSyncTests: XCTestCase {
         a.turnOff()
     }
 
-    func testTheFolderSyncsIdIsThisMacsOwnToo() {
-        let first = Sync.device(in: defaults, mac: "mac-a")
-        XCTAssertEqual(Sync.device(in: defaults, mac: "mac-a"), first)
-        XCTAssertEqual(Sync.device(in: defaults, mac: nil), first)
-        let copied = Sync.device(in: defaults, mac: "mac-b")
-        XCTAssertNotEqual(copied, first, "settings copied to another Mac: an id of its own")
-        XCTAssertEqual(Sync.device(in: defaults, mac: "mac-b"), copied)
-        defaults.removeObject(forKey: Sync.deviceMacKey)
-        XCTAssertEqual(Sync.device(in: defaults, mac: "mac-c"), copied, "an id from before the fingerprint stays")
-        XCTAssertEqual(defaults.string(forKey: Sync.deviceMacKey), "mac-c")
-    }
-
     // MARK: - every account answer says why (idea 1330)
 
     func testCloudKitStatusesMapToTheirAccount() {
@@ -2091,7 +2079,7 @@ final class ICloudSyncTests: XCTestCase {
             XCTAssertFalse(sync.joined, "\(state)")
             XCTAssertEqual(engine.fetches, 0, "\(state): nothing fetched or written before signing in")
             XCTAssertEqual(sync.problem, line, "\(state)")
-            XCTAssertEqual(sync.summary(folderSyncOn: false, otherwise: "off"), line, "\(state)")
+            XCTAssertEqual(sync.summary(otherwise: "off"), line, "\(state)")
             sync.turnOff()
         }
     }
@@ -2154,15 +2142,13 @@ final class ICloudSyncTests: XCTestCase {
         again.turnOff()
     }
 
-    func testBothSyncsOnSaysWhyICloudIsNotRunning() {
+    /// On and not started: no account asked for yet, so no answer to show.
+    func testBeforeItHasAskedItSaysItIsChecking() {
         defaults.set(true, forKey: ICloudSync.onKey)
         let sync = make(FakeMac(), FakeEngine())
-        // `start` refuses while the folder sync is on: no engine.
         XCTAssertTrue(sync.on)
         XCTAssertNil(sync.engine)
-        XCTAssertEqual(sync.summary(folderSyncOn: true, otherwise: "off"),
-                       "Not syncing while Sync Macs through a folder is on. Turn that off")
-        XCTAssertEqual(sync.summary(folderSyncOn: false, otherwise: "off"), "Checking iCloud…")
+        XCTAssertEqual(sync.summary(otherwise: "off"), "Checking iCloud…")
     }
 
     func testTheRowSaysWhichProfileSyncs() {

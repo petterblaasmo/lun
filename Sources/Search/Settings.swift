@@ -25,7 +25,6 @@ struct SettingsPanel: View {
 
     @ObservedObject private var updater = Updater.shared
     @ObservedObject private var shield = Shield.shared
-    @ObservedObject private var sync = Sync.shared
     @ObservedObject private var icloud = ICloudSync.shared
     /// The keys rows name, as Settings › Shortcuts has them now.
     @ObservedObject private var shortcuts = ShortcutStore.shared
@@ -709,11 +708,10 @@ struct SettingsPanel: View {
         case "downloads.folder":
             return prefs.asksWhereToSave ? "Lun asks where each file goes, starting where the last one went"
                 : prefs.downloads.path.replacingOccurrences(of: NSHomeDirectory(), with: "~")
-        case "sync": return icloud.on && !sync.on ? "Off while Sync with iCloud is on" : sync.on ? sync.summary : item.detail
         case "icloud":
             // Which profile goes up, with more than one (idea 1330): only
             // Personal's tabs, pins and bookmarks reach the iPhone.
-            let summary = icloud.summary(folderSyncOn: sync.on, otherwise: item.detail)
+            let summary = icloud.summary(otherwise: item.detail)
             let front = Browsers.front.flatMap { $0.isPopup ? nil : $0 }
             let line = icloud.on && icloud.available
                 ? ICloudSync.profileLine(several: Profiles.shared.several,
@@ -822,17 +820,10 @@ struct SettingsPanel: View {
                 Pill("Import…") { browser.importSettings() }
                 Pill("Export…") { browser.exportSettings() }
             }
-        case "sync":
-            // On asks for the folder first; cancelled, it stays off.
-            // Never with Sync with iCloud: the two would undo each other.
-            Switch(on: Binding(get: { sync.on }, set: { $0 ? sync.choose() : sync.turnOff() }))
-                .disabled(icloud.on && !sync.on)
-                .opacity(icloud.on && !sync.on ? 0.4 : 1)
         case "handoff": Switch(on: $prefs.handoff)
         case "icloud":
-            // Off limits in a build not signed for iCloud, and while the
-            // folder sync is on.
-            let locked = !icloud.on && (!icloud.available || sync.on)
+            // Off limits in a build not signed for iCloud.
+            let locked = !icloud.on && !icloud.available
             Switch(on: Binding(get: { icloud.on }, set: { $0 ? icloud.turnOn() : icloud.turnOff() }))
                 .disabled(locked)
                 .opacity(locked ? 0.4 : 1)

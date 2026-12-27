@@ -5,12 +5,11 @@ that arrive before their folder, a change made on each Mac while one of them
 is offline, and two Macs that both have pins turned on at the same moment.
 
 Build first (`./build.sh`), then `python3 Tests/icloud_two_macs.py`. Two test
-worlds stand for two Macs, as in sync_two_macs.py (which plays the folder
-sync, "Sync with your other Macs"). CloudKit is never reached: each probe's
-bench runs a Sync with iCloud of its own over a stand-in that keeps the
-records as files in one shared folder (ICloudStandIn.swift), with each Mac's
-real pins, folders and rows. Both are started hidden, never shown, and
-removed afterwards with the shared folder.
+worlds stand for two Macs. CloudKit is never reached: each probe's bench
+runs a Sync with iCloud of its own over a stand-in that keeps the records as
+files in one shared folder (ICloudStandIn.swift), with each Mac's real pins,
+folders and rows. Both are started hidden, never shown, and removed
+afterwards with the shared folder.
 """
 import importlib.util
 import json

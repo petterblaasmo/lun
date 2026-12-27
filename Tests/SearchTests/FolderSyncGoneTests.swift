@@ -64,11 +64,13 @@ final class FolderSyncGoneTests: XCTestCase {
         XCTAssertEqual(Mirror(reflecting: SharedSettings()).children.compactMap(\.label), ["engine", "custom", "suggest", "look"])
     }
 
-    /// The words somebody would look for it by lead to Sync with iCloud.
+    /// The words somebody would look for it by lead to Sync with iCloud,
+    /// and the row it had is nowhere.
     func testItsWordsFindSyncWithICloud() {
         for words in ["folder", "dropbox", "icloud drive", "sync macs", "sync folder", "sync macs through a folder"] {
             XCTAssertTrue(SettingsIndex.find(words).contains { $0.id == "icloud" }, words)
         }
+        XCTAssertNil(SettingsIndex.item("sync"))
     }
 
     /// Settings asks with nothing: this Mac's own settings and home folder.

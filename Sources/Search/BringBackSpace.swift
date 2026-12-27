@@ -8,7 +8,7 @@ import SwiftUI
 //
 // What it had is written to a file of its own (Backups.keep) before any of
 // it is torn down. It comes back as a new space, last in the order, with an
-// id of its own, and so do its pins and folders: both syncs remember a space
+// id of its own, and so do its pins and folders: the sync remembers a space
 // or a pin deleted by its id, on every Mac, and under the old one it would be
 // deleted all over again. Its groups keep theirs, which nothing remembers.
 //

@@ -3,6 +3,7 @@ import CloudKit
 import Combine
 import CryptoKit
 import IOKit
+import SystemConfiguration
 
 // Sync with iCloud: the same open tabs, pins, spaces, bookmarks and a few
 // settings on this Mac, Search on the iPhone, and other Macs, through the
@@ -48,11 +49,6 @@ import IOKit
 // goes as each device's last places, the Personal profile's shared history
 // only, read by the others and never merged into theirs. Passwords, cookies
 // and site data never sync.
-//
-// The folder sync (Sync.swift, "Sync Macs through a folder") is the other way
-// to do part of this. The two are never on together: each switch is off
-// limits while the other is on, so they can't take turns undoing each
-// other's changes.
 //
 // CloudKit needs the iCloud entitlements, which need a provisioning profile
 // that carries the container. build.sh signs with them only when the
@@ -319,6 +315,11 @@ enum ThisMac {
             .takeRetainedValue() as? String, !uuid.isEmpty else { return nil }
         return hash(uuid)
     }()
+
+    /// What the person called this Mac, for the other devices to show.
+    nonisolated static var name: String {
+        (SCDynamicStoreCopyComputerName(nil, nil) as String?) ?? "Mac"
+    }
 
     nonisolated static func hash(_ uuid: String) -> String {
         SHA256.hash(data: Data(("search.sync.mac:" + uuid).utf8)).prefix(8).map { String(format: "%02x", $0) }.joined()
@@ -893,7 +894,7 @@ final class ICloudSync: ObservableObject {
 
     /// At launch: carries on if it was on.
     func start() {
-        guard on, available, engine == nil, !Sync.shared.on else { return }
+        guard on, available, engine == nil else { return }
         let saved = load()
         // A choice that waited: made on the welcome, on by default there,
         // in a build that couldn't sync. Never taken up by the first build
@@ -995,7 +996,7 @@ final class ICloudSync: ObservableObject {
 
     /// The switch turned on: always as a device joining.
     func turnOn() {
-        guard available, !on, !Sync.shared.on else { return }
+        guard available, !on else { return }
         on = true
         defaults.set(true, forKey: ICloudSync.onKey)
         defaults.set(true, forKey: ICloudSync.askedKey)
@@ -1012,10 +1013,9 @@ final class ICloudSync: ObservableObject {
     /// build can reach iCloud; where it can't (a build not signed for it,
     /// a test run), the choice is kept and waits, with no engine and no
     /// error: Settings says why, as it does for the switch. A later build
-    /// that can doesn't start it by itself (`start`). Never with the folder
-    /// sync.
+    /// that can doesn't start it by itself (`start`).
     func turnOnOrWait() {
-        guard !on, !Sync.shared.on else { return }
+        guard !on else { return }
         if available { turnOn(); return }
         on = true
         defaults.set(true, forKey: ICloudSync.onKey)
@@ -2204,16 +2204,12 @@ final class ICloudSync: ObservableObject {
     }
 
     /// The line under the switch.
-    func summary(folderSyncOn: Bool, otherwise: String) -> String {
+    func summary(otherwise: String) -> String {
         guard available else {
             // A signed build in a test run is a build that could: it says so.
             return Store.testing && ICloudSync.entitled ? "Off in a test run" : "Needs a build of Lun signed for iCloud"
         }
-        if folderSyncOn && !on { return "Turn off Sync Macs through a folder first" }
         guard on else { return erasing ? "Deleting Lun's data from iCloud…" : offReason ?? otherwise }
-        // Both on (from before the switches kept them apart): `start`
-        // leaves iCloud off, and says so here rather than "Checking".
-        if folderSyncOn && engine == nil { return "Not syncing while Sync Macs through a folder is on. Turn that off" }
         switch account {
         case .unknown: return problem ?? "Checking iCloud…"
         case .signedOut, .offForSearch, .restricted, .needsAttention, .unreachable:
@@ -2308,7 +2304,7 @@ enum ICloudAnswer: Equatable {
 /// and every ordinary window's open tabs.
 @MainActor
 final class MacSide: ICloudLocal {
-    var deviceName: String { Sync.macName }
+    var deviceName: String { ThisMac.name }
 
     func openTabs() -> [DeviceTabs.Page] {
         // Each tab's group while groups are on (idea 1093); off, none, and
@@ -2355,8 +2351,8 @@ final class MacSide: ICloudLocal {
         Spaces.write(list, profile: Profile.personalID)
     }
 
-    /// A space deleted on another Mac: as Delete Space does here (and as
-    /// the folder sync does, Sync.removeSpace).
+    /// A space deleted on another Mac: as Delete Space does here. The tabs
+    /// and pins can be brought back here (see BringBackSpace.swift).
     private func remove(_ space: Space) {
         let profile = Profile.personalID
         if let window = Browsers.all.first(where: { $0.profileID == profile && !$0.isPopup && $0.spaces.contains { $0.id == space.id } }) {
