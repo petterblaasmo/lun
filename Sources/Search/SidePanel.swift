@@ -456,8 +456,10 @@ final class SidePanelPages: NSObject {
         guard !browser.isPrivate, let page = pages[key], let delegate = page.delegate as? SitePanelDelegate,
               PanelSites.allowed(delegate.arrived), !delegate.gaveUp else { return drop(in: browser) }
         pages[key] = nil
-        // Paused before it is suspended, so nothing plays by itself once it
-        // is back. Empty handlers, not nil: see Tab.discard (#1031).
+        // Paused before it is suspended, so no song or film starts again by
+        // itself once it is back. An AudioContext does go on as it was: WebKit
+        // only interrupts that one. Empty handlers, not nil: see Tab.discard
+        // (#1031).
         page.web.pauseAllMediaPlayback {}
         page.web.setAllMediaPlaybackSuspended(true) {}
         page.web.closeAllMediaPresentations {}

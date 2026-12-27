@@ -8,16 +8,18 @@ own, everything removed afterwards. No window is ever brought forward.
 
 Checked here: a message half written, the place on the page and the document
 itself are there when the panel opens again; its sound, an audio element's and
-an AudioContext's, stops as it closes and doesn't start by itself; closed, the
-page runs next to nothing, and opens no tabs. Half an hour later (`age`) the
-window's own look lets it go and its process ends, but not with something typed
-in it, however short memory is; then the panel opens where it was. Past the
-ceiling on what pages hold (`sleep.limit`) it goes after five minutes.
+an AudioContext's, stops as it closes, and the song doesn't start by itself;
+closed, the page runs next to nothing, and opens no tabs. Half an hour later
+(`age`) the window's own look lets it go and its process ends, but not with
+something typed in it, however short memory is; then the panel opens where it
+was. Past the ceiling on what pages hold (`sleep.limit`) it goes after five
+minutes.
 
 `--before` does the first part alone, in a build from before the panel's page
 was kept: PERF_APP=/path/to/Lun.app picks the build.
 """
 import ctypes
+import json
 import os
 import struct
 import subprocess
@@ -107,11 +109,23 @@ def wait(cond, within=8.0, every=0.2):
     return bool(cond())
 
 
+def watched(seconds):
+    """Waits; whether macOS warned of short memory meanwhile (Pressure.now)."""
+    warned, until = False, time.time() + seconds
+    while time.time() < until:
+        level = subprocess.run(["/usr/sbin/sysctl", "-n", "kern.memorystatus_vm_pressure_level"], capture_output=True, text=True).stdout
+        warned = warned or level.strip() != "1"
+        time.sleep(1)
+    return warned
+
+
 def write(text):
     return ev(f"box.focus({{preventScroll: true}}); document.execCommand('insertText', false, '{text}'); box.value")
 
 
-SOUND = "JSON.stringify([song.paused, song.currentTime, window.ctx.state, window.ctx.currentTime])"
+def heard(**f):
+    """[the song is paused, its time, the AudioContext's state, its time]"""
+    return json.loads(ev("JSON.stringify([song.paused, song.currentTime, window.ctx.state, window.ctx.currentTime])", **f) or "[null, 0, null, 0]")
 
 
 def opened():
@@ -132,8 +146,8 @@ def main():
         ev("scrollTo(0, 2400); 1")
         ev("window.ctx = new AudioContext(); const o = ctx.createOscillator(), g = ctx.createGain(); g.gain.value = 0;"
            "o.connect(g).connect(ctx.destination); o.start(); ctx.resume(); song.play(); 1")
-        playing = wait(lambda: '[false' in (ev(SOUND) or '') and "running" in (ev(SOUND) or ""), 5)
-        t.ok("its sound plays", playing, ev(SOUND))
+        playing = wait(lambda: (now := heard())[0] is False and now[1] > 0.5 and now[2] == "running", 8)
+        t.ok(f"its sound plays: {heard()}", playing)
         born, width = ev("born"), ev("innerWidth")
         there = panel().get("process")
         loads = asked.count("/chat/1")
@@ -144,10 +158,10 @@ def main():
         if not BEFORE:
             t.ok("its page is kept, in its process", st["kept"] == CHAT_AT and st["keptProcess"] == there, st)
             time.sleep(1)
-            one = ev(SOUND, kept=True)
+            one = heard(kept=True)
             time.sleep(2)
-            two = ev(SOUND, kept=True)
-            t.ok(f"its sound has stopped: {two}", one == two and one.startswith("[true"), (one, two))
+            two = heard(kept=True)
+            t.ok(f"its sound has stopped: {two}", one == two and two[0] is True and two[2] != "running", (one, two))
             time.sleep(8)
             a, beat = usage(there), ev("beats", kept=True)
             time.sleep(20)
@@ -167,12 +181,13 @@ def main():
         t.ok("opened again: the message, the place and the page itself are there",
              got == {"text": "half a thought", "scroll": 2400, "same page": True, "width": width, "asked the site again": 0}, got)
         t.ok("and it is in the panel, on screen in it", len(st["frame"]) == 4 and st["frame"][2] == 380 and st["kept"] == "", st)
-        one = ev(SOUND)
+        one = heard()
         time.sleep(1)
-        two = ev(SOUND)
-        t.ok(f"nothing plays by itself: {two}", one == two or ("[true" in two and "running" not in two), (one, two))
+        two = heard()
+        t.ok(f"the song doesn't start by itself, the AudioContext is as it was: {two}",
+             two[0] is True and one[1] == two[1] and two[2] == "running", (one, two))
         ev("song.play(); 1")
-        t.ok("and it plays when asked", wait(lambda: (ev(SOUND) or "").startswith("[false"), 4), ev(SOUND))
+        t.ok("and it plays when asked", wait(lambda: heard()[0] is False, 4), heard())
 
         # Typed in: neither the clock nor short memory takes it.
         tabs = panel()["tabs"]
@@ -190,8 +205,16 @@ def main():
         panel("toggle")
         panel("toggle")
         panel("age", seconds=28 * 60)
-        time.sleep(65)
-        t.ok("sent, and 29 minutes on: still kept", panel()["kept"] == CHAT_AT, panel())
+        if watched(65):
+            print("  --   29 minutes on: not asked, macOS says memory is short and it goes after five")
+            if not panel()["kept"]:
+                panel("toggle")
+                wait(lambda: panel()["title"] == "chat")
+                there = panel()["process"]
+                panel("toggle")
+                panel("age", seconds=29 * 60)
+        else:
+            t.ok("sent, and 29 minutes on: still kept", panel()["kept"] == CHAT_AT, panel())
         held = usage(there)
         panel("age", seconds=60)
         t.ok("half an hour on: let go", wait(lambda: panel()["kept"] == "", 75, 1), panel())
@@ -207,6 +230,8 @@ def main():
         panel("age", seconds=6 * 60)
         subprocess.run(["defaults", "write", sv.SUITE, "sleep.limit", "-int", "1"])
         t.ok("past the ceiling on what pages hold: let go after five minutes", wait(lambda: panel()["kept"] == "", 90, 1), panel())
+        if watched(0.5):
+            print("  --   that may have been macOS's own warning: memory is short")
         t.ok("and that process has ended too", wait(lambda: usage(there) is None, 15, 0.5), usage(there))
     finally:
         sv.quit()
