@@ -161,6 +161,51 @@ final class LightScriptTests: XCTestCase {
         XCTAssertLessThanOrEqual(everyFrame, 108_000, "every frame of it")
     }
 
+    /// What an extension carries (ExtensionShims): its worker and pages the
+    /// whole shim, every frame its content scripts run in the first part of
+    /// it. Plain ASCII, since WebKit reads these from files.
+    @available(macOS 15.4, *)
+    func testWhatAnExtensionCarriesIsLightToo() throws {
+        let context = try XCTUnwrap(JSContext())
+        try Self.check("the shim", ExtensionShims.script, in: context)
+        try Self.check("the passkey patch", PasskeyRelay.page, in: context)
+
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent("light-shim-\(UUID().uuidString)")
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let manifest: [String: Any] = ["manifest_version": 3, "name": "Made Up", "version": "1.0",
+                                       "background": ["service_worker": "worker.js"], "content_scripts": [
+            ["matches": ["https://example.com/*"], "js": ["page.js"]],
+            ["matches": ["https://example.com/*"], "js": ["main.js"], "world": "MAIN"],
+        ]]
+        try JSONSerialization.data(withJSONObject: manifest).write(to: folder.appendingPathComponent("manifest.json"))
+        for name in ["worker.js", "page.js", "main.js"] {
+            try "void 0;\n".write(to: folder.appendingPathComponent(name), atomically: true, encoding: .utf8)
+        }
+        try ExtensionShims.prepare(folder, fresh: true)
+        for (name, budget) in [(ExtensionShims.file, 246_000), ("worker.js", 246_000), (ExtensionShims.contentFile, 95_000), (ExtensionShims.passkeys, 15_000)] {
+            let carried = try String(contentsOf: folder.appendingPathComponent(name), encoding: .utf8)
+            XCTAssertNil(carried.split(separator: "\n").first { !$0.utf8.allSatisfy { $0 < 0x80 } }.map(String.init), "\(name) is stored at two bytes a letter")
+            XCTAssertLessThanOrEqual(carried.utf8.count, budget, name)
+            XCTAssertFalse(carried.contains("\n//"), "\(name) went in with its comments")
+        }
+        // Where a content script's part ends is a comment too, and stays.
+        XCTAssertTrue(ExtensionShims.light.contains(ExtensionShims.contentEnd))
+        let part = try String(contentsOf: folder.appendingPathComponent(ExtensionShims.contentFile), encoding: .utf8)
+        try Self.check("a content script's part", part, in: context)
+        XCTAssertLessThan(part.utf8.count, ExtensionShims.light.utf8.count / 2)
+        // The worker's own code is after it, whole.
+        let worker = try String(contentsOf: folder.appendingPathComponent("worker.js"), encoding: .utf8)
+        XCTAssertTrue(worker.hasPrefix(ExtensionShims.marker + "\n"))
+        XCTAssertTrue(worker.hasSuffix(ExtensionShims.ender + "\nvoid 0;\n"))
+        // Prepared once more, it carries one still.
+        try "".write(to: folder.appendingPathComponent(ExtensionShims.stamp), atomically: true, encoding: .utf8)
+        try ExtensionShims.prepare(folder)
+        let again = try String(contentsOf: folder.appendingPathComponent("worker.js"), encoding: .utf8)
+        XCTAssertEqual(again.components(separatedBy: ExtensionShims.marker).count, 2)
+        XCTAssertTrue(again.hasSuffix(ExtensionShims.ender + "\nvoid 0;\n"))
+    }
+
     private func armed(for url: URL) throws -> [WKUserScript] {
         _ = NSApplication.shared
         let config = WKWebViewConfiguration()
