@@ -1,10 +1,11 @@
 #!/usr/bin/env python3
 """A form an agent's page sends without a submit button waits for you, in a hidden probe.
 
-Build first (`./build.sh`), then `/usr/bin/python3 Tests/agent_ask_leaving.py`.
-A world of its own with coding agents on, an agent connected through `lun mcp`
+Build first (`./build.sh`), then `/usr/bin/python3 Tests/agent_ask_leaving.py
+[PICTURES]`. A world of its own with coding agents on, an agent connected through `lun mcp`
 as one is, and a made-up site on 127.0.0.1 where a link, a list and a script
-send forms. No window is shown. Beside Tests/agent_ask.py, which presses the
+send forms. No window is shown; with PICTURES, the question over the agent's
+page is pictured there in light and dark from the window's own drawing. Beside Tests/agent_ask.py, which presses the
 buttons Lun can tell will submit.
 
 Checked, on a site chosen to be asked about: each of those is asked about and
@@ -30,6 +31,7 @@ import agent_control as ac  # noqa: E402
 sv.use("agent-leaving")
 ac.AGENT_SOCK = f"{sv.SUPPORT}/Agent/agent.sock"
 SITE = "127.0.0.1"
+PICTURES = Path(sys.argv[1]).resolve() if len(sys.argv) > 1 else None
 GOT = []
 
 PAGE = """<!doctype html><title>order</title><h1>Order</h1>
@@ -66,6 +68,19 @@ class H(BaseHTTPRequestHandler):
 
 
 t = sv.T()
+
+
+def picture(name):
+    if PICTURES is None: return
+    PICTURES.mkdir(parents=True, exist_ok=True)
+    for look in ("light", "dark"):
+        sv.cmd({"do": "ui", "look": look}); time.sleep(0.8)
+        sv.cmd({"do": "pages", "on": True})
+        try:
+            time.sleep(0.5); sv.cmd({"do": "picture", "path": str(PICTURES / f"{name}-{look}.png")})
+        finally:
+            sv.cmd({"do": "pages", "on": False})
+    sv.cmd({"do": "ui", "look": "light"})
 
 
 def asked(): return ac.agents().get("ask", {}).get("questions", [])
@@ -109,7 +124,9 @@ def main():
 
         ac.agents("asksite", site=SITE, on=True, patience=30)
         read = go(a, "p1", "/order")
+        if PICTURES: ac.agents("look", page="p1")
         n, qs, got = held(a, "click", element=link(read))
+        picture("agent-form-held")
         t.ok("chosen: it waits, and nothing is sent", len(qs) == 1 and qs[0]["what"] == "a form" and got == [], (qs, got))
         t.ok("the card has its fields, and only says the password is there",
              qs and qs[0].get("fields") == [["Name", "Ada"], ["Password", "Filled in, hidden"]] and "made-up-3" not in json.dumps(ac.agents()), qs)
@@ -166,10 +183,16 @@ def main():
         answer(True); said(a, "click", n)
         t.ok("sent on by the server: asked about once", GOT == ["/moved", "/done"] and asked() == [], (GOT, asked()))
 
-        # Yours, with the page taken over.
+        # Yours, with the page taken over: your own click on the link.
         go(a, "p1", "/order")
-        ac.agents("look", page="p1"); ac.agents("watch", do2="take"); time.sleep(0.5)
-        sv.ev(tab, "document.querySelector('a').click(); true"); time.sleep(1.2)
+        a.tool("show_tab", page="p1", take_over=True)
+        ac.agents("look", page="p1"); time.sleep(0.5)
+        x, y = a.tool("evaluate", page="p1", js="(r => [r.x + r.width / 2, r.y + r.height / 2])"
+                                                "(document.querySelector('a').getBoundingClientRect())")[0]["value"]
+        ac.agents("watch", do2="take")
+        ac.until(lambda: ac.agents().get("watch", {}).get("held") is True)
+        GOT.clear()
+        ac.agents("watch", do2="click", x=x, y=y); ac.until(lambda: GOT, 3); time.sleep(0.5)
         t.ok("yours, while you have the page, goes unasked", GOT == ["/done"] and asked() == [], (GOT, asked(), ac.agents().get("watch")))
         ac.agents("watch", do2="back")
 
