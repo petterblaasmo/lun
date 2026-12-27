@@ -610,7 +610,15 @@ protocol ICloudEngine: AnyObject {
     /// Search's zone, gone from iCloud for every device.
     func eraseZone() async throws
     func account() async -> ICloudSync.Account
+    /// Whether Lun's zone may be made by this Mac. True makes it, if it
+    /// isn't there; false takes back one still waiting to be made.
+    func makesZone(_ may: Bool)
     func close()
+}
+
+extension ICloudEngine {
+    /// Nothing to do, for a stand-in with no zone.
+    func makesZone(_ may: Bool) {}
 }
 
 /// What sync reads and changes on this Mac, or a stand-in in the tests.
@@ -1012,6 +1020,7 @@ final class ICloudSync: ObservableObject {
 
     private func begin() {
         engine = makeEngine(self, ledger.state)
+        if ledger.state == nil { engine?.makesZone(true) }
         // What the last run offered and never saw taken (a quit came first).
         if let unsent = ledger.unsent, !unsent.isEmpty { engine?.save(unsent.sorted()) }
         let poke: (Notification) -> Void = { [weak self] _ in self?.schedule() }
@@ -1153,7 +1162,7 @@ final class ICloudSync: ObservableObject {
         detach { sync in
             do {
                 try await ICloudSync.outside { try await engine.fetch() }
-                sync.synced()
+                sync.caughtUp()
             } catch {
                 sync.problem = ICloudSync.say(error)
             }
@@ -1777,8 +1786,49 @@ final class ICloudSync: ObservableObject {
         lastSynced = Date()
     }
 
-    func failed(_ message: String) {
+    /// Everything new in iCloud is here.
+    func caughtUp(now: Date = Date()) {
+        lastSynced = now
+    }
+
+    /// `keys`: the records iCloud refused.
+    func failed(_ message: String, _ keys: [String] = [], now: Date = Date()) {
         problem = message
+    }
+
+    /// What one fetch brought, as CloudKit handed it over.
+    func received(_ arrivals: [(key: String, data: Data, at: Date, fields: Data?)], gone: [String]) {
+        fetched(arrivals, gone: gone)
+        synced()
+    }
+
+    /// What iCloud said to the records sent: those it took, and those it
+    /// didn't, with why.
+    func answered(saved took: [(key: String, fields: Data?, data: Data?)], refused: [(key: String, error: CKError)]) {
+        for record in took { saved(record.key, fields: record.fields, data: record.data) }
+        var problems: [(key: String, line: String)] = []
+        for (key, error) in refused {
+            switch ICloudAnswer.to(error.code, saving: key, known: ledger.fields[key] != nil) {
+            case .conflict:
+                guard let theirs = error.serverRecord else { continue }
+                let found = CloudKitEngine.contents(theirs)
+                conflict(key, serverData: found?.data, serverAt: found?.at ?? .distantPast, fields: CloudKitEngine.fields(of: theirs))
+            case .zoneGone:
+                zoneGone()
+                return
+            case .sendAsNew:
+                forgetFields(key)
+            case .waits:
+                break
+            case .refused:
+                problems.append((key, ICloudSync.say(error)))
+            }
+        }
+        if let problem = problems.first {
+            failed(problem.line, problems.map(\.key))
+        } else if !took.isEmpty {
+            synced()
+        }
     }
 
     /// Signed in, out, or as someone else.
@@ -1972,6 +2022,35 @@ final class ICloudSync: ObservableObject {
     }
 }
 
+// MARK: - what iCloud says no to
+
+/// What an error to a record sent asks of this Mac. Pure, so the tests can
+/// hold it without CloudKit.
+enum ICloudAnswer: Equatable {
+    /// Another version on the server: the two are met.
+    case conflict
+    /// Lun's zone was deleted: sync turns off (SYNC.md).
+    case zoneGone
+    /// The record was deleted on the server: sent again as a new one.
+    case sendAsNew
+    /// The engine keeps it and tries again by itself.
+    case waits
+    /// The engine lets go of it: said under the switch.
+    case refused
+
+    /// `known`: this Mac has the server's fields for the record, so the
+    /// server has had it.
+    static func to(_ code: CKError.Code, saving key: String, known: Bool) -> ICloudAnswer {
+        switch code {
+        case .serverRecordChanged: return .conflict
+        case .zoneNotFound: return .zoneGone
+        case .unknownItem: return .sendAsNew
+        case .networkFailure, .networkUnavailable, .serviceUnavailable, .requestRateLimited, .zoneBusy: return .waits
+        default: return .refused
+        }
+    }
+}
+
 // MARK: - this Mac
 
 /// The Personal profile's spaces, pins and bookmarks, the shared settings,
@@ -2106,9 +2185,6 @@ final class CloudKitEngine: ICloudEngine, CKSyncEngineDelegate, @unchecked Senda
                                                 stateSerialization: serialization, delegate: self)
         config.automaticallySync = true
         engine = CKSyncEngine(config)
-        if serialization == nil {
-            engine.state.add(pendingDatabaseChanges: [.saveZone(CKRecordZone(zoneID: CloudKitEngine.zoneID))])
-        }
         // CloudKit's pushes, so a change elsewhere arrives without waiting.
         NSApp.registerForRemoteNotifications()
     }
@@ -2140,11 +2216,17 @@ final class CloudKitEngine: ICloudEngine, CKSyncEngineDelegate, @unchecked Senda
         return ICloudSync.account(status, signedInToICloud: signedIn)
     }
 
+    func makesZone(_ may: Bool) {
+        if may {
+            engine.state.add(pendingDatabaseChanges: [.saveZone(CKRecordZone(zoneID: CloudKitEngine.zoneID))])
+        }
+    }
+
     func close() { owner = nil }
 
     // MARK: records
 
-    nonisolated private static func fields(of record: CKRecord) -> Data {
+    nonisolated static func fields(of record: CKRecord) -> Data {
         let coder = NSKeyedArchiver(requiringSecureCoding: true)
         record.encodeSystemFields(with: coder)
         coder.finishEncoding()
@@ -2166,7 +2248,7 @@ final class CloudKitEngine: ICloudEngine, CKSyncEngineDelegate, @unchecked Senda
         return one < two
     }
 
-    nonisolated private static func contents(_ record: CKRecord) -> (data: Data, at: Date)? {
+    nonisolated static func contents(_ record: CKRecord) -> (data: Data, at: Date)? {
         guard let data = record.encryptedValues["data"] as? Data else { return nil }
         return (data, record["at"] as? Date ?? record.modificationDate ?? .distantPast)
     }
@@ -2200,40 +2282,13 @@ final class CloudKitEngine: ICloudEngine, CKSyncEngineDelegate, @unchecked Senda
                 return (record.recordID.recordName, found.data, found.at, CloudKitEngine.fields(of: record))
             }
             let gone = changes.deletions.map(\.recordID.recordName)
-            await MainActor.run {
-                owner.fetched(arrivals, gone: gone)
-                owner.synced()
-            }
+            await MainActor.run { owner.received(arrivals, gone: gone) }
         case .sentRecordZoneChanges(let changes):
-            let saved = changes.savedRecords.map { ($0.recordID.recordName, CloudKitEngine.fields(of: $0), CloudKitEngine.contents($0)?.data) }
-            var problems: [String] = []
-            var actions: [@MainActor () -> Void] = []
-            for failure in changes.failedRecordSaves {
-                let key = failure.record.recordID.recordName
-                switch failure.error.code {
-                case .serverRecordChanged:
-                    if let theirs = failure.error.serverRecord {
-                        let found = CloudKitEngine.contents(theirs)
-                        let fields = CloudKitEngine.fields(of: theirs)
-                        actions.append { owner.conflict(key, serverData: found?.data, serverAt: found?.at ?? .distantPast, fields: fields) }
-                    }
-                case .zoneNotFound:
-                    // Deleted while this Mac had something to send: it
-                    // turns off, and the zone isn't made again (SYNC.md).
-                    actions.append { owner.zoneGone() }
-                case .unknownItem:
-                    actions.append { owner.forgetFields(key) }
-                case .networkFailure, .networkUnavailable, .serviceUnavailable, .requestRateLimited, .zoneBusy:
-                    break // the engine tries again by itself
-                default:
-                    problems.append(ICloudSync.say(failure.error))
-                }
+            let saved = changes.savedRecords.map {
+                (key: $0.recordID.recordName, fields: CloudKitEngine.fields(of: $0) as Data?, data: CloudKitEngine.contents($0)?.data)
             }
-            await MainActor.run {
-                for (key, fields, data) in saved { owner.saved(key, fields: fields, data: data) }
-                for action in actions { action() }
-                if let problem = problems.first { owner.failed(problem) } else if !saved.isEmpty { owner.synced() }
-            }
+            let refused = changes.failedRecordSaves.map { (key: $0.record.recordID.recordName, error: $0.error) }
+            await MainActor.run { owner.answered(saved: saved, refused: refused) }
         default:
             break
         }
