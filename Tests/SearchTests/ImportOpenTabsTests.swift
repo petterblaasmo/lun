@@ -39,6 +39,7 @@ final class ImportOpenTabsTests: XCTestCase {
             browser.closeAll()
         }
         browsers.removeAll()
+        Pins.forgetShared(of: Profile.personalID)
         for back in undo.reversed() { back() }
         undo.removeAll()
         MadeUpArc.remove()
@@ -191,8 +192,9 @@ final class ImportOpenTabsTests: XCTestCase {
         let row = browser.readRow(browser.spaceID)
         let names = Dictionary(uniqueKeysWithValues: (row.groups ?? []).map { ($0.id, $0.name) })
         let open = row.tabs.filter { $0.pin == nil }
-        XCTAssertEqual(open.map(\.title), ["News", "Plan", "Copy", "Loose", "One", "Two", "Soup", "Cake"])
-        XCTAssertEqual(open.map { $0.groupID.flatMap { names[$0] } }, [nil, "Launch", "Launch", nil, nil, nil, "Kitchen", "Kitchen"])
+        // The groups first, where the column draws them.
+        XCTAssertEqual(open.map(\.title), ["Plan", "Copy", "Soup", "Cake", "News", "Loose", "One", "Two"])
+        XCTAssertEqual(open.map { $0.groupID.flatMap { names[$0] } }, ["Launch", "Launch", "Kitchen", "Kitchen", nil, nil, nil, nil])
         // The other profile's go to its own space, straight into its files.
         let office = try XCTUnwrap(Spaces.read().first { $0.name == "Office" })
         XCTAssertNotEqual(office.profileID, browser.profileID)
