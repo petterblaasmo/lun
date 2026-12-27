@@ -127,26 +127,52 @@ final class PageDraftTests: XCTestCase {
         XCTAssertTrue(back.asked && back.clock)
     }
 
-    /// A comment sent, and its box taken off the page for good: nobody is
-    /// asked about it, and once WebKit has let go of the box the tab sleeps.
+    /// A form sent, and its boxes taken off the page for good: nobody is
+    /// asked about it, and nothing of Lun's keeps a box, so the tab sleeps.
+    /// The form script used to: the box the caret was in last, the last
+    /// password box typed in, the box a code was offered under. The same
+    /// form, put aside by a page that still has it, counts.
     func testAFormSentAndGoneLetsTheTabSleep() async throws {
-        let tab = try await page("<form><textarea></textarea></form>")
-        defer { tab.close() }
-        let web = tab.web
-        _ = try await web.evaluateJavaScript("type(document.querySelector('textarea')); 0")
-        let typed = await answers(tab)
-        XCTAssertTrue(typed.asked && typed.clock)
-        _ = try await web.evaluateJavaScript("document.querySelector('form').remove(); 0")
-        var now = await answers(tab)
-        XCTAssertFalse(now.asked, "sent and gone: nothing to ask about")
-        // Nothing asks WebKit to collect; a page that makes things brings it on.
-        let deadline = Date().addingTimeInterval(30)
-        while now.clock, Date() < deadline {
-            _ = try await web.evaluateJavaScript("for (let i = 0; i < 300; i++) new Array(100000).fill(i); 0")
-            try await Task.sleep(for: .milliseconds(50))
-            now = await answers(tab)
+        let comment = "<form><textarea></textarea></form>"
+        let signIn = "<form><input type=email autocomplete=username><input type=password></form>"
+        let code = "<form><label>Verification code <input autocomplete=one-time-code></label></form>"
+        // Where the caret goes after: nowhere, or on to another box.
+        for (html, on) in [(comment, false), (comment, true), (signIn, true), (code, true)] {
+            for kept in [false, true] {
+                let said = "\(html), caret \(on ? "elsewhere" : "left where it was"), \(kept ? "put aside" : "gone")"
+                let tab = try await page(html + "<input id=next>")
+                defer { tab.close() }
+                let web = tab.web
+                _ = try await web.evaluateJavaScript("for (const f of document.querySelectorAll('form :is(input, textarea)')) type(f); 0")
+                let typed = await answers(tab)
+                XCTAssertTrue(typed.asked && typed.clock, said)
+                _ = try await web.evaluateJavaScript("""
+                    \(kept ? "window.aside = document.querySelector('form');" : "")
+                    document.querySelector('form').remove();
+                    \(on ? "document.querySelector('#next').focus();" : "")
+                    0
+                    """)
+                var now = await answers(tab)
+                XCTAssertFalse(now.asked, said)
+                // WebKit is told to let go of what nothing holds, rather than
+                // waited for. More than once: a timer of the page's scripts
+                // may still have the box in hand.
+                for _ in 0..<10 where kept || now.clock {
+                    try collect(in: web)
+                    try await Task.sleep(for: .milliseconds(50))
+                    now = await answers(tab)
+                }
+                XCTAssertEqual(now.clock, kept, said)
+            }
         }
-        XCTAssertFalse(now.clock, "held by nothing, it goes")
+    }
+
+    /// WebKit's own way, for its tests, to collect in every page at once.
+    private func collect(in web: WKWebView) throws {
+        let now = NSSelectorFromString("_garbageCollectJavaScriptObjectsForTesting")
+        let pool = web.configuration.processPool
+        try XCTSkipUnless(pool.responds(to: now), "this WebKit can't be told to collect")
+        pool.perform(now)
     }
 
     /// Fields are held weakly (the view one went with has to be able to
