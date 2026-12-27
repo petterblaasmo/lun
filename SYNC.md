@@ -436,8 +436,7 @@ hold rows and other folders. Which folder a pin is in is the pin's own
   and `pinfolders.<space>` may stay in iCloud; they're ignored. An iPhone
   showing a space that's gone falls back to the first in `spaces`.
 - **Mac only, not in this contract:** pins shown in every space (shared
-  pins), the folder sync (mutually exclusive with this one), a space's
-  downloads folder.
+  pins), a space's downloads folder.
 - **A space's proxy stays on this Mac.** It is kept in the Mac's own
   settings and keychain, never on `Space`: nothing of it is in `spaces`.
 - **Passwords, site data, private tabs, and history beyond each device's
