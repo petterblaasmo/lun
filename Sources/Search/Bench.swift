@@ -6835,6 +6835,10 @@ final class Bench {
                 "openInChoices": LittleWindow.all.map { $0.openIn.choices.map(\.id.uuidString) },
                 // What ⇧⌘O's menu of spaces last listed, the ticked one marked.
                 "spacesMenu": LittleWindow.spacesForTest?.items.map { ($0.state == .on ? "✓ " : "") + $0.title } ?? [],
+                // Which are over another app, as panels, and what the screen
+                // would have been asked for since launch (StayBehind.did).
+                "behind": LittleWindow.all.map(\.staysBehind),
+                "did": StayBehind.did,
                 "said": LittleWindow.all.last?.said ?? "",
                 "zoom": LittleWindow.all.last?.tab.built.map { Double($0.pageZoom) } ?? 0,
                 "failures": LittleWindow.all.map { $0.tab.failure ?? "" },

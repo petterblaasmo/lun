@@ -12430,8 +12430,9 @@ extension Browser: WKNavigationDelegate, WKUIDelegate {
            let little = LittleWindow.holding(opener.id) {
             prepare(tab)
             if let url = action.request.url { tab.setAddressOptimistically(url) }
-            // With the opener's sign-ins, so kept in the opener's space.
-            LittleWindow.show(tab, for: self, space: little.chosenSpace)
+            // With the opener's sign-ins, so kept in the opener's space, and
+            // over the app the opener is over.
+            LittleWindow.show(tab, for: self, space: little.chosenSpace, over: little.over)
             return tab.web
         }
         if prefs.popupWindows, windowFeatures.width != nil || windowFeatures.height != nil {
@@ -12444,7 +12445,11 @@ extension Browser: WKNavigationDelegate, WKUIDelegate {
             let screen = (webView.window?.screen ?? NSScreen.main)?.visibleFrame
             let frame = screen.map { Browsers.popupFrame(width: windowFeatures.width?.doubleValue,
                                                         height: windowFeatures.height?.doubleValue, on: $0) }
+            // Asked for in a small window over another app ("Sign in with…"):
+            // a window of the browser's, so Lun comes forward with it.
+            let little = LittleWindow.holding(opener.id).flatMap { $0.needsFront ? $0 : nil }
             Browsers.open(popup, frame: frame)
+            little?.takeFront(for: popup.window)
             return tab.web
         }
         // The link menu's Open Link in New Tab: behind this tab, where a

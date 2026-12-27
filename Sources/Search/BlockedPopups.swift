@@ -108,7 +108,7 @@ extension Browser {
         // From a small window, a small window, as its page's others are: a
         // tab would open in a window behind it.
         if let little = LittleWindow.holding(tab.id) {
-            LittleWindow.show(url, for: self, space: little.chosenSpace)
+            LittleWindow.show(url, for: self, space: little.chosenSpace, over: little.over)
             return LittleWindow.all.last?.tab
         }
         return open(url, foreground: true, from: tab)
