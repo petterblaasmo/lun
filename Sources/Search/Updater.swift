@@ -26,6 +26,13 @@ import Security
 //
 // build.sh writes the file (build/appcast.json) at the same time as the DMG
 // and the ZIP; release.sh puts them in a release on GitHub, where `feed` points.
+//
+// The beta: with the hidden default `update.beta` on (no row in Settings, no
+// menu item; docs/RELEASES.md says how to join), the newest pre-release's own
+// feed is read too, and the newer of the two builds is taken. Without it
+// nothing more is asked of anyone. Builds are told apart by their number, so
+// a beta gives way to the next beta and then to the release, and turned off
+// again on a beta, the next release that is newer takes over.
 
 @MainActor
 final class Updater: ObservableObject {
@@ -65,9 +72,10 @@ final class Updater: ObservableObject {
     /// The feed's name among a release's files. A release on GitHub has no
     /// folders, so the Intel build's files have names of their own beside
     /// the Apple silicon ones (build.sh), which keep the names every build
-    /// up to 0.1.3 reads.
-    nonisolated static func feedName(for chip: String) -> String {
-        chip == "x86_64" ? "appcast-intel.json" : "appcast.json"
+    /// up to 0.1.3 reads. A beta's files have names of their own as well, so
+    /// none of them can stand in for a release's.
+    nonisolated static func feedName(for chip: String, beta: Bool = false) -> String {
+        "appcast" + (beta ? "-beta" : "") + (chip == "x86_64" ? "-intel" : "") + ".json"
     }
 
     nonisolated static func address(for chip: String) -> URL? {
@@ -76,6 +84,38 @@ final class Updater: ObservableObject {
 
     /// The repository whose releases are Lun's.
     nonisolated static let repository = "petterblaasmo/lun"
+
+    /// Whether this Lun takes betas too. Off, with no row in Settings:
+    /// `defaults write com.lunbrowser.lun update.beta -bool true`.
+    nonisolated static let betaKey = "update.beta"
+
+    /// GitHub's list of the newest releases, for whoever takes betas, and nil
+    /// for everybody else. A pre-release has no address that stays put, as
+    /// the newest release has; the list has each one the moment it is
+    /// published, a draft never, and there is nothing to do after. GitHub
+    /// answers 60 of these an hour without an account; a look every five
+    /// minutes at most (`fresh`) is 12. A test run's is beside its own feed.
+    nonisolated static func betas(_ store: UserDefaults = Store.settings, feed: URL? = feed) -> URL? {
+        guard let feed, store.bool(forKey: betaKey) else { return nil }
+        if overridden { return feed.deletingLastPathComponent().appendingPathComponent("releases.json") }
+        return URL(string: "https://api.github.com/repos/\(repository)/releases?per_page=10")
+    }
+
+    /// The signed beta feed of the pre-release published last, as `list` has
+    /// it. The first ten are enough: a beta older than that many releases is
+    /// older than the newest of them.
+    nonisolated static func betaFeed(in list: Data, for chip: String = chip) -> String? {
+        let name = feedName(for: chip, beta: true) + ".zip"
+        let releases = (try? JSONSerialization.jsonObject(with: list)) as? [[String: Any]] ?? []
+        return releases.compactMap { release -> (published: String, address: String)? in
+            guard release["prerelease"] as? Bool == true, release["draft"] as? Bool != true,
+                  let published = release["published_at"] as? String,
+                  let file = (release["assets"] as? [[String: Any]])?.first(where: { $0["name"] as? String == name }),
+                  let address = file["browser_download_url"] as? String
+            else { return nil }
+            return (published, address)
+        }.max { $0.published < $1.published }?.address
+    }
 
     nonisolated static var available: Bool { feed != nil }
 
@@ -394,18 +434,63 @@ final class Updater: ObservableObject {
         return arguments
     }
 
+    /// What a feed says: the release, and the developer tools packages that
+    /// came with it.
+    struct Answer {
+        let release: Release
+        let devtools: Any?
+    }
+
     private static func fetch() async -> Release? {
+        guard let feed, let found = await look(at: feed, betas: betas()) else { return nil }
+        // Developer tools packages for this Mac, when the feed lists any (see
+        // DevToolsPackages): the list in Settings follows it.
+        // https on the feed's host, as the update's own links; plain http
+        // only for a test run handed SEARCH_FEED, as the feed itself.
+        DevToolsPackages.shared.offered = DevToolsPackages.offers(from: found.devtools) { link($0, beside: feed) }
+        return found.release
+    }
+
+    /// The newest build the feeds name: the release's and, given `betas`, the
+    /// newest beta's. Both are asked at once and each answers for itself, so
+    /// a list GitHub won't give, or a beta's feed that isn't signed as one,
+    /// leaves the release's as it was. `open` is a test's to replace: only a
+    /// release has a feed signed for real.
+    static func look(
+        at feed: URL, betas: URL?, open: @escaping @Sendable (Data, _ beta: Bool) -> Data? = { opened($0, beta: $1) }
+    ) async -> Answer? {
         // The feed as it was signed: appcast.json.zip, next to the
         // plain one older builds read, holding the same file with its code
         // signature (build.sh). Only what comes out of it, checked, is read:
         // a feed a server or a hijacked answer made up is no feed at all.
-        guard let feed, let packed = await get(feed.appendingPathExtension("zip"), limit: 1 << 20),
-              let data = await Task.detached(priority: .utility, operation: { Updater.opened(packed) }).value,
-              let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any], meant(json),
+        @Sendable func read(_ address: URL?, beta: Bool) async -> Answer? {
+            guard let address, let packed = await get(address, limit: 1 << 20),
+                  let data = await Task.detached(priority: .utility, operation: { open(packed, beta) }).value
+            else { return nil }
+            return answer(data, beside: feed)
+        }
+        async let release = read(feed.appendingPathExtension("zip"), beta: false)
+        guard let betas else { return await release }
+        let list = await get(betas, limit: 4 << 20)
+        let beta = await read(link(list.flatMap { betaFeed(in: $0) }, beside: feed), beta: true)
+        return newer(await release, beta)
+    }
+
+    /// The one with the newer build, of those that run on this Mac: a beta
+    /// that wants a newer macOS doesn't hide the release that doesn't.
+    nonisolated static func newer(_ one: Answer?, _ other: Answer?) -> Answer? {
+        guard let one, let other else { return one ?? other }
+        guard one.release.runsHere == other.release.runsHere else { return one.release.runsHere ? one : other }
+        return other.release.build > one.release.build ? other : one
+    }
+
+    /// A feed's file, read.
+    nonisolated static func answer(_ data: Data, beside feed: URL) -> Answer? {
+        guard let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any], meant(json),
               let version = json["version"] as? String,
               let build = (json["build"] as? Int) ?? Int(json["build"] as? String ?? ""),
-              let archive = link(json["url"]),
-              let dmg = link(json["dmg"])
+              let archive = link(json["url"], beside: feed),
+              let dmg = link(json["dmg"], beside: feed)
         else { return nil }
         let sha = (json["sha256"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
         let dmgSha = (json["dmgSha256"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
@@ -420,13 +505,7 @@ final class Updater: ObservableObject {
             minimumSystemVersion: json["minimumSystemVersion"] as? String
         )
         release.dmgSha256 = dmgSha.flatMap { $0.isEmpty ? nil : $0 }
-        // Developer tools packages for this Mac, when the feed lists any (see
-        // DevToolsPackages): the list in Settings follows it.
-        // https on the feed's host, as the update's own links; plain http
-        // only for a test run handed SEARCH_FEED, as the feed itself.
-        let offers = DevToolsPackages.offers(from: json["devtools"]) { link($0) }
-        await MainActor.run { DevToolsPackages.shared.offered = offers }
-        return release
+        return Answer(release: release, devtools: json["devtools"])
     }
 
     private static func get(_ url: URL, limit: Int) async -> Data? {
@@ -445,9 +524,10 @@ final class Updater: ObservableObject {
     /// What the feed is signed as: each chip's under an identifier of its
     /// own, so the other's feed, handed over whole and validly signed, fails
     /// the same check a forged one does. That holds for the builds that came
-    /// before there were two as well.
-    nonisolated static func feedIdentifier(for chip: String) -> String {
-        "com.lunbrowser.lun.appcast" + (chip == "x86_64" ? ".intel" : "")
+    /// before there were two as well. A beta's has its own for the same
+    /// reason: neither it nor the release's passes for the other.
+    nonisolated static func feedIdentifier(for chip: String, beta: Bool = false) -> String {
+        "com.lunbrowser.lun.appcast" + (beta ? ".beta" : "") + (chip == "x86_64" ? ".intel" : "")
     }
 
     /// Whether a feed is for this build's chip, where it says ("arch", from
@@ -462,7 +542,12 @@ final class Updater: ObservableObject {
     /// and ditto carries those in the ZIP) that holds up and meets the
     /// Developer ID requirement for the team and the feed's own identifier.
     /// No new key to keep: the one that signs the app signs its feed.
-    nonisolated static func opened(_ packed: Data, for chip: String = chip) -> Data? {
+    /// `signed` is what the signature has to meet, by identifier; a test has
+    /// no Developer ID to sign with, so it hands in a requirement without one.
+    nonisolated static func opened(
+        _ packed: Data, for chip: String = chip, beta: Bool = false,
+        signed: (String) -> SecRequirement? = { developerID(team: team, identifier: $0) }
+    ) -> Data? {
         let files = FileManager.default
         let folder = files.temporaryDirectory.appendingPathComponent("search-feed-\(UUID().uuidString)", isDirectory: true)
         guard (try? files.createDirectory(at: folder, withIntermediateDirectories: true)) != nil else { return nil }
@@ -470,7 +555,7 @@ final class Updater: ObservableObject {
         let zip = folder.appendingPathComponent("appcast.json.zip")
         let out = folder.appendingPathComponent("out", isDirectory: true)
         guard (try? packed.write(to: zip)) != nil, (try? Swap.unzip(zip, into: out)) != nil else { return nil }
-        let file = out.appendingPathComponent(feedName(for: chip))
+        let file = out.appendingPathComponent(feedName(for: chip, beta: beta))
         // The file itself, not a link to one somewhere else.
         guard let kind = try? file.resourceValues(forKeys: [.isRegularFileKey, .isSymbolicLinkKey]),
               kind.isRegularFile == true, kind.isSymbolicLink != true,
@@ -478,7 +563,7 @@ final class Updater: ObservableObject {
         else { return nil }
         var code: SecStaticCode?
         guard SecStaticCodeCreateWithPath(file as CFURL, [], &code) == errSecSuccess, let code,
-              let requirement = Swap.developerID(team: team, identifier: feedIdentifier(for: chip)),
+              let requirement = signed(feedIdentifier(for: chip, beta: beta)),
               SecStaticCodeCheckValidity(code, [], requirement) == errSecSuccess
         else { return nil }
         return data
@@ -490,10 +575,10 @@ final class Updater: ObservableObject {
     /// only ever offered, under the app's own "is out" line - so a feed
     /// that a compromised host or a hijacked DNS answer could redirect must
     /// not be able to point that line at some other address.
-    private static func link(_ value: Any?) -> URL? {
+    nonisolated static func link(_ value: Any?, beside feed: URL) -> URL? {
         guard let url = (value as? String).flatMap(URL.init(string:)) else { return nil }
         guard url.scheme == "https" || (overridden && url.scheme == "http") else { return nil }
-        guard let feed, url.host == feed.host else { return nil }
+        guard url.host == feed.host else { return nil }
         return url
     }
 }
