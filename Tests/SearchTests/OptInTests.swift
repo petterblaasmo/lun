@@ -106,6 +106,19 @@ final class OptInTests: XCTestCase {
         XCTAssertNil(OptIn.session.configuration.urlCache)
     }
 
+    func testTheFormGoesThroughTheProxyInSettings() throws {
+        let suite = "SearchOptInTests.\(UUID())"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let proxy = BrowserProxy(defaults: defaults, password: "", keep: { _ in }, forget: {})
+        defer { try? proxy.save(ProxySettingsValue(mode: .system), password: "") }
+        let before = OptIn.session
+        XCTAssertTrue(before.configuration.proxyConfigurations.isEmpty)
+        try proxy.save(ProxySettingsValue(mode: .socks5, host: "127.0.0.1", port: "1080"), password: "")
+        XCTAssertFalse(OptIn.session === before, "one made before the proxy isn't used after it")
+        XCTAssertEqual(OptIn.session.configuration.proxyConfigurations.count, 1)
+    }
+
     func testSourcesFitTheSitesRule() {
         for source in OptIn.Source.allCases {
             XCTAssertNotNil(source.rawValue.range(of: #"^[a-z0-9/#._-]{1,64}$"#, options: [.regularExpression, .caseInsensitive]))

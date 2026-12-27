@@ -27,6 +27,8 @@ final class LocalPageServer {
         static func basic(_ user: String, _ password: String) -> String {
             "Basic " + Data("\(user):\(password)".utf8).base64EncodedString()
         }
+        /// More of the answer's headers: a redirect's Location.
+        var headers: [String: String] = [:]
     }
 
     private let socket: Int32
@@ -175,6 +177,7 @@ final class LocalPageServer {
         let body = Data(page.body.utf8)
         let head = "HTTP/1.1 \(page.status)\r\n"
             + "Content-Type: \(page.type)\r\n"
+            + page.headers.map { "\($0.key): \($0.value)\r\n" }.joined()
             + (page.withoutLength ? "" : "Content-Length: \(body.count)\r\n")
             + "Connection: close\r\n\r\n"
         guard send(client, Data(head.utf8)) else { return }

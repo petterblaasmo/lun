@@ -653,8 +653,14 @@ final class DevToolsHostBridge: NSObject, SearchDevToolsHost {
         isolatedWorld = WKContentWorld.world(name: "Search Developer \(id)")
     }
 
-    func ephemeralSession() -> URLSession {
-        ProxyNetwork.kept("devtools-\(id)") {
+    func ephemeralSession() -> URLSession { session(route: nil) }
+
+    func ephemeralSession(for webView: WKWebView) -> URLSession {
+        session(route: BrowserProxy.shared.route(of: webView.configuration.websiteDataStore))
+    }
+
+    private func session(route: String?) -> URLSession {
+        ProxyNetwork.kept("devtools-\(id)", route: route) {
             let configuration = URLSessionConfiguration.ephemeral
             configuration.httpCookieStorage = nil
             configuration.httpShouldSetCookies = false
@@ -662,7 +668,7 @@ final class DevToolsHostBridge: NSObject, SearchDevToolsHost {
             configuration.urlCredentialStorage = nil
             configuration.timeoutIntervalForRequest = 10
             configuration.timeoutIntervalForResource = 60
-            ProxyNetwork.stamp(configuration)
+            ProxyNetwork.stamp(configuration, route: route)
             return URLSession(configuration: configuration, delegate: DevToolsRedirects.shared, delegateQueue: nil)
         }
     }

@@ -64,7 +64,7 @@ enum AgentAudits {
         var robots: Robots?
         if categories.contains(.seo), let address = page["url"] as? String, let here = URL(string: address),
            ["http", "https"].contains(here.scheme ?? "") {
-            robots = await Robots.fetch(for: here, with: session)
+            robots = await Robots.fetch(for: here, with: session(route: BrowserProxy.shared.route(of: tab.store)))
         }
         let answered = await response(web.url ?? url)
         let input = LighthouseInput(mode: mode, form: form, page: page, metrics: metrics,
@@ -285,9 +285,9 @@ enum AgentAudits {
         return frames.count > 2 ? frames : []
     }
 
-    /// robots.txt's session: ephemeral, through your proxy.
-    private static var session: URLSession {
-        ProxyNetwork.kept("agent-audits") {
+    /// robots.txt's session: ephemeral, the way the page's store goes.
+    private static func session(route: String?) -> URLSession {
+        ProxyNetwork.kept("agent-audits", route: route) {
             let configuration = URLSessionConfiguration.ephemeral
             configuration.httpCookieStorage = nil
             configuration.httpShouldSetCookies = false
@@ -295,7 +295,7 @@ enum AgentAudits {
             configuration.urlCredentialStorage = nil
             configuration.timeoutIntervalForRequest = 10
             configuration.timeoutIntervalForResource = 60
-            ProxyNetwork.stamp(configuration)
+            ProxyNetwork.stamp(configuration, route: route)
             return URLSession(configuration: configuration, delegate: DevToolsRedirects.shared, delegateQueue: nil)
         }
     }

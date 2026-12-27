@@ -13409,7 +13409,7 @@ extension Browser: WKNavigationDelegate, WKUIDelegate {
         else { return }
         let failedAt = tab.failedAt
         Task { @MainActor in
-            guard case .signIn(let page) = await CaptivePortal.look(),
+            guard case .signIn(let page) = await CaptivePortal.look(route: BrowserProxy.shared.route(of: tab.store)),
                   tab.failure != nil, tab.failureCode == code, tab.failedAt == failedAt
             else { return }
             tab.wifiSignIn = CaptivePortal.signInPage(page)

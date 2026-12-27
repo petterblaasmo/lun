@@ -29,6 +29,10 @@ public protocol SearchDevToolsHost: NSObjectProtocol {
     /// A session for the package's own requests: ephemeral, through
     /// Search's proxy, with no cookies, no credentials and no cache.
     func ephemeralSession() -> URLSession
+    /// The same for what is asked on one page's behalf: through the proxy
+    /// that page's space goes through. Optional, so the version stands: a
+    /// host from before it has only the one above.
+    @objc optional func ephemeralSession(for webView: WKWebView) -> URLSession
     /// The tab's page isn't put to sleep while on.
     func keepAwake(_ on: Bool, webView: WKWebView)
     /// Opens an address in a new tab in front.

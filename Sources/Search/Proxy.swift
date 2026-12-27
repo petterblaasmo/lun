@@ -193,6 +193,15 @@ enum ProxyNetwork {
         return current
     }
 
+    /// KEY where that space or profile has a route of its own, nil where it
+    /// goes the browser's way: what is kept by route is kept once for all
+    /// of those.
+    static func own(_ key: String?) -> String? {
+        lock.lock()
+        defer { lock.unlock() }
+        return key.flatMap { routed[$0] == nil ? nil : $0 }
+    }
+
     /// Bumped whenever what a session would be made with changes. Sessions
     /// are kept against this rather than against the proxies themselves: a
     /// change of password alone leaves a ProxyConfiguration describing itself
