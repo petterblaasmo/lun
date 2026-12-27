@@ -180,6 +180,20 @@ final class PageHandoverTests: XCTestCase {
         XCTAssertEqual(again, 42)
     }
 
+    /// The page went to sleep in the window it was last read in: this
+    /// window's own tab for it catches up (Browser.catchUp) with what it kept
+    /// beside its history too.
+    func testAWindowCatchingUpGetsWhatTheSleepingPageKept() async throws {
+        let (one, two, live, twin) = try await pair()
+        one.newTab()
+        live.sleep(picture: nil, session: "[\"kept\"]", place: "[\"place\"]")
+        live.touch()
+        two.catchUp(twin)
+        XCTAssertTrue(twin.asleep)
+        XCTAssertNotNil(twin.sleepingSession)
+        XCTAssertEqual(twin.sleepingPlace, "[\"place\"]")
+    }
+
     func testTheWindowLookedAtTakesItAndTheOtherShowsTheCard() async throws {
         let (one, two, live, twin) = try await pair()
         XCTAssertTrue(one.visibleTabIDs.contains(live.id), "on screen in the first window")

@@ -453,7 +453,8 @@ extension Browser {
             best = (twin, live)
         }
         guard let twin = best?.tab, let url = twin.address, let state = twin.keepsake else { return }
-        tab.restore(url: url, title: twin.title, name: tab.name, state: state)
+        tab.restore(url: url, title: twin.title, name: tab.name, state: state,
+                    session: twin.sleepingSession, place: twin.sleepingPlace)
     }
 
     /// When a tab every window lists was last left, in any window: a tab

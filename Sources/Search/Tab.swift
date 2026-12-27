@@ -1353,6 +1353,22 @@ final class Tab: ObservableObject, Identifiable, HandsKeysBack {
     /// view built to wake it, so it opens exactly where this one was left.
     private var memory: Any?
 
+    /// What that history leaves out: the page's sessionStorage (KeptSession)
+    /// and its place in a part of it that scrolls by itself (KeptPlace). Set
+    /// and dropped with `memory`, but for a wake: these stay until the woken
+    /// page has arrived. On the tab, not in a list of every sleeping tab's:
+    /// another window's tab going to sleep once took this one's with it.
+    var sleepingSession: String?
+    var sleepingPlace: String?
+
+    /// The tab goes somewhere of its own: nothing of the page it slept on
+    /// comes back.
+    private func forgetSleep() {
+        memory = nil
+        sleepingSession = nil
+        sleepingPlace = nil
+    }
+
     /// The same, for a tab about to close: what ⇧⌘T hands back, so the tab
     /// comes back with Back and Forward and its place on the page, not as
     /// its address typed in again (see Browser.Ghost). Nothing while a page
@@ -1415,7 +1431,7 @@ final class Tab: ObservableObject, Identifiable, HandsKeysBack {
             committed = nil
             held = nil
             pending = nil
-            memory = nil
+            forgetSleep()
             picture = nil
             cover = nil
             failure = nil
@@ -2474,7 +2490,7 @@ final class Tab: ObservableObject, Identifiable, HandsKeysBack {
         // Sent somewhere new, a sleeping tab is simply awake again — with
         // nothing of where it was before to bring back.
         pending = nil
-        memory = nil
+        forgetSleep()
         picture = nil
         cover = nil
         adoptIcon()
@@ -2495,8 +2511,10 @@ final class Tab: ObservableObject, Identifiable, HandsKeysBack {
     /// Brought back from the last session: everything the row needs to draw it,
     /// and nothing fetched.
     /// Given `state`, a closed tab's keepsake, the view built to wake it
-    /// opens with that history, as a tab that slept does.
-    func restore(url: URL, title: String, name: String? = nil, state: Any? = nil) {
+    /// opens with that history, as a tab that slept does. `session` and
+    /// `place`: what a sleeping tab kept beside that history, given with it.
+    func restore(url: URL, title: String, name: String? = nil, state: Any? = nil,
+                 session: String? = nil, place: String? = nil) {
         if let own = InternalPage(url: url) {
             self.name = name
             show(own)
@@ -2507,6 +2525,8 @@ final class Tab: ObservableObject, Identifiable, HandsKeysBack {
         self.name = name
         pending = url
         memory = state
+        sleepingSession = session
+        sleepingPlace = place
         adoptIcon()
     }
 
@@ -2544,7 +2564,7 @@ final class Tab: ObservableObject, Identifiable, HandsKeysBack {
             title = home.host ?? ""
         }
         pending = url
-        memory = nil
+        forgetSleep()
         picture = nil
         reading = 0
         stale = false
@@ -2565,10 +2585,13 @@ final class Tab: ObservableObject, Identifiable, HandsKeysBack {
     /// view built to wake it opens the same page, at the same place, with
     /// Back still going back. What was typed and not sent is the one thing
     /// that can't come back, which is why the browser asks `unsaved` first.
-    func sleep(picture: Data?) {
+    /// `session` and `place`: what it read of the page beside its history.
+    func sleep(picture: Data?, session: String? = nil, place: String? = nil) {
         guard let url = address, let built else { return }
         // Woken from its address, when its first page never got its turn.
         memory = unloaded ? nil : built.interactionState
+        sleepingSession = session
+        sleepingPlace = place
         self.picture = picture
         pending = url
         stale = false
@@ -2582,6 +2605,7 @@ final class Tab: ObservableObject, Identifiable, HandsKeysBack {
     func rehome(in space: UUID) {
         guard !shy, !bench, store !== Spaces.store(for: space) else { return }
         if let built {
+            forgetSleep()
             memory = built.isLoading || unloaded ? nil : built.interactionState
             pending = address ?? built.url
             picture = nil
@@ -3121,6 +3145,8 @@ final class Tab: ObservableObject, Identifiable, HandsKeysBack {
     /// Called when the tab is thrown away. Without it the view keeps running
     /// whatever the page left behind — timers, video, sockets.
     func close() {
+        sleepingSession = nil
+        sleepingPlace = nil
         onZoom = nil
         onScrollBy = nil
         onLink = nil
