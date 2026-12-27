@@ -11123,13 +11123,13 @@ final class Browser: NSObject, ObservableObject {
 
     /// Whether the empty field lists where you went last: a new tab's, ⌘T's
     /// floating one or an empty tab's own, never ⌘L's over a page. Not where
-    /// something else already stands under the field: the Home grid, or the
-    /// open tabs an empty side of a pair offers.
+    /// something else already stands under the field: the open tabs an
+    /// empty side of a pair offers.
     private var listsRecent: Bool {
         guard prefs.recentInNewTab else { return false }
         if launching { return true }
         guard let blank = active, blank.isBlank else { return false }
-        return split(for: blank) == nil && HomeGrid.height(self) == 0
+        return split(for: blank) == nil
     }
 
     /// A new tab's field before anything is typed, with Recent places in

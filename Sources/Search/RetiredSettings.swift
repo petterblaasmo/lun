@@ -69,9 +69,8 @@ enum RetiredSettings {
         // row, a new tab's background following the space's colour (no
         // Home background), titles only on the bookmarks bar.
         "pages.dusk", "layout.cards", "sidebar.newTabRow", "home.theme", "bookmarks.iconsOnly",
-        // Fixed (see `fixed`): the loading line and animated downloads on,
-        // the Home bookmarks on a new tab off.
-        "fold.loadingLine", "motion.downloads", "home.grid",
+        // Fixed on (see `fixed`): the loading line and animated downloads.
+        "fold.loadingLine", "motion.downloads",
         // Drawn inside another choice: Address bar above the page in Address
         // bar, Transparency and Grain in the space's colour field.
         "address.place", "window.glass.clear", "window.glass.grain",
@@ -134,9 +133,9 @@ enum RetiredSettings {
         ("downloads.button", true),
         // Appearance (1 Dec 2026): the loading line, animated downloads and
         // the Liquid Glass tab wherever the Mac has it on; the sidebar
-        // button and the Home bookmarks on a new tab off.
+        // button off.
         ("fold.loadingLine", true), ("motion.downloads", true), ("tabs.liquid", true),
-        ("sidebar.foldButton", false), ("home.grid", false),
+        ("sidebar.foldButton", false),
         // Tabs & Spaces (1 Dec 2026): closing a tab going back to the one
         // before, background tabs loading when you go to them, tab numbers
         // while ⌘ is held, a new tab left when the last one closes, double

@@ -617,11 +617,6 @@ final class Preferences: ObservableObject {
     @Published var closesTabUnderField: Bool {
         didSet { store.set(closesTabUnderField, forKey: "field.closesTab") }
     }
-    /// A blank tab shows the sites of the bookmark folder called Home
-    /// (HomeGrid.swift). On unless turned off.
-    @Published var homeGrid: Bool {
-        didSet { store.set(homeGrid, forKey: "home.grid") }
-    }
     /// ⌘Z reopens the tab just closed, as in Safari, while closing it is
     /// still the last thing done (Browser.lastClose). On unless turned off.
     @Published var undoReopensTab: Bool {
@@ -1691,8 +1686,6 @@ final class Preferences: ObservableObject {
         closesTabUnderField = store.bool(forKey: "field.closesTab")
         // On for everyone who never touched it (Drice, 25 Nov 2026).
         undoReopensTab = store.object(forKey: "tabs.undoReopens") as? Bool ?? true
-        // On for everyone who never touched it (Drice, 25 Nov 2026).
-        homeGrid = store.object(forKey: "home.grid") as? Bool ?? true
         switcherBehindFirst = store.bool(forKey: "tabs.switcherBehindFirst")
         switcherLeavesOutPins = store.bool(forKey: "tabs.switcherLeavesOutPins")
         tabKeyPins = store.string(forKey: TabKeyPins.key).flatMap(TabKeyPins.init(rawValue:)) ?? .all

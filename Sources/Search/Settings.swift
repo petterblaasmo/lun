@@ -1001,7 +1001,6 @@ struct SettingsPanel: View {
         case "tabs.closeWindow": Switch(on: $prefs.closesWindowWithLast)
         case "tabs.closeGoesBack": Switch(on: $prefs.closeGoesBack)
         case "field.closesTab": Switch(on: $prefs.closesTabUnderField)
-        case "home.grid": Switch(on: $prefs.homeGrid)
         case "tabs.undoReopens": Switch(on: $prefs.undoReopensTab)
         case "tabs.switcherBehindFirst": Switch(on: $prefs.switcherBehindFirst)
         case "tabs.switcherLeavesOutPins": Switch(on: $prefs.switcherLeavesOutPins)

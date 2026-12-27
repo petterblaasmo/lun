@@ -55,7 +55,7 @@ struct Omnibox: View {
     /// Spotlight's, with room under it for the list.
     static func top(in page: CGSize) -> CGFloat { max(20, page.height * 0.24) }
     /// Where the field ends, for what hangs under it on an empty tab
-    /// (HomeGrid, a pair's open tabs).
+    /// (a pair's open tabs).
     static func under(in page: CGSize) -> CGFloat { top(in: page) + fieldHeight }
     /// ⌘K lists every open tab (Browser.openPages): past this many rows they
     /// scroll, with half of the next one showing to say there are more, so
@@ -569,24 +569,6 @@ private struct UnlessThemed<Content: View>: View {
     }
 
     private var themed: Bool { HomeBackground.behind(prefs) }
-}
-
-/// Under the Home grid's tiles when a theme is behind them (Settings ›
-/// Themes): the ground the field's card lies on over a theme, raised with
-/// its hairline, so their ink reads on any picture. On their own they were
-/// all but gone wherever the picture was as light, or as dark, as the ink:
-/// a light picture with the Mac in dark mode (idea 881). Lifted rather than
-/// floating as the card does: sixteen of them under it, each with the
-/// card's deep shadow, stood as high as the card itself.
-struct WallBacking<S: InsettableShape>: View {
-    let shape: S
-    @ObservedObject private var prefs = Shared.prefs
-
-    var body: some View {
-        if HomeBackground.behind(prefs) {
-            Color.clear.elevated(.lift, in: shape)
-        }
-    }
 }
 
 /// The breath under the field: a soft shape of ink, blurred, moved by Core

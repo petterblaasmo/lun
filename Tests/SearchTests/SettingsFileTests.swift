@@ -200,23 +200,22 @@ final class SettingsFileTests: XCTestCase {
         let prefs = Preferences()
         let shortcuts = ShortcutStore()
         let was = (prefs.defaultSidebar, prefs.addressLine, prefs.addressPlace, prefs.bookmarksBar, prefs.bookmarksInSidebar,
-                   prefs.homeGrid, prefs.darkensPages)
+                   prefs.darkensPages)
         defer {
             (prefs.defaultSidebar, prefs.addressLine, prefs.addressPlace, prefs.bookmarksBar, prefs.bookmarksInSidebar,
-             prefs.homeGrid, prefs.darkensPages) = was
+             prefs.darkensPages) = was
         }
         prefs.defaultSidebar = true
         prefs.addressBar = .hidden
         prefs.bookmarksPlace = .off
-        let grid = prefs.homeGrid
         let dusk = prefs.darkensPages
         let data = try file([
             // Appearance's: Always show the address bar and Address bar
             // above the page; Show the bookmarks bar and …in the sidebar.
             "address.shown": true, "address.place": "page",
             "bookmarks.bar": true, "bookmarks.side": true,
-            // Lun's call now.
-            "home.grid": !grid, "pages.dusk": !dusk, "bookmarks.iconsOnly": true, "fold.loadingLine": false,
+            // Lun's call now, or gone from Lun (home.grid).
+            "home.grid": true, "pages.dusk": !dusk, "bookmarks.iconsOnly": true, "fold.loadingLine": false,
             "pins.list": false, "tabs.mirror": true, "pageZoom": 1.5, "links.peek": false,
             "passwords.fill.prove": false, "sites.keep": true,
         ])
@@ -227,7 +226,6 @@ final class SettingsFileTests: XCTestCase {
         reading.apply()
         XCTAssertEqual(prefs.addressBar, .above)
         XCTAssertEqual(prefs.bookmarksPlace, .side)
-        XCTAssertEqual(prefs.homeGrid, grid)
         XCTAssertEqual(prefs.darkensPages, dusk)
     }
 

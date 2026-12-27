@@ -706,8 +706,8 @@ struct CursorGround: NSViewRepresentable {
 }
 
 final class CursorGroundView: NSView {
-    // Under the New Tab page's tiles too, where a click on the canvas is
-    // the page's, not this view's.
+    // Under a new tab's field too, where a click on the canvas is the
+    // page's, not this view's.
     override func hitTest(_ point: NSPoint) -> NSView? { nil }
 
     override func resetCursorRects() {
@@ -1416,15 +1416,14 @@ struct ContentView: View {
             // whole window, as Arc's, in place of the page's (idea 753).
             Omnibox(browser: browser, over: true, high: true, column: fieldColumn)
         } else if browser.prefs.splitView, browser.blankFieldOnWindow {
-            // An empty tab's tiles stay with its field: the page's height,
-            // placed beside the column as ⌘T's is (#919, #1396).
+            // An empty tab's field: the page's height, placed beside the
+            // column as ⌘T's is (#919, #1396).
             ZStack {
                 if browser.fieldShowing {
                     CursorGround()
                         .frame(maxWidth: .infinity, maxHeight: .infinity)
                         .ignoresSafeArea()
                 }
-                HomeGrid(browser: browser, column: fieldColumn)
                 Omnibox(browser: browser, over: false, fitted: true, tab: browser.activeID, column: fieldColumn)
             }
             .padding(.top, chrome.height)
@@ -1442,7 +1441,6 @@ struct ContentView: View {
                         .frame(maxWidth: .infinity, maxHeight: .infinity)
                         .ignoresSafeArea()
                 }
-                HomeGrid(browser: browser)
                 Omnibox(browser: browser, over: !(browser.active?.isBlank ?? true))
             }
             .padding(.leading, sideOnRight ? 0 : column)
