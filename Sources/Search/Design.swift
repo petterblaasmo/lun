@@ -861,6 +861,12 @@ enum Motion {
         instant ? nil : .easeOut(duration: 0.2)
     }
 
+    /// The same kind shorter, for what is to be read as it comes: there
+    /// before what it rides on has come to rest (AnyTransition.peek).
+    static var reveal: Animation? {
+        instant ? nil : .easeOut(duration: 0.12)
+    }
+
     /// Something meant to be watched arrive, not just to be there: the
     /// welcome's words under its mark, the column's buttons changing ends.
     static var slow: Animation? {
@@ -1409,6 +1415,15 @@ extension AnyTransition {
 
     /// The same from its middle.
     static var card: AnyTransition { card() }
+
+    /// A peek at a link: out of the link, at `anchor`, and back into it.
+    /// It is seen well before it is full size, so its page can be read while
+    /// it settles, and has gone before it is far on its way back.
+    static func peek(from anchor: UnitPoint) -> AnyTransition {
+        .asymmetric(insertion: .scale(scale: 0.86, anchor: anchor)
+                        .combined(with: .opacity.animation(Motion.reduced ? nil : Motion.reveal)),
+                    removal: .scale(scale: 0.92, anchor: anchor).combined(with: .opacity))
+    }
 
     /// What comes in along an edge and leaves by it: a toast at the foot,
     /// the find bar at the top.

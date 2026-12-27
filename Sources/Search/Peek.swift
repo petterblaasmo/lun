@@ -24,6 +24,33 @@ struct PeekGrowth: Equatable {
     let place: CGRect?
 }
 
+/// Where a peek was asked for. It comes out of the link that was pressed and
+/// goes back to it, so the eye that was on the link is where it begins.
+struct PeekOrigin: Equatable {
+    /// The press, in the window from the top left. None for a peek nobody
+    /// pressed for just now: a page's own window, a script's.
+    var press: CGPoint?
+
+    /// How old a press can be and still be the one that asked.
+    static let fresh: TimeInterval = 2
+
+    init(press: CGPoint? = nil) { self.press = press }
+
+    /// The window's last press, if it is new enough (Browser.lastPress).
+    init(last: (at: CGPoint, time: CFTimeInterval)?, now: CFTimeInterval = CACurrentMediaTime()) {
+        press = last.flatMap { now - $0.time < Self.fresh ? $0.at : nil }
+    }
+
+    /// The point of the panel at `panel` in the window that stays put as it
+    /// comes and goes, as a share of it: the press, or the point nearest it
+    /// for a press beside the panel. Its middle with none.
+    func anchor(in panel: CGRect) -> UnitPoint {
+        guard let press, panel.width > 0, panel.height > 0 else { return .center }
+        return UnitPoint(x: min(1, max(0, (press.x - panel.minX) / panel.width)),
+                         y: min(1, max(0, (press.y - panel.minY) / panel.height)))
+    }
+}
+
 extension Browser {
     /// Shown. With Settings › Keyboard & Mouse › Peek stays with its tab on,
     /// only while the tab it was opened from is on screen: another tab
@@ -74,9 +101,11 @@ extension Browser {
     }
 
     /// A page up in the panel, over `tab`, in place of one already there:
-    /// every peek comes in here.
-    private func showPeek(_ page: Tab, over tab: Tab) {
+    /// every peek comes in here. Out of `press`, or of the last one in this
+    /// window if that was a moment ago.
+    private func showPeek(_ page: Tab, over tab: Tab, from press: CGPoint? = nil) {
         if peekTab != nil { closePeek() }
+        peekOrigin = press.map { PeekOrigin(press: $0) } ?? PeekOrigin(last: lastPress)
         withAnimation(Motion.settle) {
             peekTab = page
             peekFrom = tab.id
@@ -85,8 +114,9 @@ extension Browser {
         if #available(macOS 15.4, *) { Extensions.of(profileID).openedAside(page, over: self) }
     }
 
-    /// A modified click on a link, from a tab in the row.
-    func peek(_ url: URL, from tab: Tab) {
+    /// A modified click on a link, from a tab in the row, or its menu's Peek
+    /// at Link, with where that menu was opened as `press`.
+    func peek(_ url: URL, from tab: Tab, at press: CGPoint? = nil) {
         if tab.pin != nil, let host = url.host()?.lowercased() { tab.peeked = (Vault.registrable(host), Date()) }
         // On the window's space, as the other new tabs are, so a peek has the
         // same sign-ins as the tab it came from rather than the front
@@ -95,7 +125,7 @@ extension Browser {
                        configuration: Web.configuration(shy: tab.shy, space: spaceID))
         prepare(page)
         page.go(to: url)
-        showPeek(page, over: tab)
+        showPeek(page, over: tab, from: press)
     }
 
     /// A plain click in a pin, on a link to another site, with Settings ›
@@ -272,23 +302,38 @@ struct PeekLayer: View {
     let squareTop: Bool
 
     var body: some View {
-        ZStack {
-            // The dimming only fades. Grown and shrunk with the panel, its
-            // edges travelled across the window as it came (Drice, 24 Sep 2026).
-            // Kept, it is gone by the time the panel is the page: left up
-            // until then, the whole window lit up at once at the end.
-            if browser.peekInFront {
-                Palette.scrimDeep
-                    .contentShape(Rectangle())
-                    .onTapGesture { browser.closePeek() }
-                    .opacity(browser.peekGrowth == nil ? 1 : 0)
-                    .transition(.opacity)
-            }
-            if browser.peekInFront, let tab = browser.peekTab {
-                PeekPanel(browser: browser, tab: tab, corner: corner, squareTop: squareTop)
-                    .transition(.card)
+        // The room there is for a peek, always here though empty without
+        // one: inside the `if` with the panel, nothing would move it in.
+        GeometryReader { geo in
+            ZStack {
+                // The dimming only fades. Grown and shrunk with the panel, its
+                // edges travelled across the window as it came (Drice, 24 Sep 2026).
+                // Kept, it is gone by the time the panel is the page: left up
+                // until then, the whole window lit up at once at the end.
+                if browser.peekInFront {
+                    Palette.scrimDeep
+                        .contentShape(Rectangle())
+                        .onTapGesture { browser.closePeek() }
+                        .opacity(browser.peekGrowth == nil ? 1 : 0)
+                        .transition(.opacity)
+                }
+                if browser.peekInFront, let tab = browser.peekTab {
+                    let room = geo.frame(in: .global)
+                    PeekPanel(browser: browser, tab: tab, corner: corner, squareTop: squareTop, room: room)
+                        .transition(.peek(from: Self.anchor(browser.peekOrigin, in: room)))
+                }
             }
         }
+    }
+
+    /// The point a panel comes from, as a share of all the `room` it has in
+    /// the window: that, not the panel in the middle of it, is what is scaled.
+    static func anchor(_ origin: PeekOrigin, in room: CGRect) -> UnitPoint {
+        guard room.width > 0, room.height > 0 else { return .center }
+        let panel = PeekPanel.rest(in: room.size)
+        let share = origin.anchor(in: panel.offsetBy(dx: room.minX, dy: room.minY))
+        return UnitPoint(x: (panel.minX + share.x * panel.width) / room.width,
+                         y: (panel.minY + share.y * panel.height) / room.height)
     }
 }
 
@@ -298,6 +343,8 @@ struct PeekPanel: View {
     @ObservedObject var tab: Tab
     let corner: CGFloat
     let squareTop: Bool
+    /// All the room there is for it, where that is in the window.
+    let room: CGRect
     @Environment(\.displayScale) private var displayScale
 
     /// The panel's own corners, before it is anything but a peek.
@@ -312,44 +359,42 @@ struct PeekPanel: View {
     }
 
     var body: some View {
-        GeometryReader { geo in
-            let growth = browser.peekGrowth
-            let rest = Self.rest(in: geo.size)
-            let frame = growth.map { Self.place($0, in: geo.frame(in: .global)) } ?? rest
-            // Grown, it wears the page's corners and its edge and has come
-            // down onto the window, so nothing changes when it is the tab.
-            let shape = growth == nil ? Metrics.cardOutline(Self.corner) : Metrics.cardOutline(corner, squareTop: squareTop)
-            ZStack(alignment: .topLeading) {
-                // Solid underneath, as the page in the window is (see
-                // Stage): until the page draws its first frame, the
-                // panel was only its border over the page behind.
-                Page(tab: tab)
-                    .background(Palette.ground)
-                    .overlay {
-                        if !tab.painted && tab.failure == nil {
-                            PeekSkeleton().transition(.opacity.animation(Motion.quick))
-                        }
+        let growth = browser.peekGrowth
+        let rest = Self.rest(in: room.size)
+        let frame = growth.map { Self.place($0, in: room) } ?? rest
+        // Grown, it wears the page's corners and its edge and has come
+        // down onto the window, so nothing changes when it is the tab.
+        let shape = growth == nil ? Metrics.cardOutline(Self.corner) : Metrics.cardOutline(corner, squareTop: squareTop)
+        ZStack(alignment: .topLeading) {
+            // Solid underneath, as the page in the window is (see
+            // Stage): until the page draws its first frame, the
+            // panel was only its border over the page behind.
+            Page(tab: tab)
+                .background(Palette.ground)
+                .overlay {
+                    if !tab.painted && tab.failure == nil {
+                        PeekSkeleton().transition(.opacity.animation(Motion.quick))
                     }
-                    .clipShape(shape)
-                    .elevated(.overlay, in: shape, fill: Palette.ground, lift: growth == nil ? 1 : 0)
-                    .overlay {
-                        shape.strokeBorder(Color(nsColor: .labelColor).opacity(CardEdge.edge), lineWidth: 1 / max(displayScale, 1))
-                            .opacity(growth != nil && corner > 0 ? 1 : 0)
-                            .allowsHitTesting(false)
-                    }
-                    .frame(width: frame.width, height: frame.height)
-                    .offset(x: frame.minX, y: frame.minY)
-                // They stay where they were and are gone at once: the panel
-                // grows over them.
-                if growth == nil {
-                    knobs
-                        .offset(x: rest.maxX + 10, y: rest.minY)
-                        .transition(.opacity.animation(Motion.quick))
                 }
+                .clipShape(shape)
+                .elevated(.overlay, in: shape, fill: Palette.ground, lift: growth == nil ? 1 : 0)
+                .overlay {
+                    shape.strokeBorder(Color(nsColor: .labelColor).opacity(CardEdge.edge), lineWidth: 1 / max(displayScale, 1))
+                        .opacity(growth != nil && corner > 0 ? 1 : 0)
+                        .allowsHitTesting(false)
+                }
+                .frame(width: frame.width, height: frame.height)
+                .offset(x: frame.minX, y: frame.minY)
+            // They stay where they were and are gone at once: the panel
+            // grows over them.
+            if growth == nil {
+                knobs
+                    .offset(x: rest.maxX + 10, y: rest.minY)
+                    .transition(.opacity.animation(Motion.quick))
             }
-            .frame(width: geo.size.width, height: geo.size.height, alignment: .topLeading)
-            .scaleEffect(growth == nil ? 1 + 0.04 * browser.peekPinch : 1)
         }
+        .frame(width: room.width, height: room.height, alignment: .topLeading)
+        .scaleEffect(growth == nil ? 1 + 0.04 * browser.peekPinch : 1)
     }
 
     /// The place a growing peek is going to, in a room that is at `room` in

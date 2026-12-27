@@ -3656,7 +3656,8 @@ final class Browser: NSObject, ObservableObject {
     let fetches = Shared.fetches
     /// Where and when the pointer last went down in this window, in the
     /// top-left points SwiftUI's frames are in (ContentView.watchKeys): where
-    /// a download's flight sets off from (DownloadFlight.swift).
+    /// a download's flight sets off from (DownloadFlight.swift), and a peek
+    /// comes out of (PeekOrigin).
     var lastPress: (at: CGPoint, time: CFTimeInterval)?
     /// A new download's file on its way to the downloads button.
     @Published var flight: DownloadTrip?
@@ -4067,6 +4068,8 @@ final class Browser: NSObject, ObservableObject {
     var afterSpaceCreated: ((Space) -> Void)?
     /// A link's page, peeked at over this one (see Peek.swift).
     @Published var peekTab: Tab?
+    /// Where the peek was asked for, which it comes out of and goes back to.
+    var peekOrigin = PeekOrigin()
     /// How far two fingers spreading on the peek are towards opening it as a
     /// tab, 0 to 1 (see PageView.magnify): the panel grows with it.
     @Published var peekPinch: CGFloat = 0
