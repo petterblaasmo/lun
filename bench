@@ -84,6 +84,8 @@
                                        test run: the tab groups; a tab into a new group, into one by name,
                                        or out of its group; a group folded or opened, or closed with its tabs
     ./bench tospace ID N               test run: Move to Space, the tab to the Nth space
+    ./bench aschrome ID [on|off]       test run: the site card's Open This Site as Chrome for a tab's site: how
+                                       it is set, or turned on or off
     ./bench popups ID [open N|allow]   the windows a tab's page was refused and its site; test run: open the
                                        Nth newest as the sign would, or Always Allow its site
     ./bench popups sites | remove SITE the sites allowed to open pop-ups; test run: remove one
@@ -474,6 +476,10 @@ def main(argv):
         elif args[0] == "refresh" and len(args) == 2: request["action"], request["name"] = "refresh", args[1]
         elif args[0] == "openitem" and len(args) == 3: request["action"], request["name"], request["title"] = "openitem", args[1], args[2]
         else: sys.exit(usage)
+    elif verb == "aschrome":
+        if len(args) not in (1, 2) or args[1:] not in ([], ["on"], ["off"]): sys.exit("usage: bench aschrome ID [on|off]")
+        request["id"] = args[0]
+        if len(args) == 2: request["on"] = args[1] == "on"
     elif verb == "popups":
         if not args: sys.exit("usage: bench popups ID [open N|allow] | sites | remove SITE")
         if args[0] == "sites": request["action"] = "sites"

@@ -2910,6 +2910,7 @@ final class Browser: NSObject, ObservableObject {
         where key.hasPrefix("capture.") || key.hasPrefix(Grounded.prefix) {
             Store.settings.removeObject(forKey: key)
         }
+        AsChrome.shared.forget()
         SiteNotifications.shared.objectWillChange.send()
         announce("Camera, microphone, location and notification choices forgotten")
     }
@@ -11813,16 +11814,24 @@ extension Browser: WKNavigationDelegate, WKUIDelegate {
                 PrivacySignal.apply(to: preferences, shy: shy)
                 HTTPSFirst.apply(to: preferences, for: url)
             }
-            // A dev server's tab of yours recorded from before the request
-            // leaves, the first time held until its inspector answers; any
-            // other site's not at all (DevTabRecorder).
-            if policy == .allow, action.targetFrame?.isMainFrame == true, let tab = self?.tab(for: webView) {
-                DevTabRecorder.shared.going(tab, webView, to: action.request.url) {
-                    decisionHandler(Browser.staying(policy, to: action.request.url), preferences)
+            let go = { @MainActor in
+                // A dev server's tab of yours recorded from before the request
+                // leaves, the first time held until its inspector answers; any
+                // other site's not at all (DevTabRecorder).
+                if policy == .allow, action.targetFrame?.isMainFrame == true, let tab = self?.tab(for: webView) {
+                    DevTabRecorder.shared.going(tab, webView, to: action.request.url) {
+                        decisionHandler(Browser.staying(policy, to: action.request.url), preferences)
+                    }
+                    return
                 }
-                return
+                decisionHandler(Browser.staying(policy, to: action.request.url), preferences)
             }
-            decisionHandler(Browser.staying(policy, to: action.request.url), preferences)
+            // The name a site you open as Chrome is given, its frames and
+            // every step of a redirect asked about too (AsChrome.swift).
+            guard policy == .allow, !AsChrome.shared.sites.isEmpty, let frame = action.targetFrame,
+                  let tab = self?.popupTab(for: webView), tab.takesSiteNames else { return go() }
+            AsChrome.shared.apply(to: preferences, for: action.request, mainFrame: frame.isMainFrame, in: webView,
+                                  tab.contentController ?? webView.configuration.userContentController, then: go)
         }
     }
 

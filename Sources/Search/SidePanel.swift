@@ -479,6 +479,9 @@ final class SidePanelPages: NSObject {
             scripts.append(Armed.script(dusk, .atDocumentStart, mainFrameOnly: false, in: Web.world))
         }
         scripts += UserScripts.shared.scripts(for: url)
+        if AsChrome.shared.opens(url) {
+            scripts.append(Armed.script(AsChrome.frames, .atDocumentStart, mainFrameOnly: false, in: .page))
+        }
         guard !controller.userScripts.elementsEqual(scripts, by: ===) else { return }
         controller.removeAllUserScripts()
         scripts.forEach(controller.addUserScript)
@@ -634,7 +637,13 @@ private final class SitePanelDelegate: NSObject, ObservableObject, WKNavigationD
                  preferences: WKWebpagePreferences,
                  decisionHandler: @escaping (WKNavigationActionPolicy, WKWebpagePreferences) -> Void) {
         if navigationAction.shouldPerformDownload { return decisionHandler(.cancel, preferences) }
-        guard navigationAction.targetFrame?.isMainFrame == true else { return decisionHandler(.allow, preferences) }
+        // A site you open as Chrome is, here as in a tab (AsChrome.swift).
+        let allow = {
+            guard let frame = navigationAction.targetFrame else { return decisionHandler(.allow, preferences) }
+            AsChrome.shared.apply(to: preferences, for: navigationAction.request, mainFrame: frame.isMainFrame, in: webView,
+                                  webView.configuration.userContentController) { decisionHandler(.allow, preferences) }
+        }
+        guard navigationAction.targetFrame?.isMainFrame == true else { return allow() }
         let url = navigationAction.request.url
         guard PanelSites.allowed(url) || url?.scheme?.lowercased() == "about" else { return decisionHandler(.cancel, preferences) }
         // The last moment before the next document: its site's Boost, as a
@@ -642,7 +651,7 @@ private final class SitePanelDelegate: NSObject, ObservableObject, WKNavigationD
         SidePanelPages.dress(webView, for: url)
         // Never a private tab's store, so by the switch alone.
         PrivacySignal.apply(to: preferences, shy: false)
-        decisionHandler(.allow, preferences)
+        allow()
     }
 
     /// A link to a new window: a tab, after a click in the panel.

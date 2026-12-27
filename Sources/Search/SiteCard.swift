@@ -344,6 +344,7 @@ struct SiteCard: View {
     @ObservedObject private var notifications = SiteNotifications.shared
     /// Reach Servers on This Mac's line comes and goes with Developer Mode.
     @ObservedObject private var devMode = DevMode.shared
+    @ObservedObject private var asChrome = AsChrome.shared
     /// Whether this Mac trusts the site's certificate. Unknown until it has
     /// been asked, off the main thread: asking can go to the network.
     @State private var certified: Bool?
@@ -441,6 +442,12 @@ struct SiteCard: View {
                 }
                 if let host = LocalServers.site(tab.pageAddress, shy: tab.shy) {
                     LocalServersLine(host: host, ready: LocalServers.ready(tab.built))
+                }
+                if let site = asChrome.offered(for: tab) {
+                    Line("Open This Site as Chrome", detail: "For sites that ask for Chrome") {
+                        Switch(on: Binding(get: { asChrome.sites.contains(site) }, set: { asChrome.set($0, for: site) { tab.reload() } }))
+                    }
+                    .help("\(site) is told Lun is Chrome; the page reloads. Google, Microsoft and Apple sign-ins still see Lun.")
                 }
                 // While coding agents may use Lun: whether one asks you
                 // before it sends a form here, as the hand on its line sets.
@@ -922,24 +929,32 @@ struct SiteCard: View {
         }
     }
 
-    /// A setting's line: its name, and its control at the end.
+    /// A setting's line: its name, and its control at the end. `detail`:
+    /// what it is for, under a name that doesn't say it by itself.
     private struct Line<Control: View>: View {
         let title: String
+        let detail: String?
         @ViewBuilder let control: Control
 
-        init(_ title: String, @ViewBuilder control: () -> Control) {
+        init(_ title: String, detail: String? = nil, @ViewBuilder control: () -> Control) {
             self.title = title
+            self.detail = detail
             self.control = control()
         }
 
         var body: some View {
             HStack(spacing: 8) {
-                Text(title).font(.system(size: 13)).foregroundStyle(Palette.ink).lineLimit(1)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(title).font(.system(size: 13)).foregroundStyle(Palette.ink).lineLimit(1)
+                    if let detail {
+                        Text(detail).font(.system(size: 12)).foregroundStyle(Palette.muted).lineLimit(1)
+                    }
+                }
                 Spacer(minLength: 12)
                 control
             }
             .padding(.horizontal, 12)
-            .frame(height: 40)
+            .frame(height: detail == nil ? 40 : 52)
             .turnsItsSwitch(title)
         }
     }

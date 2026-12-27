@@ -1909,6 +1909,11 @@ final class Tab: ObservableObject, Identifiable, HandsKeysBack {
         if DocsPaste.applies(url ?? pageAddress) {
             add(DocsPaste.page, .atDocumentStart, mainFrameOnly: true, in: .page)
         }
+        // Only on a site you open as Chrome: a sign-in in one of its frames
+        // still sees Lun (see AsChrome.swift).
+        if takesSiteNames, AsChrome.shared.opens(url ?? pageAddress) {
+            add(AsChrome.frames, .atDocumentStart, mainFrameOnly: false, in: .page)
+        }
         // Only on an https site in Developer Mode with Reach Servers on This
         // Mac turned on: its calls to http on this Mac go to Lun's own
         // scheme (see LocalServers.swift). The top page only.
