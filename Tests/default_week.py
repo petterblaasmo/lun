@@ -5,7 +5,7 @@ page, the button, and the card seven days later (DefaultForAWeek.swift).
 Build first (`./build.sh`), then `python3 Tests/default_week.py [PICTURES_DIR]`.
 
 The Mac it asks is made up (DefaultBrowserStandIn, told by the bench's
-"week"): this one's default browser is never read, asked for or changed, and
+"week"): this one's default browser is never asked for or changed, and
 macOS's dialog never comes. The seven days are the note's date set back.
 
 With PICTURES_DIR, the page and the card are pictured there, light and dark.

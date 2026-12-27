@@ -3,15 +3,15 @@ import Foundation
 /// The Mac as a test world has it, for DefaultForAWeek: which app opens web
 /// links, which browsers are installed, what the person answers macOS and
 /// what time it is are all made up. The bench tells it ("week",
-/// Tests/default_week.py), and so do the unit tests. Never the real Mac's
-/// default browser, read or asked for.
+/// Tests/default_week.py), and so do the unit tests. The real Mac's default
+/// browser is never asked for.
 @MainActor
 final class DefaultBrowserStandIn: DefaultBrowserMac {
     typealias Handler = DefaultForAWeek.Handler
 
     static let lun = Handler(id: Store.ownIdentifier, path: Bundle.main.bundleURL.path, name: "Lun")
 
-    /// Nobody's told it: a Mac that says nothing of its default browser.
+    /// Nil until it is told: a Mac that doesn't say what opens links.
     var opens: Handler?
     var installed: [Handler] = []
     /// What the person answers macOS's dialog: yes, no, or nothing yet

@@ -7,7 +7,7 @@ import SwiftUI
 // the easy answer, so the welcome's page says that Lun remembers the browser
 // they had. Seven days later, once, a quiet card at the foot of the column
 // asks: Keep Lun, or Go Back to Safari. With the tabs across the top it is a
-// pill where the update's is, with the two a click away.
+// pill where the update's is, the two in its menu.
 //
 // Only the welcome's button starts a week, and only once macOS has made Lun
 // the default. Settings' Make Default promises nothing and starts nothing.
@@ -20,8 +20,8 @@ import SwiftUI
 
 /// What a week asks of the Mac: which app opens web links, and the time.
 /// NSWorkspace and the clock in the app people use (DefaultBrowserWorkspace),
-/// a made-up Mac in a test world (DefaultBrowserStandIn), which so never
-/// reads or changes the real one's default browser.
+/// a made-up Mac in a test world (DefaultBrowserStandIn), whose buttons so
+/// never reach the real one's default browser.
 @MainActor
 protocol DefaultBrowserMac: AnyObject {
     var now: Date { get }
@@ -241,7 +241,8 @@ final class DefaultBrowserWorkspace: DefaultBrowserMac {
 
     func find(_ handler: DefaultForAWeek.Handler) -> URL? {
         let noted = URL(fileURLWithPath: handler.path)
-        if Bundle(url: noted)?.bundleIdentifier == handler.id { return noted }
+        // Looked for first: a Bundle read a week ago can outlive its app.
+        if FileManager.default.fileExists(atPath: handler.path), Bundle(url: noted)?.bundleIdentifier == handler.id { return noted }
         // Launch Services can still know one in the Trash.
         return NSWorkspace.shared.urlForApplication(withBundleIdentifier: handler.id)
             .flatMap { $0.pathComponents.contains(".Trash") ? nil : $0 }
@@ -317,8 +318,9 @@ struct DefaultWeekCard: View {
     }
 }
 
-/// With the tabs across the top: the update's pill, at the far end of the
-/// strip. A click opens the two answers, where a single one couldn't do.
+/// With the tabs across the top: a pill as the update's, at the far end of
+/// the strip. The update's does its one thing at a click; here there are
+/// two, so a click opens them.
 struct DefaultWeekPill: View {
     let browser: Browser
     /// For the update put away in them, whose place this is then.
@@ -327,36 +329,27 @@ struct DefaultWeekPill: View {
     @ObservedObject private var updater = Updater.shared
 
     @State private var hovering = false
-    @State private var open = false
 
     var body: some View {
         if let had = week.shown(in: browser) {
-            Button { open.toggle() } label: {
-                NoticePillFace(symbol: "calendar", title: DefaultForAWeek.title, lit: hovering || open)
+            Menu {
+                DefaultWeekMenu(had: had, keep: week.keep) { week.goBack(in: browser) }
+            } label: {
+                NoticePillFace(symbol: "calendar", title: DefaultForAWeek.title, lit: hovering)
             }
-            .buttonStyle(Gives(to: 0.95))
+            .menuStyle(.button)
+            .buttonStyle(.plain)
+            .menuIndicator(.hidden)
+            .fixedSize()
             .focusable(false)
             .hovers($hovering)
-            .contextMenu { DefaultWeekMenu(had: had, keep: week.keep) { week.goBack(in: browser) } }
             .help(DefaultForAWeek.help(had))
-            .accessibilityHint("Shows how to keep Lun or go back to \(had.name)")
-            .popover(isPresented: $open, arrowEdge: .bottom) {
-                VStack(alignment: .leading, spacing: 12) {
-                    Text(DefaultForAWeek.help(had))
-                        .font(.system(size: 13))
-                        .foregroundStyle(Palette.ink)
-                    HStack(spacing: 8) {
-                        Pill(DefaultForAWeek.keepTitle) { week.keep() }
-                        Pill(DefaultForAWeek.backTitle(had)) { week.goBack(in: browser) }
-                    }
-                }
-                .padding(14)
-            }
             .animation(Motion.quick, value: hovering)
         }
     }
 }
 
+/// Its two answers, in the pill's menu and on a right-click on the card.
 private struct DefaultWeekMenu: View {
     let had: DefaultForAWeek.Handler
     let keep: () -> Void

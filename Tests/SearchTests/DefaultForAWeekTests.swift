@@ -6,8 +6,8 @@ import XCTest
 /// A week to try Lun as the default browser (DefaultForAWeek.swift), from
 /// the welcome's button to the card and what is answered on it, over a
 /// made-up Mac with a clock of its own (DefaultBrowserStandIn). Each case in
-/// a settings suite of its own. This Mac's default browser is never read or
-/// asked for.
+/// a settings suite of its own. This Mac's default browser is never asked
+/// for.
 @MainActor
 final class DefaultForAWeekTests: XCTestCase {
     private typealias Handler = DefaultForAWeek.Handler
