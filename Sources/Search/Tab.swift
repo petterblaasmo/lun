@@ -2479,6 +2479,9 @@ final class Tab: ObservableObject, Identifiable, HandsKeysBack {
         cover = nil
         adoptIcon()
         loadGeneration &+= 1
+        // The store's sign-ins on their way (inTurn waits for them) while
+        // Shield's list is waited for, not after it.
+        Store.network()
         // Not before Shield's list is ready, at launch (see Shield.whenReady).
         let token = loadGeneration
         Shield.shared.whenReady { [weak self] in
@@ -2757,16 +2760,9 @@ final class Tab: ObservableObject, Identifiable, HandsKeysBack {
         loadGeneration &+= 1
         let token = loadGeneration
         let view = web
-        // A slept tab waking, or a page brought back after a crash: its
-        // sign-ins first. Session cookies lost with a network process that
-        // ended meanwhile come back before it loads (#700); at once when
-        // the process is the one it was.
-        let store = view.configuration.websiteDataStore
         // Not before Shield's list is ready, at launch (see Shield.whenReady).
         Shield.shared.whenReady { [weak self] in
-            SessionCookies.beforeLoad(in: store) { [weak self] in
-                self?.continueLoadAndVerify(url, state: state, view: view, token: token, waited: false)
-            }
+            self?.continueLoadAndVerify(url, state: state, view: view, token: token, waited: false)
         }
     }
 
@@ -2854,20 +2850,36 @@ final class Tab: ObservableObject, Identifiable, HandsKeysBack {
     }
 
     /// `load` into this tab's view: now when the tab is on screen, in its
-    /// turn while it is out of sight (LoadTurns). Not at all once another
-    /// load has been asked for since `token`, or the view has gone.
+    /// turn while it is out of sight (LoadTurns), and its sign-ins first
+    /// (signedIn). Not at all once another load has been asked for since
+    /// `token`, or the view has gone.
     private func inTurn(_ kind: LoadTurns.Kind, _ token: UInt64, _ load: @escaping (PageView) -> Void) {
-        let view = web
         awaiting = token
-        LoadTurns.shared.start(view, kind, wanted: onScreen) { [weak self, weak view] in
-            guard let self else { return false }
-            if self.awaiting == token { self.awaiting = nil }
-            defer { self.sayLoading() }
-            guard let view, self.loadGeneration == token, self.built === view else { return false }
-            load(view)
-            return true
+        signedIn(token) { [weak self] view in
+            guard let self else { return }
+            LoadTurns.shared.start(view, kind, wanted: self.onScreen) { [weak self, weak view] in
+                guard let self else { return false }
+                if self.awaiting == token { self.awaiting = nil }
+                defer { self.sayLoading() }
+                guard let view, self.loadGeneration == token, self.built === view else { return false }
+                load(view)
+                return true
+            }
         }
         sayLoading()
+    }
+
+    /// `load` into this tab's view once its store holds the session cookies
+    /// it should: those of the last run at launch, those lost with a network
+    /// process that ended while the tab slept (#700). At once when there are
+    /// none to wait for (SessionCookies.beforeLoad). Not at all once another
+    /// load has been asked for since `token`, or the view has gone.
+    private func signedIn(_ token: UInt64, _ load: @escaping (PageView) -> Void) {
+        let view = web
+        SessionCookies.beforeLoad(in: view.configuration.websiteDataStore) { [weak self, weak view] in
+            guard let self, let view, self.loadGeneration == token, self.built === view else { return }
+            load(view)
+        }
     }
 
     /// The tab came to the front with its page still waiting its turn out
@@ -2897,7 +2909,7 @@ final class Tab: ObservableObject, Identifiable, HandsKeysBack {
         // address is what to show, and reload alone would have nothing to do.
         if hollow, let address {
             loadGeneration &+= 1
-            web.open(address)
+            signedIn(loadGeneration) { $0.open(address) }
             return
         }
         guard let built else { return }

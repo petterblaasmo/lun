@@ -2615,14 +2615,15 @@ final class Browser: NSObject, ObservableObject {
     /// Every kind of data WebKit keeps for the host's site, gone from the
     /// store. WebKit files it by site (example.com), not by host.
     static func clearSite(_ host: String, in store: WKWebsiteDataStore) async {
-        let types = WKWebsiteDataStore.allWebsiteDataTypes()
-        let records = await store.dataRecords(ofTypes: types)
-        let hits = records.filter { siteOwns($0.displayName, host: host) }
-        guard !hits.isEmpty else { return }
-        await store.removeData(ofTypes: types, for: hits)
-        // The copy of its session cookies kept for the next launch would
-        // otherwise bring the sign-in back.
-        SessionCookies.cleared(store)
+        // With the copy of its session cookies kept for the next launch,
+        // which would otherwise bring the sign-in back.
+        await SessionCookies.clearing(Vault.registrable(host), in: store) {
+            let types = WKWebsiteDataStore.allWebsiteDataTypes()
+            let records = await store.dataRecords(ofTypes: types)
+            let hits = records.filter { siteOwns($0.displayName, host: host) }
+            guard !hits.isEmpty else { return }
+            await store.removeData(ofTypes: types, for: hits)
+        }
     }
 
     /// Whether the record WebKit names `record` belongs to the host: the

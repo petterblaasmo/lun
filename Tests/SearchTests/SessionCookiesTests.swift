@@ -1,4 +1,6 @@
+import AppKit
 import Foundation
+import WebKit
 import XCTest
 @testable import Search
 
@@ -84,8 +86,230 @@ final class SessionCookiesTests: XCTestCase {
         // Set this run already, or kept by WebKit with an expiry: newer than the file.
         let present = [cookie("sid", expires: Date().addingTimeInterval(86400)), cookie("theme", domain: "EXAMPLE.com")]
         let restored = SavedCookies.missing(back, from: present)
-        XCTAssertEqual(restored.map { "\($0.name)@\($0.domain)\($0.path)" }, ["sid@example.com/app", "sid@other.com/"])
+        // The one on /app would go out beside the jar's on /.
+        XCTAssertEqual(restored.map(place), ["sid@other.com/"])
         XCTAssertEqual(SavedCookies.missing(back, from: []).count, back.count, "an empty jar takes everything back")
+    }
+
+    private func place(_ cookie: HTTPCookie) -> String { "\(cookie.name)@\(cookie.domain)\(cookie.path)" }
+
+    /// A sign-in a site rotates is in the jar with an expiry. The file's
+    /// session copy of the same name, on another spelling of the same site
+    /// or a path under it, went out beside it with the older value, and
+    /// Google took that for a stale session.
+    func testAStaleCopyIsNotSetBackBesideTheJarsOwn() {
+        let later = Date().addingTimeInterval(400 * 86400)
+        let present = [cookie("ROT", expires: later, secure: true, domain: ".video.test"),
+                       cookie("SEEN", expires: later, domain: ".accounts.test"),
+                       cookie("pref", expires: later, domain: "shop.test")]
+        let back = [
+            cookie("ROT", secure: true, domain: "video.test"),            // the site's own host
+            cookie("ROT", secure: true, domain: "www.video.test"),        // a host under the jar's domain
+            cookie("ROT", domain: ".m.video.test"),                       // a domain under it
+            cookie("SEEN", domain: ".accounts.test", path: "/signin"),    // a path under the jar's
+            cookie("SEEN", domain: ".ACCOUNTS.test"),                     // its case
+            cookie("pref", domain: ".shop.test"),                         // a domain over the jar's host
+            cookie("ROT", domain: "othervideo.test"),                     // ends the same: another site
+            cookie("pref", domain: "www.shop.test"),                      // the jar's is for shop.test alone
+            cookie("visit", domain: ".video.test"),                       // a name the jar hasn't
+        ]
+        XCTAssertEqual(SavedCookies.missing(back, from: present).map(place),
+                       ["ROT@othervideo.test/", "pref@www.shop.test/", "visit@.video.test/"])
+    }
+
+    /// A host's own cookie goes to that host alone, a domain's to every host
+    /// under it (RFC 6265, 5.1.3), whichever of the two is asked about first.
+    func testHostsTwoCookiesAreBothSentTo() {
+        let cases: [(String, String, Bool)] = [
+            ("example.com", "example.com", true), ("example.com", "EXAMPLE.com", true),
+            ("example.com", ".example.com", true), ("www.example.com", ".example.com", true),
+            (".www.example.com", ".example.com", true), ("a.b.example.com", ".example.com", true),
+            // Each for its own host, or for one the other isn't for.
+            ("www.example.com", "example.com", false), ("www.example.com", "app.example.com", false),
+            (".www.example.com", ".app.example.com", false), (".www.example.com", "app.example.com", false),
+            (".www.example.com", "example.com", false),
+            ("notexample.com", ".example.com", false), (".example.com", ".example.com.test", false),
+            ("127.0.0.1", "127.0.0.1", true), ("127.0.0.1", "10.0.0.1", false),
+        ]
+        for (one, other, both) in cases {
+            XCTAssertEqual(SavedCookies.sentTogether(cookie("a", domain: one), cookie("a", domain: other)), both, "\(one) and \(other)")
+            XCTAssertEqual(SavedCookies.sentTogether(cookie("a", domain: other), cookie("a", domain: one)), both, "\(other) and \(one)")
+        }
+    }
+
+    /// A path is for itself and what is under it (RFC 6265, 5.1.4).
+    func testPathsTwoCookiesAreBothSentTo() {
+        let cases = [("/", "/app", true), ("/app", "/app", true), ("/app", "/app/", true), ("/app", "/app/inbox", true),
+                     ("", "/app", true), ("/app", "/application", false), ("/one", "/two", false), ("/app/one", "/app/two", false)]
+        for (one, other, both) in cases {
+            XCTAssertEqual(SavedCookies.sentTogether(cookie("a", path: one), cookie("a", path: other)), both, "\(one) and \(other)")
+            XCTAssertEqual(SavedCookies.sentTogether(cookie("a", path: other), cookie("a", path: one)), both, "\(other) and \(one)")
+        }
+    }
+
+    /// The jar's copy for a site framed in another isn't the site's own
+    /// sign-in, which still comes back.
+    func testAPartitionedCookieKeepsNoSignInOut() {
+        let framed = HTTPCookie(properties: [.name: "sid", .value: "v", .domain: "example.com", .path: "/",
+                                             HTTPCookiePropertyKey("StoragePartition"): "site.example"])!
+        XCTAssertEqual(SavedCookies.missing([cookie("sid")], from: [framed]).map(place), ["sid@example.com/"])
+    }
+
+    // MARK: - a site cleared
+
+    /// As WebKit clears the jar: every host of the site, and no other site.
+    func testAClearedSiteLeavesWhatIsKept() {
+        let kept = SavedCookies.keeping([
+            cookie("a", domain: "example.com"), cookie("b", domain: ".example.com"), cookie("c", domain: "mail.Example.com"),
+            cookie("d", domain: "notexample.com"), cookie("e", domain: "example.com.test"), cookie("f", domain: "other.org"),
+        ], at: Date(timeIntervalSince1970: 100))
+        let rest = kept.without("example.com")
+        XCTAssertEqual(rest.cookies.map(\.name).sorted(), ["d", "e", "f"])
+        XCTAssertEqual(rest.saved, kept.saved, "clearing one site doesn't keep the others any longer")
+    }
+
+    func testAClearedSiteLeavesTheFile() throws {
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent("session-cookies-\(UUID().uuidString)")
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        defer {
+            try? FileManager.default.setAttributes([.posixPermissions: 0o700], ofItemAtPath: folder.path)
+            try? FileManager.default.removeItem(at: folder)
+        }
+        let target = folder.appendingPathComponent("session-cookies-test.json")
+        func onDisk() throws -> SavedCookies { try JSONDecoder().decode(SavedCookies.self, from: Data(contentsOf: target)) }
+        let both = SavedCookies.keeping([cookie("sid"), cookie("sid", domain: "other.org")], at: Date(timeIntervalSince1970: 100))
+        XCTAssertTrue(SessionCookies.write(both, to: target))
+
+        let rest = try XCTUnwrap(SessionCookies.take("example.com", outOf: both, at: target))
+        XCTAssertEqual(rest.cookies.map(\.domain), ["other.org"])
+        XCTAssertEqual(try onDisk(), rest)
+        XCTAssertEqual(SessionCookies.take("example.com", outOf: rest, at: target), rest, "nothing of the site's: as it was")
+        XCTAssertNil(SessionCookies.take("other.org", outOf: rest, at: target))
+        XCTAssertFalse(FileManager.default.fileExists(atPath: target.path), "the last site's go with the file")
+    }
+
+    /// The file's copy is gone before the live data starts going, so that
+    /// Lun ended in the middle can't bring the sign-in back. And with a
+    /// restore still under way, that is over first: the other sites' cookies
+    /// aren't lost with it.
+    @MainActor
+    func testTheFileForgetsAClearedSiteBeforeTheJarDoes() async throws {
+        TestWorld.enter()
+        let id = UUID()
+        let store = WKWebsiteDataStore(forIdentifier: id)
+        let key = SessionCookies.key(store), file = SessionCookies.file(key)
+        XCTAssertTrue(SessionCookies.write(SavedCookies.keeping([cookie("sid"), cookie("sid", domain: "other.org")]), to: file))
+        defer { SessionCookies.forget(identifier: id) }
+
+        SessionCookies.gate.begin(key)
+        var cleared = false
+        let clearing = Task { @MainActor in
+            await SessionCookies.clearing("example.com", in: store) { cleared = true }
+        }
+        for _ in 0..<5 { await Task.yield() }
+        let kept = try JSONDecoder().decode(SavedCookies.self, from: Data(contentsOf: file))
+        XCTAssertEqual(kept.cookies.map(\.domain), ["other.org"], "at once")
+        XCTAssertFalse(cleared, "the jar waits for what is still being set back in it")
+        SessionCookies.gate.end(key)
+        await clearing.value
+        XCTAssertTrue(cleared)
+    }
+
+    // MARK: - a page waits
+
+    /// A gate on a clock of the test's own, and the timers it set.
+    @MainActor
+    private final class Clock {
+        var now = Date(timeIntervalSince1970: 1_000)
+        private var timers: [(at: Date, run: @MainActor () -> Void)] = []
+        private(set) var timersSet = 0
+        lazy var gate = CookieGate(now: { self.now }, after: { delay, run in
+            self.timersSet += 1
+            self.timers.append((self.now.addingTimeInterval(delay), run))
+        })
+
+        func pass(_ seconds: TimeInterval) {
+            now += seconds
+            let due = timers.filter { $0.at <= now }
+            timers.removeAll { $0.at <= now }
+            due.forEach { $0.run() }
+        }
+    }
+
+    @MainActor
+    func testWithNothingToSetBackAPageLoadsInTheSameStep() {
+        let clock = Clock()
+        var loads = 0
+        clock.gate.begin("other")
+        clock.gate.pass("a") { loads += 1 }
+        XCTAssertEqual(loads, 1, "another store's restore is not its own")
+        XCTAssertEqual(clock.timersSet, 0, "and no timer")
+    }
+
+    @MainActor
+    func testAPageLoadsOnceTheCookiesAreBack() {
+        let clock = Clock()
+        var order: [String] = []
+        clock.gate.begin("a")
+        clock.gate.pass("a") { order.append("first") }
+        clock.gate.pass("a") { order.append("second") }
+        clock.pass(0.2)
+        XCTAssertEqual(order, [])
+        clock.gate.end("a")
+        XCTAssertEqual(order, ["first", "second"], "in the order they were asked for")
+        XCTAssertFalse(clock.gate.passed("a"))
+        clock.pass(5)
+        XCTAssertEqual(order, ["first", "second"], "the second running out later loads nothing again")
+        clock.gate.pass("a") { order.append("third") }
+        XCTAssertEqual(order, ["first", "second", "third"], "after it, at once")
+    }
+
+    @MainActor
+    func testAPageWaitsASecondAtMostAndLoadsOnce() {
+        let clock = Clock()
+        var loads: [String] = []
+        clock.gate.begin("a")
+        clock.gate.pass("a") { loads.append("early") }
+        clock.pass(0.75)
+        clock.gate.pass("a") { loads.append("later") }
+        XCTAssertEqual(loads, [])
+        XCTAssertFalse(clock.gate.passed("a"))
+        clock.pass(0.25)
+        XCTAssertEqual(loads, ["early", "later"], "what is left of the restore's second, not one of its own")
+        XCTAssertTrue(clock.gate.passed("a"), "pages went ahead of the restore, which reads the jar again")
+        clock.gate.pass("a") { loads.append("last") }
+        XCTAssertEqual(loads, ["early", "later", "last"], "a restore past its second holds nothing up")
+        XCTAssertTrue(clock.gate.busy("a"), "and still nothing is saved")
+        clock.gate.end("a")
+        XCTAssertEqual(loads, ["early", "later", "last"], "each of them once")
+        XCTAssertFalse(clock.gate.passed("a"))
+    }
+
+    /// The network process gone again in the middle: two restores at once.
+    @MainActor
+    func testAPageWaitsForTheLastOfTwoRestores() {
+        let clock = Clock()
+        var loads = 0
+        clock.gate.begin("a")
+        clock.gate.pass("a") { loads += 1 }
+        clock.gate.begin("a")
+        clock.gate.end("a")
+        XCTAssertEqual(loads, 0)
+        clock.gate.end("a")
+        XCTAssertEqual(loads, 1)
+    }
+
+    func testTheSecondIsCountedFromWhenTheRestoreBegan() {
+        let start = Date(timeIntervalSince1970: 1_000)
+        var restores = CookieRestores()
+        XCTAssertEqual(restores.wait("a", at: start), 0, "none under way")
+        restores.begin("a", at: start)
+        restores.begin("a", at: start.addingTimeInterval(0.5))
+        XCTAssertEqual(restores.wait("a", at: start), CookieRestores.most)
+        XCTAssertEqual(restores.wait("a", at: start.addingTimeInterval(0.75)), 0.25, accuracy: 0.001)
+        XCTAssertEqual(restores.wait("a", at: start.addingTimeInterval(60)), 0)
+        XCTAssertEqual(restores.wait("a", at: start.addingTimeInterval(-60)), CookieRestores.most, "a clock set back: a second at most")
+        XCTAssertLessThanOrEqual(CookieRestores.most, 1)
     }
 
     func testAStoreIsReadForAMinuteAfterActivity() {
@@ -197,5 +421,86 @@ final class SessionCookiesTests: XCTestCase {
         retries.succeeded("a")
         retries.succeeded("b")
         XCTAssertEqual(retries, CookieWriteRetries(), "nothing left behind")
+    }
+}
+
+/// A tab's page and the session cookies of the last run: real tabs, and a
+/// restore held open by the test.
+@MainActor
+final class SignedInLoadTests: XCTestCase {
+    private var browser: Browser!
+    private var server: TurnsServer!
+    private var key = ""
+
+    override class func setUp() {
+        TestWorld.enter()
+        super.setUp()
+    }
+
+    override func setUpWithError() throws {
+        _ = NSApplication.shared
+        NSApp.setActivationPolicy(.prohibited)
+        browser = Browser(record: WindowRecord())
+        server = try TurnsServer()
+        server.reply = { .init(body: "<!doctype html><title>\($0)</title>") }
+        // The store told of the network, and whatever it had to set back over.
+        let warm = browser.open(server.url("/warm"), foreground: true)
+        spin(for: 30) { warm.title == "/warm" && !warm.loading }
+        XCTAssertEqual(warm.title, "/warm")
+        key = SessionCookies.key(warm.store)
+        XCTAssertFalse(SessionCookies.gate.busy(key))
+    }
+
+    override func tearDown() {
+        while SessionCookies.gate.busy(key) { SessionCookies.gate.end(key) }
+        server.stop()
+        browser.closeAll()
+        browser = nil
+        server = nil
+    }
+
+    /// Sent elsewhere, stopped, closed or shown again meanwhile: what
+    /// waited loads only if it is still what is wanted, and once.
+    func testAPageThatWaitedLoadsOnlyIfItIsStillWanted() {
+        SessionCookies.gate.begin(key)
+        let kept = browser.open(server.url("/kept"), foreground: false)
+        let moved = browser.open(server.url("/moved-from"), foreground: false)
+        let stopped = browser.open(server.url("/stopped"), foreground: false)
+        let closed = browser.open(server.url("/closed"), foreground: false)
+        let shown = browser.open(server.url("/shown"), foreground: true)
+        XCTAssertTrue(kept.loading, "it says it is loading while it waits")
+        XCTAssertNil(kept.built?.url)
+        moved.go(to: server.url("/moved-to"))
+        stopped.stop()
+        browser.close(closed)
+        shown.revive()
+        kept.reload()
+        XCTAssertFalse(stopped.loading)
+        for tab in [kept, moved, shown] { XCTAssertNil(tab.built?.url, "none has asked for its page") }
+
+        SessionCookies.gate.end(key)
+        spin(for: 30) { kept.title == "/kept" && moved.title == "/moved-to" && shown.title == "/shown" }
+        // Time for one asked for by mistake to arrive.
+        spin(for: 0.5) { false }
+        for path in ["/kept", "/moved-to", "/shown"] { XCTAssertEqual(server.requests(path), 1, path) }
+        for path in ["/moved-from", "/stopped", "/closed"] { XCTAssertEqual(server.requests(path), 0, path) }
+    }
+
+    /// A restore that never ends holds the page up a second, and its end
+    /// after all doesn't load the page again.
+    func testAPageLoadsWithoutARestoreThatHangs() {
+        SessionCookies.gate.begin(key)
+        let tab = browser.open(server.url("/slow"), foreground: true)
+        spin(for: 30) { tab.title == "/slow" }
+        XCTAssertEqual(tab.title, "/slow")
+        XCTAssertTrue(SessionCookies.gate.busy(key))
+        SessionCookies.gate.end(key)
+        spin(for: 0.5) { false }
+        XCTAssertEqual(server.requests("/slow"), 1)
+    }
+
+    private func spin(for seconds: TimeInterval, until done: () -> Bool) {
+        let end = Date().addingTimeInterval(seconds)
+        while !done(), Date() < end { RunLoop.main.run(until: Date().addingTimeInterval(0.02)) }
     }
 }
