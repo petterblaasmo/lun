@@ -35,6 +35,10 @@ Measured, per N:
   after it, back and forth over the same rows. The list starts at its end,
   its last tab put in front first, so the first stroke goes up; each is
   kept shorter than the list, and one that didn't move it stops the run.
+- turn: a hand looking up and down the list, turning round within a room of
+  it, a pinned tab in front. (The rows about the tab in front are always
+  there, so a list on its last tab has made most of what "scrollBack" goes
+  over whatever the scroll does.)
 - visited: idle again after twelve pages were visited.
 - --arc: a made-up Arc (two profiles, two spaces each, folders, favourites,
   N tabs in all) brought in through the import, timed, then 8 s after.
@@ -310,7 +314,7 @@ def stroke(up, points):
     r = sv.cmd({"do": "paceframes", "kind": "scroll", "stage": False, "dy": points / 59.5 * (1 if up else -1),
                 "steps": 40, "glide": 50})
     now = column()["offset"]
-    if abs(now - was) < points * 0.5:
+    if abs(now - was) < max(1, points * 0.5):
         raise RuntimeError(f"a stroke of {points:.0f} points went from {was} to {now}: it timed nothing")
     time.sleep(0.3)
     return {"callMs": r["stepMedianMs"], "longestMs": r["longestPass"], "busyMs": r["busyMs"], "rows": r["rows"],
@@ -440,6 +444,19 @@ def timed(n, rnd, out):
             out["scrollBack"] = summ(back, part="scrollBack")
         else:
             out["scroll"] = "the list fits: nothing to scroll"
+    if want("turn"):
+        sv.cmd({"do": "spacetime", "index": 1})
+        # A square pin isn't in the list: that stays at its end, where it was.
+        sv.cmd({"do": "perfselect", "index": 0, "seconds": 0.8})
+        c = sv.cmd({"do": "columnscroll"})
+        far = min(c["offset"], 1.6 * c["visible"]) if c["scrolls"] else 0
+        if far > 0.8 * c["visible"]:
+            # Up to where the list goes on both ways, not counted, then down
+            # and up again over what was just passed.
+            stroke(True, far * 0.75)
+            out["turn"] = summ([stroke(k % 2 == 1, far * 0.5) for k in range(6)], part="turn")
+        else:
+            out["turning"] = "the list is too short to turn round in"
     sv.quit()
 
 

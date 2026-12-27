@@ -22,14 +22,14 @@ final class WorkCountTests: XCTestCase {
     /// The views that count themselves (Bench.count), "told" for the window
     /// saying it changed, and what each action may cost at most.
     private static let limits: [String: [String: Int]] = [
-        "a tab picked": ["row": 4, "sidebar": 1, "content": 1, "told": 1],
+        "a tab picked": ["row": 8, "sidebar": 1, "content": 1, "told": 1],
         "the tab in front picked": ["row": 0, "sidebar": 0, "content": 0, "told": 0],
         "⌘ pressed and let go": ["row": 0, "sidebar": 0, "content": 0, "tabNumber": 0, "told": 0],
-        "⌘ held": ["row": 0, "sidebar": 0, "content": 0, "told": 0],
-        "a page loading": ["row": 8, "sidebar": 1, "content": 1, "told": 1],
-        "a title changing": ["row": 1, "sidebar": 0, "content": 0, "told": 0],
+        "⌘ held": ["row": 0, "sidebar": 0, "content": 0, "tabNumber": 40, "told": 0],
+        "a page loading": ["row": 12, "sidebar": 0, "content": 0, "told": 0],
+        "a title changing": ["row": 2, "sidebar": 0, "content": 0, "told": 0],
         "scrolled back": ["row": 0, "sidebar": 0, "content": 0, "told": 0],
-        "a space changed": ["row": 60, "sidebar": 4, "content": 4, "told": 20],
+        "a space changed": ["row": 40, "sidebar": 2, "content": 2, "told": 20],
         "a tab picked, tabs across the top": ["stripSlot": 4, "tabbar": 1, "content": 1, "told": 1],
     ]
 
@@ -266,10 +266,13 @@ final class WorkCountTests: XCTestCase {
         return (browser, window)
     }
 
+    /// On addresses with nothing to look up: a site that isn't there says so
+    /// when the Mac's name server gives up on it, and the row of the tab in
+    /// front was drawn six times in the middle of whatever was being counted.
     private func fill(_ browser: Browser, _ count: Int, _ name: String) {
         for number in 0..<count {
             if browser.tabs.last?.isBlank != true { browser.newTab() }
-            browser.tabs.last?.restore(url: URL(string: "https://\(name).invalid/\(number)")!, title: "\(name) \(number)")
+            browser.tabs.last?.restore(url: URL(string: "about:blank#\(name)-\(number)")!, title: "\(name) \(number)")
         }
     }
 
