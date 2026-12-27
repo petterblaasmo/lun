@@ -268,7 +268,7 @@ struct Backups: Sendable {
         // on screen to be seen left behind. Only with all of it: what is
         // older isn't to go because it can't be read.
         guard since == .distantPast else { return }
-        for name in mine {
+        for name in mine + ["closed-windows"] {
             let file = Store.file(name + ".json")
             if Store.held(file) || Store.held(file.standardizedFileURL) { Disk.remove(file, now: true) }
         }
@@ -304,7 +304,7 @@ struct Backups: Sendable {
         for copy in everything() where Self.date(copy) >= since { Self.remove(copy) }
         for url in Self.list(home, hidden: true) {
             let name = url.lastPathComponent, date = Self.date(url)
-            let going = Self.aside(name).map { Self.keeps($0 + ".json") } ?? (name.hasPrefix(".") && name.hasSuffix(".writing") && date < now - 60)
+            let going = Self.aside(name).map(Self.tells) ?? (name.hasPrefix(".") && name.hasSuffix(".writing") && date < now - 60)
             if going, date >= since { Self.remove(url) }
         }
         Self.lock.unlock()
@@ -337,7 +337,8 @@ struct Backups: Sendable {
         func names(_ url: URL) -> Bool {
             let name = url.lastPathComponent
             if all.contains(where: { name.contains($0) }) { return true }
-            guard let stem = name.split(separator: ".").first, Self.lists.contains(stem + ".json") || spaces.contains(url) else { return false }
+            guard let stem = name.split(separator: ".").first.map(String.init),
+                  Self.lists.contains(stem + ".json") || stem == "closed-windows" || spaces.contains(url) else { return false }
             guard let data = try? Data(contentsOf: url) else { return true }
             return all.contains { data.range(of: Data($0.utf8)) != nil }
         }
@@ -360,6 +361,11 @@ struct Backups: Sendable {
     private static func aside(_ name: String) -> String? {
         name.range(of: ".unreadable-").map { String(name[..<$0.lowerBound]) }
     }
+
+    /// Whether one set aside goes with the copies: of a file that is kept, or
+    /// the windows closed (ClosedWindows.swift), which is cleared as history
+    /// is and has no copies, but tells of the same tabs.
+    private static func tells(_ stem: String) -> Bool { keeps(stem + ".json") || stem == "closed-windows" }
 
     /// Every copy of a file, half made ones included.
     private func everything() -> [URL] {

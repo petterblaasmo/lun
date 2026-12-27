@@ -1346,6 +1346,8 @@ extension Browser {
         // Gone from the other windows too: their rows there, and the space
         // itself if one was showing it (the list's change moves it).
         for other in Browsers.all where other !== self { other.forget(space: id) }
+        // And from the windows closed: its tabs don't come back with them.
+        Browsers.forgetClosed(of: profileID, in: [id], since: .distantPast)
         Pins.forget(id)
         // A space signed in with the others has nothing of its own to erase:
         // its cookies are theirs.

@@ -2589,7 +2589,7 @@ struct TabMenu: View {
         // ⌘⇧T, and the History menu's Recently Closed, where few think to
         // look for it: here too, where tabs are closed.
         Button(browser.reopenTitle) { browser.reopen() }
-            .disabled(browser.ghosts.isEmpty && Browsers.lastClosedAt == nil)
+            .disabled(!browser.hasClosed)
     }
 }
 

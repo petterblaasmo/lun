@@ -1658,7 +1658,12 @@ final class Bench {
             case "close":
                 guard let n, Browsers.all.indices.contains(n) else { answer(["error": "no window \((n ?? -1) + 1)"]); return }
                 Browsers.all[n].window?.close()
-            case "reopen": _ = Browsers.reopenWindow()
+            case "reopen": Browsers.reopenWindow()
+            case "reopen-closed":
+                // The Nth window of History › Recently Closed, picked there.
+                let lines = ClosedWindows.shared.lines(of: browser.profileID)
+                guard let n, lines.indices.contains(n) else { answer(["error": "no closed window \((n ?? -1) + 1)"]); return }
+                Browsers.reopenWindow(lines[n].id)
             case "front":
                 // The Nth window as if it had come to the front; a hidden
                 // probe's windows never become key on their own.
@@ -1705,6 +1710,7 @@ final class Bench {
                             .map { $0.shown.map { $0.browser === b ? "own" : "other" } } ?? [],
                     ]
                 }, "closedWindows": Browsers.lastClosedAt != nil, "keptAway": Browsers.keptAway,
+                   "closed": ClosedWindows.shared.lines(of: browser.profileID).map(\.title),
                    "sceneViewsAtOnce": SceneSlot.viewsAtOnce,
                    "littles": LittleWindow.all.map { $0.tab.address?.absoluteString ?? "" }])
             }

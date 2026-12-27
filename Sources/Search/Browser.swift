@@ -4410,6 +4410,7 @@ final class Browser: NSObject, ObservableObject {
                     Session.write(now: true, space: space, row)
                 }
                 self.record.rows = [:]
+                ClosedWindows.shared.filesTaken(of: profile, showing: record.rows.isEmpty)
             }
         } else if prefs.usesSpaces, spaces.contains(where: { $0.id == shown }) {
             // The space you were in, when there are spaces (see Spaces.swift).
@@ -7396,8 +7397,12 @@ final class Browser: NSObject, ObservableObject {
     /// ⌘⇧T. Back into the row at the place it left.
     func reopen() {
         // A window closed after the last tab was: the window comes back, as
-        // in Safari and Chrome (see Windows.swift).
-        if let window = Browsers.lastClosedAt, window > (ghosts.last?.at ?? .distantPast), Browsers.reopenWindow() { return }
+        // in Safari and Chrome (see Windows.swift). With no tab closed since
+        // the launch, that is one closed in a run before.
+        let closed = ClosedWindows.shared
+        if ghosts.isEmpty { closed.load() }
+        if let window = closed.newest(for: profileID), window.at > (ghosts.last?.at ?? .distantPast),
+           Browsers.reopenWindow(window.id) { return }
         guard let ghost = ghosts.last else { return }
         reopen(ghost)
     }
@@ -7423,8 +7428,10 @@ final class Browser: NSObject, ObservableObject {
 
     /// What ⇧⌘T brings back: one bulk close, or the last tab or window.
     var reopenTitle: String {
-        guard let last = ghosts.last, last.batch != nil,
-              (Browsers.lastClosedAt ?? .distantPast) <= last.at else { return "Reopen Closed Tab" }
+        if let window = ClosedWindows.shared.newest(for: profileID), window.at > (ghosts.last?.at ?? .distantPast) {
+            return "Reopen Closed Window"
+        }
+        guard let last = ghosts.last, last.batch != nil else { return "Reopen Closed Tab" }
         return "Reopen \(closedTitle(for: last))"
     }
 

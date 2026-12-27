@@ -451,6 +451,7 @@ final class BackupsTests: XCTestCase {
         try put("half", "Backups/latest/.session.json.writing", at: noon(9))
         try put("aside", "session.unreadable-1.json", at: noon(9))
         try put("aside", "windows.unreadable-2.json", at: noon(4))
+        try put("aside", "closed-windows.unreadable-1.json", at: noon(9))
         try put("cut", ".session.json.7.writing", at: noon(9))
         try put("being written", ".session.json.8.writing", at: noon(10))
         for name in ["history", "bookmarks", "downloads"] { try put("aside", "\(name).unreadable-1.json", at: noon(9)) }
@@ -496,6 +497,7 @@ final class BackupsTests: XCTestCase {
         for (range, since) in [(HistoryRange.all, Date.distantPast), (.lastHour, noon(12).addingTimeInterval(-3_600))] {
             let recent = noon(12).addingTimeInterval(-60)
             for name in ["history.unreadable-1.json", "archive.unreadable-1.json", "downloads.unreadable-1.json", "pins.unreadable-1.json",
+                         "closed-windows.unreadable-1.json",
                          "Backups/2026-12-12/pins.json", "Backups/shrunk/pins.1.json"] + kept {
                 try put("[]", name, at: recent, in: Store.folder)
             }
@@ -558,13 +560,15 @@ final class BackupsTests: XCTestCase {
         try put("row", "Backups/shrunk/session-\(space.uuidString).1.json", at: noon(4))
         try put("half \(space.uuidString) of it", "windows.unreadable-1.json", at: noon(4))
         try put("half of another", "windows.unreadable-2.json", at: noon(4))
+        try put("half \(profile.uuidString) of it", "closed-windows.unreadable-1.json", at: noon(4))
+        try put("half of another", "closed-windows.unreadable-2.json", at: noon(4))
         try put("history", "history-\(profile.uuidString).unreadable-1.json", at: noon(4))
         try put("history", "history.unreadable-1.json", at: noon(4))
 
         backups.forget([profile, space])
         XCTAssertEqual(all(), ["Backups/2026-12-01/spaces.json", "Backups/latest/spaces.json", "Backups/2026-12-06/pins.json",
                                "Backups/2026-12-05/session-\(other.uuidString).json", "session-\(other.uuidString).unreadable-1.json",
-                               "windows.unreadable-2.json", "history.unreadable-1.json"])
+                               "windows.unreadable-2.json", "closed-windows.unreadable-2.json", "history.unreadable-1.json"])
     }
 
     /// Through Settings' own delete: nothing under Backups names it after.
