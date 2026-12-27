@@ -553,6 +553,7 @@ final class PinchToTabs: ObservableObject {
             return carried(tab, drawing, at: place, in: pair)
         }
         flight = Flight(pages: pages, picked: picked)
+        browser.tabSwitcher.carriedID = picked
         turn += 1
         put(0)
         aim()
@@ -589,6 +590,7 @@ final class PinchToTabs: ObservableObject {
             pages.append(carried(tab, .picture(browser.tabSwitcher.preview(for: tab)), at: area, in: nil))
         }
         flight = Flight(pages: pages, picked: picked)
+        browser.tabSwitcher.carriedID = picked
         bound = .grid
         turn += 1
         put(1)
@@ -703,6 +705,7 @@ final class PinchToTabs: ObservableObject {
         glide?.stop()
         still {
             flight = nil
+            browser?.tabSwitcher.carriedID = nil
             progress = 1
         }
         if fingers, pinch?.owner == .ours { pinch?.drop() }

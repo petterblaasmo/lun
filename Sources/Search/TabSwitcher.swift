@@ -75,6 +75,10 @@ final class TabSwitcher: ObservableObject {
     /// the press, as a tab does (see `press(at:)` and `lift(at:pick:)`).
     @Published private(set) var pressedID: Tab.ID?
 
+    /// The card whose page is on its way to it under a pinch, or from it: its
+    /// place is empty meanwhile (PinchToTabs).
+    @Published var carriedID: Tab.ID?
+
     /// Where the panel and each card are in the window, for the pointer to be
     /// matched against (see `hover(at:)` and Browser.pressTabSwitcher). From
     /// #358, by oddharsh.
@@ -347,6 +351,7 @@ final class TabSwitcher: ObservableObject {
         moonsLead = false
         selectedID = nil
         pressedID = nil
+        carriedID = nil
         visible = false
         overview = false
         panelFrame = .zero
@@ -694,6 +699,7 @@ struct TabSwitcherOverlay: View {
                         .strokeBorder(picked ? Palette.ink : Palette.rule, lineWidth: picked ? 2 : 1)
                         .animation(Motion.quick, value: picked)
                 }
+                .opacity(tab.id == switcher.carriedID ? 0 : 1)
 
                 HStack(spacing: 6) {
                     if prefs.glyph == .icons, !tab.isBlank {

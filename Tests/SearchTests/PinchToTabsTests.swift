@@ -331,6 +331,7 @@ final class PinchToTabsTests: XCTestCase {
             XCTAssertTrue(switcher.overview)
             XCTAssertEqual(pinch.progress, 1)
             XCTAssertEqual(switcher.selectedID, blank.id)
+            XCTAssertNil(switcher.carriedID)
             // As Show All Tabs leaves it.
             let cards = switcher.candidates, frames = switcher.cardFrames
             switcher.cancel()
@@ -349,6 +350,7 @@ final class PinchToTabsTests: XCTestCase {
             XCTAssertTrue(pinch.hears(.began, by: 0, at: on))
             for _ in 0..<8 { XCTAssertTrue(pinch.hears(.changed, by: 0.05, at: on)) }
             XCTAssertEqual(pinch.flight?.picked, other.id)
+            XCTAssertEqual(switcher.carriedID, other.id, "its card is empty while it is away")
             XCTAssertTrue(pinch.hears(.ended, by: 0, at: on))
             try await wait("its page is in front") { browser.activeID == other.id && pinch.flight == nil }
             XCTAssertFalse(switcher.overview)
