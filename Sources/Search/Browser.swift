@@ -615,23 +615,36 @@ final class Browser: NSObject, ObservableObject {
     /// The address field, raised over a page by ⌘L. A blank tab shows it
     /// without being asked — there is nothing else for that tab to show.
     @Published var editing = false {
-        // The field put away takes its chip with it.
-        didSet {
-            if !editing, siteChip != nil { siteChip = nil }
-            if !editing, launching { launching = false }
-            // The field put away is no longer the address line's: left set,
-            // the next ⌘T or ⌘K came up in the line instead of over the
-            // page, and with the line turned off, nowhere at all (#1374).
-            if !editing, inlineEdit { inlineEdit = false }
-            // ⌘K is that field: whatever puts the field away ends the
-            // switcher too. A link from another app, a bookmark, Paste and
-            // Go or a page opening a tab took the field and left this set
-            // behind it: ⌃Tab's switcher stayed refused with nothing on
-            // screen, and the next field raised still offered only open tabs.
-            if !editing, summoning { summoning = false }
-            if !editing { editingPeek = false }
-        }
+        didSet { if !editing { fieldPutAway() } }
     }
+
+    /// What goes with the field when it is put away.
+    private func fieldPutAway() {
+        // The field put away takes its chip with it.
+        if siteChip != nil { siteChip = nil }
+        if launching { launching = false }
+        // The field put away is no longer the address line's: left set,
+        // the next ⌘T or ⌘K came up in the line instead of over the
+        // page, and with the line turned off, nowhere at all (#1374).
+        if inlineEdit { inlineEdit = false }
+        // ⌘K is that field: whatever puts the field away ends the
+        // switcher too. A link from another app, a bookmark, Paste and
+        // Go or a page opening a tab took the field and left this set
+        // behind it: ⌃Tab's switcher stayed refused with nothing on
+        // screen, and the next field raised still offered only open tabs.
+        if summoning { summoning = false }
+        editingPeek = false
+    }
+
+    /// The field put away as another tab comes to the front. Setting
+    /// `editing` tells the whole window even when it was off already, as it
+    /// is for nearly every tab picked. What goes with the field goes all the
+    /// same: a blank tab shows it, with a site in it perhaps, without
+    /// `editing` ever being set.
+    private func putFieldAway() {
+        if editing { editing = false } else { fieldPutAway() }
+    }
+
     /// The field was raised by ⌘L over a peek: it shows the peek's address,
     /// and Return takes the peek there, not the tab underneath (idea 691).
     private(set) var editingPeek = false
@@ -6057,13 +6070,11 @@ final class Browser: NSObject, ObservableObject {
             if peekTab != nil, !prefs.peekStays { closePeek() }
             // Find stays open with what it was looking for, and looks in
             // this page instead (see activeID).
-            cancelTabEdit()
             // The empty page of the pair keeps its words, as select() has it.
+            // Before ⌘K is put away: its words are no draft.
             keepDraft()
-            summoning = false
-            suggesting = nil
-            looked = nil
-            editing = false
+            clearForPick()
+            putFieldAway()
             typed = ""
             activeID = tab.id
             if tab.isBlank { typed = tab.draft }
@@ -6750,11 +6761,7 @@ final class Browser: NSObject, ObservableObject {
         if tab.id != activeID, let here = active, here.isBlank {
             if summoning { typed = "" } else { here.draft = typed }
         }
-        cancelTabEdit()
-        summoning = false
-        suggesting = nil
-        // Back on a tab with the caret still in a box, the list may come again.
-        looked = nil
+        clearForPick()
         guard tab.id != activeID else { return }
         // With Same tabs in every window, the page itself when another
         // window has it live, rather than a copy; or a card while that
@@ -6787,8 +6794,20 @@ final class Browser: NSObject, ObservableObject {
             }
         }
         rememberSession()
-        editing = false
+        putFieldAway()
         typed = tab.isBlank ? tab.draft : ""
+    }
+
+    /// A tab's edit, ⌘K and the sign-in list put away as a tab is picked.
+    /// Only what is out: each tells the whole window it changed, even set to
+    /// what it was, so a plain pick told it nine times over, and a click on
+    /// the tab already in front seven, for nothing.
+    private func clearForPick() {
+        if editingTab != nil { cancelTabEdit() }
+        if summoning { summoning = false }
+        if suggesting != nil { suggesting = nil }
+        // Back on a tab with the caret still in a box, the list may come again.
+        looked = nil
     }
 
     /// ⌘W closes what is in front: a peek, then a card over the page (What's
