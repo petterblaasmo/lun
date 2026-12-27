@@ -13,9 +13,10 @@ import SwiftUI
 //
 // A row for each tab making a sound out of sight, the newest at the top:
 // not the page on screen, nor the other page of a pair on screen, nor one
-// out in the floating window, which has its own controls. A tab left
-// playing in another space keeps playing (see Spaces.swift) and has its
-// row too; a click on it goes to its space.
+// out in the floating window or in macOS's picture in picture, which have
+// their own controls, nor one that may be on its way there (PlayerHolds).
+// A tab left playing in another space keeps playing (see Spaces.swift) and
+// has its row too; a click on it goes to its space.
 //
 // The pause looks in the page and in each frame below it that played (the
 // frames MediaKeys keeps), pauses what plays and remembers it; then WebKit
@@ -59,7 +60,51 @@ enum Player {
     """
 }
 
+/// The rows that wait. A tab left playing is out of sight before WebKit has
+/// said whether its video can float, a tenth of a second or two: its row came
+/// up at the foot of the sidebar and went again as the little window opened.
+/// So each time a page is asked, its tab's row waits for the answer, and the
+/// other page's of a pair, as either can be the one that floats. By the ask,
+/// not by the tab: a quick switch back and away leaves two unanswered, and
+/// the first answer lets go of its own alone, once.
+struct PlayerHolds {
+    /// The longest a row waits. A page that is stuck answers late or never,
+    /// and what it plays is still heard: its row is then the only way to
+    /// pause it, and comes a little late.
+    static let longest: TimeInterval = 2
+
+    private var asks: [UUID: Set<Tab.ID>] = [:]
+
+    mutating func begin(_ tabs: Set<Tab.ID>) -> UUID {
+        let ask = UUID()
+        asks[ask] = tabs
+        return ask
+    }
+
+    /// Nothing for one let go of already.
+    mutating func end(_ ask: UUID) { asks[ask] = nil }
+
+    func held(_ id: Tab.ID) -> Bool { asks.values.contains { $0.contains(id) } }
+}
+
 extension Browser {
+    /// The rows of `tabs` wait for what a page has just been asked, until
+    /// `releasePlayers` or the longest a row waits.
+    func holdPlayers(_ tabs: [Tab?]) -> UUID {
+        let ask = playerHolds.begin(Set(tabs.compactMap { $0?.id }))
+        DispatchQueue.main.asyncAfter(deadline: .now() + PlayerHolds.longest) { [weak self] in
+            MainActor.assumeIsolated { self?.releasePlayers(ask) }
+        }
+        return ask
+    }
+
+    func releasePlayers(_ ask: UUID?) {
+        guard let ask else { return }
+        // The window is drawn again only for a row that waited.
+        if prefs.showsPlayer, sounding.contains(where: playerHolds.held) { objectWillChange.send() }
+        playerHolds.end(ask)
+    }
+
     /// The tabs the player is for: every one making a sound out of sight,
     /// pinned or not, in this space or left playing in another, the newest
     /// first. Each has its own row (idea 1332: only the newest showed, so
@@ -70,8 +115,8 @@ extension Browser {
         let shown = visibleTabIDs
         let all = tabs + parkedTabs
         return sounding.reversed().compactMap { id in
-            guard !shown.contains(id), id != floating else { return nil }
-            return all.first { $0.id == id }
+            guard !shown.contains(id), id != floating, !playerHolds.held(id) else { return nil }
+            return all.first { $0.id == id && !$0.inPictureInPicture }
         }
     }
 

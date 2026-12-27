@@ -262,6 +262,8 @@ final class Browser: NSObject, ObservableObject {
     var sounding: [Tab.ID] = [] {
         willSet { if prefs.showsPlayer { objectWillChange.send() } }
     }
+    /// The rows that wait to hear whether their video floats (Player.swift).
+    var playerHolds = PlayerHolds()
 
     /// Everything there is to set. Held here so the whole window redraws when
     /// one of them changes.
@@ -10158,8 +10160,14 @@ final class Browser: NSObject, ObservableObject {
         }
         if borrowed { NativePiP.allow(tab.web.configuration.preferences, on: true) }
         let script = NativePiP.script(toggle: toggle, playingOnly: borrowed)
+        let held = quietly ? holdPlayers([tab, otherwise]) : nil
         askPicture(tab, script: script) { [weak self, weak tab] answer in
             guard let self else { return }
+            // After what is asked next, below, whose own hold has begun by
+            // then. On its way in, its row waits on until WebKit says the
+            // video is there (hasVideoInPictureInPictureDidChange), or its
+            // time is up, should it never get there.
+            defer { if answer != "in" { self.releasePlayers(held) } }
             guard let tab else {
                 if let spaceRequest { _ = self.spaceFloat.finish(spaceRequest) }
                 return
@@ -10208,6 +10216,18 @@ final class Browser: NSObject, ObservableObject {
         guard let id = pictured else { return }
         pictured = nil
         (tabs + parkedTabs).first { $0.id == id }?.pictureOff()
+    }
+
+    /// WebKit's word that a video of a page's went into macOS's picture in
+    /// picture or came out of it, sent there by Lun or by the page's own
+    /// button. Out again, by its window's cross too, there is nothing left
+    /// to bring home: `pictured` stayed set until its tab was gone back to.
+    @objc(_webView:hasVideoInPictureInPictureDidChange:)
+    func webView(_ webView: WKWebView, hasVideoInPictureInPictureDidChange there: Bool) {
+        guard let tab = anyTab(for: webView), tab.inPictureInPicture != there else { return }
+        if prefs.showsPlayer { objectWillChange.send() }
+        tab.inPictureInPicture = there
+        if !there, pictured == tab.id { pictured = nil }
     }
 
     /// The button at the top right of macOS's picture in picture, back to the
@@ -10318,6 +10338,7 @@ final class Browser: NSObject, ObservableObject {
         // until it is in the little window or has nothing to float.
         let stage = tab.web.superview as? StageView
         stage?.keep(tab.web)
+        let held = quietly ? holdPlayers([tab, otherwise]) : nil
         var went = false
         func all() {
             guard !went, let shot, let found else { return }
@@ -10326,6 +10347,8 @@ final class Browser: NSObject, ObservableObject {
             let picture = Float.kept(found, in: tab.web)
             guard picture != nil || alone != nil else { return }
             went = true
+            // After it floats, or what is asked next has a hold of its own.
+            defer { releasePlayers(held) }
             lifted(tab, shot: shot, alone: alone ?? nil, picture: picture, found: found, quietly: quietly, otherwise: otherwise, spaceRequest: spaceRequest, own: own)
             stage?.letGo(tab.web)
         }

@@ -591,6 +591,7 @@ final class Tab: ObservableObject, Identifiable, HandsKeysBack {
         microphonePaused = false
         // Its videos too: the new one says when one of its own plays.
         playingVideo = false
+        inPictureInPicture = false
         // about:blank too: a document another page wrote into (an opener
         // sending its window there, then writing) is that page's, not the
         // one before it, and is offered nothing that belonged to it.
@@ -937,6 +938,9 @@ final class Tab: ObservableObject, Identifiable, HandsKeysBack {
     /// WebKit's media suspension, put on by the player's pause for what a
     /// script can't reach, and lifted by its play or `handPause` (Player.swift).
     private var suspended = false
+    /// A video of its page is in macOS's picture in picture, as WebKit says
+    /// (Browser): the system's window has the pause, and the player no row.
+    var inPictureInPicture = false
     /// Darkened by Search, as its page last said (see Dusk.swift).
     @Published var dusked = false
     /// What the page measured: true, dark by itself; nil, not yet measured.
@@ -3352,6 +3356,7 @@ final class Tab: ObservableObject, Identifiable, HandsKeysBack {
         // and the suspension with the view.
         stilled = false
         suspended = false
+        inPictureInPicture = false
         guard let web = built else { return }
         // A turn it held out of sight goes to another page (LoadTurns).
         LoadTurns.shared.forget(web)
