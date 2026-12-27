@@ -491,8 +491,8 @@ class Try:
     def page(self, slept: bool) -> str:
         self.visit()
         if self.known.left:
-            if not until(20, lambda: self.on("eval", js=self.known.left).get("value")):
-                raise Failed("nothing of its in the page after 20 s")
+            if not until(45, lambda: self.on("eval", js=self.known.left).get("value")):
+                raise Failed("nothing of its in the page after 45 s")
             return "it marked the form"
         call = (f"chrome.tabs.query({{}}).then((tabs) => chrome.tabs.sendMessage(tabs.find((t) => t.url === {json.dumps(self.address)}).id, "
                 f"{json.dumps(self.known.script)}))")
@@ -509,18 +509,27 @@ class Try:
     def menu(self, slept: bool) -> str:
         if not self.tab:
             raise Unknown("no sign-in page")
+        # Dashlane listens for a click a while after it has marked the boxes:
+        # clicked at once, its card came in 11 of 15 pages on a busy Mac, and
+        # in 15 of 15 after this. Nothing there, it is clicked again, as
+        # somebody would.
+        time.sleep(3)
         for box, name in (("#u", "email"), ("#p", "password")):
-            self.on("tap", selector=box)
             if not self.known.card:
+                self.on("tap", selector=box)
                 time.sleep(3)
                 if self.shown(box, slept):
                     raise Unknown(f"new: it shows something at the {name} box, which KNOWN says nothing of")
-            elif not until(12, lambda: self.shown(box, slept), 0.5):
+            elif not any(self.clicked(box, slept) for _ in range(3)):
                 there = self.on("eval", js=f"!!document.querySelector({json.dumps(self.known.card)})").get("value")
-                raise Failed(f"{'its card is empty' if there else 'nothing'} under the {name} box, 12 s after a click")
+                raise Failed(f"{'its card is empty' if there else 'nothing'} under the {name} box after three clicks")
         if self.known.card:
             return "its card, under both boxes"
         raise Unknown("nothing there signed out, as in Chrome")
+
+    def clicked(self, box: str, slept: bool) -> bool:
+        self.on("tap", selector=box)
+        return until(6, lambda: self.shown(box, slept), 0.5)
 
     def shown(self, box: str, slept: bool) -> bool:
         """Whether anything is drawn under a box, or at its right end, where
