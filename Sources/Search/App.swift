@@ -894,7 +894,7 @@ struct ContentView: View {
                 // with its switch on (Settings › Appearance), off by default.
                 .overlay(alignment: .top) {
                     if browser.prefs.showsLoadingLine, fullscreenTab == nil, let tab = browser.active {
-                        TabLoadingLine(tab: tab, tint: browser.washSpace.tint)
+                        TabLoadingLine(tab: tab, nav: tab.nav, tint: browser.washSpace.tint)
                             .padding(.horizontal, cardCorner)
                             // Along what is seen of the page, under the bars
                             // brought down over its top.

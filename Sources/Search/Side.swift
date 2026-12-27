@@ -3372,6 +3372,7 @@ private struct PinSquare: View, Equatable {
     let browser: Browser
     @ObservedObject var prefs: Preferences
     @ObservedObject var tab: Tab
+    @ObservedObject var nav: Navigation
     let live: Bool
     let pill: Namespace.ID
     var width: CGFloat = 32
@@ -3392,6 +3393,7 @@ private struct PinSquare: View, Equatable {
         self.browser = browser
         self.prefs = prefs
         self.tab = tab
+        nav = tab.nav
         self.live = live
         self.pill = pill
         self.width = width
@@ -3449,7 +3451,7 @@ private struct PinSquare: View, Equatable {
         Group {
             if lettering, !inMap {
                 PinField(browser: browser, tab: tab)
-            } else if tab.loading {
+            } else if nav.loading {
                 // Its page on the way, as a row's ring says.
                 Ring(size: glyph * 11 / 16)
             } else if prefs.glyph == .icons, let icon = tab.icon {
@@ -3587,6 +3589,7 @@ private struct SideRow: View, Equatable {
     private var layout: TabLayout { browser.layout }
     @ObservedObject var prefs: Preferences
     @ObservedObject var tab: Tab
+    @ObservedObject var nav: Navigation
     let live: Bool
     let pill: Namespace.ID
     let close: () -> Void
@@ -3613,6 +3616,7 @@ private struct SideRow: View, Equatable {
         self.browser = browser
         self.prefs = prefs
         self.tab = tab
+        nav = tab.nav
         self.live = live
         self.pill = pill
         self.close = close
@@ -3651,10 +3655,10 @@ private struct SideRow: View, Equatable {
     /// The ring or the speaker, which stay for as long as the page loads or
     /// plays (or is muted) and so keep a place of their own at the end of the
     /// row. The cross is only there under the pointer, and takes none.
-    private var status: Bool { !editing && (tab.loading || speaker) }
+    private var status: Bool { !editing && (nav.loading || speaker) }
     /// The speaker, which can be pressed, and so steps in beside the cross
     /// under the pointer rather than hiding beneath it as the ring does.
-    private var speaker: Bool { !tab.loading && (tab.noisy || tab.muted) }
+    private var speaker: Bool { !nav.loading && (tab.noisy || tab.muted) }
     /// A pinned row with a peek opened from it: the peek's icon at its end,
     /// as on a square's corner.
     private var peeking: Bool { !editing && tab.pin != nil && peek != nil }
@@ -3786,7 +3790,7 @@ private struct SideRow: View, Equatable {
 
             if status {
                 ZStack {
-                    if tab.loading {
+                    if nav.loading {
                         Ring().transition(.opacity)
                     } else {
                         Speaker(tab: tab).transition(.opacity)
@@ -3849,7 +3853,7 @@ private struct SideRow: View, Equatable {
     /// Its ground and how it changes: the column's and the map's alike.
     private func appearance(_ content: some View) -> some View {
         content
-        .animation(Motion.quick, value: tab.loading)
+        .animation(Motion.quick, value: nav.loading)
         .animation(Motion.quick, value: speaker)
         .animation(Motion.quick, value: tab.blockedPopups.isEmpty)
         .animation(Motion.quick, value: tab.translation == nil)

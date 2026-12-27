@@ -97,6 +97,7 @@ struct IconTile: View, Equatable {
     private var layout: TabLayout { browser.layout }
     @ObservedObject var prefs: Preferences
     @ObservedObject var tab: Tab
+    @ObservedObject var nav: Navigation
     let live: Bool
     let pill: Namespace.ID
     let close: () -> Void
@@ -118,6 +119,7 @@ struct IconTile: View, Equatable {
         self.browser = browser
         self.prefs = prefs
         self.tab = tab
+        nav = tab.nav
         self.live = live
         self.pill = pill
         self.close = close
@@ -192,7 +194,7 @@ struct IconTile: View, Equatable {
             if middleCrossShows {
                 // The cross, drawn over this with what takes its press.
                 Color.clear
-            } else if tab.loading {
+            } else if nav.loading {
                 Ring()
             } else if tab.isBlank {
                 Image(systemName: "plus.magnifyingglass")
@@ -245,7 +247,7 @@ struct IconTile: View, Equatable {
                     .allowsHitTesting(false)
             }
         }
-        .animation(Motion.quick, value: tab.loading)
+        .animation(Motion.quick, value: nav.loading)
         .animation(Motion.quick, value: speaker)
         .animation(Motion.quick, value: tab.recording)
     }

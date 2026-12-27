@@ -634,6 +634,7 @@ final class AgentLab: NSObject, ObservableObject {
         loading = nil
         guard let tab else { return }
         following.append(tab.objectWillChange.sink { [weak self] _ in MainActor.assumeIsolated { self?.soon() } })
+        following.append(tab.nav.objectWillChange.sink { [weak self] _ in MainActor.assumeIsolated { self?.soon() } })
         if let session = session() {
             following.append(session.objectWillChange.sink { [weak self] _ in MainActor.assumeIsolated { self?.soon() } })
         }

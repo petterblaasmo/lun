@@ -414,6 +414,24 @@ final class Reading: ObservableObject {
     @Published var value: Double = 0
 }
 
+/// Whether a tab's page is on its way, and whether it has somewhere to go
+/// back or forward to (`Tab.nav`). Its own object, watched by what shows it:
+/// a page loading turns these two to four times, and as part of the tab each
+/// turn drew again everything that watches the tab, for a ring in its row and
+/// the arrows.
+///
+/// A view that reads them through the tab alone is not drawn again when they
+/// change: `tab.loading` is for asking now, as a key or an agent does. A view
+/// watches this (`@ObservedObject var nav: Navigation`, given `tab.nav`), and
+/// so does one that shows what turns with a load but says nothing itself: the
+/// page's view (`tab.built`), its certificate.
+@MainActor
+final class Navigation: ObservableObject {
+    @Published fileprivate(set) var loading = false
+    @Published fileprivate(set) var canGoBack = false
+    @Published fileprivate(set) var canGoForward = false
+}
+
 /// A tab's sideways swipe, for its disc alone (see `Tab.pulling`).
 final class Pulling: ObservableObject {
     @Published var pull: Pull?
@@ -624,9 +642,22 @@ final class Tab: ObservableObject, Identifiable, HandsKeysBack {
         address = url
         failure = nil
     }
-    @Published private(set) var loading = false
-    @Published private(set) var canGoBack = false
-    @Published private(set) var canGoForward = false
+    /// Watched by the views that show these, which reading them here does
+    /// not do (see Navigation). Told only of a change: WebKit says the same
+    /// again and again as a page loads.
+    let nav = Navigation()
+    private(set) var loading: Bool {
+        get { nav.loading }
+        set { if nav.loading != newValue { nav.loading = newValue } }
+    }
+    private(set) var canGoBack: Bool {
+        get { nav.canGoBack }
+        set { if nav.canGoBack != newValue { nav.canGoBack = newValue } }
+    }
+    private(set) var canGoForward: Bool {
+        get { nav.canGoForward }
+        set { if nav.canGoForward != newValue { nav.canGoForward = newValue } }
+    }
     /// Set when the page never arrived — no host, no network, a refused
     /// connection, a process that kept dying. Shown in place of the page
     /// rather than in a dialog.
@@ -1436,8 +1467,8 @@ final class Tab: ObservableObject, Identifiable, HandsKeysBack {
     private func steps() {
         let back = page != nil ? !trail.isEmpty : (built?.canGoBack ?? false) || behind != nil || (failedAt != nil && committed != nil)
         let forward = page != nil ? !ahead.isEmpty : built?.canGoForward ?? false
-        if canGoBack != back { canGoBack = back }
-        if canGoForward != forward { canGoForward = forward }
+        canGoBack = back
+        canGoForward = forward
     }
 
     /// The title if the page has offered one, the address until it does. A tab
@@ -2842,8 +2873,7 @@ final class Tab: ObservableObject, Identifiable, HandsKeysBack {
     /// its turn, an agent or an extension waiting for the page waits on, and
     /// it isn't put to sleep as a page with nothing to load.
     private func sayLoading() {
-        let now = built?.isLoading == true || waitsTurn
-        if loading != now { loading = now }
+        loading = built?.isLoading == true || waitsTurn
     }
 
     /// On screen in its window, or about to be: the tab in front, a page of
@@ -3325,7 +3355,7 @@ final class Tab: ObservableObject, Identifiable, HandsKeysBack {
         // The page still loading goes with its view, and what said so goes
         // first: its stopLoading below is heard by no one. Left set, a pin
         // put down mid-load spun on its row for good.
-        if loading { loading = false }
+        loading = false
         callWatch?.stop()
         callWatch = nil
         if let token = callActivity { ProcessInfo.processInfo.endActivity(token) }
