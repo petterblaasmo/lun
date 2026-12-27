@@ -1365,6 +1365,8 @@ struct ContentView: View {
             // After a tab was moved to another space: a rule to send its
             // site there (SpaceRoutes.offer).
             RuleOfferBar(browser: browser)
+            // The first page to stay bright in a dark Lun, once.
+            DuskOfferBar(browser: browser)
             if browser.veiling {
                 hint("Click anything to hide it   ⌥-click all like it   ↑↓ wider, narrower   ⌘Z undo   esc done")
                     .transition(.bar(.bottom))

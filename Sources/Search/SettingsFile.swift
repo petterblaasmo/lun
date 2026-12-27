@@ -59,6 +59,7 @@ enum SettingsFile {
         bool(Updater.installKey, \.installsUpdates),
         // Appearance.
         choice("look", \.look),
+        bool("pages.dusk", \.darkensPages),
         bool("window.glass", \.glass),
         bool("window.menuBarOver", \.menuBarOverPage),
         number("window.glass.grain", \.glassGrain, in: 0...1),

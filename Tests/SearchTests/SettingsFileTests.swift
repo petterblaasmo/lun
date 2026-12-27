@@ -215,20 +215,22 @@ final class SettingsFileTests: XCTestCase {
             // above the page; Show the bookmarks bar and …in the sidebar.
             "address.shown": true, "address.place": "page",
             "bookmarks.bar": true, "bookmarks.side": true,
+            // Lun's call then, and a choice again since the offer (DuskOffer).
+            "pages.dusk": !dusk,
             // Lun's call now.
-            "home.grid": !grid, "pages.dusk": !dusk, "bookmarks.iconsOnly": true, "fold.loadingLine": false,
+            "home.grid": !grid, "bookmarks.iconsOnly": true, "fold.loadingLine": false,
             "pins.list": false, "tabs.mirror": true, "pageZoom": 1.5, "links.peek": false,
             "passwords.fill.prove": false, "sites.keep": true,
         ])
         let reading = try XCTUnwrap(SettingsFile.read(data, against: prefs, shortcuts: shortcuts))
-        XCTAssertEqual(Set(reading.ignored), ["home.grid", "pages.dusk", "bookmarks.iconsOnly", "fold.loadingLine",
+        XCTAssertEqual(Set(reading.ignored), ["home.grid", "bookmarks.iconsOnly", "fold.loadingLine",
                                               "pins.list", "tabs.mirror", "pageZoom", "links.peek",
                                               "passwords.fill.prove", "sites.keep"])
         reading.apply()
         XCTAssertEqual(prefs.addressBar, .above)
         XCTAssertEqual(prefs.bookmarksPlace, .side)
         XCTAssertEqual(prefs.homeGrid, grid)
-        XCTAssertEqual(prefs.darkensPages, dusk)
+        XCTAssertEqual(prefs.darkensPages, !dusk)
     }
 
     func testOnlyALunSettingsFileIsRead() throws {

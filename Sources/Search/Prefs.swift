@@ -952,7 +952,8 @@ final class Preferences: ObservableObject {
     static let zooms: [Double] = stride(from: 50, through: 300, by: 5).map { Double($0) / 100 }
 
     /// Pages with no dark look of their own darkened while the frame is
-    /// dark (see Dusk.swift). Off unless asked for.
+    /// dark (see Dusk.swift). Off unless asked for, by Always in the offer
+    /// (DuskOffer) or on its row, which Settings draws only while it is on.
     @Published var darkensPages: Bool {
         didSet {
             store.set(darkensPages, forKey: "pages.dusk")

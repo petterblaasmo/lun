@@ -4757,6 +4757,50 @@ final class Bench {
                 "standInStarts": (browser.applePasswords.standIn as? StandInLink)?.starts ?? 0,
             ])
 
+        case "duskoffer":
+            // "Darken this page?" (DuskOffer), which a test run never shows
+            // unless asked here. "asks": offer as a person would see it.
+            // "waits": [a page's, the first page's] and "stays": [the
+            // question's, the answer's], in seconds. "answer": "try",
+            // "always" or "no", as its buttons. "held": the pointer on it.
+            // "forget": never offered. "looks": that many looks at the page
+            // in front, one after another, and what they took: the time each
+            // was waited for, and the main thread's work for all of them.
+            guard Store.testing else { answer(["error": "duskoffer only works on a --test run"]); return }
+            let offer = DuskOffer.shared
+            if let on = request["asks"] as? Bool { DuskOffer.benchAsks = on }
+            if let waits = request["waits"] as? [Double], waits.count == 2 { offer.waits = (waits[0], waits[1]) }
+            if let stays = request["stays"] as? [Double], stays.count == 2 { offer.stays = (stays[0], stays[1]) }
+            if request["forget"] as? Bool == true { offer.forget() }
+            if let over = request["held"] as? Bool { offer.held(over) }
+            if let reply = (request["answer"] as? String).flatMap(DuskOffer.Answer.init) { offer.answer(reply) }
+            let host = BoostDoor.host(for: browser.active)
+            var out: [String: Any] = [
+                "offered": offer.offered,
+                "up": offer.up?.host ?? "",
+                "said": offer.up?.said ?? "",
+                "on": browser.prefs.darkensPages,
+                "measured": host.flatMap { Dusk.shared.measured($0) }.map { $0 as Any } ?? NSNull(),
+                "boosted": Dusk.shared.boosted(host),
+            ]
+            guard let looks = request["looks"] as? Int, looks > 0, let web = browser.active?.built else { answer(out); return }
+            var waited: [Double] = []
+            let before = clock_gettime_nsec_np(CLOCK_THREAD_CPUTIME_ID)
+            func look() {
+                let start = CACurrentMediaTime()
+                Dusk.look(at: web) { dark in
+                    MainActor.assumeIsolated {
+                        waited.append((CACurrentMediaTime() - start) * 1000)
+                        guard waited.count >= looks else { return look() }
+                        out["light"] = dark.map { !$0 as Any } ?? NSNull()
+                        out["waited"] = waited
+                        out["mainThread"] = Double(clock_gettime_nsec_np(CLOCK_THREAD_CPUTIME_ID) - before) / 1_000_000 / Double(looks)
+                        answer(out)
+                    }
+                }
+            }
+            look()
+
         case "fill":
             // What the window spends on the page scrolling: the page's report
             // of where it is, STEPS times, 8 ms apart, each timed until the

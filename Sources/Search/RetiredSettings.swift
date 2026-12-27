@@ -63,10 +63,11 @@ enum RetiredSettings {
         // Sync with iCloud, Ask each time in Save downloads to.
         "mail.default", "icloud.erase", "downloads.ask",
         // Appearance, cut to its six choices (1 Dec 2026). At their
-        // default: pages left as they are, the page as a card, the New Tab
-        // row, a new tab's background following the space's colour (no
-        // Home background), titles only on the bookmarks bar.
-        "pages.dusk", "layout.cards", "sidebar.newTabRow", "home.theme", "bookmarks.iconsOnly",
+        // default: the page as a card, the New Tab row, a new tab's
+        // background following the space's colour (no Home background),
+        // titles only on the bookmarks bar. Darkening the pages that stay
+        // light came back (see `returned`).
+        "layout.cards", "sidebar.newTabRow", "home.theme", "bookmarks.iconsOnly",
         // Fixed (see `fixed`): the loading line and animated downloads on,
         // the Home bookmarks on a new tab off.
         "fold.loadingLine", "motion.downloads", "home.grid",
@@ -195,7 +196,7 @@ enum RetiredSettings {
         // General (see `rows`).
         "quit.confirm", "downloads.screenshots", "start.fresh", "sync.folder",
         // Appearance (see `rows`).
-        "pages.dusk", "layout.cards", "sidebar.newTabRow", "bookmarks.iconsOnly",
+        "layout.cards", "sidebar.newTabRow", "bookmarks.iconsOnly",
         "home.theme", "home.theme.image", "home.tuning", "home.shuffle",
         // Tabs & Spaces (see `rows`).
         "tabs.sleep", SleepPace.key, "tabs.switcherLeavesOutPins", "tabs.closeWindow",
@@ -225,6 +226,10 @@ enum RetiredSettings {
         // cut of 1 Dec 2026 (see `rows`). New tab position came back for
         // the New Tab row on Top (#2080), in the find field alone.
         ("tabs.newPlace", false),
+        // Darken pages that stay light (27 Dec 2026): what Always in the
+        // offer turns on (DuskOffer.swift). Off unless it does, and with a
+        // row of its own only while it is on (SettingsIndex.items).
+        ("pages.dusk", false),
     ]
 
     /// Noted once a returned switch's choice is back, so it is done once.

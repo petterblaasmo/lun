@@ -121,6 +121,13 @@ enum SettingsIndex {
     static func groups(of page: SettingsPanel.Page) -> [SettingsGroup] { groups.filter { $0.page == page } }
     static func items(in group: String) -> [SettingsItem] { items.filter { $0.group == group && !$0.findOnly } }
 
+    /// The same as Settings draws them now: with Darken pages that stay
+    /// light among them while it is on, so what the offer's Always turned on
+    /// can be seen and turned off. Off, only the find field has it.
+    @MainActor static func items(in group: String, _ prefs: Preferences) -> [SettingsItem] {
+        items.filter { $0.group == group && (!$0.findOnly || $0.id == "pages.dusk" && prefs.darkensPages) }
+    }
+
     // MARK: - rows
 
     static let items: [SettingsItem] = ([
@@ -205,7 +212,8 @@ enum SettingsIndex {
         .init(id: "pages.dusk", group: "theme", icon: "moon",
               title: "Darken pages that stay light", detail: "Pages with no dark look of their own are darkened too",
               more: "Sites with a dark look of their own already follow it. ⇧⌘D for the site you're on, ⌥⇧⌘D to pause everywhere.",
-              keys: ["pages.dusk"], words: ["dark", "dusk", "night"], parent: "look"),
+              keys: ["pages.dusk"], words: ["dark", "dusk", "night", "bright", "white pages"], parent: "look",
+              findOnly: true),
         .init(id: "inspector.chrome", group: "developer", icon: "paintpalette",
               title: "Chrome's colors in the Web Inspector",
               detail: "A flat tab strip, and DevTools' colors for the row and the code",

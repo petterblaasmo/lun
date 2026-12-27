@@ -11615,9 +11615,10 @@ final class Browser: NSObject, ObservableObject {
         dusk(!tab.dusked, tab)
     }
 
-    /// With dark pages off, as Lun has them (RetiredSettings), ⇧⌘D did
-    /// nothing at all (#524). A site is darkened by its Boost then, so the
-    /// key turns the Boost's Dark on and off, whatever look Lun has.
+    /// With dark pages off, as Lun has them until someone turns them on
+    /// (DuskOffer), ⇧⌘D did nothing at all (#524). A site is darkened by its
+    /// Boost then, so the key turns the Boost's Dark on and off, whatever
+    /// look Lun has.
     private func darkenByBoost(_ tab: Tab?) {
         guard let host = BoostDoor.host(for: tab) else { return }
         say(SiteStyles.shared.toggleDark(on: host) ? "\(host) dark" : "\(host) as it is", of: tab)
@@ -13277,6 +13278,7 @@ extension Browser: WKNavigationDelegate, WKUIDelegate {
         // small window stop here: the rest is for a tab in the row.
         if let tab = popupTab(for: webView) { duskLook(tab) }
         guard let tab = anyTab(for: webView), let url = tab.address else { return }
+        DuskOffer.shared.pageFinished(tab, in: self)
         // Again, for a page whose top came in late.
         tab.tint.changed(tab.built)
         tab.notePDF()
