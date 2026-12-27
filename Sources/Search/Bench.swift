@@ -4573,12 +4573,12 @@ final class Bench {
                 return
             }
             if request["forget"] as? Bool == true {
-                Vault.all().forEach { Vault.forget(host: $0.host, user: $0.user) }
+                Vault.all().forEach { Vault.forget($0) }
                 browser.dropOffer()
             } else if let user = request["forget"] as? String {
                 // One account's, as Settings › Passwords forgets it: "" is
                 // the login kept under no name.
-                Vault.all().filter { $0.user == user }.forEach { Vault.forget(host: $0.host, user: $0.user) }
+                Vault.all().filter { $0.user == user }.forEach { Vault.forget($0) }
             }
             let offer: [String: Any] = browser.offering.map { ["user": $0.login.user, "host": $0.login.host, "changed": $0.changed] } ?? [:]
             // Every account this world keeps, by name, without a secret.
@@ -6631,8 +6631,19 @@ final class Bench {
             // The questions a test run answers with their confirm button
             // rather than as cancelled, by title, each once (Dialogs.show):
             // Continue Anyway on a certificate (Tests/bad_certificate.py).
+            // "texts" and "check": what is typed in its boxes first, a null
+            // leaving one as it was, and how its tick is left
+            // (Tests/site_sign_in.py).
             guard Store.testing else { answer(["error": "agree only works on a --test run"]); return }
-            if let title = request["title"] as? String { Dialogs.agreesInTest.append(title) }
+            if let title = request["title"] as? String {
+                Dialogs.agreesInTest.append(title)
+                Dialogs.typesInTest[title] = { question in
+                    for (index, text) in (request["texts"] as? [Any] ?? []).enumerated() where question.texts.indices.contains(index) {
+                        if let text = text as? String { question.texts[index] = text }
+                    }
+                    if let check = request["check"] as? Bool { question.checked = check }
+                }
+            }
             answer(["agrees": Dialogs.agreesInTest, "dialogs": Dialogs.askedInTest])
 
         case "question":

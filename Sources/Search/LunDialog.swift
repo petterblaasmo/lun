@@ -275,8 +275,9 @@ struct QuestionCard: View {
         .padding(QuestionSheet.shadowRoom)
         .onAppear {
             guard !question.fields.isEmpty else { return }
-            // Once the sheet has the keys: asked for before, it is lost.
-            DispatchQueue.main.async { focus = 0 }
+            // Once the sheet has the keys: asked for before, it is lost. The
+            // first box with nothing in it: a name already there is done.
+            DispatchQueue.main.async { focus = question.texts.firstIndex(where: \.isEmpty) ?? 0 }
         }
         .accessibilityElement(children: .contain)
         .accessibilityLabel(question.title)

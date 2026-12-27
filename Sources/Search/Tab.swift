@@ -679,6 +679,9 @@ final class Tab: ObservableObject, Identifiable, HandsKeysBack {
     /// (Address.url): tried over http:// once if https:// can't connect
     /// (HTTPSGuess, #1653). Cleared once used or replaced.
     var httpsGuess: URL?
+    /// The name and password last sent to a server asking for them, until a
+    /// page comes (HTTPAuthentication.swift).
+    var signInSent: SentSignIn?
     /// Tries at a page that failed on its lookup (DNSRetry.swift).
     private(set) lazy var dnsRetry: DNSRetry = {
         dnsRetryMade = true

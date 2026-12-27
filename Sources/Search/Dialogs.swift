@@ -505,45 +505,125 @@ extension Browser {
 
     /// A site behind a name and a password — a staging server, a router. One
     /// wrong answer gets another go; the second is taken as "not for me".
+    /// WebKit is answered once on every path (ChallengeReply), a no where
+    /// nobody pressed Sign In.
     private func signIn(
         _ webView: WKWebView,
         _ challenge: URLAuthenticationChallenge,
         _ completionHandler: @escaping (URLSession.AuthChallengeDisposition, URLCredential?) -> Void
     ) {
-        guard challenge.previousFailureCount < 2 else {
-            completionHandler(.cancelAuthenticationChallenge, nil)
-            return
+        let reply = ChallengeReply(completionHandler)
+        var refused: SentSignIn?
+        if challenge.previousFailureCount > 0, let tab = certificateTab(for: webView), let sent = tab.signInSent,
+           sent.space == HTTPAuthSpace(challenge.protectionSpace) {
+            tab.signInSent = nil
+            refused = sent
+            sent.takeBack()
         }
+        guard challenge.previousFailureCount < 2 else { return reply.answer(.cancelAuthenticationChallenge) }
         // A tab behind yours asking for a name and a password would put the
         // question over the page you are looking at, where it would pass for
         // that page's. It waits for its own tab, as a page's questions do.
-        let drop = { completionHandler(.cancelAuthenticationChallenge, nil) }
+        let drop = { reply.answer(.cancelAuthenticationChallenge) }
         ask(from: webView, show: { [weak self] in
             guard let self else { return drop() }
-            askSignIn(webView, challenge, completionHandler)
+            askSignIn(webView, challenge, refused: refused, reply)
         }, drop: drop)
     }
 
+    /// The server asking, where a sign-in may be kept for it and filled in
+    /// for it: the page of a tab of yours and nothing else, as `trust` judges
+    /// it (HTTPAuthentication.forPage). Never a proxy, a private tab, or a
+    /// tab a coding agent opened or is working in.
+    private func signInKept(for webView: WKWebView, _ space: URLProtectionSpace) -> HTTPAuthSpace? {
+        guard webView.configuration.websiteDataStore.isPersistent,
+              let tab = certificateTab(for: webView), !tab.shy, !tab.agent, !tab.agentWorking,
+              HTTPAuthentication.forPage(tab.address?.host() ?? tab.pending?.host(), asking: space.host)
+        else { return nil }
+        return HTTPAuthSpace(space)
+    }
+
+    /// Whether Remember is offered at all: not where you said Lun doesn't
+    /// keep passwords, for this site or for any, nor where an extension has
+    /// taken that over, as for a page's own sign-in (onCredentials).
+    private func offersToRemember(_ host: String) -> Bool {
+        guard prefs.savesPasswords, !Vault.isNever(host.lowercased()) else { return false }
+        if #available(macOS 15.4, *), Extensions.of(profileID).passwordSavingTakenBy != nil { return false }
+        return true
+    }
+
+    /// `refused`: what was just sent, when it wasn't accepted. What is kept
+    /// goes into the boxes, for the person to send or not; one refused a
+    /// moment ago doesn't, or Return would send it again.
     private func askSignIn(
         _ webView: WKWebView,
         _ challenge: URLAuthenticationChallenge,
-        _ completionHandler: @escaping (URLSession.AuthChallengeDisposition, URLCredential?) -> Void
+        refused: SentSignIn?,
+        _ reply: ChallengeReply
     ) {
         let space = challenge.protectionSpace
-        var detail = space.realm.map { "“\($0)”" } ?? "The site wants a name and a password."
+        let server = signInKept(for: webView, space)
+        let kept = server.flatMap { Vault.kept(for: $0).first }
+        let inTheClear = HTTPAuthSpace(space)?.inTheClear == true
+        var detail = space.realm.flatMap { $0.isEmpty ? nil : "“\($0)”" } ?? "The site wants a name and a password."
         if challenge.previousFailureCount > 0 {
             detail += "\nThat wasn't accepted — try again."
         }
-        let question = Question("\(space.host) asks you to sign in", detail: detail, confirm: "Sign In",
-                                fields: [.init(placeholder: "Name"), .init(placeholder: "Password", secret: true)])
-        let drop = { completionHandler(.cancelAuthenticationChallenge, nil) }
-        put(question, over: webView, drop: drop) { ok in
-            guard ok else { return drop() }
-            completionHandler(
-                .useCredential,
-                URLCredential(user: question.texts[0], password: question.texts[1], persistence: .forSession)
-            )
+        // In the site card's words for the same thing (SiteCard).
+        if inTheClear {
+            detail += "\nThe connection isn't secure: anything sent to this site can be read on the way."
         }
+        let question = Question("\(space.host) asks you to sign in", detail: detail, confirm: "Sign In",
+                                fields: [.init(placeholder: "Name", initial: refused?.user ?? (prefs.fillsPasswords ? kept?.user : nil) ?? ""),
+                                         .init(placeholder: "Password", secret: true)],
+                                check: server != nil && (kept != nil || offersToRemember(space.host)) ? "Remember this sign-in" : nil)
+        // Ticked, but for what anyone on the way can read: that is yours to
+        // say. One kept already is ticked as it is, and unticking forgets it.
+        question.checked = question.check != nil && (refused?.remember ?? (kept != nil || !inTheClear))
+        if challenge.previousFailureCount == 0, prefs.fillsPasswords, let kept { fill(question, with: kept, from: webView, space) }
+        let drop = { reply.answer(.cancelAuthenticationChallenge) }
+        put(question, over: webView, drop: drop) { [weak self] ok in
+            guard ok else { return drop() }
+            let (user, password) = (question.texts[0], question.texts[1])
+            self?.signInSent(user, password, by: webView, space, remember: question.check == nil ? nil : question.checked, filled: kept)
+            reply.answer(.useCredential, URLCredential(user: user, password: password, persistence: .forSession))
+        }
+    }
+
+    /// The kept password into its box, once the Mac's owner has said so where
+    /// that is asked (Vault.FillProof), and not over anything typed
+    /// meanwhile. The question is up while the Mac asks, so you can see what
+    /// for; a no leaves the box empty.
+    private func fill(_ question: Question, with kept: Kept, from webView: WKWebView, _ space: URLProtectionSpace) {
+        let fill: (Bool) -> Void = { [weak self, weak question, weak webView] ok in
+            guard ok, let self, let question, let webView, question.answered == nil,
+                  question.texts[0] == kept.user, question.texts[1].isEmpty,
+                  let server = kept.http, signInKept(for: webView, space) == server,
+                  let password = Vault.secret(of: kept)
+            else { return }
+            question.texts[1] = password
+        }
+        guard prefs.asksBeforeFilling else { return fill(true) }
+        Vault.FillProof.ask(space.host.lowercased(), shy: false, fill)
+    }
+
+    /// Sign In was pressed. `remember`: how the tick was left, nil when there
+    /// was none. Judged again whose page it is: the question may have stood
+    /// a while.
+    private func signInSent(_ user: String, _ password: String, by webView: WKWebView, _ space: URLProtectionSpace,
+                            remember: Bool?, filled: Kept?) {
+        guard let tab = certificateTab(for: webView), let asking = HTTPAuthSpace(space) else { return }
+        var takeBack = {}
+        if let remember, let server = signInKept(for: webView, space) {
+            let kept = HTTPAuthentication.submit(user: user, password: password, for: server, remember: remember, filled: filled)
+            takeBack = { [weak self] in
+                kept.takeBack()
+                self?.relist()
+            }
+            if !kept.done { announce("The keychain refused it") }
+            if remember || filled != nil { relist() }
+        }
+        tab.signInSent = SentSignIn(space: asking, user: user, remember: remember, takeBack: takeBack)
     }
 
     // MARK: - a page whose process went away
@@ -645,6 +725,8 @@ enum Dialogs {
     /// Titles a test run answers with the confirm button, each once (bench
     /// `agree`); every other question is answered as cancelled.
     static var agreesInTest: [String] = []
+    /// What such a run types in one first (bench `agree`).
+    static var typesInTest: [String: (Question) -> Void] = [:]
     /// A test of what takes a question down: left unanswered, for the test
     /// to answer (lastInTest).
     static var leavesUpInTest = false
@@ -664,6 +746,7 @@ enum Dialogs {
             lastInTest = question
             if leavesUpInTest { return question.wait(finish) }
             let agreed = agreesInTest.firstIndex(of: question.title).map { agreesInTest.remove(at: $0) } != nil
+            if agreed { typesInTest.removeValue(forKey: question.title)?(question) }
             finish(agreed)
             return
         }
