@@ -7518,10 +7518,17 @@ enum ExtensionShims {
                 browser.namedDownloads[url] = name
             }
             owner.askedDownloads[url] = id
-            let download = await web.startDownload(using: URLRequest(url: url))
-            browser.keep(download)
-            // Never a private tab's (downloadPage), so it has one.
-            return browser.fetches.entry(for: download)?.number ?? Loot.nextNumber()
+            // Listened to in the turn WebKit hands it over. Awaited, it came
+            // a turn later, and with the window busy a file that answered at
+            // once had asked where to go by then: nobody said, WebKit called
+            // it off, and its row stayed under way for good.
+            return await withCheckedContinuation { (started: CheckedContinuation<Int, Never>) in
+                web.startDownload(using: URLRequest(url: url)) { download in
+                    browser.keep(download)
+                    // Never a private tab's (downloadPage), so it has one.
+                    started.resume(returning: browser.fetches.entry(for: download)?.number ?? Loot.nextNumber())
+                }
+            }
         case "downloads.search":
             return ExtensionDownload.matching(first as? [String: Any] ?? [:], in: ExtensionDownload.all(for: owner)).map { $0.described }
         case "downloads.open", "downloads.show":

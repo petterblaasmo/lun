@@ -102,8 +102,11 @@ class H(BaseHTTPRequestHandler):
             if name == "broken":
                 self.connection.shutdown(2); self.close_connection = True
                 return
-            if name in GO: GO[name].wait(180)
-            self.wfile.write(half)
+            # A little now and then: WebKit gives up on a minute's silence.
+            sent = 0
+            while name in GO and sent < 18 and not GO[name].wait(10):
+                self.wfile.write(b"x"); self.wfile.flush(); sent += 1
+            self.wfile.write(half[sent:])
         except OSError:
             pass
 
