@@ -7627,7 +7627,7 @@ final class Browser: NSObject, ObservableObject {
             return
         }
         let from = spaceID
-        tab.unsaved { [weak self, weak tab] unsaved in
+        tab.unsaved(onPage: true) { [weak self, weak tab] unsaved in
             guard let self, let tab, self.spaceID == from,
                   self.tabs.contains(where: { $0.id == tab.id }),
                   let destination = self.spaces.first(where: { $0.id == id })
@@ -7822,7 +7822,7 @@ final class Browser: NSObject, ObservableObject {
         var unsaved = false
         var waiting = reopening.count
         for tab in reopening {
-            tab.unsaved { typed in
+            tab.unsaved(onPage: true) { typed in
                 if typed { unsaved = true }
                 waiting -= 1
                 guard waiting == 0 else { return }

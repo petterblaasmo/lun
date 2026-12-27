@@ -2601,7 +2601,10 @@ final class Tab: ObservableObject, Identifiable, HandsKeysBack {
     }
 
     /// A document without hand-edited fields (including a PDF or image) has nothing to ask.
-    func unsaved(_ done: @escaping (Bool) -> Void) { PageDrafts.unsaved(in: built, done) }
+    /// `onPage`, before asking a person about it: see PageDrafts.unsaved.
+    func unsaved(onPage: Bool = false, _ done: @escaping (Bool) -> Void) {
+        PageDrafts.unsaved(in: built, onPage: onPage, done)
+    }
 
     /// The page as it looks right now, compressed. Drawn by the page's own
     /// process, so a view that is off screen — every tab but the one you are
