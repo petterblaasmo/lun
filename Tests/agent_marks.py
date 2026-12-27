@@ -123,6 +123,7 @@ def main():
         held = marks()
         ac.agents("touch", id=tab, scrolled=True)
         t.ok("scrolled, the page moved under it: the mark goes", len(held) == 1 and marks() == [], [held, marks()])
+        t.ok("and is back once the page is still", ac.until(lambda: marks()[:1] and marks()[0]["box"] == held[0]["box"], 5), marks())
         ac.agents("lineask", id=tab, allow=False)
         a.answer(n)
         ac.agents("asksite", site="127.0.0.1", on=False)

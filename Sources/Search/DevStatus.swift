@@ -133,6 +133,7 @@ struct DevStatusLine: View {
     /// For the hammer's name, which a package installed or removed changes.
     @ObservedObject private var packages = DevToolsPackages.shared
     @ObservedObject private var asks = AgentAsk.shared
+    @ObservedObject private var marks = AgentMarks.shared
     @Environment(\.greys) private var greys
     @State private var tally: LabTally?
     @State private var width: CGFloat = 0
@@ -140,7 +141,7 @@ struct DevStatusLine: View {
     /// A step held here while the window's card asks about another page's:
     /// the line has the question, and all its room.
     private var answers: Bool {
-        asks.question(for: tab) != nil && asks.pending(in: browser)?.0 !== tab
+        asks.question(for: tab) != nil && !marks.holds(tab.id) && asks.pending(in: browser)?.0 !== tab
     }
 
     var body: some View {

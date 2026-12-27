@@ -834,6 +834,11 @@ final class AgentControl: ObservableObject {
         trails[tab.id] = trail
     }
 
+    /// An element's box as the page's script says it.
+    private static func box(_ page: [String: Any]) -> [Double]? {
+        (page["box"] as? [Any])?.compactMap { ($0 as? NSNumber)?.doubleValue }
+    }
+
     /// An element's verb, with the element described just before it acts
     /// and the step kept once it has worked.
     private func recorded(_ verb: String, _ request: [String: Any], _ session: AgentSession, _ browser: Browser,
@@ -845,40 +850,54 @@ final class AgentControl: ObservableObject {
             self?.located(session, at, typed: verb == "type" ? request["text"] as? String : nil,
                           appended: verb == "type" && request["replace"] as? Bool == false,
                           chose: verb == "select" ? request["value"] as? String : nil)
-            let box = (at["box"] as? [Any])?.compactMap { ($0 as? NSNumber)?.doubleValue }
+            let box = Self.box(at)
             let yours = browser.tabs.contains { $0 === tab }
-            // On a site you chose, a step that sends a form waits for you,
-            // what it would press marked on the page while it asks.
-            if verb == "click" || verb == "type" {
-                let element = LabSteps.element(role: at["role"] as? String ?? "", name: at["name"] as? String ?? "")
-                let submits = verb == "click" ? at["submits"] as? Bool == true : request["submit"] as? Bool == true
-                let clear = AgentAsk.shared.clear(tab, client: session.name, session: session.id, what: verb == "type" ? "Enter in \(element)" : element,
-                                                  submits: submits,
-                                                  resume: { [weak self] in self?.run(verb, request, in: session, answer) },
-                                                  refuse: { answer($0.said) })
-                guard clear else {
-                    if yours, AgentAsk.shared.question(for: tab) != nil {
-                        AgentMarks.shared.hold(tab, verb: AgentMarks.asking, box: box)
-                    }
-                    return
+            let go: () -> Void = {
+                // Marked where it acts, in a tab of yours.
+                if yours { AgentMarks.shared.mark(tab, verb: AgentPhrases.mark(verb), box: box) }
+                // What the field held, and where, are for the line only, never a test's.
+                var bare = at
+                bare["before"] = nil
+                bare["box"] = nil
+                let kept: ([String: Any]) -> Void = { [bare] out in
+                    if out["error"] == nil { self?.note(tab, AgentRecorder.step(verb, request, at: bare)) }
+                    answer(out)
+                }
+                do {
+                    try act(kept)
+                } catch let refusal as AgentRefusal {
+                    answer(refusal.said)
+                } catch {
+                    answer(AgentRefusal(code: "internal", message: error.localizedDescription).said)
                 }
             }
-            // Marked where it acts, in a tab of yours.
-            if yours { AgentMarks.shared.mark(tab, verb: AgentPhrases.mark(verb), box: box) }
-            // What the field held, and where, are for the line only, never a test's.
-            var bare = at
-            bare["before"] = nil
-            bare["box"] = nil
-            let kept: ([String: Any]) -> Void = { [bare] out in
-                if out["error"] == nil { self?.note(tab, AgentRecorder.step(verb, request, at: bare)) }
-                answer(out)
-            }
-            do {
-                try act(kept)
-            } catch let refusal as AgentRefusal {
-                answer(refusal.said)
-            } catch {
-                answer(AgentRefusal(code: "internal", message: error.localizedDescription).said)
+            // On a site you chose, a step that sends a form waits for you,
+            // the button it would press marked on the page while it asks, and
+            // what the form would send read as it asks and after.
+            let types = verb == "type"
+            let submits = verb == "click" ? at["submits"] as? Bool == true : types && request["submit"] as? Bool == true
+            guard submits, let self, AgentAsk.shared.asks(tab.address) else { return go() }
+            let typing = types ? (text: request["text"] as? String ?? "", replace: request["replace"] as? Bool ?? true) : nil
+            let look = PageScripts.asked(key: Self.key, snap: snap, index: index)
+            page(tab, session, look) { [weak self] found in
+                let now = (try? found.get()) ?? [:]
+                let name = at["name"] as? String ?? ""
+                let element = LabSteps.element(role: at["role"] as? String ?? "", name: name)
+                let clear = AgentAsk.shared.clear(tab, client: session.name, session: session.id, what: types ? "Enter in \(element)" : element,
+                                                  submits: true, press: types ? "Enter" : name.isEmpty ? element : "“\(name)”",
+                                                  form: AgentAskForm(now, typing: typing),
+                                                  resume: { [weak self] in self?.run(verb, request, in: session, answer) },
+                                                  refuse: { answer($0.said) })
+                guard !clear else { return go() }
+                guard yours, AgentAsk.shared.question(for: tab) != nil else { return }
+                AgentMarks.shared.hold(tab, verb: AgentMarks.asking, box: Self.box(now) ?? box) { [weak self, weak tab, weak session] place in
+                    guard let self, let tab, let session else { return place(nil) }
+                    self.page(tab, session, look) { found in
+                        guard let now = try? found.get(), now["gone"] == nil else { return place(nil) }
+                        AgentAsk.shared.tell(tab, form: AgentAskForm(now, typing: typing))
+                        place(Self.box(now))
+                    }
+                }
             }
         }
     }
@@ -1317,7 +1336,7 @@ final class AgentControl: ObservableObject {
     /// A scroll or key of yours in a tab: a mark held over the page would
     /// be left where the element was (AgentMarks.hold).
     func touched(_ tab: Tab, scrolled: Bool = false) {
-        if scrolled { AgentMarks.shared.release(tab.id) }
+        if scrolled { AgentMarks.shared.moved(tab.id) }
     }
 
     /// Its number among the agents there, once it has said its name. One that
