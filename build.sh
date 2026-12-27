@@ -295,9 +295,11 @@ cp LICENSE THIRD_PARTY_NOTICES.md "$APP/Contents/Resources/"
 mkdir -p "$APP/Contents/Resources/Autoconsent"
 cp Autoconsent/autoconsent.js Autoconsent/rules.json Autoconsent/LICENSE "$APP/Contents/Resources/Autoconsent/"
 # Mermaid and its licence (Diagrams.swift), read only for a markdown file
-# with a diagram in it, in reading mode.
+# with a diagram in it, in reading mode. Packed: 1.2 MB instead of 5.5, which
+# was a fifth of the app on disk for something most people never open.
 mkdir -p "$APP/Contents/Resources/Mermaid"
-cp Mermaid/mermaid.js Mermaid/LICENSE "$APP/Contents/Resources/Mermaid/"
+compression_tool -encode -a lzma -i Mermaid/mermaid.js -o "$APP/Contents/Resources/Mermaid/mermaid.js.lzma"
+cp Mermaid/LICENSE "$APP/Contents/Resources/Mermaid/"
 
 # Symbols stay out of the app. The linker leaves every function's name and a
 # map back to the source in the binary — 15,000 entries, more than half of

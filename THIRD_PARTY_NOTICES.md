@@ -31,7 +31,7 @@ https://github.com/mermaid-js/mermaid
 Reading mode runs it to draw a markdown file's `mermaid` code blocks as
 diagrams (Sources/Search/Diagrams.swift). Version 12.3.0, as published on
 npm (mermaid) and unchanged: its one-file build (dist/mermaid.min.js),
-kept in Mermaid/ as mermaid.js and in the app at
+kept in Mermaid/ as mermaid.js and in the app, packed with LZMA, at
 Contents/Resources/Mermaid/, beside its license. The source it is built
 from is at the address above, under the tag mermaid@12.3.0.
 
