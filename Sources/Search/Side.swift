@@ -1960,7 +1960,10 @@ struct SideBar: View {
     fileprivate struct ColumnPlan {
         struct Unit: Identifiable {
             enum Kind {
-                case group(TabGroup, members: [Tab], ghost: Tab?)
+                /// Kept apart from the others' cases (indirect), or every
+                /// loose row would be as large as a group. `steps`: each
+                /// member's room with the gap under it, worked out once.
+                indirect case group(TabGroup, members: [Tab], steps: [CGFloat], ghost: Tab?)
                 case keep
                 case newTab
                 case row(LooseRow)
@@ -1970,6 +1973,11 @@ struct SideBar: View {
             let kind: Kind
             let y: CGFloat
             let height: CGFloat
+            /// Of a group several screens tall, what is drawn down the
+            /// column (ColumnWindow), and the pass that says so; none, and
+            /// the group is drawn whole.
+            var bands: [(CGFloat, CGFloat)] = []
+            var pass: AnyObject?
         }
         var units: [Unit] = []
         var total: CGFloat = 0
@@ -2028,13 +2036,14 @@ struct SideBar: View {
                 // (groupRows). One of its own takes the room it leaves.
                 let coming: Tab? = if case .member(group.id, _)? = crossing?.target, let carried = crossingTab,
                                       !members.contains(where: { $0.id == carried.id }) { carried } else { nil }
-                let staying = members.filter { $0.id != leaving || isOwnMember(crossing, of: group.id) }
-                let lines = steps(staying) + (ghost != nil ? [rowHeight + SideBar.gap] : [])
+                let places = steps(members)
+                let staying = zip(members, places).filter { $0.0.id != leaving || isOwnMember(crossing, of: group.id) }.map(\.1)
+                let lines = staying + (ghost != nil ? [rowHeight + SideBar.gap] : [])
                     + (coming.map { [ghostHeight($0) + SideBar.gap] } ?? [])
                 opened += coming.map { ghostHeight($0) + (staying.isEmpty && ghost == nil ? 0 : SideBar.gap) } ?? 0
                 // Its heading, the gap under it and its rows, each a gap
                 // apart: an empty stack of rows still has the gap before it.
-                add(group.id, .group(group, members: members, ghost: ghost),
+                add(group.id, .group(group, members: members, steps: places, ghost: ghost),
                     heading + SideBar.gap + max(0, lines.reduce(0, +) - SideBar.gap)
                         + washFoot(group, rows: !members.isEmpty || ghost != nil))
             }
@@ -2106,9 +2115,8 @@ struct SideBar: View {
             switch unit.kind {
             case .row(let row) where row.tab.id == id:
                 return CGRect(x: 0, y: unit.y, width: 1, height: unit.height)
-            case .group(_, let members, _):
+            case .group(_, let members, let places, _):
                 guard let at = members.firstIndex(where: { $0.id == id }) else { continue }
-                let places = steps(members)
                 let top = unit.y + heading + SideBar.gap + places.prefix(at).reduce(0, +)
                 return CGRect(x: 0, y: top, width: 1, height: places[at] - SideBar.gap)
             default:
@@ -2239,12 +2247,72 @@ struct SideBar: View {
         let steps: [CGFloat]
     }
 
-    /// A line of the pinned rows made, or a run of them out of sight drawn
-    /// as their room alone (PinWindow).
-    fileprivate struct PinPiece: Identifiable {
+    /// A line of the pinned rows or of a group made, or a run of them out
+    /// of sight drawn as their room alone (PinWindow, groupRows).
+    struct Piece: Identifiable {
         let lines: Range<Int>
         let made: Bool
         let id: AnyHashable
+    }
+
+    /// The lines of a run in pieces: those `bands` touch and `kept` made,
+    /// each run of the rest one room. `top`: where the first line starts, in
+    /// the bands' own space. No bands, and every line is made.
+    static func pieces(ids: [UUID], steps: [CGFloat], top: CGFloat = 0, bands: [(CGFloat, CGFloat)]?, kept: [Int]) -> [Piece] {
+        guard let bands else { return ids.indices.map { Piece(lines: $0..<$0 + 1, made: true, id: ids[$0]) } }
+        let kept = Set(kept)
+        var out: [Piece] = []
+        var run: Int?
+        func close(_ end: Int) {
+            guard let start = run else { return }
+            // Named for its first line: "room" apart from the line's own.
+            out.append(Piece(lines: start..<end, made: false, id: "room \(ids[start])"))
+            run = nil
+        }
+        var y = top
+        for (index, step) in steps.enumerated() {
+            if kept.contains(index) || bands.contains(where: { y + step >= $0.0 && y <= $0.1 }) {
+                close(index)
+                out.append(Piece(lines: index..<index + 1, made: true, id: ids[index]))
+            } else if run == nil {
+                run = index
+            }
+            y += step
+        }
+        close(ids.count)
+        return out
+    }
+
+    /// Whether a group is tall enough for only what is in sight of it to be
+    /// drawn: taller than the most the scroll's band draws (drawingWindow)
+    /// and the tab in front's room either way put together. A shorter one
+    /// the two can cover already, and making its rows as they come in sight
+    /// would cost more than it saves.
+    static func groupIsWindowed(height: CGFloat, room: CGFloat) -> Bool {
+        height > CGFloat(2 * stepsPerRoom + 3) * windowStep(room) + 2 * room
+    }
+
+    /// A row of the column as the last pass over it drew it, left alone
+    /// while the scroll only changes which rows are drawn, not how one
+    /// already there is. A pass is one making of the column's window: the
+    /// column making it anew draws every row again, as whatever they read
+    /// may have changed, a row keeping its key across spaces among them.
+    /// Equatable itself, not wrapped in SwiftUI's EquatableView, which loses
+    /// its content's guide for the top.
+    fileprivate struct Drawn<Content: View>: View, Equatable {
+        /// None: drawn again each time.
+        let pass: AnyObject?
+        let id: AnyHashable
+        /// A tall group's (ColumnPlan.Unit.bands): its own rows change as
+        /// they do.
+        var bands: [(CGFloat, CGFloat)] = []
+        @ViewBuilder let draw: () -> Content
+
+        static func == (a: Self, b: Self) -> Bool {
+            a.pass != nil && a.pass === b.pass && a.id == b.id && a.bands.elementsEqual(b.bands, by: ==)
+        }
+
+        var body: Content { draw() }
     }
 
     /// Which of the pinned rows are made, as ColumnWindow has the loose
@@ -2265,43 +2333,20 @@ struct SideBar: View {
         let space: UUID
         let whole: Bool
         let room: Room
-        @ViewBuilder let content: (_ pieces: [PinPiece]) -> Content
+        @ViewBuilder let content: (_ pieces: [Piece]) -> Content
         @State private var band: (space: UUID, at: Range<Int>)?
 
-        private func pieces() -> [PinPiece] {
-            guard !whole else { return ids.indices.map { PinPiece(lines: $0..<$0 + 1, made: true, id: ids[$0]) } }
-            let room = SideBar.windowRoom(room.height)
-            var tops: [CGFloat] = []
-            var y: CGFloat = 0
-            for step in steps {
-                tops.append(y)
-                y += step
-            }
+        private func pieces() -> [Piece] {
+            guard !whole else { return SideBar.pieces(ids: ids, steps: steps, bands: nil, kept: kept) }
             // Where the scroll is, measured from the rows' top. A space
             // just come in is scrolled to its tab in front, so only that
             // one's neighbours until the scroll says (ColumnWindow); with
             // its tab in front elsewhere, it comes in at the top.
+            let at = front.map { steps.prefix($0).reduce(0, +) }
             let bands = SideBar.drawnBands(band.flatMap { $0.space == space ? $0.at : nil },
-                                           active: front.map { (tops[$0], tops[$0] + steps[$0]) }, room: room)
-            let kept = Set(kept)
-            var out: [PinPiece] = []
-            var run: Int?
-            func close(_ end: Int) {
-                guard let start = run else { return }
-                // Named for its first line: "room" apart from the line's own.
-                out.append(PinPiece(lines: start..<end, made: false, id: "room \(ids[start])"))
-                run = nil
-            }
-            for (index, top) in tops.enumerated() {
-                if kept.contains(index) || bands.contains(where: { top + steps[index] >= $0.0 && top <= $0.1 }) {
-                    close(index)
-                    out.append(PinPiece(lines: index..<index + 1, made: true, id: ids[index]))
-                } else if run == nil {
-                    run = index
-                }
-            }
-            close(ids.count)
-            return out
+                                           active: front.flatMap { front in at.map { ($0, $0 + steps[front]) } },
+                                           room: SideBar.windowRoom(room.height))
+            return SideBar.pieces(ids: ids, steps: steps, bands: bands, kept: kept)
         }
 
         var body: some View {
@@ -2332,25 +2377,9 @@ struct SideBar: View {
         @ViewBuilder let unit: (ColumnPlan.Unit) -> Unit
         @State private var band: (space: UUID, at: Range<Int>)?
 
-        /// One for each time the column makes this window: the band moving
-        /// on changes which units are drawn, not how one already there is,
-        /// and it is left alone. The column making the window anew draws
-        /// every unit again, as whatever it reads may have changed, a row
-        /// keeping its key across spaces among them.
+        /// One for each time the column makes this window (Drawn).
         private final class Pass {}
         private let pass = Pass()
-
-        /// A unit in its place. Equatable itself, not wrapped in SwiftUI's
-        /// EquatableView, which loses its content's guide for the top.
-        private struct Placed: View, Equatable {
-            let pass: Pass
-            let unit: ColumnPlan.Unit
-            let draw: (ColumnPlan.Unit) -> Unit
-
-            static func == (a: Self, b: Self) -> Bool { a.pass === b.pass && a.unit.id == b.unit.id }
-
-            var body: Unit { draw(unit) }
-        }
 
         private func shown() -> [ColumnPlan.Unit] {
             guard !whole else { return plan.units }
@@ -2362,8 +2391,13 @@ struct SideBar: View {
             // says where it is.
             let bands = SideBar.drawnBands(band.flatMap { $0.space == space ? $0.at : nil },
                                            active: active.map { ($0.minY, $0.maxY) }, room: room)
-            return plan.units.filter { unit in
-                bands.contains { unit.y + unit.height >= $0.0 && unit.y <= $0.1 }
+            return plan.units.compactMap { unit in
+                guard bands.contains(where: { unit.y + unit.height >= $0.0 && unit.y <= $0.1 }) else { return nil }
+                guard case .group = unit.kind, SideBar.groupIsWindowed(height: unit.height, room: room) else { return unit }
+                var tall = unit
+                tall.bands = bands
+                tall.pass = pass
+                return tall
             }
         }
 
@@ -2377,7 +2411,7 @@ struct SideBar: View {
             }
             return ZStack(alignment: .top) {
                 Color.clear.frame(height: plan.total)
-                ForEach(drawn) { Placed(pass: pass, unit: $0, draw: unit) }
+                ForEach(drawn) { one in Drawn(pass: pass, id: one.id, bands: one.bands) { unit(one) } }
             }
             // How far down the run the scroll is: the band of it drawn, told
             // only as it moves a step on (windowStep).
@@ -2403,10 +2437,10 @@ struct SideBar: View {
         var loose: [UUID: CGRect] = [:]
         for unit in plan.units {
             switch unit.kind {
-            case .group(let group, let members, _):
+            case .group(let group, let members, let places, _):
                 groups[group.id] = GroupDropFrame(group: group.id, rect: CGRect(x: 0, y: unit.y, width: width, height: heading))
                 var y = unit.y + heading + SideBar.gap
-                for (member, place) in zip(members, steps(members)) {
+                for (member, place) in zip(members, places) {
                     groups[member.id] = GroupDropFrame(group: group.id, tab: member.id,
                                                        rect: CGRect(x: 0, y: y, width: width, height: place - SideBar.gap))
                     y += place
@@ -2434,8 +2468,8 @@ struct SideBar: View {
     @ViewBuilder
     private func columnUnit(_ unit: ColumnPlan.Unit, plan: ColumnPlan) -> some View {
         switch unit.kind {
-        case .group(let group, let members, let ghost):
-            groupBlock(group, members: members, ghost: ghost)
+        case .group(let group, let members, let places, let ghost):
+            groupBlock(group, members: members, places: places, ghost: ghost, unit: unit)
         case .keep:
             KeepLine(clears: !plan.steps.isEmpty) { browser.clearTabs() }
         case .newTab:
@@ -2454,11 +2488,12 @@ struct SideBar: View {
     /// (Metrics.nestInset): its heading under the outer group's tabs. With
     /// icons only there is no room to set it in: each group is its own
     /// bracket, one after another.
-    private func groupBlock(_ group: TabGroup, members: [Tab], ghost: Tab?) -> some View {
+    private func groupBlock(_ group: TabGroup, members: [Tab], places: [CGFloat], ghost: Tab?,
+                            unit: ColumnPlan.Unit) -> some View {
         VStack(spacing: SideBar.gap) {
             // Its drop frame worked out from the plan (dropFrames), not read.
             GroupHeading(browser: browser, group: group, compact: icons)
-            groupRows(group, members: members, ghost: ghost)
+            groupRows(group, members: members, places: places, ghost: ghost, unit: unit)
         }
         .padding(.bottom, washFoot(group, rows: !members.isEmpty || ghost != nil))
         .background(alignment: .top) {
@@ -2554,8 +2589,12 @@ struct SideBar: View {
         }
     }
 
-    private func groupRows(_ group: TabGroup, members: [Tab], ghost: Tab?) -> some View {
-        let memberSteps = steps(members)
+    /// `places`: the members' steps. Of a group several screens tall only
+    /// what is in sight is made (unit.bands), as of the loose rows; each
+    /// run of the rest is its room alone, so the heading, the wash and every
+    /// row are where they were. Indices and steps stay the whole group's.
+    private func groupRows(_ group: TabGroup, members: [Tab], places memberSteps: [CGFloat], ghost: Tab?,
+                           unit: ColumnPlan.Unit) -> some View {
         let inset = groupRowInset(group)
         // One of its tabs carried along it: the place it would land shown
         // as a loose row's is (columnPlan), counted among the others, so
@@ -2577,9 +2616,23 @@ struct SideBar: View {
         case .member(let other, _)?: carriedAt != nil && other != group.id
         default: false
         }
+        // Always made, wherever the scroll is: the row in the hand, or the
+        // drag ends with it, and the one a ghost opens before.
+        let kept = [carriedAt, place, frames.held.flatMap { held in members.firstIndex { $0.id == held } }].compactMap { $0 }
+        let heading = icons ? GroupHeading.compactHeight : GroupHeading.height
+        let pieces = SideBar.pieces(ids: members.map(\.id), steps: memberSteps, top: unit.y + heading + SideBar.gap,
+                                    bands: unit.bands.isEmpty ? nil : unit.bands, kept: kept)
         return RowStack(spacing: SideBar.gap) {
-            ForEach(Array(members.enumerated()), id: \.element.id) { index, tab in
+            ForEach(pieces) { piece in
+                if !piece.made {
+                    Color.clear
+                        .frame(height: max(0, memberSteps[piece.lines].reduce(0, +) - SideBar.gap))
+                        .accessibilityHidden(true)
+                } else {
+                let index = piece.lines.lowerBound
+                let tab = members[index]
                 if place == index, let carried { memberGhost(carried, inset: inset) }
+                Drawn(pass: unit.pass, id: tab.id) {
                 rowItem(tab, tabs: browser.tabs, splits: browser.splits,
                         activeID: browser.markedID, interactive: true, pill: pill,
                         close: { browser.closeTab(tab) })
@@ -2598,9 +2651,12 @@ struct SideBar: View {
                                       cross: { cross(tab, $0, from: .rows) },
                                       land: { land(tab, $0) }, faded: crossing?.tab == tab.id && !amongRows,
                                       showPlace: { showPlace(tab, $0, among: index, in: group.id) },
+                                      holding: { [frames] in frames.held = $0 ? tab.id : nil },
                                       reportsGroup: false, staysIn: { along(group.id, $0) }) {
                         browser.move(tab, within: group.id, to: $0)
                     })
+                }
+                }
             }
             if let place, place >= members.count, let carried { memberGhost(carried, inset: inset) }
             // A pin carried over its heading goes in at the end.
