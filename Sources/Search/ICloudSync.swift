@@ -634,10 +634,15 @@ protocol ICloudEngine: AnyObject {
     /// isn't there; false takes back one still waiting to be made, in the
     /// state kept from an earlier run.
     func makesZone(_ may: Bool)
+    /// The records it still has to send by itself. One offered, not in
+    /// iCloud and not here either was refused, and let go of.
+    func unsent() -> Set<String>
     func close()
 }
 
 extension ICloudEngine {
+    /// None, for a stand-in that sends what it is given.
+    func unsent() -> Set<String> { [] }
     /// Nothing to do, for a stand-in with no zone.
     func makesZone(_ may: Bool) {}
 }
@@ -1094,6 +1099,7 @@ final class ICloudSync: ObservableObject {
 
     private func begin() {
         engine = makeEngine(self, ledger.state)
+        lastOffer = Date()
         // A Mac that hasn't joined settles it when it has (`join`), once it
         // has seen whether there is one.
         if ledger.joined || ledger.knowsZone { engine?.makesZone(!ledger.knowsZone) }
@@ -1159,6 +1165,7 @@ final class ICloudSync: ObservableObject {
         retry = nil
         retries = 0
         retryDelay = nil
+        forgetRefusals()
     }
 
     /// What iCloud said about the account: the line for it, and another
@@ -1242,6 +1249,7 @@ final class ICloudSync: ObservableObject {
                 guard sync.engine === engine else { return }
                 sync.caughtUp()
             } catch {
+                guard sync.engine === engine else { return }
                 sync.problem = ICloudSync.say(error)
             }
         }
@@ -1635,7 +1643,7 @@ final class ICloudSync: ObservableObject {
         let kept = ledger.values[key], ourStamp = ledger.at[key]
         ledger.values[key] = canonical
         ledger.at[key] = stamp
-        ledger.unsent?.remove(key)
+        confirmed(key)
         // Kept until its space is here, and then taken whole (`apply`).
         guard let space = UUID(uuidString: String(key.drop { $0 != "." }.dropFirst())),
               local.spaces().contains(where: { $0.id == space }) else { return }
@@ -1815,7 +1823,8 @@ final class ICloudSync: ObservableObject {
         if ICloudMerge.holdsPins(key), let kept = ledger.values[key] {
             ledger.pinsBase = pinsBase().merging([key: data.flatMap(ICloudMerge.canonical) ?? kept]) { $1 }
         }
-        ledger.unsent?.remove(key)
+        // One of an older value says nothing about a newer one offered since.
+        if data == nil || data == ledger.values[key] { confirmed(key) }
         ledger.joining?.remove(key)
         save()
     }
@@ -1854,6 +1863,7 @@ final class ICloudSync: ObservableObject {
     /// again as new.
     func forgetFields(_ key: String) {
         ledger.fields[key] = nil
+        if ledger.values[key] != nil { ledger.unsent = (ledger.unsent ?? []).union([key]) }
         engine?.save([key])
         save()
     }
@@ -1868,14 +1878,74 @@ final class ICloudSync: ObservableObject {
         lastSynced = Date()
     }
 
-    /// Everything new in iCloud is here.
+    /// Everything new in iCloud is here. It was reached, so a line saying it
+    /// couldn't be is over; one about what it wouldn't take isn't.
     func caughtUp(now: Date = Date()) {
         lastSynced = now
+        problem = refusal
+        resend(now: now)
     }
 
-    /// `keys`: the records iCloud refused.
-    func failed(_ message: String, _ keys: [String] = [], now: Date = Date()) {
-        problem = message
+    // MARK: what iCloud wouldn't take
+
+    /// The records it said no to and hasn't taken since, each with the line
+    /// about it. They are in `ledger.unsent` too, for the next launch.
+    private var refused: [String: String] = [:]
+    /// When something was last offered again, or first refused, and how
+    /// often it was in vain.
+    private var lastOffer = Date.distantPast
+    private var resends = 0
+
+    /// The line to show: one of them, the same one each time.
+    private var refusal: String? { refused.min { (order($0.key), $0.key) < (order($1.key), $1.key) }?.value }
+
+    /// iCloud said no: said under the switch until it is in, and offered
+    /// again (`resend`). CKSyncEngine lets go of it.
+    private func refuse(_ records: [(key: String, line: String)], now: Date = Date()) {
+        // Nothing here to send for it any more: nothing to say.
+        let ours = records.filter { ledger.values[$0.key] != nil }
+        guard !ours.isEmpty else { return }
+        if refused.isEmpty { lastOffer = now; resends = 0 }
+        for record in ours { refused[record.key] = record.line }
+        ledger.unsent = (ledger.unsent ?? []).union(ours.map(\.key))
+        problem = refusal
+        save()
+    }
+
+    /// iCloud has what this Mac has for `key`.
+    private func confirmed(_ key: String) {
+        ledger.unsent?.remove(key)
+        guard refused.removeValue(forKey: key) != nil else { return }
+        // It takes again what it refused: the others needn't wait long.
+        resends = 0
+        problem = refusal
+    }
+
+    /// Off, or another account: a new start.
+    private func forgetRefusals() {
+        refused = [:]
+        resends = 0
+    }
+
+    /// What iCloud hasn't taken and the engine no longer has, offered again:
+    /// a full iCloud may have room now, and the record would otherwise wait
+    /// for the next launch or the next change to it. Less and less often,
+    /// as one may be refused every time (too big). Always after a fetch,
+    /// and with the date it had: what another device chose since is newer,
+    /// and wins.
+    private func resend(now: Date) {
+        guard let engine, ledger.joined, now.timeIntervalSince(lastOffer) >= ICloudSync.resendWait(resends) else { return }
+        let due = (ledger.unsent ?? []).subtracting(engine.unsent()).filter { outgoing($0) != nil }
+        guard !due.isEmpty else { return }
+        lastOffer = now
+        resends += 1
+        engine.save(due.sorted())
+    }
+
+    /// The wait before a refused record is offered again: a quarter of an
+    /// hour, doubling, at most four hours.
+    nonisolated static func resendWait(_ resends: Int) -> TimeInterval {
+        min(900 * pow(2, Double(min(resends, 10))), 4 * 3600)
     }
 
     /// What one fetch brought, as CloudKit handed it over.
@@ -1885,7 +1955,18 @@ final class ICloudSync: ObservableObject {
         guard on else { return }
         if arrivals.contains(where: { isRemade($0.key, $0.fields) }) { zoneGone(); return }
         fetched(arrivals, gone: gone)
+        for record in arrivals { settled(record.key, record.data) }
+        for key in gone where ledger.values[key] == nil { confirmed(key) }
         synced()
+    }
+
+    /// A version from iCloud, met: when that left this Mac with the same,
+    /// nothing is left to send for it.
+    private func settled(_ key: String, _ data: Data) {
+        guard ledger.unsent?.contains(key) == true || refused[key] != nil,
+              let theirs = ICloudMerge.canonical(data), ledger.values[key] == theirs else { return }
+        confirmed(key)
+        save()
     }
 
     /// A record this Mac had in iCloud, there again as a younger one: Lun's
@@ -1908,6 +1989,7 @@ final class ICloudSync: ObservableObject {
                 let found = CloudKitEngine.contents(theirs), fields = CloudKitEngine.fields(of: theirs)
                 if isRemade(key, fields) { zoneGone(); return }
                 conflict(key, serverData: found?.data, serverAt: found?.at ?? .distantPast, fields: fields)
+                if let found { settled(key, found.data) }
             case .zoneGone:
                 zoneGone()
                 return
@@ -1916,14 +1998,11 @@ final class ICloudSync: ObservableObject {
             case .waits:
                 break
             case .refused:
-                problems.append((key, ICloudSync.say(error)))
+                problems.append((key, ICloudSync.upload(key, failed: error)))
             }
         }
-        if let problem = problems.first {
-            failed(problem.line, problems.map(\.key))
-        } else if !took.isEmpty {
-            synced()
-        }
+        refuse(problems)
+        if problems.isEmpty, !took.isEmpty { synced() }
     }
 
     /// Signed in, out, or as someone else.
@@ -1938,6 +2017,7 @@ final class ICloudSync: ObservableObject {
         case .signedOut, .restricted, .offForSearch:
             // Another person's iCloud, or none: nothing of the last one stays.
             noted(now)
+            forgetRefusals()
             ledger = ledger.fresh()
             others = [:]
             othersHistory = [:]
@@ -2104,11 +2184,28 @@ final class ICloudSync: ObservableObject {
         }
     }
 
-    static func say(_ error: Error) -> String {
+    /// What a record is, for the line when it can't go up.
+    nonisolated static func what(_ key: String) -> String {
+        if key.hasPrefix("device.") { return "open tabs" }
+        if key.hasPrefix("history.") { return "last places" }
+        if key.hasPrefix("pinfolders.") { return "pin folders" }
+        if key.hasPrefix("pins.") { return "pins" }
+        if ICloudMerge.bookmarksPart(key) != nil { return "bookmarks" }
+        return key == "spaces" ? "spaces" : "settings"
+    }
+
+    /// The line for a record iCloud refused: which, and why.
+    nonisolated static func upload(_ key: String, failed error: CKError) -> String {
+        let why = say(error)
+        return "Couldn't send \(what(key)): \(why.prefix(1).lowercased() + why.dropFirst())"
+    }
+
+    nonisolated static func say(_ error: Error) -> String {
         guard let error = error as? CKError else { return error.localizedDescription }
         switch error.code {
         case .notAuthenticated: return "Sign in to iCloud in System Settings to sync"
         case .quotaExceeded: return "Your iCloud is full"
+        case .limitExceeded: return "Too big for iCloud to take in one piece"
         case .networkFailure, .networkUnavailable: return "Offline. Sync carries on when you're back"
         default: return error.localizedDescription
         }
@@ -2304,6 +2401,13 @@ final class CloudKitEngine: ICloudEngine, CKSyncEngineDelegate, @unchecked Senda
         engine.state.add(pendingRecordZoneChanges: keys.map { .deleteRecord(CloudKitEngine.id($0)) })
     }
 
+    func unsent() -> Set<String> {
+        Set(engine.state.pendingRecordZoneChanges.compactMap { change -> String? in
+            guard case .saveRecord(let id) = change else { return nil }
+            return id.recordName
+        })
+    }
+
     func fetch() async throws { try await engine.fetchChanges() }
 
     func send() async throws { try await engine.sendChanges() }
@@ -2341,8 +2445,8 @@ final class CloudKitEngine: ICloudEngine, CKSyncEngineDelegate, @unchecked Senda
     func makesZone(_ may: Bool) {
         // Never two waiting; and by its id, as a zone read back from the
         // state may not equal one made here.
-        let waiting = engine.state.pendingDatabaseChanges.filter {
-            guard case .saveZone(let zone) = $0 else { return false }
+        let waiting = engine.state.pendingDatabaseChanges.filter { change -> Bool in
+            guard case .saveZone(let zone) = change else { return false }
             return zone.zoneID == CloudKitEngine.zoneID
         }
         if may {

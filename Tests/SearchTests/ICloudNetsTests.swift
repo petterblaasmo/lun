@@ -659,6 +659,34 @@ final class ICloudNetsTests: XCTestCase {
         here.sync.turnOff()
     }
 
+    /// How long between, and the line for each.
+    func testTheWaitsAndTheLinesOfWhatWasRefused() {
+        XCTAssertEqual((0..<7).map { ICloudSync.resendWait($0) / 60 }, [15, 30, 60, 120, 240, 240, 240])
+        XCTAssertEqual(ICloudSync.resendWait(1_000), 4 * 3600)
+        XCTAssertEqual(ICloudSync.upload("spaces", failed: CKError(.quotaExceeded)), "Couldn't send spaces: your iCloud is full")
+        XCTAssertEqual(ICloudSync.upload("bookmarks.2", failed: CKError(.limitExceeded)),
+                       "Couldn't send bookmarks: too big for iCloud to take in one piece")
+        XCTAssertEqual(["device.A", "history.A", "pins.A", "pinfolders.A", "settings"].map(ICloudSync.what),
+                       ["open tabs", "last places", "pins", "pin folders", "settings"])
+    }
+
+    /// Two refused, one let in: the line goes on, about the other.
+    func testTheLineStaysForTheOneStillOutside() async throws {
+        let mac = FakeMac(), cloud = Cloud()
+        mac.spaceList = [Space.first(), space("Work")]
+        mac.shared = SharedSettings(engine: "bing", custom: "", suggest: "", look: "dark")
+        cloud.full = ["spaces", "settings"]
+        let here = await joined(mac, cloud)
+        XCTAssertEqual(here.sync.problem, "Couldn't send spaces: your iCloud is full")
+        cloud.full = ["settings"]
+        here.sync.caughtUp(now: later(16))
+        here.engine.flush()
+        XCTAssertNotNil(cloud.items["spaces"])
+        XCTAssertEqual(here.sync.problem, "Couldn't send settings: your iCloud is full")
+        XCTAssertEqual(here.sync.ledger.unsent, ["settings"], "for the next launch too")
+        here.sync.turnOff()
+    }
+
     /// What the engine still holds, offline, is its own to send.
     func testWhatTheEngineStillHoldsIsLeftToIt() async {
         let mac = FakeMac(), cloud = Cloud()
