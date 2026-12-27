@@ -266,7 +266,7 @@ final class ICloudNetsTests: XCTestCase {
         cloud.items["spaces"].flatMap { ICloudMerge.decode([Space].self, $0.data) }?.map(\.name) ?? []
     }
 
-    private func said(_ device: Device) -> String { device.sync.summary(folderSyncOn: false, otherwise: "off") }
+    private func said(_ device: Device) -> String { device.sync.summary(otherwise: "off") }
 
     // MARK: - a list short of several spaces
 
