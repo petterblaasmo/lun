@@ -2343,7 +2343,10 @@ final class MacSide: ICloudLocal {
     func adopt(spaces list: [Space], removing: Bool) {
         let before = spaces()
         if removing {
-            for gone in before where !gone.isFirst && !list.contains(where: { $0.id == gone.id }) {
+            // The first as well, once Personal's home is another here: left in
+            // the list by ICloudMerge.adopt while it is this one.
+            let home = Spaces.home(of: Profile.personalID)
+            for gone in before where !(gone.isFirst && gone.id == home) && !list.contains(where: { $0.id == gone.id }) {
                 remove(gone)
             }
         }
@@ -2362,7 +2365,8 @@ final class MacSide: ICloudLocal {
         }
         DeletedSpace.keep(space, bySync: true)
         Spaces.write(Spaces.read(profile: profile).filter { $0.id != space.id }, profile: profile)
-        Session.erase(space: space.id)
+        // Emptied for the first, as Delete Space does.
+        if space.isFirst { Session.write(now: true, space: space.id, Session.Shape(tabs: [], active: 0)) } else { Session.erase(space: space.id) }
         Pins.forget(space.id)
         if space.sharesSignIns != true { Spaces.erase(space.id) }
     }

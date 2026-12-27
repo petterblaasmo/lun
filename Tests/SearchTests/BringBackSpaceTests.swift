@@ -465,6 +465,35 @@ final class BringBackSpaceTests: XCTestCase {
         XCTAssertEqual(had.row.tabs.count, 9)
     }
 
+    /// The first space goes as any other where Personal's home is another:
+    /// its tabs and pins were left behind, in no space and not kept.
+    func testTheFirstSpaceAnotherMacDeletedIsKept() throws {
+        Spaces.write([Space.first(), work])
+        Profiles.shared.rehome(Profile.personalID, to: work.id)
+        Session.write(now: true, space: Space.firstID, row)
+        Pins.adopt([Space.firstID: pins], in: [Space.firstID], shared: [], profile: Profile.personalID)
+        MacSide().adopt(spaces: [work], removing: true)
+        XCTAssertEqual(Spaces.read().map(\.id), [work.id])
+        let kept = try XCTUnwrap(Backups.own.deletedSpaces().first)
+        XCTAssertTrue(kept.bySync)
+        let had = try XCTUnwrap(DeletedSpace.read(kept.file))
+        XCTAssertEqual(had.pins, pins)
+        XCTAssertEqual(had.row.tabs.count, 9)
+        XCTAssertTrue(Session.read(space: Space.firstID).tabs.isEmpty, "none of them left in its file")
+        XCTAssertTrue(Pins.defs(Space.firstID).isEmpty)
+    }
+
+    /// The home is never taken from under this Mac, whatever a list says.
+    func testTheFirstSpaceStaysWhereItIsTheHome() {
+        Spaces.write([Space.first(), work])
+        Session.write(now: true, space: Space.firstID, row)
+        let kept = Backups.own.deletedSpaces().count
+        MacSide().adopt(spaces: [work], removing: true)
+        XCTAssertEqual(Backups.own.deletedSpaces().count, kept)
+        XCTAssertEqual(Session.read(space: Space.firstID).tabs.count, row.tabs.count)
+        Session.write(now: true, space: Space.firstID, Session.Shape(tabs: [], active: 0))
+    }
+
     /// The folder's, in a profile with no window open; and deleting that
     /// profile leaves nothing of it to bring back.
     func testASpaceAnotherMacDeletedInTheFolderIsKept() throws {
