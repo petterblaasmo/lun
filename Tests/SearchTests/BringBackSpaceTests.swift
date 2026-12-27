@@ -48,7 +48,7 @@ final class BringBackSpaceTests: XCTestCase {
 
     // MARK: - a space with something of everything in it
 
-    private let work = Space(id: UUID(), name: "Work", colour: 3, icon: "hammer", sharesSignIns: true)
+    private let work = Space(id: UUID(), name: "Work", colour: 3, icon: "book", sharesSignIns: true)
     private let mail = UUID(), notes = UUID(), plans = UUID(), left = UUID(), right = UUID(), shared = UUID()
     private let outer = UUID(), inner = UUID(), pair = UUID()
     private let trip = UUID(), days = UUID()
@@ -315,7 +315,8 @@ final class BringBackSpaceTests: XCTestCase {
     private func fill(_ space: Space) -> (first: Browser, other: Browser) {
         Spaces.write([Space.first(), space])
         Pins.adopt([space.id: pins], in: [space.id], shared: [pin("everywhere", shared)], profile: Profile.personalID)
-        PinFolders.set(space.id, folders, from: nil)
+        // As a folder of a folder stands first: above its pins.
+        PinFolders.set(space.id, folders.map { PinFolder(id: $0.id, name: $0.name, parent: $0.parent, collapsed: $0.collapsed) }, from: nil)
         Session.write(now: true, space: space.id, row)
         let first = open(Browser(record: nil))
         first.switchSpace(to: space.id)
@@ -335,7 +336,7 @@ final class BringBackSpaceTests: XCTestCase {
         XCTAssertEqual(first.spaceID, work.id)
         XCTAssertEqual(other.spaceID, work.id)
         let hidden = open(Browser(record: WindowRecord(space: work.id), privately: true))
-        hidden.tabs.last?.restore(url: URL(string: "https://unseen.example/")!, title: "Unseen")
+        hidden.tabs.last?.restore(url: URL(string: "https://secret.example/")!, title: "Secret")
         PutAwayGroups.shared.add(PutAwayGroups.Kept(id: UUID(), name: "Later", space: work.id, at: Date(), shape: Session.Shape(tabs: [tab("later")], active: 0)))
 
         first.deleteSpace(work.id)
@@ -346,13 +347,16 @@ final class BringBackSpaceTests: XCTestCase {
         XCTAssertEqual(Backups.own.deletedSpaces().count, 1)
         XCTAssertFalse(kept.bySync)
         let had = try XCTUnwrap(DeletedSpace.read(kept.file))
-        XCTAssertEqual(sites(had.row), ["mail", "notes", "plans", "left", "right", "one", "two", "east", "west", "three", "four"])
-        XCTAssertFalse(try String(contentsOf: kept.file, encoding: .utf8).contains("unseen"), "nothing of a private window")
+        // The row as the window had it: pins as their folders draw them, then
+        // the groups, then the loose tabs.
+        XCTAssertEqual(sites(had.row), ["mail", "plans", "notes", "left", "right", "east", "west", "one", "two", "three", "four"])
+        XCTAssertEqual(had.row.groups?.map(\.name), ["Trip", "Days"], "the group around a group too")
+        XCTAssertFalse(try String(contentsOf: kept.file, encoding: .utf8).lowercased().contains("secret"), "nothing of a private window")
 
         first.bringBackSpace(kept)
         let back = try XCTUnwrap(first.spaces.last)
         XCTAssertEqual(first.spaces.count, 2)
-        XCTAssertEqual([back.name, back.icon], ["Work", "hammer"])
+        XCTAssertEqual([back.name, back.icon], ["Work", "book"])
         XCTAssertEqual(back.colour, 3)
         XCTAssertNotEqual(back.id, work.id)
         XCTAssertEqual(first.spaceID, back.id, "gone to")
@@ -364,7 +368,7 @@ final class BringBackSpaceTests: XCTestCase {
         XCTAssertEqual(grouped.map(\.title), ["east", "west"])
         let split = try XCTUnwrap(first.splits.first { $0.tabs == grouped.map(\.id) })
         XCTAssertEqual(split.fraction, 0.3, accuracy: 0.001)
-        XCTAssertEqual(Pins.defs(back.id).map(\.title), pins.map(\.title))
+        XCTAssertEqual(Pins.defs(back.id).map(\.title), ["mail", "plans", "notes", "left", "right"])
         XCTAssertEqual(PinFolders.folders(back.id).map(\.name), ["Papers", "Drafts"])
         XCTAssertEqual(PutAwayGroups.shared.kept(in: back.id).map(\.name), ["Later"])
         XCTAssertEqual(Backups.own.deletedSpaces(), [], "off the list")
