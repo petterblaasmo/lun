@@ -4872,8 +4872,10 @@ final class Bench {
                 let y = request["y"] as? Double ?? Double(web.bounds.midY)
                 web.setMagnification(CGFloat(scale), centeredAt: NSPoint(x: x, y: web.isFlipped ? y : Double(web.bounds.height) - y))
             }
-            DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) {
-                answer(["magnification": Double(web.magnification), "zoom": Double(web.pageZoom),
+            // "tap": two fingers tapped twice there, answered "wait" seconds on.
+            if let tap = request["tap"] as? [Double], tap.count == 2 { web.smartZoom.tap(at: CGPoint(x: tap[0], y: tap[1])) }
+            DispatchQueue.main.asyncAfter(deadline: .now() + (request["wait"] as? Double ?? 0.3)) {
+                answer(["magnification": Double(web.magnification), "zoom": Double(web.pageZoom), "moving": web.smartZoom.cover != nil,
                         "size": [Double(web.bounds.width), Double(web.bounds.height)], "pdf": tab.showsPDF])
             }
 

@@ -1160,6 +1160,23 @@ enum Motion {
         instant ? 0 : 0.3
     }
 
+    /// The page zoomed to the column two fingers were tapped twice on, and
+    /// back out again (SmartZoom).
+    static var smartZoom: TimeInterval {
+        reduced ? 0 : light ? 0.16 : 0.24
+    }
+
+    /// That move of a layer, over what it is left at. It starts and ends at
+    /// rest: a page already there is moved, nothing arrives.
+    static func smartZoomed(_ keyPath: String, from: NSValue, to: NSValue) -> CABasicAnimation {
+        let move = CABasicAnimation(keyPath: keyPath)
+        move.fromValue = from
+        move.toValue = to
+        move.duration = smartZoom
+        move.timingFunction = timing(.slow)
+        return move
+    }
+
     /// The loading line's move through several places, each in its own time
     /// on an ease-out: one Core Animation move, so no timer and no frame of
     /// the main thread's. Nil where none of it takes any time.

@@ -571,6 +571,7 @@ final class Tab: ObservableObject, Identifiable, HandsKeysBack {
         built?.draftFrames.removeAll()
         built?.standUp()
         built?.wheelZoom.forget()
+        built?.smartZoom.stop()
         popupGesture.clear()
         // A woken page has its sessionStorage and its place back; later
         // ones don't get them.
@@ -1708,6 +1709,7 @@ final class Tab: ObservableObject, Identifiable, HandsKeysBack {
         let pdf = showsPDF
         let wanted = pdf ? min(Tab.pdfZooms.upperBound, max(Tab.pdfZooms.lowerBound, value)) : min(3, max(0.4, value))
         guard abs(wanted - web.pageZoom) > 0.004 else { return }
+        web.smartZoom.stop()
         web.pageZoom = wanted
         zoom = wanted
         // A PDF's scale says nothing about the size its site's pages are
@@ -1743,6 +1745,7 @@ final class Tab: ObservableObject, Identifiable, HandsKeysBack {
         // A PDF back to its actual size, as the PDF's own Actual Size does.
         magnify(to: showsPDF ? 1 : Tab.defaultZoom)
         guard web.magnification != 1 else { return }
+        web.smartZoom.stop()
         web.magnification = 1
         onZoom?(self, 1)
     }
@@ -3639,6 +3642,7 @@ final class PageView: WKWebView {
     static let peekOpens: CGFloat = 0.3
 
     override func magnify(with event: NSEvent) {
+        if event.phase == .began { smartZoom.stop() }
         if !peekPinch(event.phase, by: event.magnification) { super.magnify(with: event) }
     }
 
@@ -4218,6 +4222,7 @@ final class PageView: WKWebView {
     /// size, AppKit's rounding stays: it puts a Split View side half a
     /// point wide on whole pixels. From upstream Search #1723.
     override func setFrameSize(_ newSize: NSSize) {
+        if newSize != frame.size { smartZoom.stop() }
         super.setFrameSize(newSize)
         if newSize.width >= 320, newSize.height >= 240, newSize != PageView.lastSize,
            Browsers.browser(for: window) != nil, !seenScaled {
@@ -4336,6 +4341,7 @@ final class PageView: WKWebView {
     /// A press about to reach the page, as AppKit has it: before the page
     /// hears of it, so a pop-under can't come before it (PopUnders.swift).
     private func notePress() {
+        smartZoom.stop()
         PopupGestureRelay.tab(for: self)?.popupGesture.pressed()
     }
 
@@ -4382,6 +4388,7 @@ final class PageView: WKWebView {
     static var quieted = 0
 
     override func keyDown(with event: NSEvent) {
+        smartZoom.stop()
         if let index = handed.firstIndex(where: { PageView.same($0, event) }) {
             handed.remove(at: index)
             PageView.quieted += 1
@@ -4656,24 +4663,11 @@ final class PageView: WKWebView {
             super.smartMagnify(with: event)
             return
         }
-        let point = convert(event.locationInWindow, from: nil)
-        let js = PageView.smart(x: point.x, y: point.y, scale: magnification, width: bounds.width)
-        evaluateJavaScript(js) { [weak self] value, _ in
-            MainActor.assumeIsolated {
-                guard let self, let text = value as? String, let data = text.data(using: .utf8),
-                      let zoom = try? JSONDecoder().decode(SmartZoom.self, from: data)
-                else { return }
-                self.setMagnification(zoom.scale, centeredAt: point)
-                self.evaluateJavaScript("window.scrollTo(\(zoom.x), \(zoom.y))")
-            }
-        }
+        smartZoom.tap(at: convert(event.locationInWindow, from: nil))
     }
 
-    private struct SmartZoom: Decodable {
-        var scale: CGFloat
-        var x: CGFloat
-        var y: CGFloat
-    }
+    /// The move from the one size to the other (SmartZoom.swift).
+    private(set) lazy var smartZoom = SmartZoom(self)
 
     /// Where a smart zoom should land: the scale that fits the block under
     /// the fingers to the width, and the scroll that puts it there with the
@@ -4685,10 +4679,10 @@ final class PageView: WKWebView {
     static func smart(x: CGFloat, y: CGFloat, scale: CGFloat, width: CGFloat) -> String {
         """
         (function (x, y, s, W) {
-          var ox = window.scrollX, oy = window.scrollY;
+          var ox = visualViewport.pageLeft, oy = visualViewport.pageTop;
           var cx = x / s, cy = y / s;
           if (s > 1.05) {
-            return JSON.stringify({ scale: 1, x: Math.max(0, ox + cx - x), y: Math.max(0, oy + cy - y) });
+            return JSON.stringify({ ox: ox, oy: oy, scale: 1, x: Math.max(0, ox + cx - x), y: Math.max(0, oy + cy - y) });
           }
           var el = document.elementFromPoint(cx, cy);
           if (!el) return null;
@@ -4709,7 +4703,7 @@ final class PageView: WKWebView {
           var target = Math.max(1, Math.min(3, W / (best.width + 2 * pad)));
           if (target < 1.15) target = Math.min(3, s * 2);
           return JSON.stringify({
-            scale: target,
+            ox: ox, oy: oy, scale: target,
             x: Math.max(0, ox + best.left - pad),
             y: Math.max(0, oy + cy - y / target)
           });
@@ -4730,6 +4724,8 @@ final class PageView: WKWebView {
 
     override func scrollWheel(with event: NSEvent) {
         onTouch?()
+        // Not the fingers that tapped twice, still resting there or lifting.
+        if event.scrollingDeltaX != 0 || event.scrollingDeltaY != 0 { smartZoom.stop() }
         if wheelZoom.take(event) { return }
         if WheelGlide.on {
             if stops == nil, glider.take(event) { return }
@@ -5057,6 +5053,7 @@ final class PageView: WKWebView {
     /// its disc would be over the page when it is next shown.
     override func viewWillMove(toWindow newWindow: NSWindow?) {
         super.viewWillMove(toWindow: newWindow)
+        smartZoom.stop()
         guard newWindow == nil, showing || released, !going else { return }
         spent = true
         // The stage has put the page upright itself. The disc after this
