@@ -183,6 +183,39 @@ final class FormFieldCorpusTests: XCTestCase {
         XCTAssertEqual(submitted?["user"] as? String, "tester")
     }
 
+    /// A page's script may empty its boxes, or put them out of sight, as it
+    /// sends them: what the form took along is said once the browser has
+    /// seen it leave, and only then.
+    func testAPasswordTheFormTookAlongIsSaidOnceItHasLeft() async throws {
+        let taking = "new FormData(form);", emptied = "password.value = '';"
+        let pages: [(String, String, Bool)] = [
+            ("emptied after", taking + emptied, true),
+            ("out of sight, then sent", "form.style.display = 'none';" + taking, true),
+            ("emptied before", emptied + taking, false),
+            ("another put in its place", "password.value = '0'.repeat(40);" + taking + emptied, false),
+            ("another form's data", "new FormData(document.body.appendChild(document.createElement('form')));" + emptied, false),
+        ]
+        for (what, page, said) in pages {
+            let web = try await load("signin-client-code-name")
+            _ = try await call(web, """
+            const [name, password] = document.querySelectorAll('input'), form = document.querySelector('form');
+            for (const [box, value] of [[name, 'tester'], [password, 'fixture-password']]) {
+                box.value = value;
+                box.dispatchEvent(new Event('input', { bubbles: true }));
+            }
+            \(page)
+            return true;
+            """)
+            func passwords() -> [[String: Any]] { listening?.heard.filter { $0["kind"] as? String == "submit" } ?? [] }
+            XCTAssertTrue(passwords().isEmpty, "\(what): nothing said before it leaves")
+            _ = try await call(web, "window.__officeForms.sent(); window.__officeForms.sent(); return true;")
+            XCTAssertEqual(passwords().count, said ? 1 : 0, what)
+            guard said else { continue }
+            XCTAssertEqual(passwords().first?["user"] as? String, "tester", what)
+            XCTAssertTrue(passwords().first?["password"] as? String == "fixture-password", "\(what): the password typed")
+        }
+    }
+
     /// "Code" beside the words for a user name is a name box; a code that
     /// only mentions one still isn't.
     func testOnlyABoxThatNamesTheUserMaySayCode() async throws {

@@ -396,7 +396,19 @@ final class FormRelay: NSObject, WKScriptMessageHandler {
       // keychain. A box the page filled by itself — a masked key or secret
       // shown on a dashboard — never is, whatever button is pressed near it.
       var touched = new WeakSet(), lastTyped = null;
-      function touch(box) { try { if (box) { touched.add(box); lastTyped = box; } } catch (e) {} }
+      // The box its name is in, and how long the password typed is.
+      var typedFor = null, typedLong = 0;
+      function touch(box) {
+        try {
+          if (!box) return;
+          touched.add(box);
+          typedLong = box.value.length;
+          if (box === lastTyped) return;
+          lastTyped = box;
+          var both = framed ? null : pair(box);
+          typedFor = both && both.pass === box ? both.user : null;
+        } catch (e) {}
+      }
       // The box itself, inside an open shadow root too: the event's target
       // is only its host from out here. The path is asked for only then:
       // made for every input event, it cost the page's own work. A target
@@ -1199,7 +1211,12 @@ final class FormRelay: NSObject, WKScriptMessageHandler {
         // Unless something did a moment ago: a page that swaps the
         // password for a hash of it before sending would have the hash
         // saved instead.
-        sent: function () { if (Date.now() - offered > 2000) offer(); cardSent(); },
+        sent: function () {
+          var was = taken;
+          taken = null;
+          if (Date.now() - offered > 2000 && !offer() && was) say(was.user, was.password);
+          cardSent();
+        },
         // Where the frame the caret is in sits on the page, for a list to
         // hang from a payment frame's box (CardRelay).
         frameBox: function () {
@@ -1221,8 +1238,9 @@ final class FormRelay: NSObject, WKScriptMessageHandler {
       // for the password alone, and the name is what the browser saves it
       // under.
       var offered = 0;
+      // Answers whether a password was said.
       function offer() {
-        if (framed) return;
+        if (framed) return false;
         var both = pair();
         if (!both) {
           var box = named();
@@ -1231,20 +1249,35 @@ final class FormRelay: NSObject, WKScriptMessageHandler {
             offered = Date.now();
             window.webkit.messageHandlers.officeForms.postMessage({ kind: 'name', user: name });
           }
-          return;
+          return false;
         }
         // Only a password that was typed or filled in: one the page put
         // there by itself is not a sign-in going out. The one last typed in
         // goes with its own name, not a sign-up form's above it.
         if (lastTyped && lastTyped.isConnected && lastTyped !== both.pass) both = pair(lastTyped) || both;
-        if (!both.pass.value || !touched.has(both.pass)) return;
-        offered = Date.now();
-        window.webkit.messageHandlers.officeForms.postMessage({
-          kind: 'submit',
-          user: both.user ? both.user.value : '',
-          password: both.pass.value
-        });
+        if (!both.pass.value || !touched.has(both.pass)) return false;
+        say(both.user ? both.user.value : '', both.pass.value);
+        return true;
       }
+      function say(user, password) {
+        offered = Date.now();
+        window.webkit.messageHandlers.officeForms.postMessage({ kind: 'submit', user: user, password: password });
+      }
+      // What a form took along as it was made ready to go, which is said
+      // for form.submit() too. The boxes are looked at only once the browser
+      // has seen it leave (`sent`, above), and a page may have emptied them
+      // or put them out of sight by then: "Please wait". Only a password
+      // typed or filled in, and as long as it was then: a page may have put
+      // a hash of it in its place. Never said from here, as a page asks for
+      // a form's data for its own reasons too, and gone in five seconds.
+      var taken = null, forgetting = 0;
+      if (!framed) document.addEventListener('formdata', function (e) {
+        var pass = lastTyped;
+        if (!e.isTrusted || !pass || !pass.value || pass.value.length !== typedLong || formOf(pass) !== e.target) return;
+        taken = { user: typedFor && typedFor.isConnected ? typedFor.value : '', password: pass.value };
+        clearTimeout(forgetting);
+        forgetting = setTimeout(function () { taken = null; }, 5000);
+      }, true);
 
       document.addEventListener('submit', offer, true);
       // A form with a card going out: the card typed into the page (Luhn
