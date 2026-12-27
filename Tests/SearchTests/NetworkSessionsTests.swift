@@ -31,7 +31,6 @@ final class NetworkSessionsTests: XCTestCase {
         "Crx.swift": .init(1, "an extension from the Web Store, which every space shares"),
         "Extensions.swift": .init(1, "the Web Store's list of updates"),
         "Updater.swift": .init(2, "Lun's own updates"),
-        "SiteIcons.swift": .init(1, "the lists' icons, which have no route yet"),
         "ExtensionFetch.swift": .init(1, "to go its space's way in a change of its own (extension-space-proxy)"),
         "ExtensionSocket.swift": .init(1, "the same"),
     ]
