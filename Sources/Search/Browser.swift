@@ -1139,13 +1139,19 @@ final class Browser: NSObject, ObservableObject {
     func addReceived() {
         guard let file = receiving else { return }
         receiving = nil
-        SiteStyles.shared.set(file.boost, on: file.site)
-        for hidden in file.hidden {
-            curtain.hide(Veil(selector: hidden.selector, label: hidden.label, note: nil, date: Date()), on: file.site)
-        }
-        reveil(file.site)
+        wear(file)
         if let url = URL(string: "https://\(file.site)/") { _ = open(url, foreground: true) }
         announce("Boost added")
+    }
+
+    /// A Boost made elsewhere put on its site. How it looks first: one that
+    /// is off keeps what it hides from being hidden.
+    func wear(_ file: BoostFile, note: String? = nil) {
+        SiteStyles.shared.set(file.boost, on: file.site)
+        for hidden in file.hidden {
+            curtain.hide(Veil(selector: hidden.selector, label: hidden.label, note: note, date: Date()), on: file.site)
+        }
+        reveil(file.site)
     }
 
     /// ⇧⌘U: Boost at what is hidden here; put away from there.

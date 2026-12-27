@@ -1537,7 +1537,7 @@ enum ImportSource: Identifiable, Hashable {
         var out = ["bookmarks", "history"]
         if importsPasswords { out.append("passwords") }
         switch self {
-        case .chromium(let s) where s.name == "Arc": out.append("spaces & pins")
+        case .chromium(let s) where s.name == "Arc": out += ["spaces & pins", "Boosts"]
         case .mozilla(let s) where s.keepsSpaces: out.append("spaces & pins")
         case .chromium where keepsMoreSpaces: out.append("spaces & pins")
         default: break

@@ -251,9 +251,10 @@ struct Boost: Codable, Equatable {
         "[class^=\"fa\" i]", "[class*=\" fa\" i]", "[data-icon]", "[aria-hidden=\"true\"]",
     ].joined(separator: ", ")
 
-    static func fontCSS(_ face: Face) -> String? {
-        guard let stack = face.stack else { return nil }
-        return "body, body :not(\(spared)) { font-family: \(stack) !important; }"
+    static func fontCSS(_ face: Face) -> String? { face.stack.map(fontCSS(stack:)) }
+
+    static func fontCSS(stack: String) -> String {
+        "body, body :not(\(spared)) { font-family: \(stack) !important; }"
     }
 
     /// Case is inherited, unlike a face an icon sets for itself, so what
