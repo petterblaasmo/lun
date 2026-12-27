@@ -5368,6 +5368,9 @@ enum PageEnd: Int {
 /// and the same objects are what let `arm` see that and leave them be. Kept
 /// by the line that asks for them, with the source alongside: hashing every
 /// source to look it up cost as much as making the scripts again.
+///
+/// What goes into the page is the source without its comments (LightScript),
+/// taken out as the script is made; the source it is known by stays whole.
 @MainActor
 enum Armed {
     private struct Place: Hashable {
@@ -5384,7 +5387,7 @@ enum Armed {
         let place = Place(file: UInt(bitPattern: file.utf8Start), line: line, start: time == .atDocumentStart,
                           mainFrameOnly: mainFrameOnly, world: ObjectIdentifier(world))
         if let kept = made[place], kept.source == source { return kept.script }
-        let script = WKUserScript(source: source, injectionTime: time, forMainFrameOnly: mainFrameOnly, in: world)
+        let script = WKUserScript(source: LightScript.of(source), injectionTime: time, forMainFrameOnly: mainFrameOnly, in: world)
         made[place] = (source, script)
         return script
     }
