@@ -219,7 +219,10 @@ def main():
         t.ok("its popup closed a while ago: refused again", "requires a user gesture" in str(said), said)
 
         # A click in one of its own pages, as an options page's switch is.
+        # It comes to the front for the first time here: a moment later, or the
+        # click lands before the page is there to take it.
         frame = sv.frames(sv.sp("select", id=page)).get(page) or {}
+        time.sleep(1)
         x = frame.get("x", 0) + frame.get("width", 800) / 2
         y = frame.get("y", 52) + frame.get("height", 600) / 2
         sv.sp("mouse", points=[[x, y], [x, y]])
