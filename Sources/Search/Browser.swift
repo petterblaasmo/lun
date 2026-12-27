@@ -4693,7 +4693,7 @@ final class Browser: NSObject, ObservableObject {
                 guard let self else { return }
                 // Off, no page is drawn over on its own: what a page asked
                 // is answered as dismissed rather than left unanswered.
-                guard on else { return dropQuestions() }
+                guard on else { return dropPaneQuestions() }
                 splits = splits.filter { Browser.holds($0, in: self.tabs) }
                 for key in parked.keys {
                     if let row = parked[key] { parked[key]?.splits = row.splits.filter { Browser.holds($0, in: row.tabs) } }
@@ -5712,7 +5712,7 @@ final class Browser: NSObject, ObservableObject {
         cancelCapture()
         for questions in heldDialogs.values { questions.forEach { $0.dismiss() } }
         heldDialogs = [:]
-        dropQuestions()
+        dropPaneQuestions()
         if floating != nil { land(covering: false) }
         if pictured != nil { unpicture() }
         if peekTab != nil { closePeek() }

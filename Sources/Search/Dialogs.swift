@@ -40,6 +40,46 @@ final class HeldQuestion {
     deinit { drop?() }
 }
 
+/// A page's question up over a window, or waiting there behind another
+/// sheet, known by the tab that asked it so that it goes with the tab:
+/// closed with ⌘W, the tab went and its question stayed, a page that was no
+/// longer there asking. Held by whatever answers the question, and only
+/// known of here: let go with that, it is up no more.
+@MainActor
+final class ShownQuestion {
+    private struct Known { weak var question: ShownQuestion? }
+    private static var known: [Known] = []
+
+    private let tab: Tab.ID?
+    private var takeDown: (() -> Void)?
+    /// It went with its page, unanswered: no is not what the person said.
+    private(set) var taken = false
+
+    init(by tab: Tab.ID?, takeDown: @escaping () -> Void) {
+        self.tab = tab
+        self.takeDown = takeDown
+        Self.known.removeAll { $0.question == nil }
+        Self.known.append(Known(question: self))
+    }
+
+    func answered() { takeDown = nil }
+
+    static func isUp(for tab: Tab.ID) -> Bool {
+        known.contains { $0.question?.tab == tab && $0.question?.takeDown != nil }
+    }
+
+    /// Its page is gone: everything it has up. The newest first, or one
+    /// waiting behind another would come up as that one goes.
+    static func takeDown(for tab: Tab.ID) {
+        for one in known.reversed() {
+            guard let question = one.question, question.tab == tab, let takeDown = question.takeDown else { continue }
+            question.takeDown = nil
+            question.taken = true
+            takeDown()
+        }
+    }
+}
+
 /// A page's file chooser, answered exactly once. WebKit raises, and takes Lun
 /// with it, when the reply it hands over is let go without being called, and
 /// AppKit can let go of a sheet's completion without calling it: that quit
@@ -119,9 +159,16 @@ extension Browser {
         paneQuestions.removeAll { $0.id == question.id }
     }
 
-    /// A page closed, gone to another address, or out of Split View: what it
-    /// asked is answered as dismissed.
-    func dropQuestions(for tab: Tab.ID? = nil) {
+    /// A page closed or put away, or its process gone: what it asked, over
+    /// itself or over the window, is answered as dismissed.
+    func dropQuestions(for tab: Tab.ID) {
+        dropPaneQuestions(for: tab)
+        ShownQuestion.takeDown(for: tab)
+    }
+
+    /// A page gone to another address, or out of Split View: what it asked
+    /// over itself is answered as dismissed.
+    func dropPaneQuestions(for tab: Tab.ID? = nil) {
         let dropping = paneQuestions.filter { tab == nil || $0.tab == tab }
         guard !dropping.isEmpty else { return }
         paneQuestions.removeAll { question in dropping.contains { $0.id == question.id } }
@@ -153,6 +200,17 @@ extension Browser {
         return question
     }
 
+    /// Puts a page's question up over the window, to go with the tab that
+    /// asked (ShownQuestion). Taken down with it, `drop`, as for one that
+    /// was held and never came up.
+    func put(_ question: Question, over webView: WKWebView, drop: @escaping () -> Void, then finish: @escaping (Bool) -> Void) {
+        let shown = ShownQuestion(by: certificateTab(for: webView)?.id) { [weak question] in question?.dismiss() }
+        Dialogs.show(question, over: webView) { ok in
+            shown.answered()
+            shown.taken ? drop() : finish(ok)
+        }
+    }
+
     func webView(
         _ webView: WKWebView,
         runJavaScriptAlertPanelWithMessage message: String,
@@ -174,8 +232,9 @@ extension Browser {
         if let tab = paneAsking(webView) {
             return askInPane(tab, frame: frame, message: message, kind: .alert) { _, _ in done() }
         }
-        ask(from: webView, show: {
-            Dialogs.show(Dialogs.question(from: frame, saying: message, cancel: nil), over: webView) { _ in done() }
+        ask(from: webView, show: { [weak self] in
+            guard let self else { return done() }
+            put(Dialogs.question(from: frame, saying: message, cancel: nil), over: webView, drop: done) { _ in done() }
         }, drop: done)
     }
 
@@ -198,9 +257,11 @@ extension Browser {
         if let tab = paneAsking(webView) {
             return askInPane(tab, frame: frame, message: message, kind: .confirm) { ok, _ in completionHandler(ok) }
         }
-        ask(from: webView, show: {
-            Dialogs.show(Dialogs.question(from: frame, saying: message), over: webView) { ok in completionHandler(ok) }
-        }, drop: { completionHandler(false) })
+        let drop = { completionHandler(false) }
+        ask(from: webView, show: { [weak self] in
+            guard let self else { return drop() }
+            put(Dialogs.question(from: frame, saying: message), over: webView, drop: drop) { ok in completionHandler(ok) }
+        }, drop: drop)
     }
 
     func webView(
@@ -220,12 +281,14 @@ extension Browser {
                 completionHandler(ok ? (text ?? "") : nil)
             }
         }
-        ask(from: webView, show: {
+        let drop = { completionHandler(nil) }
+        ask(from: webView, show: { [weak self] in
+            guard let self else { return drop() }
             let question = Dialogs.question(from: frame, saying: prompt, fields: [.init(initial: defaultText ?? "")])
-            Dialogs.show(question, over: webView) { ok in
+            put(question, over: webView, drop: drop) { ok in
                 completionHandler(ok ? question.text : nil)
             }
-        }, drop: { completionHandler(nil) })
+        }, drop: drop)
     }
 
     // MARK: - choosing a file
@@ -253,11 +316,12 @@ extension Browser {
         // have it chosen under the page you are looking at. A test run never
         // shows one — it would be a window on the screen of whoever is
         // working beside it — and is answered as cancelled.
+        // One in its place, so a test sees it go with its tab too.
         if Store.testing {
-            Dialogs.askedInTest.append("Choose a file (\(frame.securityOrigin.host))")
-            return choice.answer(nil)
+            return put(Question("Choose a file (\(frame.securityOrigin.host))", confirm: "Open"), over: webView,
+                       drop: { choice.answer(nil) }) { _ in choice.answer(nil) }
         }
-        ask(from: webView, show: {
+        ask(from: webView, show: { [weak self] in
             let panel = NSOpenPanel()
             panel.canChooseFiles = true
             panel.canChooseDirectories = parameters.allowsDirectories
@@ -266,10 +330,21 @@ extension Browser {
             // The site the file goes to, named.
             let host = frame.securityOrigin.host
             panel.message = host.isEmpty ? "Choose a file for this page" : "Choose a file for \(host)"
+            let window = Dialogs.window(for: webView)
+            // Its tab gone: the page has its answer first, so the panel's
+            // own ending finds nothing to answer. Up, it is cancelled as by
+            // its own button; one waiting behind another sheet has no
+            // button yet, and is taken out of the line.
+            let shown = ShownQuestion(by: self?.certificateTab(for: webView)?.id) { [weak choice, weak panel, weak window] in
+                choice?.answer(nil)
+                guard let panel else { return }
+                if let window, !panel.isVisible { window.endSheet(panel, returnCode: .cancel) } else { panel.cancel(nil) }
+            }
             let finish: (NSApplication.ModalResponse) -> Void = { answer in
+                shown.answered()
                 choice.answer(answer == .OK ? panel.urls : nil)
             }
-            if let window = Dialogs.window(for: webView) {
+            if let window {
                 panel.beginSheetModal(for: window, completionHandler: finish)
             } else {
                 finish(panel.runModal())
@@ -409,8 +484,10 @@ extension Browser {
         _ excuse: String,
         _ settle: @escaping (TrustAnswers.Answer) -> Void
     ) {
+        let drop = { settle(.dropped) }
         // Over its own tab only, as a page's own questions are (see ask).
-        ask(from: webView, show: {
+        ask(from: webView, show: { [weak self] in
+            guard let self else { return drop() }
             // Go Back is the answer Return gives; Continue Anyway is the
             // one that takes the risk, in the warning's colour. Looking at
             // the certificate answers nothing.
@@ -418,12 +495,12 @@ extension Browser {
                                     detail: trouble.says + " Someone could be reading what you send. Continue only if you know why it looks like this.",
                                     confirm: "Continue Anyway", cancel: "Go Back", destructive: true, returnCancels: true,
                                     aside: .init(title: "Show Certificate") { SiteCard.show(trust, over: $0) })
-            Dialogs.show(question, over: webView) { ok in
+            put(question, over: webView, drop: drop) { ok in
                 guard ok else { return settle(.goBack) }
                 Dialogs.excused.insert(excuse)
                 settle(.goOn)
             }
-        }, drop: { settle(.dropped) })
+        }, drop: drop)
     }
 
     /// A site behind a name and a password — a staging server, a router. One
@@ -440,9 +517,11 @@ extension Browser {
         // A tab behind yours asking for a name and a password would put the
         // question over the page you are looking at, where it would pass for
         // that page's. It waits for its own tab, as a page's questions do.
+        let drop = { completionHandler(.cancelAuthenticationChallenge, nil) }
         ask(from: webView, show: { [weak self] in
-            self?.askSignIn(webView, challenge, completionHandler)
-        }, drop: { completionHandler(.cancelAuthenticationChallenge, nil) })
+            guard let self else { return drop() }
+            askSignIn(webView, challenge, completionHandler)
+        }, drop: drop)
     }
 
     private func askSignIn(
@@ -457,11 +536,9 @@ extension Browser {
         }
         let question = Question("\(space.host) asks you to sign in", detail: detail, confirm: "Sign In",
                                 fields: [.init(placeholder: "Name"), .init(placeholder: "Password", secret: true)])
-        Dialogs.show(question, over: webView) { ok in
-            guard ok else {
-                completionHandler(.cancelAuthenticationChallenge, nil)
-                return
-            }
+        let drop = { completionHandler(.cancelAuthenticationChallenge, nil) }
+        put(question, over: webView, drop: drop) { ok in
+            guard ok else { return drop() }
             completionHandler(
                 .useCredential,
                 URLCredential(user: question.texts[0], password: question.texts[1], persistence: .forSession)
@@ -568,6 +645,9 @@ enum Dialogs {
     /// Titles a test run answers with the confirm button, each once (bench
     /// `agree`); every other question is answered as cancelled.
     static var agreesInTest: [String] = []
+    /// A test of what takes a question down: left unanswered, for the test
+    /// to answer (lastInTest).
+    static var leavesUpInTest = false
 
     @MainActor static func show(
         _ question: Question,
@@ -582,6 +662,7 @@ enum Dialogs {
         if Store.testing {
             askedInTest.append(question.title)
             lastInTest = question
+            if leavesUpInTest { return question.wait(finish) }
             let agreed = agreesInTest.firstIndex(of: question.title).map { agreesInTest.remove(at: $0) } != nil
             finish(agreed)
             return

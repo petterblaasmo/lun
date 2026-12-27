@@ -3389,6 +3389,9 @@ final class Tab: ObservableObject, Identifiable, HandsKeysBack {
         LoadTurns.shared.forget(web)
         DevToolsPackages.unload(web)
         (delegate as? Browser)?.cancelDisplay(for: web)
+        // Whichever way its page went, a peek's, a small window's and a
+        // deleted space's too: none of its questions stays up without it.
+        ShownQuestion.takeDown(for: id)
         built = nil
         // A process too busy to hear the view go would outlive it (#1264).
         Stuck.watch(web)

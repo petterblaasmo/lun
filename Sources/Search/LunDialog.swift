@@ -110,6 +110,13 @@ final class Question: ObservableObject {
         window.beginSheet(sheet) { _ in }
     }
 
+    /// Asked with nothing on the screen, for a test to answer.
+    func wait(_ done: @escaping (Bool) -> Void) { self.done = done }
+
+    /// Let go with its window, unanswered: cancelled, as whoever asked waits
+    /// for an answer and WebKit ends the app without one.
+    deinit { done?(false) }
+
     /// Asked on its own and waited for, for a caller that must answer at
     /// once (Quit, a Settings button that ran an alert modally).
     func run() -> Bool {
