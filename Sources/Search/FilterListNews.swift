@@ -21,6 +21,8 @@ final class FilterListNews {
     nonisolated static let week: TimeInterval = 7 * 24 * 3600
     /// After an answer that wasn't one: a server in trouble, or no connection.
     nonisolated static let again: TimeInterval = 24 * 3600
+    /// The first look, after the launch's own work. A test doesn't wait for it.
+    static var first: TimeInterval = 60
 
     /// Where the lists are published. A test run asks nobody, unless it has a
     /// stand-in (`test.filterLists` in the test settings).
@@ -43,6 +45,8 @@ final class FilterListNews {
     private(set) var kept: Kept
     private(set) var asking = false
     private var watch: Timer?
+    /// When it looks next. Nil with Shield off.
+    var looks: Date? { watch?.fireDate }
     /// Told the files to go by from now on, when one of them is new.
     var fresh: (([URL]) -> Void)?
 
@@ -103,13 +107,14 @@ final class FilterListNews {
             return
         }
         guard watch == nil else { return }
-        let timer = Timer(fire: Date().addingTimeInterval(60), interval: 3600, repeats: true) { [weak self] _ in
+        let timer = Timer(fire: Date().addingTimeInterval(Self.first), interval: 3600, repeats: true) { [weak self] _ in
             MainActor.assumeIsolated {
                 guard let self, Self.isDue(next: self.kept.next, oldest: self.files.compactMap(FilterLists.version).min(), now: Date()) else { return }
                 Task { await self.ask() }
             }
         }
-        timer.tolerance = 300
+        // macOS takes all it is given when nothing else is going on.
+        timer.tolerance = Self.first / 2
         RunLoop.main.add(timer, forMode: .default)
         watch = timer
     }

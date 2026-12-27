@@ -29,6 +29,7 @@ final class FilterListNewsTests: XCTestCase {
         Store.settings.removeObject(forKey: "test.filterLists")
         ProxyNetwork.testProtocols = []
         Publisher.reset()
+        FilterListNews.first = 60
         try? FileManager.default.removeItem(at: folder)
     }
 
@@ -79,6 +80,42 @@ final class FilterListNewsTests: XCTestCase {
         await news.ask()
         XCTAssertTrue(Publisher.asked.isEmpty)
         XCTAssertNil(news.kept.next)
+    }
+
+    /// A Mac a week behind, from Shield down: with it on the lists are asked
+    /// for by themselves, once; with it off, or turned off before that, never.
+    func testAskedForByItselfWhileShieldIsOn() async throws {
+        FilterListNews.first = 0.2
+        let own = try bundled()
+        let store = try XCTUnwrap(WKContentRuleListStore(url: folder))
+        func shield(_ name: String, on: Bool) throws -> (Shield, FilterLists) {
+            let place = folder.appendingPathComponent(name)
+            try FileManager.default.createDirectory(at: place.appendingPathComponent("Fetched"), withIntermediateDirectories: true)
+            try Data(#"{"next": 0, "tags": {}}"#.utf8).write(to: place.appendingPathComponent("Fetched/news.json"))
+            let filters = FilterLists(files: own, folder: place, news: true)
+            let shield = Shield(store: store, filters: filters)
+            shield.enabled = on
+            shield.compile()
+            return (shield, filters)
+        }
+        for name in Self.titles.keys { Publisher.answers[name] = .init(304, "") }
+
+        let (off, quiet) = try shield("off", on: false)
+        let (changed, stopped) = try shield("changed", on: true)
+        for _ in 0..<300 where off.lists.isEmpty || changed.lists.isEmpty { try await Task.sleep(for: .milliseconds(10)) }
+        XCTAssertNil(quiet.news?.looks)
+        XCTAssertNotNil(stopped.news?.looks)
+        changed.enabled = false
+        try await Task.sleep(for: .milliseconds(500))
+        XCTAssertTrue(Publisher.asked.isEmpty)
+        XCTAssertNil(stopped.news?.looks)
+
+        let (on, filters) = try shield("on", on: true)
+        for _ in 0..<300 where filters.news?.kept.next.map({ $0 < Date() }) ?? true { try await Task.sleep(for: .milliseconds(10)) }
+        XCTAssertEqual(Publisher.asked.count, 2, "each list, once")
+        XCTAssertEqual(try XCTUnwrap(filters.news?.kept.next).timeIntervalSinceNow, FilterListNews.week, accuracy: 60)
+        XCTAssertGreaterThan(try XCTUnwrap(filters.news?.looks).timeIntervalSinceNow, 3000, "and an hour to the next look")
+        XCTAssertTrue(on.enabled)
     }
 
     // MARK: - Asking
