@@ -343,7 +343,7 @@ final class PinchToTabs: ObservableObject {
             && !browser.veiling && !browser.snapping && browser.boosting == nil && !browser.tabSwitcher.active
     }
 
-    /// Returns whether the step was ours.
+    /// The fingers moved, or went. True when they were ours.
     @discardableResult
     private func step(_ phase: NSEvent.Phase, by amount: CGFloat) -> Bool {
         guard var pinch else { return false }
@@ -365,6 +365,7 @@ final class PinchToTabs: ObservableObject {
             }
         } else if !phase.isDisjoint(with: [.ended, .cancelled]) {
             fingers = false
+            held = nil
             if pinch.owner == .ours {
                 self.pinch = nil
                 letGo(of: pinch, to: phase.contains(.cancelled) ? pinch.origin : pinch.goal)
@@ -393,6 +394,8 @@ final class PinchToTabs: ObservableObject {
         // Something came over the page since the fingers came down.
         guard origin == .grid ? browser.tabSwitcher.overview : free else { return }
         pinch?.take()
+        // The page took its time to answer, and the fingers are there already.
+        if pinch?.armed == true { Touch.tap(.latch) }
         // Nothing travels: what the pinch does, it does as it is let go.
         if Motion.reduced { return }
         origin == .page ? raise() : lower()
