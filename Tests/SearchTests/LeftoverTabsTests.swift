@@ -41,6 +41,25 @@ final class LeftoverTabsTests: XCTestCase {
         }
     }
 
+    /// A server's redirect to an app's link was taken for the tab's address,
+    /// and the tab came back on that, white.
+    func testAnAppsLinkIsNoTabsAddress() {
+        for scheme in ["https", "HTTP", "file", "about", "data", "blob", "webkit-extension"] {
+            XCTAssertTrue(Web.shows(scheme: scheme), scheme)
+        }
+        for scheme in ["zoommtg", "msteams", "mailto", "tel", "javascript", "", nil] {
+            XCTAssertFalse(Web.shows(scheme: scheme), scheme ?? "none")
+        }
+    }
+
+    /// Kept, the empty history of a page that never came was all the tab
+    /// came back with, and its address was never asked for.
+    func testATabWhosePageNeverCameKeepsNoHistory() {
+        let tab = linked()
+        XCTAssertNil(tab.web.backForwardList.currentItem)
+        XCTAssertNil(tab.keepsake)
+    }
+
     /// A tab whose page has handed its link over, `changed` from there.
     private func linked(bench: Bool = false, shy: Bool = false, _ changed: (Tab) -> Void = { _ in }) -> Tab {
         let configuration = WKWebViewConfiguration()

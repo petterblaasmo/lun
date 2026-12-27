@@ -23,6 +23,12 @@ enum Web {
     /// the page's own world, and nothing there leads back to it.
     @MainActor static let world = WKContentWorld.world(name: "Search")
 
+    /// The kinds of address a tab's page can have. Any other is a link for
+    /// another app, and is handed to it (Browser.handOff).
+    static func shows(scheme: String?) -> Bool {
+        ["http", "https", "file", "about", "data", "blob", "chrome-extension", "webkit-extension"].contains(scheme?.lowercased() ?? "")
+    }
+
     /// Called first thing in a `_doAfterNextPresentationUpdate:` block: the
     /// view outlives WebKit's call by one turn of the run loop. WebKit keeps
     /// the view for as long as the call is waiting and lets go of it as the
@@ -1395,10 +1401,12 @@ final class Tab: ObservableObject, Identifiable, HandsKeysBack {
     /// comes back with Back and Forward and its place on the page, not as
     /// its address typed in again (see Browser.Ghost). Nothing while a page
     /// is still arriving, as `rehome` has it: the state then still holds the
-    /// page being left, and the tab would come back there.
+    /// page being left, and the tab would come back there. Nor where no page
+    /// ever came: a state with nothing in it wakes as a white page that asks
+    /// for nothing, where its address is asked for again.
     var keepsake: Any? {
         guard let built else { return memory }
-        return built.isLoading || unloaded ? nil : built.interactionState
+        return built.isLoading || unloaded || built.backForwardList.currentItem == nil ? nil : built.interactionState
     }
     /// The last picture of that page, compressed, for the moment it wakes.
     private var picture: Data?
@@ -1652,6 +1660,10 @@ final class Tab: ObservableObject, Identifiable, HandsKeysBack {
                     // a pinned tab lost the only thing that could bring it
                     // back, and vanished from the session altogether.
                     guard fresh.absoluteString != "about:blank" else { return }
+                    // Nor is another app's own link, where a server sent the
+                    // tab on: no page comes of it, and brought back with it
+                    // for its address, the tab stayed white.
+                    guard Web.shows(scheme: fresh.scheme) else { return }
                     if self.held != nil {
                         if fresh == self.heldOver { return }
                         self.held = nil

@@ -22,9 +22,12 @@ every Mac) on as it loads. 127.0.0.1 is allowed to open it before launch, as
 the box in the Open app question leaves it (see open_app_always.py), so no
 question waits. A page is left for a second rather than five.
 """
+import http.server
 import os
+import socket
 import subprocess
 import sys
+import threading
 import time
 from pathlib import Path
 
@@ -54,6 +57,7 @@ def _get(self):
         "/tall": f"<div style='height:9000px'>Launching</div><script>location.href = {LINK!r}</script>",
         "/call": "Calling<script>location.href = 'tel:+10000000000'</script>",
         "/read": "Nothing to hand on",
+        "/later": "Here now",
         "/invite": f"{BIG}<a id=go href=/meeting target=_blank>Join</a>",
         "/popup": f"{BIG}<button id=go onclick=\"window.open('/meeting', '', 'width=500,height=400')\">Join</button>",
     }
@@ -68,6 +72,12 @@ def _get(self):
 
 
 sv.H.do_GET = _get
+
+
+def free_port():
+    with socket.socket() as s:
+        s.bind(("127.0.0.1", 0))
+        return s.getsockname()[1]
 
 
 def handed(): return sv.cmd({"do": "probe"})["handedOff"]
@@ -207,6 +217,21 @@ def back_case(t):
     sv.sp("reopen")
     said = lambda: sv.cmd({"do": "leftover"})["failure"]
     t.ok("back: one that never was a page says why it is empty", until(lambda: "another app" in said()), said())
+    t.ok("back: at the address you were sent, not the app's own link", here() == "/straight", here())
+
+    # A page that never came, its server down: asked for again, not white.
+    port = free_port()
+    had = tabs()
+    sv.cmd({"do": "windows", "action": "link", "url": f"http://127.0.0.1:{port}/later"})
+    t.ok("back: a server that is down says so", until(lambda: said() != ""), said())
+    sv.sp("close", id=state()["activeID"])
+    until(lambda: tabs() == had)
+    up = http.server.ThreadingHTTPServer(("127.0.0.1", port), sv.H)
+    threading.Thread(target=up.serve_forever, daemon=True).start()
+    sv.sp("reopen")
+    title = lambda: next((x.get("title") for x in state()["tabs"] if x["id"] == state()["activeID"]), "")
+    t.ok("back: and its page comes, once the server is up", until(lambda: title() == "/later"), title())
+    up.shutdown()
 
 
 def little_case(t):

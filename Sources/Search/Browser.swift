@@ -12049,7 +12049,7 @@ extension Browser: WKNavigationDelegate, WKUIDelegate {
 
         // chrome-extension: an extension's own pages — options, a side
         // panel, a tab it opened. WebKit serves them; nothing else here does.
-        if ["http", "https", "file", "about", "data", "blob", "chrome-extension", "webkit-extension"].contains(scheme) {
+        if Web.shows(scheme: scheme) {
             decisionHandler(.allow)
         } else if #available(macOS 15.4, *), scheme == ExtensionSandbox.scheme, action.targetFrame?.isMainFrame == false {
             // An extension page's frame on one of its sandbox pages: served
