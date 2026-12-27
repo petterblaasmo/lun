@@ -22,8 +22,9 @@ import IOKit
 //     it over and leave it be. Its JSON goes in
 //     encryptedValues["data"]; "at" is when the device that wrote it changed
 //     it. No other field, ever.
-//   - The latest write wins, record by record; spaces and bookmarks are
-//     merged one by one instead (BookmarkMerge.swift). Joining merges: the first
+//   - The latest write wins, record by record; spaces, pins, pin folders
+//     and bookmarks are merged one by one instead (PinMerge.swift,
+//     BookmarkMerge.swift). Joining merges: the first
 //     fetch comes before anything goes up, pins and bookmarks here are added
 //     to iCloud's, and iCloud's settings win. Nothing is sent that is the
 //     same JSON as the last one written or read (no echo).
@@ -202,6 +203,14 @@ struct ICloudLedger: Codable, Equatable {
     /// this one (ICloudMerge.merge(bookmarks:)). Optional, so a ledger from
     /// before it still reads (ICloudSync.bookmarksBase).
     var bookmarksBase: [String: Data]?
+    /// Each space's pins and pin folders as iCloud last had them, by
+    /// record, as `bookmarksBase` (ICloudMerge.merge(pins:)). Optional, so a
+    /// ledger from before it still reads (ICloudSync.pinsBase).
+    var pinsBase: [String: Data]?
+    /// The spaces, pins and pin folders were copied before the first merge
+    /// under this ledger (ICloudSync.copyFirst). Optional, as above: one
+    /// from before the copies takes them before the next merge.
+    var copied: Bool?
     /// Times this Mac's history was cleared in (Clear History): another
     /// device's places from then are not offered here either, though that
     /// device still has them. Optional, so a ledger from before it reads.
@@ -269,6 +278,7 @@ struct ICloudLedger: Codable, Equatable {
         at[key] = nil
         fields[key] = nil
         if key == "spaces" { spacesBase = nil }
+        pinsBase?[key] = nil
         if ICloudMerge.bookmarksPart(key) != nil {
             bookmarksBase?[key] = nil
             unsent?.remove(key)
@@ -321,7 +331,7 @@ enum ICloudMerge {
     /// ICloudSyncTests checks these against the types themselves.
     static let known: [Shape: Set<String>] = [
         .pins: ["id", "letter", "home", "title", "name", "listed", "folder", "pair"],
-        .folders: ["id", "name", "parent", "feed"],
+        .folders: ["id", "name", "parent", "feed", "pinsAbove"],
         .bookmarks: ["id", "title", "url", "children"],
         .spaces: ["id", "name", "colour", "icon", "sharesSignIns", "downloads", "profile", "gradient", "strength", "dial", "ownColour", "grain",
                   "appearance"],
@@ -349,6 +359,12 @@ enum ICloudMerge {
         func keep(_ mine: [String: Any], _ before: [String: Any]?) -> [String: Any] {
             var out = mine
             for (key, value) in before ?? [:] where !keys.contains(key) { out[key] = value }
+            // A row made a square, or taken out of its folder, is said: with
+            // the last one just left out, the list would say nothing of rows
+            // and read as one from a device that has none (`carryRows`).
+            if shape == .pins {
+                for key in ["listed", "folder"] where out[key] == nil && before?[key] != nil { out[key] = NSNull() }
+            }
             return out
         }
         func byID(_ list: Any?) -> [String: [String: Any]] {
@@ -628,11 +644,17 @@ protocol ICloudLocal: AnyObject {
     /// Whether the spaces, pins or pin folders didn't read since this was
     /// last asked, and are an older copy or none (Store.misread).
     func misread() -> Bool
+    /// The files of the spaces, pins and pin folders copied as they are,
+    /// before another device's are merged in (Backups.beforeSync). False
+    /// when they couldn't be.
+    func copyLists() -> Bool
 }
 
 extension ICloudLocal {
     /// Never, for a stand-in with no files.
     func misread() -> Bool { false }
+    /// Nothing to copy, for the same.
+    func copyLists() -> Bool { true }
     /// None, for a stand-in that has no groups.
     func openGroups(for pages: [DeviceTabs.Page]) -> [DeviceTabs.Group]? { nil }
     /// Not known, for a stand-in that has no history: none goes up.
@@ -857,14 +879,24 @@ final class ICloudSync: ObservableObject {
     /// Bookmarks come back when most of them are missing as well: an old
     /// bookmarks.json put back would go up as the newest list (#1743).
     /// Fewer missing are taken for deleted just before Lun ended, and the
-    /// list as it was is kept in a file in case they weren't.
+    /// list as it was is kept in a file in case they weren't. A space's pins
+    /// and pin folders the same, but for that file.
     private func recover() {
         guard ledger.joined else { return }
+        copyFirst()
+        if ledger.pinsBase == nil {
+            ledger.pinsBase = pinsBase()
+            save()
+        }
         let behind = local.misread()
         if behind || ICloudMerge.isStart(spaces: local.spaces()) { apply("spaces", joining: true) }
         for space in local.spaces() {
-            if behind || local.pinFolders(space.id).isEmpty { apply(ICloudMerge.foldersKey(space.id), joining: true) }
-            if behind || local.pins(space.id).isEmpty { apply("pins." + space.id.uuidString, joining: true) }
+            let folders = local.pinFolders(space.id), pins = local.pins(space.id)
+            let foldersKey = ICloudMerge.foldersKey(space.id), pinsKey = "pins." + space.id.uuidString
+            let knownFolders = ledger.values[foldersKey].flatMap { ICloudMerge.decode([PinFolder].self, $0) } ?? []
+            let knownPins = ledger.values[pinsKey].flatMap { ICloudMerge.decode([PinDef].self, $0) } ?? []
+            if behind || folders.isEmpty || ICloudMerge.isLost(knownFolders, in: folders) { apply(foldersKey, joining: true) }
+            if behind || pins.isEmpty || ICloudMerge.isLost(knownPins, in: pins) { apply(pinsKey, joining: true) }
         }
         let known = ICloudMerge.bookmarks(in: ledger.values), marks = local.bookmarks()
         if ledger.bookmarksBase == nil {
@@ -1152,11 +1184,13 @@ final class ICloudSync: ObservableObject {
         guard self.engine === engine else { return }
         // What came, merged with what is here: spaces first, so pins have
         // their space.
+        copyFirst()
         let keys = ledger.values.keys.sorted { order($0) < order($1) }
         for key in keys { apply(key, joining: true) }
         ledger.joined = true
         ledger.folders = true
         ledger.bookmarksBase = ledger.bookmarksBase ?? [:]
+        ledger.pinsBase = ledger.pinsBase ?? [:]
         problem = nil
         synced()
         save()
@@ -1216,7 +1250,7 @@ final class ICloudSync: ObservableObject {
             let first = joining || ledger.values[key] == nil
             guard !nothing || ledger.values[key] != nil,
                   let data = ICloudMerge.outgoing(value, over: ledger.values[key], shape: shape),
-                  ledger.offer(key, data, now: now) else { return }
+                  ledger.offer(key, data, now: later(than: ledger.at[key], now)) else { return }
             due.append(key)
             // Until iCloud takes it, no other device has seen what this
             // Mac had (see ICloudLedger.joining).
@@ -1226,7 +1260,9 @@ final class ICloudSync: ObservableObject {
         for space in spaces {
             // The folders before the pins, as they are applied.
             let folders = local.pinFolders(space.id), pins = local.pins(space.id)
-            put(ICloudMerge.foldersKey(space.id), folders.map(ICloudMerge.forCloud), .folders, nothing: folders.isEmpty)
+            let foldersKey = ICloudMerge.foldersKey(space.id)
+            put(foldersKey, ICloudMerge.forCloud(folders, over: ledger.values[foldersKey], pins: pinIDs(space.id)), .folders,
+                nothing: folders.isEmpty)
             put("pins." + space.id.uuidString, pins, .pins, nothing: pins.isEmpty)
         }
         let settings = local.settings()
@@ -1238,6 +1274,11 @@ final class ICloudSync: ObservableObject {
         engine?.save(due)
         return due
     }
+
+    /// The stamp of a change made now over a version stamped `at`: later
+    /// than that one, whatever this Mac's clock says. One an hour behind was
+    /// otherwise overruled by the very list it had read and changed.
+    private func later(than at: Date?, _ now: Date) -> Date { max(now, (at ?? .distantPast).addingTimeInterval(1)) }
 
     /// The bookmarks, as the records that hold them: what differs from what
     /// was last written or read is stamped and returned, to go up. Nothing
@@ -1263,8 +1304,7 @@ final class ICloudSync: ObservableObject {
         // A record after the last is emptied, never deleted: iCloud refuses
         // a save over what another device just put there, and not a deletion.
         while parts.count < (kept.keys.compactMap(ICloudMerge.bookmarksPart).max() ?? 1) { parts.append(Data("[]".utf8)) }
-        let over = kept.keys.compactMap { ledger.at[$0] }.max() ?? .distantPast
-        let stamp = max(now, over.addingTimeInterval(1))
+        let stamp = later(than: kept.keys.compactMap { ledger.at[$0] }.max(), now)
         var due: [String] = []
         for (n, data) in parts.enumerated() {
             let key = ICloudMerge.bookmarksKey(n + 1)
@@ -1313,6 +1353,10 @@ final class ICloudSync: ObservableObject {
     /// half of it deleted.
     func fetched(_ arrivals: [(key: String, data: Data, at: Date, fields: Data?)], gone: [String]) {
         var marks: [BookmarksChange] = []
+        // A folder's place is told by pins that may come after it.
+        coming = Set(arrivals.filter { $0.key.hasPrefix("pins.") }
+            .flatMap { ICloudMerge.decode([PinDef].self, $0.data)?.map(\.id) ?? [] })
+        defer { coming = [] }
         for record in arrivals {
             guard ICloudMerge.bookmarksPart(record.key) != nil else {
                 arrived(record.key, data: record.data, at: record.at, fields: record.fields)
@@ -1419,11 +1463,17 @@ final class ICloudSync: ObservableObject {
             fetched([(key, data, stamp, fields)], gone: [])
             return
         }
+        // A fetch that set out before our last save landed brings the version
+        // from before it: a space or a pin just made isn't in it, and nobody
+        // deleted it.
+        if CloudKitEngine.isOlder(fields, than: ledger.fields[key]) { return }
         if let fields { ledger.fields[key] = fields }
         guard let canonical = canonical(key, data) else { save(); return }
         // What iCloud has, from now on what the next list is merged against.
         let base = spacesBase().flatMap { ICloudMerge.decode([Space].self, $0) }
         if key == "spaces" { ledger.spacesBase = canonical }
+        let pinsBefore = pinsBase()
+        if ICloudMerge.holdsPins(key) { ledger.pinsBase = pinsBefore.merging([key: canonical]) { $1 } }
         guard ledger.joined else {
             // Before the first fetch is over: kept, merged when it is.
             ledger.values[key] = canonical
@@ -1432,6 +1482,7 @@ final class ICloudSync: ObservableObject {
             save()
             return
         }
+        let copied = !(key == "spaces" || ICloudMerge.holdsPins(key)) || copyFirst()
         if ledger.joining?.contains(key) == true {
             // Another device's list, and this Mac's own not yet taken by
             // iCloud: the two have never met (both turned on at the same
@@ -1459,6 +1510,11 @@ final class ICloudSync: ObservableObject {
             save()
             return
         }
+        if ICloudMerge.holdsPins(key) {
+            meet(key, came: data, canonical, at: stamp, base: pinsBefore[key], keeps: !copied)
+            save()
+            return
+        }
         switch ledger.arrive(key, canonical: canonical, at: stamp) {
         case .stale:
             engine?.save([key])
@@ -1478,6 +1534,85 @@ final class ICloudSync: ObservableObject {
         if let base = ledger.spacesBase { return base }
         guard ledger.unsent?.contains("spaces") != true, ledger.joining?.contains("spaces") != true else { return nil }
         return ledger.values["spaces"]
+    }
+
+    /// A space's pins or pin folders from another device, fetched or handed
+    /// back with a conflict, met with this Mac's one by one, whichever list
+    /// is newer. Ours goes up again when theirs lacked anything. `base`: the
+    /// list iCloud had before this one. `keeps`: nothing may go from here,
+    /// as the lists couldn't be copied.
+    private func meet(_ key: String, came: Data, _ canonical: Data, at stamp: Date, base: Data?, keeps: Bool) {
+        let kept = ledger.values[key], ourStamp = ledger.at[key]
+        ledger.values[key] = canonical
+        ledger.at[key] = stamp
+        ledger.unsent?.remove(key)
+        // Kept until its space is here, and then taken whole (`apply`).
+        guard let space = UUID(uuidString: String(key.drop { $0 != "." }.dropFirst())),
+              local.spaces().contains(where: { $0.id == space }) else { return }
+
+        /// `list` is what both make of it, `up` how it goes up over a record.
+        func settle<Item: Equatable>(_ mine: [Item], id: (Item) -> UUID, list: (_ theirsNewer: Bool, _ keeps: Bool) -> [Item],
+                                     up: ([Item], _ over: Data?) -> Data?, adopt: ([Item]) -> Void) {
+            // A change here not yet offered is newer than any stamp of ours.
+            let now = Date(), offered = kept != nil && up(mine, kept) == kept
+            let newer = stamp >= (offered ? ourStamp ?? .distantPast : max(now, ourStamp ?? now))
+            var met = list(newer, keeps)
+            // Nothing is taken away that couldn't be copied first.
+            if !keeps, !Set(mine.map(id)).isSubset(of: met.map(id)), !local.copyLists() { met = list(newer, true) }
+            if met != mine { adopt(met) }
+            guard let data = up(met, ICloudMerge.together(kept, canonical)), ledger.offer(key, data, now: later(than: stamp, now))
+            else { return }
+            ledger.unsent = (ledger.unsent ?? []).union([key])
+            engine?.save([key])
+        }
+        if key.hasPrefix("pins.") {
+            let mine = local.pins(space)
+            let theirs = ICloudMerge.carryRows(ICloudMerge.decode([PinDef].self, canonical) ?? [], raw: came, local: mine)
+            let before = base.flatMap { ICloudMerge.decode([PinDef].self, $0) }
+            settle(mine, id: \.id, list: { ICloudMerge.merge(pins: theirs, ours: mine, base: before, theirsNewer: $0, keeps: $1) },
+                   up: { ICloudMerge.outgoing($0, over: $1, shape: .pins) }, adopt: { local.adopt(pins: $0, space: space) })
+        } else {
+            let mine = local.pinFolders(space), pins = pinIDs(space)
+            let theirs = ICloudMerge.decode([PinFolder].self, canonical) ?? []
+            let before = base.flatMap { ICloudMerge.decode([PinFolder].self, $0) }
+            settle(mine, id: \.id, list: { ICloudMerge.merge(folders: theirs, ours: mine, base: before, theirsNewer: $0, pins: pins, keeps: $1) },
+                   up: { ICloudMerge.outgoing(ICloudMerge.forCloud($0, over: $1, pins: pins), over: $1, shape: .folders) },
+                   adopt: { local.adopt(pinFolders: $0, space: space) })
+        }
+    }
+
+    /// Each space's pins and pin folders as iCloud last had them, as far as
+    /// this Mac knows. A ledger from before that was kept has the records
+    /// last read or written, as `bookmarksBase`; and before pinfolders were
+    /// read (`catchUp`), those were only set aside.
+    private func pinsBase() -> [String: Data] {
+        if let base = ledger.pinsBase { return base }
+        let unsure = (ledger.unsent ?? []).union(ledger.joining ?? [])
+        return ledger.values.filter { key, _ in
+            ICloudMerge.holdsPins(key) && !unsure.contains(key) && (ledger.folders == true || key.hasPrefix("pins."))
+        }
+    }
+
+    /// Every pin a space's lists know: its own here, the record's, and those
+    /// the fetch under way brings (`coming`). What tells where a pin folder
+    /// stands from ids that say nothing (ICloudMerge.place).
+    private func pinIDs(_ space: UUID) -> Set<UUID> {
+        let record = ledger.values["pins." + space.uuidString].flatMap { ICloudMerge.decode([PinDef].self, $0) } ?? []
+        return coming.union((local.pins(space) + record).map(\.id))
+    }
+
+    private var coming: Set<UUID> = []
+
+    /// Before the first merge on this Mac, joining or since Lun was updated,
+    /// its spaces, pins and pin folders are copied as they are. True once
+    /// they have been; asked again before the next merge when they couldn't.
+    @discardableResult
+    private func copyFirst() -> Bool {
+        if ledger.copied != true, local.copyLists() {
+            ledger.copied = true
+            save()
+        }
+        return ledger.copied == true
     }
 
     /// What came, as it came, until it is applied: the pins' rows are read
@@ -1587,6 +1722,9 @@ final class ICloudSync: ObservableObject {
             base[key] = data.flatMap(ICloudMerge.canonical) ?? kept
             ledger.bookmarksBase = base
         }
+        if ICloudMerge.holdsPins(key), let kept = ledger.values[key] {
+            ledger.pinsBase = pinsBase().merging([key: data.flatMap(ICloudMerge.canonical) ?? kept]) { $1 }
+        }
         ledger.unsent?.remove(key)
         ledger.joining?.remove(key)
         save()
@@ -1594,12 +1732,12 @@ final class ICloudSync: ObservableObject {
 
     /// A save refused for another version on the server: the newer stays.
     func conflict(_ key: String, serverData: Data?, serverAt: Date, fields: Data?) {
+        // Read a later one since, by a fetch: ours is only sent again.
+        if serverData != nil, CloudKitEngine.isOlder(fields, than: ledger.fields[key]) {
+            engine?.save([key])
+            return
+        }
         if ICloudMerge.bookmarksPart(key) != nil, let serverData {
-            // Read a later one since, by a fetch: ours is only sent again.
-            if CloudKitEngine.isOlder(fields, than: ledger.fields[key]) {
-                engine?.save([key])
-                return
-            }
             // Met bookmark by bookmark, as a fetched one is (#1743).
             fetched([(key, serverData, serverAt, fields)], gone: [])
             return
@@ -1607,8 +1745,8 @@ final class ICloudSync: ObservableObject {
         ledger.fields[key] = fields
         // Still joining for it: theirs is merged in, not weighed (`arrived`).
         let merging = ledger.joining?.contains(key) == true && serverData != nil
-        if key == "spaces", !merging, let serverData {
-            // Met space by space, as an arrival is (#520): the newer list
+        if key == "spaces" || ICloudMerge.holdsPins(key), !merging, let serverData {
+            // Met one by one, as an arrival is (#520): the newer list
             // written whole over the server's lost what only it had.
             arrived(key, data: serverData, at: serverAt, fields: fields)
             return
@@ -1919,6 +2057,12 @@ final class MacSide: ICloudLocal {
     func settings() -> SharedSettings { ICloudMerge.settings(Shared.prefs) }
 
     func adopt(settings: SharedSettings) { ICloudMerge.apply(settings, to: Shared.prefs) }
+
+    /// What was last saved, once it has landed.
+    func copyLists() -> Bool {
+        for name in Backups.mergedLists { Disk.settle(Store.file(name)) }
+        return Backups.own.beforeSync()
+    }
 
     func misread() -> Bool {
         _ = Spaces.read()

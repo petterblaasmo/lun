@@ -109,6 +109,14 @@ final class ICloudSyncTests: XCTestCase {
         /// Its lists are an older copy's: said once.
         var behind = false
         func misread() -> Bool { defer { behind = false }; return behind }
+        /// How often its lists were copied before a merge, and whether they
+        /// can be (a full disk).
+        var copies = 0
+        var copying = true
+        func copyLists() -> Bool {
+            if copying { copies += 1 }
+            return copying
+        }
     }
 
     private var defaults: UserDefaults!
@@ -340,7 +348,8 @@ final class ICloudSyncTests: XCTestCase {
         XCTAssertEqual(try keys(space), ICloudMerge.known[.spaces])
         XCTAssertEqual(try keys(SharedSettings(engine: "e", custom: "c", suggest: "s", look: "l")),
                        ICloudMerge.known[.settings])
-        let folder = ICloudMerge.CloudFolder(id: UUID(), name: "n", parent: UUID(), feed: URL(string: "https://f.example/feed"))
+        let folder = ICloudMerge.CloudFolder(id: UUID(), name: "n", parent: UUID(), feed: URL(string: "https://f.example/feed"),
+                                             pinsAbove: [UUID()])
         XCTAssertEqual(try keys(folder), ICloudMerge.known[.folders])
     }
 
@@ -707,26 +716,28 @@ final class ICloudSyncTests: XCTestCase {
 
     // MARK: - after joining
 
-    /// The bookmarks and the spaces aside, which are merged.
+    /// The spaces, the pins, their folders and the bookmarks aside, which
+    /// are merged.
     func testLatestWinsRecordByRecord() async {
         let mac = FakeMac(), engine = FakeEngine()
         let sync = await joined(mac, engine)
         engine.saved = []
-        mac.pinList[first] = [pin("o", "https://ours.example/")]
+        func settings(_ look: String) -> Data { json(SharedSettings(engine: "google", custom: "", suggest: "", look: look)) }
+        mac.shared.look = "light"
         sync.publish()
-        XCTAssertEqual(engine.saved, [pinsKey(first)])
+        XCTAssertEqual(engine.saved, ["settings"])
         engine.saved = []
-        let ourAt = sync.ledger.at[pinsKey(first)]!
+        let ourAt = sync.ledger.at["settings"]!
 
         // Older than ours: ignored, and ours goes up again.
-        sync.arrived(pinsKey(first), data: json([pin("x", "https://old.example/")]), at: ourAt.addingTimeInterval(-10), fields: nil)
-        XCTAssertEqual(mac.pins(first).map(\.letter), ["o"])
-        XCTAssertEqual(engine.saved, [pinsKey(first)])
+        sync.arrived("settings", data: settings("dark"), at: ourAt.addingTimeInterval(-10), fields: nil)
+        XCTAssertEqual(mac.shared.look, "light")
+        XCTAssertEqual(engine.saved, ["settings"])
 
         // Newer: taken.
         engine.saved = []
-        sync.arrived(pinsKey(first), data: json([pin("n", "https://new.example/")]), at: ourAt.addingTimeInterval(10), fields: nil)
-        XCTAssertEqual(mac.pins(first).map(\.letter), ["n"])
+        sync.arrived("settings", data: settings("dark"), at: ourAt.addingTimeInterval(10), fields: nil)
+        XCTAssertEqual(mac.shared.look, "dark")
         XCTAssertEqual(engine.saved, [])
     }
 
@@ -1340,7 +1351,7 @@ final class ICloudSyncTests: XCTestCase {
     /// The other Mac's list can also come by itself (a push, the next
     /// fetch) before iCloud has answered for this Mac's own, older than
     /// it: merged, not answered with ours. Once ours is taken the join is
-    /// over, and the latest list is the list.
+    /// over, and what a later list lacks was unpinned there.
     func testAListThatComesBeforeOursIsTakenIsMergedThenLatestWins() async {
         let b = FakeMac(), eb = FakeEngine()
         eb.accepts = false

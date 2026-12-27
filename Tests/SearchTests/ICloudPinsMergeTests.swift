@@ -378,6 +378,262 @@ final class ICloudPinsMergeTests: XCTestCase {
         sync.turnOff()
     }
 
+    /// Most of a list missing at launch, where the last one read has it: an
+    /// old pins.json put back. It comes back from there; one pin missing was
+    /// unpinned just before Lun ended.
+    func testAnOldListPutBackIsFilledBeforeAnythingGoesUp() async throws {
+        let pins = ["a", "b", "c", "d"].map { pin($0) }, folders = ["e", "f", "g"].map { folder($0) }
+        let mac = FakeMac(), engine = FakeEngine()
+        mac.pinList[first] = [pins[0]]
+        mac.folderList[first] = []
+        let sync = try launched(mac, engine, [pinsKey: json(pins), foldersKey: json(folders)])
+        XCTAssertEqual(letters(mac), ["a", "b", "c", "d"])
+        XCTAssertEqual(names(mac), ["e", "f", "g"])
+        await until { engine.fetches > 0 }
+        sync.publish()
+        XCTAssertEqual(engine.saved.filter { $0.hasPrefix("pin") }, [])
+        sync.turnOff()
+
+        mac.pinList[first] = Array(pins[..<3])
+        let again = try launched(mac, engine, [pinsKey: json(pins)])
+        XCTAssertEqual(letters(mac), ["a", "b", "c"])
+        again.turnOff()
+    }
+
+    /// The pins of a space not made here yet wait for it, and are taken
+    /// whole when it is: this Mac having none of them is no unpinning.
+    func testPinsThatCameBeforeTheirSpaceAreTakenWhole() async {
+        let (mac, _, sync) = await agreed([pin("a")])
+        let work = Space(id: UUID(), name: "Work", colour: 2), pins = [pin("w"), pin("x")]
+        sync.arrived("pins.\(work.id.uuidString)", data: json([pins[0]]), at: ahead(1), fields: nil)
+        sync.arrived("pins.\(work.id.uuidString)", data: json(pins), at: ahead(2), fields: nil)
+        XCTAssertEqual(mac.pins(work.id), [])
+        sync.arrived("spaces", data: json([Space.first(), work]), at: ahead(3), fields: nil)
+        XCTAssertEqual(mac.pins(work.id), pins)
+    }
+
+    // MARK: - copied first
+
+    func testTheListsAreCopiedBeforeTheFirstMergeAndBeforeAPinGoes() async throws {
+        let a = pin("a"), b = pin("b"), c = pin("c"), work = folder("Work")
+        let (mac, engine, sync) = await agreed([a, b], [work])
+        XCTAssertEqual(mac.copies, 1, "before joining")
+        sync.arrived(pinsKey, data: json([a, b, c]), at: ahead(5), fields: nil)
+        XCTAssertEqual(mac.copies, 1, "none for one that is added")
+        sync.arrived(pinsKey, data: json([a, c]), at: ahead(10), fields: nil)
+        XCTAssertEqual(mac.copies, 2)
+        sync.arrived(foldersKey, data: json([PinFolder]()), at: ahead(10), fields: nil)
+        XCTAssertEqual(mac.copies, 3)
+        XCTAssertEqual(names(mac), [])
+
+        // A full disk: nothing goes, and ours goes back up.
+        mac.copying = false
+        engine.saved = []
+        sync.arrived(pinsKey, data: json([a]), at: ahead(15), fields: nil)
+        XCTAssertEqual(letters(mac), ["a", "c"])
+        XCTAssertEqual(engine.saved, [pinsKey])
+    }
+
+    func testAnUpdateCopiesTheListsBeforeItMergesAnything() async throws {
+        let a = pin("a"), b = pin("b")
+        let mac = FakeMac(), engine = FakeEngine()
+        mac.pinList[first] = [a, b]
+        let sync = try launched(mac, engine, [pinsKey: json([a, b])])
+        XCTAssertEqual(mac.copies, 1, "at the first launch, before anything is asked of iCloud")
+        XCTAssertEqual(sync.ledger.copied, true)
+        sync.turnOff()
+
+        // One that can't: nothing is unpinned until it can.
+        mac.copying = false
+        let other = try launched(mac, engine, [pinsKey: json([a, b])])
+        other.arrived(pinsKey, data: json([a]), at: ahead(5), fields: nil)
+        XCTAssertEqual(letters(mac), ["a", "b"])
+        XCTAssertNotEqual(other.ledger.copied, true)
+        mac.copying = true
+        other.arrived(pinsKey, data: json([a]), at: ahead(10), fields: nil)
+        XCTAssertEqual(letters(mac), ["a"])
+        XCTAssertEqual(other.ledger.copied, true)
+        other.turnOff()
+    }
+
+    // MARK: - where a folder stands
+
+    /// Each Mac names the pins above a folder by its tabs, whose ids are
+    /// its own and new at each launch. Neither says anything to the other:
+    /// none goes up, none is taken, and nobody writes for it.
+    func testPlacesNamedByTabsStayOnTheirMacAndNeverTakeTurns() async throws {
+        let cloud = temporary(), one = FakeMac(), two = FakeMac()
+        var work = folder("Work")
+        work.pinsAbove = [UUID()]
+        one.pinList[first] = [pin("a", row: true)]
+        one.folderList[first] = [work]
+        let a = device(one, cloud), b = device(two, cloud)
+        for mac in [a, b] {
+            mac.sync.turnOn()
+            await mac.sync.join()
+            mac.engine.flush()
+        }
+        two.folderList[first]![0].pinsAbove = [UUID()]
+        let (here, there) = (one.pinFolders(first)[0].pinsAbove, two.pinFolders(first)[0].pinsAbove)
+        for _ in 0..<3 {
+            for mac in [a, b] {
+                try await mac.engine.fetch()
+                mac.sync.publish()
+                XCTAssertEqual(mac.engine.flush().filter { $0.hasPrefix("pin") }, [])
+            }
+        }
+        // A name does go, and takes no place with it.
+        one.folderList[first]![0].name = "Office"
+        a.sync.publish()
+        a.engine.flush()
+        try await b.engine.fetch()
+        XCTAssertEqual(names(two), ["Office"])
+        XCTAssertEqual(one.pinFolders(first)[0].pinsAbove, here)
+        XCTAssertEqual(two.pinFolders(first)[0].pinsAbove, there)
+        a.sync.turnOff()
+        b.sync.turnOff()
+    }
+
+    /// Named by pins, which are the same on every Mac, a folder moved among
+    /// them is moved there too, and only once.
+    func testAPlaceNamedByPinsGoesUpAndIsTaken() async throws {
+        let cloud = temporary(), one = FakeMac(), two = FakeMac()
+        let pins = [pin("a", row: true), pin("b", row: true)]
+        one.pinList[first] = pins
+        one.folderList[first] = [folder("Work")]
+        let a = device(one, cloud), b = device(two, cloud)
+        for mac in [a, b] {
+            mac.sync.turnOn()
+            await mac.sync.join()
+            mac.engine.flush()
+        }
+        func settle(_ above: [UUID]?, _ said: String) async throws {
+            one.folderList[first]![0].pinsAbove = above
+            a.sync.publish()
+            XCTAssertEqual(a.engine.flush().filter { $0.hasPrefix("pin") }, [foldersKey], said)
+            for mac in [b, a, b] {
+                try await mac.engine.fetch()
+                mac.sync.publish()
+                XCTAssertEqual(mac.engine.flush().filter { $0.hasPrefix("pin") }, [], said)
+            }
+            XCTAssertEqual(two.pinFolders(first)[0].pinsAbove, above, said)
+        }
+        try await settle([pins[0].id], "under the first")
+        try await settle(pins.map(\.id), "under both")
+        try await settle(nil, "above them all")
+        a.sync.turnOff()
+        b.sync.turnOff()
+    }
+
+    /// Every pair of what two Macs may say of a folder's place.
+    func testOnlyAPlaceNamedByKnownPinsIsAMove() {
+        let known = [UUID(), UUID()], tabs = [UUID(), UUID()], more = [UUID()]
+        let work = folder("Work")
+        func at(_ above: [UUID]?) -> PinFolder { var out = work; out.pinsAbove = above; return out }
+        func met(_ theirs: [UUID]?, _ ours: [UUID]?, _ base: [UUID]?, _ newer: Bool) -> [UUID]? {
+            ICloudMerge.merge(folders: [at(theirs)], ours: [at(ours)], base: [at(base)], theirsNewer: newer, pins: Set(known))[0].pinsAbove
+        }
+        for newer in [true, false] {
+            XCTAssertEqual(met(tabs, more, nil, newer), more, "tabs on both: ours as it is here")
+            XCTAssertEqual(met(nil, tabs, more, newer), tabs, "none said there, after tabs: no move")
+            XCTAssertEqual(met(tabs, [known[0]], [known[0]], newer), [known[0]], "tabs there: nothing said")
+            XCTAssertEqual(met([known[0]], tabs, nil, newer), [known[0]], "moved there, tabs here")
+            XCTAssertNil(met(nil, [known[0]], [known[0]], newer), "to the top there")
+        }
+        XCTAssertEqual(met([known[0]], [known[1]], nil, true), [known[0]], "both moved it")
+        XCTAssertEqual(met([known[0]], [known[1]], nil, false), [known[1]])
+
+        /// Whether it goes up over what the record says.
+        func goes(_ ours: [UUID]?, over record: [UUID]?) -> Bool {
+            let last = ICloudMerge.canonical(json([at(record)]))
+            let out = ICloudMerge.forCloud([at(ours)], over: last, pins: Set(known))
+            return ICloudMerge.outgoing(out, over: last, shape: .folders) != last
+        }
+        for record in [nil, more, [known[0]]] { XCTAssertFalse(goes(tabs, over: record), "tabs never do") }
+        XCTAssertFalse(goes(nil, over: tabs), "nor the top, over tabs that read as the top")
+        XCTAssertFalse(goes([known[0], tabs[0]], over: [known[0]]), "nor a pin that is gone")
+        XCTAssertTrue(goes([known[0]], over: nil))
+        XCTAssertTrue(goes([known[0]], over: tabs))
+        XCTAssertTrue(goes([known[1]], over: [known[0]]))
+        XCTAssertTrue(goes(nil, over: [known[0]]))
+        XCTAssertNil(ICloudMerge.forCloud([at(tabs)], over: nil, pins: Set(known))[0].pinsAbove, "nor with a new folder")
+    }
+
+    // MARK: - two lists met, the rules one by one
+
+    func testEachThingAboutAPinIsAChangeOfItsOwn() {
+        let a = pin("a"), work = UUID()
+        func met(_ theirs: PinDef, _ ours: PinDef, _ newer: Bool) -> PinDef {
+            ICloudMerge.merge(pins: [theirs], ours: [ours], base: [a], theirsNewer: newer)[0]
+        }
+        var page = a, title = a, letter = a, named = a, placed = a, split = a
+        (page.home, page.title, page.titled) = ("https://new.example/", "New", true)
+        title.title = "a (3)"
+        letter.letter = "Z"
+        named.name = "Ay"
+        (placed.listed, placed.folder) = (true, work)
+        split.pair = UUID()
+        for newer in [true, false] {
+            for (one, other) in [(letter, named), (named, placed), (placed, split), (split, page), (page, letter)] {
+                XCTAssertEqual(met(one, other, newer), met(other, one, newer), "one each: both, whoever is newer")
+            }
+            let both = met(named, placed, newer)
+            XCTAssertEqual(both.name, "Ay")
+            XCTAssertEqual(both.folder, work)
+            XCTAssertEqual(met(title, page, newer).home, page.home, "another page beats a title for the old one")
+            XCTAssertEqual(met(page, title, newer).title, "New")
+        }
+        var other = a
+        other.name = "Eh"
+        XCTAssertEqual(met(other, named, true).name, "Eh", "both changed it: the newer list's")
+        XCTAssertEqual(met(other, named, false).name, "Ay")
+    }
+
+    func testAChangeBeatsAnUnpinningAndATitleIsNone() {
+        let a = pin("a"), b = pin("b")
+        var named = b, titled = b
+        named.name = "Bee"
+        (titled.title, titled.titled) = ("Inbox (4)", true)
+        for newer in [true, false] {
+            func met(_ theirs: [PinDef], _ ours: [PinDef]) -> [PinDef] {
+                ICloudMerge.merge(pins: theirs, ours: ours, base: [a, b], theirsNewer: newer)
+            }
+            XCTAssertEqual(met([a], [a, named]), [a, named])
+            XCTAssertEqual(met([a, named], [a]), [a, named])
+            XCTAssertEqual(met([a], [a, titled]), [a])
+            XCTAssertEqual(met([a], [b, a]), [a], "nor is its place in the row")
+        }
+    }
+
+    /// Pinned on two Macs, one page is one pin, the same one on both.
+    func testAPagePinnedOnBothSidesIsOnePin() {
+        let a = pin("a"), theirs = pin("n"), ours = pin("n"), twice = pin("n")
+        for newer in [true, false] {
+            XCTAssertEqual(ICloudMerge.merge(pins: [a, theirs], ours: [ours, a], base: [a], theirsNewer: newer), [a, theirs])
+        }
+        XCTAssertEqual(ICloudMerge.merge(pins: [a, theirs], ours: [a, ours, twice], base: [a], theirsNewer: true).count, 3,
+                       "one for one: pinned twice here on purpose")
+    }
+
+    func testTheOrderIsTheOneOfTheSideThatMovedThings() {
+        let a = pin("a"), b = pin("b"), c = pin("c"), new = pin("n")
+        func met(_ theirs: [PinDef], _ ours: [PinDef], _ base: [PinDef]?) -> [String] {
+            ICloudMerge.merge(pins: theirs, ours: ours, base: base, theirsNewer: true).map(\.letter)
+        }
+        XCTAssertEqual(met([a, b, c], [c, a, b], [a, b, c]), ["c", "a", "b"], "only we moved them")
+        XCTAssertEqual(met([b, a, c], [c, a, b], [a, b, c]), ["b", "a", "c"], "both did: the newer's")
+        XCTAssertEqual(met([a, b, c], [a, new, b, c], [a, b, c]), ["a", "n", "b", "c"], "a new one after the one it follows")
+        XCTAssertEqual(met([a, b], [new], nil), ["a", "b", "n"], "no base: added after")
+    }
+
+    /// Kept here with the folder that held it deleted there: at the top.
+    func testAFolderMadeInOneDeletedThereIsAtTheTop() {
+        let docs = folder("Docs"), new = folder("New", in: docs.id)
+        let met = ICloudMerge.merge(folders: [], ours: [docs, new], base: [docs], theirsNewer: true, pins: [])
+        XCTAssertEqual(met.map(\.name), ["New"])
+        XCTAssertNil(met[0].parent)
+    }
+
     // MARK: - a device that knows no rows
 
     /// The iPhone's list has neither rows nor folders, and a pin made here
