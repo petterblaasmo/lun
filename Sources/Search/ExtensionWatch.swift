@@ -113,7 +113,16 @@ final class GroupWatch {
 final class IdleWatch {
     struct Reading {
         var locked: Bool
+        /// Seconds since the last key, click or movement.
         var quiet: TimeInterval
+
+        /// As the Mac is now.
+        static var now: Reading {
+            let session = CGSessionCopyCurrentDictionary() as? [String: Any]
+            let any = CGEventType(rawValue: ~0)
+            return Reading(locked: session?["CGSSessionScreenIsLocked"] as? Bool == true,
+                           quiet: any.map { CGEventSource.secondsSinceLastEventType(.combinedSessionState, eventType: $0) } ?? 0)
+        }
     }
 
     private let read: () -> Reading
@@ -249,7 +258,7 @@ enum ExtensionWatch {
     static let panel = PanelWatch()
 
     static let idle = IdleWatch(
-        read: { IdleWatch.Reading(locked: screenLocked, quiet: quietSeconds) },
+        read: { .now },
         after: { delay, work in
             let timer = Timer.scheduledTimer(withTimeInterval: delay, repeats: false) { _ in
                 MainActor.assumeIsolated { work() }
@@ -268,19 +277,9 @@ enum ExtensionWatch {
             return { tokens.forEach { center.removeObserver($0) } }
         })
 
-    static var screenLocked: Bool {
-        (CGSessionCopyCurrentDictionary() as? [String: Any])?["CGSSessionScreenIsLocked"] as? Bool == true
-    }
-
-    /// Seconds since the last key, click or movement.
-    static var quietSeconds: TimeInterval {
-        guard let any = CGEventType(rawValue: ~0) else { return 0 }
-        return CGEventSource.secondsSinceLastEventType(.combinedSessionState, eventType: any)
-    }
-
     /// What `chrome.idle.queryState` answers.
     static func idleState(threshold: TimeInterval) -> String {
-        IdleWatch.state(IdleWatch.Reading(locked: screenLocked, quiet: quietSeconds), threshold: threshold)
+        IdleWatch.state(.now, threshold: threshold)
     }
 
     /// Held from a port's opening until either end lets go.

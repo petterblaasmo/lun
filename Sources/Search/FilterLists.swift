@@ -188,8 +188,8 @@ final class FilterLists {
         }
 
         @MainActor static func now(since: Date) -> Moment {
-            let process = ProcessInfo.processInfo
-            return Moment(quiet: ExtensionWatch.quietSeconds, locked: ExtensionWatch.screenLocked, saving: process.isLowPowerModeEnabled,
+            let process = ProcessInfo.processInfo, mac = IdleWatch.Reading.now
+            return Moment(quiet: mac.quiet, locked: mac.locked, saving: process.isLowPowerModeEnabled,
                           hot: process.thermalState.rawValue >= ProcessInfo.ThermalState.serious.rawValue,
                           waited: max(0, -since.timeIntervalSinceNow))
         }
