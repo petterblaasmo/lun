@@ -193,19 +193,29 @@ final class PageLimitTests: XCTestCase {
     }
 
     func testAPinInTheSpaceOnScreenSleepsInItsPlace() async throws {
-        let before = try await page(in: browser, 0)
+        let first = try await page(in: browser, 0)
         let pin = try await page(in: browser, 90)
+        let last = try await page(in: browser, 0)
         let after = try await page(in: browser, 0)
-        pin.pin = "P"
         browser.activeID = after.id
+        // As Pin does, which puts them at the head of the row: set by hand
+        // behind another tab, the next save would have moved it there.
+        for tab in [first, pin, last] { browser.pin(tab) }
+        defer { for tab in [first, pin, last] { browser.unpin(tab) } }
+        let letter = pin.pin
+        let row = [first, pin, last, after].map(\.id)
+        // Without the window's empty first tab, which goes as it is left.
+        func shown() -> [Tab.ID] { browser.tabs.filter { !$0.isBlank }.map(\.id) }
+        XCTAssertEqual(shown(), row)
         XCTAssertEqual(browser.awake(because: pin), "pinned", "the clock leaves it alone, as before")
-        limit(200)
+        limit(300)
         await look()
         XCTAssertTrue(pin.asleep)
-        XCTAssertEqual(pin.pin, "P")
-        // Beside the same tabs, not at the same number: the window's empty
-        // first tab goes a moment after it is left.
-        XCTAssertEqual(browser.tabs.filter { !$0.isBlank }.map(\.id), [before, pin, after].map(\.id))
+        XCTAssertFalse(first.asleep)
+        XCTAssertFalse(last.asleep)
+        XCTAssertNotNil(letter)
+        XCTAssertEqual(pin.pin, letter)
+        XCTAssertEqual(shown(), row)
     }
 
     /// Every kind of page nobody has looked at for an hour and a half, and a
