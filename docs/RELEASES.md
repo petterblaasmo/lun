@@ -13,7 +13,7 @@ One or more of `sites`, `tabs`, `extensions`, `passwords`, `performance`, `secur
 
 ## Release
 
-A release is a milestone, named for its version, with a one-line theme. Each takes a handful of issues that go together, so it can ship in a day or two:
+A release is a milestone, named for its version, with a one-line theme. Each takes a handful of issues that go together:
 
 - The lowest open version holds the pull requests in review.
 - The next ones are bugs first: sites that break, then passwords and extensions.
@@ -26,12 +26,12 @@ When a release ships, close its milestone. Move anything left to the next one ra
 
 An issue is closed, with a line saying why, when:
 
-- Lun doesn't have the bug: an upstream copy of something Lun never took, or a setting Lun doesn't have. Name the commit or the file.
-- There is too little to act on: no site, no steps, nothing to compare with Safari. A copied issue's reporter can't answer here, so it isn't kept waiting for one.
+- Lun doesn't have the bug: it is in something of Search's that Lun never took, or behind a setting Lun doesn't have. Name the commit or the file.
+- There is too little to act on: no site, no steps, nothing to compare with Safari.
 - It's a setting Lun has chosen not to have (`RetiredSettings.swift`).
 - It's done in Lun already: say where.
 
-`scripts/upstream_issues.py` copies issues opened upstream into Lun and labels each one `triage`; a closed copy is never copied again.
+Issues opened on upstream Search are not copied here. What a release of Search changed is read once, as one tick list: `scripts/upstream_changelog.py`.
 
 ## A beta
 
