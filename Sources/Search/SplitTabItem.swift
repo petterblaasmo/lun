@@ -30,7 +30,6 @@ struct SplitTabItem: View {
     let live: Bool
     var focusedID: Tab.ID? = nil
     let interactive: Bool
-    let pill: Namespace.ID
 
     @Environment(\.greys) private var greys
     /// The page under the pointer. Not private: a test starts it on a half.
@@ -133,7 +132,6 @@ struct SplitTabItem: View {
             height: height,
             titleRoom: width.map { ($0 - (count - 1)) / count - SplitTabHalf.fixed },
             interactive: interactive,
-            pill: pill,
             hovered: $hovered
         )
         .frame(maxWidth: .infinity, maxHeight: stacked ? height : .infinity)
@@ -183,7 +181,6 @@ private struct SplitTabHalf: View {
     /// the mark alone, as a narrow tab has, never the mark and a lone "…".
     private var narrow: Bool { titleRoom.map { $0 < Metrics.tabTitleRoom } ?? false }
     let interactive: Bool
-    let pill: Namespace.ID
     @Binding var hovered: Tab.ID?
     @State private var selectedOnPress = false
     /// On the cross itself: the rest of the half steps back (TabCross).

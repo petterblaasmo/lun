@@ -99,7 +99,6 @@ struct IconTile: View, Equatable {
     @ObservedObject var tab: Tab
     @ObservedObject var nav: Navigation
     let live: Bool
-    let pill: Namespace.ID
     let close: () -> Void
     var interactive = true
     /// Half of a pair: the pair's tile draws the ground and the edge.
@@ -114,14 +113,13 @@ struct IconTile: View, Equatable {
     /// rest of that is the tab's own, read as the tile is drawn.
     private let grouped: Bool
 
-    init(browser: Browser, prefs: Preferences, tab: Tab, live: Bool, pill: Namespace.ID,
+    init(browser: Browser, prefs: Preferences, tab: Tab, live: Bool,
          close: @escaping () -> Void, interactive: Bool = true, half: Bool = false) {
         self.browser = browser
         self.prefs = prefs
         self.tab = tab
         nav = tab.nav
         self.live = live
-        self.pill = pill
         self.close = close
         self.interactive = interactive
         self.half = half
@@ -134,7 +132,7 @@ struct IconTile: View, Equatable {
     /// The close action is left out: it closes the same tab every time.
     static func == (a: IconTile, b: IconTile) -> Bool {
         a.browser === b.browser && a.prefs === b.prefs && a.tab === b.tab && a.live == b.live
-            && a.pill == b.pill && a.interactive == b.interactive && a.half == b.half
+            && a.interactive == b.interactive && a.half == b.half
             && a.selected == b.selected && a.pickedAmongOthers == b.pickedAmongOthers
             && a.peek === b.peek && a.grouped == b.grouped
     }
@@ -403,7 +401,6 @@ struct IconPair: View {
     let live: Bool
     var focusedID: Tab.ID? = nil
     let interactive: Bool
-    let pill: Namespace.ID
 
     @Environment(\.greys) private var greys
     /// Carried and about to come apart: the half that stays dims.
@@ -444,7 +441,7 @@ struct IconPair: View {
     }
 
     private func half(_ tab: Tab) -> some View {
-        IconTile(browser: browser, prefs: prefs, tab: tab, live: focused == tab.id, pill: pill,
+        IconTile(browser: browser, prefs: prefs, tab: tab, live: focused == tab.id,
                  close: { browser.closeTab(tab) }, interactive: interactive, half: true)
             .opacity(separation.leaving.map { leaving in leaving != tab.id && pages.contains { $0.id == leaving } } == true ? 0.35 : 1)
             .background {

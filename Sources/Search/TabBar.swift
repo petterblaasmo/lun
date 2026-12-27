@@ -12,15 +12,11 @@ struct TabBar: View {
     /// Where this window has its tabs (#502).
     private var layout: TabLayout { browser.layout }
 
-    @Namespace private var pill
     /// The live tab's glass, when it is glass (LiquidTab.swift).
     @StateObject private var lens = LensPanes()
     /// The height the tabs and the bar's buttons take, centred in the bar:
     /// above and below it the bar is title bar (see DragStrip.band).
     @MainActor static var band: CGFloat { Shared.prefs.cards ? Metrics.standingTab : 30 }
-    /// The neighbouring spaces' own grey, apart from this one's.
-    @Namespace private var above
-    @Namespace private var below
 
     /// Which tab is under the hand, where it started, and how far it has come.
     @State private var landing = false
@@ -240,12 +236,12 @@ struct TabBar: View {
                         // (beside, Browser.mapDrawn).
                         SwipeSided(side: browser.mapDrawn) { _ in
                             if spaceAt > 0 {
-                                page(beside(spaceAt - 1, -1), in: geo.size.width, pill: above)
+                                page(beside(spaceAt - 1, -1), in: geo.size.width)
                                     .modifier(SwipeShift(offset: browser.spaceSwipeOffset, by: -layout.strip))
                                     .accessibilityHidden(true)
                             }
                             if spaceAt + 1 < browser.spaces.count {
-                                page(beside(spaceAt + 1, 1), in: geo.size.width, pill: below)
+                                page(beside(spaceAt + 1, 1), in: geo.size.width)
                                     .modifier(SwipeShift(offset: browser.spaceSwipeOffset, by: layout.strip))
                                     .accessibilityHidden(true)
                             }
@@ -258,7 +254,7 @@ struct TabBar: View {
                             ForEach([-1, 1], id: \.self) { step in
                                 if let other = browser.neighbour(step),
                                    step < 0 ? spaceAt == 0 : spaceAt + 1 == browser.spaces.count {
-                                    page(other.row, in: geo.size.width, pill: step < 0 ? above : below)
+                                    page(other.row, in: geo.size.width)
                                         .modifier(SwipeShift(offset: browser.spaceSwipeOffset, by: CGFloat(step) * layout.strip))
                                         .accessibilityHidden(true)
                                 }
@@ -406,19 +402,19 @@ struct TabBar: View {
     /// two read as one bar while they pass — nothing to press until it is
     /// the one on screen. Past the last, the row for a new space.
     @ViewBuilder
-    private func page(_ index: Int, in strip: CGFloat, pill: Namespace.ID) -> some View {
+    private func page(_ index: Int, in strip: CGFloat) -> some View {
         if index == browser.spaces.count {
             NewSpaceCard(browser: browser, inline: true)
                 .fixedSize()
                 .allowsHitTesting(false)
         } else {
-            page(browser.row(of: browser.spaces[index].id), in: strip, pill: pill)
+            page(browser.row(of: browser.spaces[index].id), in: strip)
         }
     }
 
     /// A space's row beside this one's, nothing to press.
     @ViewBuilder
-    private func page(_ row: Parked, in strip: CGFloat, pill: Namespace.ID) -> some View {
+    private func page(_ row: Parked, in strip: CGFloat) -> some View {
         let groupsOn = browser.prefs.usesTabGroups
         // Its groups as they were left, folded or not (see Parked.drawn):
         // drawn flat, a folded group's tabs came out for the swipe.
@@ -441,7 +437,7 @@ struct TabBar: View {
                 ForEach(pinsShown) { tab in
                     rowItem(tab, in: row.tabs, splits: row.splits, activeID: row.active,
                             width: each, room: strip - lights - 12,
-                            height: stands ? TabBar.band : layout.strip, interactive: false, pill: pill)
+                            height: stands ? TabBar.band : layout.strip, interactive: false)
                 }
                 if line { PinLine() }
                 let spaced = GroupBand.spaced(groupsShown.map(\.group), looseAfter: !looseShown.isEmpty)
@@ -456,7 +452,7 @@ struct TabBar: View {
                     ForEach(members) { tab in
                         rowItem(tab, in: row.tabs, splits: row.splits, activeID: row.active,
                                 width: each, room: strip - lights - 12,
-                                height: stands ? TabBar.band : layout.strip, interactive: false, pill: pill)
+                                height: stands ? TabBar.band : layout.strip, interactive: false)
                             .background {
                                 if banded { GroupBand(group: drawn.group, piece: tab.id, last: tab.id == members.last?.id) }
                             }
@@ -466,14 +462,14 @@ struct TabBar: View {
                 ForEach(looseShown) { tab in
                     rowItem(tab, in: row.tabs, splits: row.splits, activeID: row.active,
                             width: each, room: strip - lights - 12,
-                            height: stands ? TabBar.band : layout.strip, interactive: false, pill: pill)
+                            height: stands ? TabBar.band : layout.strip, interactive: false)
                 }
             } else {
                 ForEach(Array(shown.enumerated()).filter { fit.contains($0.element.id) }, id: \.element.id) { index, tab in
                     if line, index == firstLoose { PinLine() }
                     rowItem(tab, in: row.tabs, splits: row.splits, activeID: row.active,
                             width: each, room: strip - lights - 12,
-                            height: stands ? TabBar.band : layout.strip, interactive: false, pill: pill)
+                            height: stands ? TabBar.band : layout.strip, interactive: false)
                 }
             }
         }
@@ -521,7 +517,7 @@ struct TabBar: View {
         return StripSlot(key: stripKey(tab, pair: pair, index: index, steps: steps, group: group, band: band, last: last,
                                        each: each, room: room, height: height, shift: shift)) {
             rowItem(tab, in: browser.tabs, splits: browser.splits, activeID: browser.markedID,
-                    width: each, room: room, height: height, interactive: true, pill: pill)
+                    width: each, room: room, height: height, interactive: true)
                 .background {
                     if browser.prefs.splitView && !isPairRepresentative {
                         SplitDropZone(browser: browser, tab: tab, kind: .strip)
@@ -578,7 +574,7 @@ struct TabBar: View {
             lettering: browser.editingPin == tab.id,
             selected: browser.selectedTabIDs.contains(tab.id),
             pickedAmongOthers: browser.isPickedAmongOthers(tab),
-            refusals: browser.refusals, pill: pill)
+            refusals: browser.refusals)
     }
 
     /// The run a tab is carried along (Carried's steps): across the top
@@ -626,8 +622,7 @@ struct TabBar: View {
         width: CGFloat,
         room: CGFloat,
         height: CGFloat,
-        interactive: Bool,
-        pill: Namespace.ID
+        interactive: Bool
     ) -> some View {
         let pair = browser.prefs.splitView ? splits.first(where: { $0.left == tab.id }) : nil
         let pages = pair.map { pair in pair.tabs.compactMap { id in tabs.first { $0.id == id } } } ?? []
@@ -639,10 +634,10 @@ struct TabBar: View {
                          width: displayedWidth, height: height,
                          live: activeID.map { pair.contains($0) } ?? false,
                          focusedID: activeID,
-                         interactive: interactive, pill: pill)
+                         interactive: interactive)
         } else {
             TabPill(browser: browser, prefs: browser.prefs, tab: tab,
-                    live: tab.id == activeID, width: width, room: room, pill: pill,
+                    live: tab.id == activeID, width: width, room: room,
                     close: interactive ? { hold(width); browser.closeTab(tab) } : {})
         }
     }
@@ -1131,7 +1126,6 @@ struct StripKey: Equatable {
     /// For every tab, not the one being edited alone: one kept from before
     /// would shake the next tab whose address is typed.
     let refusals: Int
-    let pill: Namespace.ID
 }
 
 /// It doesn't watch the Browser, as a row in the column doesn't (SideRow).
@@ -1151,7 +1145,6 @@ private struct TabPill: View, Equatable {
     let width: CGFloat
     /// How much of the strip there is, for the field that grows over it.
     let room: CGFloat
-    let pill: Namespace.ID
     let close: () -> Void
     /// Its address being typed in the pill.
     private let editing: Bool
@@ -1164,7 +1157,7 @@ private struct TabPill: View, Equatable {
     private let refusals: Int
 
     init(browser: Browser, prefs: Preferences, tab: Tab, live: Bool, width: CGFloat, room: CGFloat,
-         pill: Namespace.ID, close: @escaping () -> Void) {
+         close: @escaping () -> Void) {
         self.browser = browser
         self.prefs = prefs
         self.tab = tab
@@ -1172,7 +1165,6 @@ private struct TabPill: View, Equatable {
         self.live = live
         self.width = width
         self.room = room
-        self.pill = pill
         self.close = close
         editing = browser.editingTab == tab.id
         lettering = browser.editingPin == tab.id
@@ -1184,7 +1176,7 @@ private struct TabPill: View, Equatable {
     /// The close action is left out: it closes the same tab every time.
     static func == (a: TabPill, b: TabPill) -> Bool {
         a.browser === b.browser && a.prefs === b.prefs && a.tab === b.tab && a.live == b.live
-            && a.width == b.width && a.room == b.room && a.pill == b.pill && a.editing == b.editing
+            && a.width == b.width && a.room == b.room && a.editing == b.editing
             && a.lettering == b.lettering && a.selected == b.selected
             && a.pickedAmongOthers == b.pickedAmongOthers && a.refusals == b.refusals
     }
