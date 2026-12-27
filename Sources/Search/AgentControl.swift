@@ -53,7 +53,8 @@ import WebKit
 //
 // What it can do is the list of verbs below, each checked here, not in the
 // client: no script or CSS of its own runs in a page, only Search's
-// (PageScripts), in Search's own world — but for `evaluate`, its own
+// (PageScripts), in Search's own world, and no frame's inside is read but by
+// find_in_page in a headless page of its own — but for `evaluate`, its own
 // script, and only in a headless page of its own, where everything is its
 // connection's: no cookie, sign-in or extension of yours is there. Values of password, card and
 // one-time-code fields never leave the page — those it fills itself, and
@@ -2721,7 +2722,7 @@ final class AgentControl: ObservableObject {
     /// A script of Search's, in Search's world, on the tab's page: its own
     /// tab housed off screen first; one of yours read as it is, and never
     /// woken for it.
-    private func page(_ tab: Tab, _ session: AgentSession, _ script: String,
+    private func page(_ tab: Tab, _ session: AgentSession, _ script: String, in frame: WKFrameInfo? = nil,
                       _ done: @escaping (Result<[String: Any], AgentRefusal>) -> Void) {
         guard live(session) else {
             done(.failure(AgentRefusal(code: "stopped", message: "Stopped in Lun")))
@@ -2738,7 +2739,7 @@ final class AgentControl: ObservableObject {
             done(.failure(AgentRefusal(code: "asleep", message: "That tab is asleep, and isn't woken for an agent")))
             return
         }
-        web.evaluateJavaScript(script, in: nil, in: Web.world) { [weak self] result in
+        web.evaluateJavaScript(script, in: frame, in: Web.world) { [weak self] result in
             guard let self, live(session) else {
                 done(.failure(AgentRefusal(code: "stopped", message: "Stopped in Lun")))
                 return
@@ -2985,12 +2986,48 @@ final class AgentControl: ObservableObject {
                                     "chars": number("max_chars", 4000, 100...50000), "exact": request["depth"] != nil]
         let named = (request["section"] as? String).map { [$0] } ?? (request["section"] as? [String] ?? [])
         given["open"] = named.prefix(20).map { String($0.prefix(80)) }
-        outlined(tab, session, given) { result in
-            switch result {
-            case .failure(let refusal): answer(refusal.said)
-            case .success(let out): answer(out)
+        guard mode == "seek" else {
+            return outlined(tab, session, given) { answer(Self.said($0)) }
+        }
+        Task { @MainActor [given] in
+            let framed = await soughtInFrames(tab, session, given)
+            outlined(tab, session, given.merging(["elsewhere": !framed.isEmpty]) { $1 }) { result in
+                var out = Self.said(result)
+                if let found = out["found"] as? String, !framed.isEmpty { out["found"] = found + "\n" + framed.joined(separator: "\n") }
+                answer(out)
             }
         }
+    }
+
+    private static func said(_ result: Result<[String: Any], AgentRefusal>) -> [String: Any] {
+        switch result {
+        case .failure(let refusal): refusal.said
+        case .success(let out): out
+        }
+    }
+
+    /// find_in_page in the page's frames, each asked for itself: a Claude
+    /// artifact is a frame the page can't read, and the words in it were
+    /// said to be nowhere. A line for each place, without handles, which
+    /// reach no frame. Only in a headless page of its own, where nothing is
+    /// yours: signed in as you, in a live tab or one of yours, a frame is
+    /// named and never read, as a picture there blacks it out.
+    private func soughtInFrames(_ tab: Tab, _ session: AgentSession, _ asked: [String: Any]) async -> [String] {
+        let headless = { session.own.contains(tab.id) && !tab.asYou }
+        guard headless(), let web = tab.built else { return [] }
+        let most = asked["most"] as? Int ?? 60
+        var lines: [String] = []
+        for frame in await PageFind.frames(of: web) {
+            guard lines.count < most, live(session), headless() else { break }
+            let options = asked.merging(["framed": true, "most": most - lines.count]) { $1 }
+            let said = await withCheckedContinuation { (continuation: CheckedContinuation<String, Never>) in
+                page(tab, session, PageScripts.outline(key: Self.key, snap: 0, options: options), in: frame.info) { result in
+                    continuation.resume(returning: (try? result.get())?["text"] as? String ?? "")
+                }
+            }
+            lines += AgentRules.scrubbed(said).split(separator: "\n").map(String.init)
+        }
+        return lines
     }
 
     /// The outline as asked for (PageOutline's options), its controls with
