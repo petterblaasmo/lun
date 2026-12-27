@@ -88,6 +88,9 @@ try:
         sv.cmd({"do": "ui", "cardblocker": True})
         until(lambda: tab(page)["failure"])
         t.ok("…on again, it is stopped again", "ad blocker" in tab(page)["failure"], tab(page))
+        # The address let go of: still being edited, the card would be put
+        # away as the next page comes, not brought up.
+        sv.cmd({"do": "ui", "finishedit": True}); time.sleep(0.5)
 finally:
     sv.finish()
 t.done()
