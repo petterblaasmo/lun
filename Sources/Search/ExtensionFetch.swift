@@ -178,16 +178,33 @@ enum ExtensionFetch {
 
     // MARK: - which cookies go
 
-    /// Whether a top-level request to `url` would carry `cookie`, SameSite
-    /// aside. Never a partitioned one: its partition is another site's top
-    /// level, never this request's.
-    nonisolated static func sends(_ cookie: HTTPCookie, to url: URL, at now: Date) -> Bool {
-        guard let host = url.host?.lowercased(), !host.isEmpty else { return false }
-        if partitioned(cookie) { return false }
+    /// What of a request decides which cookies go with it, worked out once
+    /// for the whole store. Nil for an address without a host, which none do.
+    struct CookieRequest {
+        let host: String
+        let path: String
+        let secure: Bool
+
+        init?(_ url: URL) {
+            guard let host = url.host?.lowercased(), !host.isEmpty else { return nil }
+            self.host = host
+            path = rawPath(url)
+            secure = url.scheme?.lowercased() == "https"
+        }
+    }
+
+    /// Whether a top-level request would carry `cookie`, SameSite aside.
+    /// Never a partitioned one: its partition is another site's top level,
+    /// never this request's. The cheap tests first: a store holds thousands
+    /// of cookies, nearly all other sites', and asking each for its
+    /// partition, which builds its whole dictionary of properties, held up
+    /// the window at every request a busy extension made.
+    nonisolated static func sends(_ cookie: HTTPCookie, with request: CookieRequest, at now: Date) -> Bool {
+        guard domainMatches(request.host, cookie.domain) else { return false }
+        if cookie.isSecure && !request.secure { return false }
         if let expires = cookie.expiresDate, expires <= now { return false }
-        if cookie.isSecure && url.scheme?.lowercased() != "https" { return false }
-        guard domainMatches(host, cookie.domain) else { return false }
-        return pathMatches(rawPath(url), cookie.path)
+        guard pathMatches(request.path, cookie.path) else { return false }
+        return !partitioned(cookie)
     }
 
     /// The request's path as sent, percent-encoded, its trailing slash kept.
@@ -296,8 +313,9 @@ enum ExtensionFetch {
     }
 
     static func cookies(for url: URL, in store: WKWebsiteDataStore) async -> [HTTPCookie] {
+        guard let request = CookieRequest(url) else { return [] }
         let now = Date()
-        return await store.httpCookieStore.allCookies().filter { sends($0, to: url, at: now) }
+        return await store.httpCookieStore.allCookies().filter { sends($0, with: request, at: now) }
     }
 
     /// What a response from a granted address sets, into the store; each
