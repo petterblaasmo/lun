@@ -100,13 +100,15 @@ def main():
         t.ok("and back after it", week()["shown"] == ["Safari"], week())
 
         sv.quit(); sv.launch()
-        s = week(had="Safari")
+        # The made-up Mac forgets with the app: told again how it was.
+        s = week(had="Safari", lun=True)
         t.ok("opened again: the note is kept, no card in a launch's first moments", s["had"] == "Safari" and not s["due"], s)
-        # The made-up Mac forgets with the app: Lun the default again, as it was.
-        week(agrees=True)
         s = week(settled=True)
-        t.ok("Safari the default meanwhile: the note is gone, no card", s["had"] == "" and not s["due"] and not s["over"], s)
+        t.ok("and the card a while later", s["shown"] == ["Safari"], s)
+        s = week(lun=False)
+        t.ok("changed back to Safari by hand: no card, no note", s["had"] == "" and not s["due"] and not s["over"], s)
 
+        week(agrees=True)
         to_the_page()
         press("Make Lun the Default")
         sv.cmd({"do": "ui", "welcome": False}); time.sleep(0.6)

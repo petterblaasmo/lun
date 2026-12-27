@@ -91,7 +91,7 @@ final class DefaultForAWeekTests: XCTestCase {
         mac.pass(day)
         mac.answer(true)
         XCTAssertEqual(heard, [true])
-        XCTAssertEqual(week.note, .init(had: safari, since: mac.now))
+        XCTAssertEqual(week.note, DefaultForAWeek.Note(had: safari, since: mac.now))
         XCTAssertNil(week.card)
         XCTAssertNil(week.previous, "Lun is the default: nothing to offer a week from")
     }
@@ -112,7 +112,8 @@ final class DefaultForAWeekTests: XCTestCase {
     }
 
     func testNoBrowserToGoBackToIsNoWeek() {
-        for opener in [nil, DefaultBrowserStandIn.lun, Handler(id: Store.devIdentifier, path: "/tmp/Lun.app", name: "Lun")] {
+        let openers: [Handler?] = [nil, DefaultBrowserStandIn.lun, Handler(id: Store.devIdentifier, path: "/tmp/Lun.app", name: "Lun")]
+        for opener in openers {
             mac.opens = opener
             let week = launch()
             XCTAssertNil(week.previous, opener?.id ?? "unknown")
@@ -392,7 +393,7 @@ final class DefaultForAWeekTests: XCTestCase {
             let none = try await picture(shown)
             stand.had(safari)
             stand.opens = DefaultBrowserStandIn.lun
-            week.note = .init(had: safari, since: Date().addingTimeInterval(-8 * day))
+            week.note = DefaultForAWeek.Note(had: safari, since: Date().addingTimeInterval(-8 * day))
             week.look()
             let card = try await picture(shown)
             XCTAssertGreaterThan(differs(none, card), 40, sidebar ? "the card" : "the pill")

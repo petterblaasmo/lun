@@ -7680,9 +7680,10 @@ final class Bench {
         case "week":
             // A week as the default browser (DefaultForAWeek), on this
             // world's made-up Mac. "had": a browser by name, links opening in
-            // it now; "agrees": what macOS's dialog is answered, null to
-            // leave it up, and "answer" to answer it then; "gone": that
-            // browser deleted; "changed": the default changed by hand to it.
+            // it now; "lun": the default as changed by hand, to Lun or back
+            // to that browser; "gone": that browser deleted; "agrees": what
+            // macOS's dialog is answered, null to leave it up, and "answer"
+            // to answer it then.
             // "days" sets the note's date back, "settled" puts the launch
             // behind, "press" is an answer on the card, "keep" or "back".
             // Always where it all stands, by window, the oldest first.
@@ -7693,9 +7694,9 @@ final class Bench {
             if let name = request["had"] as? String {
                 mac.had(.init(id: "com.example.\(name.lowercased())", path: "/Applications/\(name).app", name: name))
             }
+            if let ours = request["lun"] as? Bool { mac.opens = ours ? DefaultBrowserStandIn.lun : mac.installed.first }
             if request.keys.contains("agrees") { mac.agrees = request["agrees"] as? Bool }
             if let yes = request["answer"] as? Bool { mac.answer(yes) }
-            if request["changed"] as? Bool == true { mac.opens = mac.installed.first }
             if request["gone"] as? Bool == true { mac.installed = [] }
             if let days = request["days"] as? Double { week.note?.since.addTimeInterval(-days * 86_400) }
             if request["settled"] as? Bool == true { week.launched = .distantPast }
