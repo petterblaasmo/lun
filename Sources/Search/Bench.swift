@@ -2339,7 +2339,7 @@ final class Bench {
 
         case "paceframes":
             guard Store.testing else { answer(["error": "paceframes is for test runs"]); return }
-            PaceFrames.run(browser, request, answer)
+            PaceFrames.run(browser, request, does: { [weak self] in self?.handle($0) { _ in } }, answer)
 
         case "edgepointer":
             // The pointer put at "x" across and "down" from the window's top
