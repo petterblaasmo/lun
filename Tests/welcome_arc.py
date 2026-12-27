@@ -160,9 +160,9 @@ def rows(space):
     return under(None)
 
 
-def session(space, home):
+def session(space):
     """A space's own tabs, first to last, each with its group's name."""
-    shape = kept("session" if space == home else f"session-{space}")
+    shape = kept(f"session-{space}")
     groups = {g["id"]: g["name"] for g in shape.get("groups") or []}
     return [(e["url"].split("//")[1].split(".")[0], groups.get(e.get("groupID"))) for e in shape["tabs"] if not e.get("pin")]
 
@@ -172,7 +172,9 @@ def main():
     t = sv.T()
     if PICTURES: os.makedirs(PICTURES, exist_ok=True)
     try:
-        sv.setup()
+        # As every install has them (RetiredSettings.fixed), which a test
+        # world isn't given: pins as rows, in folders.
+        sv.setup(**{"sidebar": True, "pins.list": True, "pins.folders": True})
         subprocess.run(["defaults", "delete", sv.SUITE, "welcomed"], capture_output=True)
         subprocess.run(["defaults", "write", sv.SUITE, "look", "-string", "light"])
         arc()
@@ -187,7 +189,8 @@ def main():
         t.ok("and says what stays behind", has("1 more space in its other profiles."), labels())
         row = [e["value"] for e in heard() if e["label"] == "Spaces and pins"]
         t.ok("its switch is on", "On" in row, row)
-        t.ok("the profile can be picked", has("Most recent: Work"), labels())
+        row = [e["value"] for e in heard() if e["label"] == "Profile"]
+        t.ok("the profile can be picked", "Most recent: Work" in row, row)
         shot("1-page")
         press("Passwords")
 
@@ -196,7 +199,7 @@ def main():
         t.ok("told to VoiceOver on the kind's own line", any(l.startswith("Spaces and pins, 2 spaces") for l in labels()), labels())
         t.ok("and no trouble with it", not has("nothing readable"), labels())
         t.ok("the Boosts came, and what Lun leaves out is said",
-             has("Archived Tabs. And 3 Boosts.") and has("Arc's Boosts: 1 had a script, which Lun leaves out."), labels())
+             has("Archived Tabs. And 3 Boosts") and has("Arc's Boosts: 1 had a script, which Lun leaves out."), labels())
         t.ok("each on its site", sv.cmd({"do": "boost", "host": "docs.example.com"})["size"] == 120)
         shot("2-came")
 
@@ -214,7 +217,7 @@ def main():
         time.sleep(1.5)
 
         st = sv.cmd({"do": "space"})
-        ids, home = {s["name"]: s["id"] for s in st["spaces"]}, st["home"]
+        ids = {s["name"]: s["id"] for s in st["spaces"]}
         t.ok("Work is on screen, Home beside it, nothing else", st["current"] == "Work" and list(ids) == ["Work", "Home"], st["spaces"])
         shot("4-window")
 
@@ -228,10 +231,11 @@ def main():
 
         # Today's tabs: the fifty used last, in Arc's order.
         sv.sp("save"); time.sleep(0.5)
-        came = [x for x in session(ids["Work"], home) if x[0] != "about:blank"]
-        want = [(f"read-{n:02}", None) for n in range(10, TODAY - 3)] + [("trains", "Trip"), ("hotels", "Trip"), ("map", None)]
+        came = [x for x in session(ids["Work"]) if x[0] != "about:blank"]
+        # The group first, where the column draws it.
+        want = [("trains", "Trip"), ("hotels", "Trip")] + [(f"read-{n:02}", None) for n in range(10, TODAY - 3)] + [("map", None)]
         t.ok("fifty of today's tabs, the page pinned here not twice", came == want, came)
-        t.ok("Home's one", session(ids["Home"], home) == [("weather", None)], session(ids["Home"], home))
+        t.ok("Home's one", session(ids["Home"]) == [("weather", None)], session(ids["Home"]))
         archived = [x["url"] for x in sv.cmd({"do": "probe"})["archived"]]
         t.ok("the ten oldest in Archived Tabs", sorted(archived) == sorted(url(f"Read {n:02}") for n in range(10)), archived)
         built = sv.cmd({"do": "perfwatch", "seconds": 0.5})
@@ -241,7 +245,7 @@ def main():
         again = sv.cmd({"do": "import", "from": "Arc", "what": ["spaces"]}).get("arc") or {}
         time.sleep(1); sv.sp("save"); time.sleep(0.5)
         t.ok("brought again, nothing is added", [again.get(k) for k in ("spaces", "pins", "tabs", "open", "archived")] == [0] * 5, again)
-        now = [x for x in session(ids["Work"], home) if x[0] != "about:blank"]
+        now = [x for x in session(ids["Work"]) if x[0] != "about:blank"]
         t.ok("nor in the files", now == want and len(sv.cmd({"do": "probe"})["archived"]) == 10
              and rows(ids["Home"]) == ["recipes", {"Garden": ["seeds"]}], (len(now), rows(ids["Home"])))
 

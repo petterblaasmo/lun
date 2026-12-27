@@ -145,15 +145,19 @@ def look(id):
 
 
 def worn(l):
-    return "Georgia" in l["font"] and l["zoom"] == "1.1" and l["css"] == "2px" and l["promo"] == "none" \
+    return bool(l) and "Georgia" in l["font"] and l["zoom"] == "1.1" and l["css"] == "2px" and l["promo"] == "none" \
         and l["ground"] != "rgb(255, 255, 255)" and l["title"] == "Fjord Notes"
 
 
 def wait(id, check, within=6):
     until = time.time() + within
-    while not check(look(id)) and time.time() < until:
+    while True:
+        # A page just opened has nothing in it to ask about yet.
+        try: now = look(id)
+        except RuntimeError as failed: now = failed
+        if isinstance(now, dict) and check(now): return now
+        if time.time() > until: return now if isinstance(now, dict) else {}
         time.sleep(0.2)
-    return look(id)
 
 
 def shot(id, name):
