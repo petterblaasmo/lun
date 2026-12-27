@@ -62,9 +62,9 @@ On screen there are the tabs and the page, and nothing else. Lun runs on WebKit,
     <td width="50%" valign="top">
       <picture>
         <source media="(prefers-color-scheme: dark)" srcset="docs/images/settings-dark.png">
-        <img src="docs/images/settings-light.png" alt="Settings, opening on three rows">
+        <img src="docs/images/settings-light.png" alt="Settings, open on Tabs &amp; Spaces, with every row on the page in view">
       </picture>
-      <p><strong>Settings you can read in a minute.</strong><br>Each page opens on the few rows most people come for. The rest is one press away, and there is not much of it.</p>
+      <p><strong>Settings you can read in a minute.</strong><br>Eight pages, and each one shows all it has at once. Every row says in one line what it does, and the search field finds any of them.</p>
     </td>
   </tr>
   <tr>
