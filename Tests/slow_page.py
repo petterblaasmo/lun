@@ -3,8 +3,8 @@
 
 Build first (`./build.sh debug`), then `python3 Tests/slow_page.py`. It uses
 the split suite's harness in a world of its own (slow-page): started hidden,
-no window shown, everything removed afterwards. LUN_PICTURES=<folder> keeps
-the sheet, light and dark.
+no window shown (and ended there if one ever is), everything removed
+afterwards. LUN_PICTURES=<folder> keeps the sheet, light and dark.
 
 The page keeps a processor busy, and is served here as news.example, through
 a proxy set for the world: nothing reaches the network, and a plain page that
@@ -70,11 +70,33 @@ site = ThreadingHTTPServer(("127.0.0.1", 0), Site)
 threading.Thread(target=site.serve_forever, daemon=True).start()
 
 
+tell = sv.cmd
+
+
+def watched(request):
+    """A window of the app's on a screen is named in every answer after it (Bench.watchScreens): the app ends there, and so does this."""
+    answer = tell(request)
+    if "onScreen" in answer:
+        for pid in sv.pids(): subprocess.run(["kill", "-9", pid])
+        sys.exit(f"A window came onto the screen: {answer['onScreen']}")
+    return answer
+
+
+sv.cmd = watched
+
+
 def slow(): sv.cmd({"do": "mail", "action": "slow"}); time.sleep(0.8)
 def sheet(**f): return sv.cmd({"do": "sheet", **f})
 def seen(): return sv.cmd({"do": "mail"})["seen"]
+def loaded(id):
+    """Waited for, however busy the Mac is."""
+    for _ in range(80):
+        time.sleep(0.5)
+        tab = next(tab for tab in sv.cmd({"do": "tabs"})["tabs"] if tab["id"] == id)
+        if tab["process"] and not tab["loading"]: break
+    time.sleep(1)
 def open_page(path):
-    id = sv.sp("bench", url=SITE + path)["resultID"]; sv.cmd({"do": "select", "id": id}); time.sleep(2.5); return id
+    id = sv.sp("bench", url=SITE + path)["resultID"]; sv.cmd({"do": "select", "id": id}); loaded(id); return id
 
 
 def report():
@@ -125,7 +147,7 @@ try:
 
     # The answer to a form is not asked for again.
     form = open_page("/form")
-    sv.cmd({"do": "eval", "id": form, "js": "document.forms[0].submit(); 1"}); time.sleep(2.5)
+    sv.cmd({"do": "eval", "id": form, "js": "document.forms[0].submit(); 1"}); loaded(form)
     t.ok("a form was sent", asked[-1][0] == "POST", asked)
     del asked[:]
     slow(); card = sheet()
