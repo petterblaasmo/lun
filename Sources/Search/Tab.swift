@@ -535,6 +535,14 @@ final class Tab: ObservableObject, Identifiable, HandsKeysBack {
     }
     /// The stylesheet a page not yet built is to be armed with.
     private var veils = ""
+    /// What a private tab took off its page, written down nowhere and kept
+    /// for that page only: a new document, a reload of it too, starts with
+    /// none, and one that only changes its own address (#, pushState) keeps
+    /// them. Kept by the tab in its window, they were put on the next page
+    /// too as soon as something was taken off there, where the same name can
+    /// mean another thing (upstream Search #2593).
+    var passingVeils: [Veil] = []
+    var passingCSS: String { passingVeils.map { "\n" + $0.rule }.joined() }
 
     @Published private(set) var title = ""
     @Published private(set) var address: URL?
@@ -589,6 +597,7 @@ final class Tab: ObservableObject, Identifiable, HandsKeysBack {
 
     func didCommit() {
         documentGeneration &+= 1
+        passingVeils = []
         brokeOff = false
         if showingPDF { showingPDF = false }
         lastHeard = nil
@@ -3356,6 +3365,7 @@ final class Tab: ObservableObject, Identifiable, HandsKeysBack {
         DevTabRecorder.shared.forget(id)
         loadGeneration &+= 1
         typedVisit = nil
+        passingVeils = []
         seekingTwin = false
         sent = nil
         popupGesture.clear()
