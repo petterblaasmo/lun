@@ -837,7 +837,7 @@ enum Motion {
 
     // MARK: the rest of the vocabulary
     //
-    // quick, settle and glide move things. These four are for what they
+    // quick, settle and glide move things. The rest are for what they
     // don't cover, so that no view has to write a curve of its own: an
     // Animation literal belongs in this enum and nowhere else, and a
     // transition is one of the named ones under it (AnyTransition.card and
@@ -849,6 +849,13 @@ enum Motion {
     /// Reduce animations in Settings takes it away.
     static var dissolve: Animation? {
         instant ? nil : .easeOut(duration: 0.2)
+    }
+
+    /// A page, or what covered it, fading: shorter than a dissolve, so the
+    /// page is there sooner (Kind.reveal). A fade too, so the Mac's Reduce
+    /// Motion leaves it.
+    static var reveal: Animation? {
+        instant ? nil : .easeOut(duration: duration(.reveal))
     }
 
     /// Something meant to be watched arrive, not just to be there: the

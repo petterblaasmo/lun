@@ -293,4 +293,101 @@ final class TabSwitcherTests: XCTestCase {
         XCTAssertFalse(switcher.lift(at: spot) { taken.append($0) })
         XCTAssertTrue(taken.isEmpty)
     }
+
+    // MARK: fading away
+
+    /// `body` with the fades the app has, whatever this Mac or a test before
+    /// set.
+    private func withFades(instant: Bool = false, _ body: () async throws -> Void) async rethrows {
+        let was = Motion.instant
+        Motion.instant = instant
+        defer { Motion.instant = was }
+        try await body()
+    }
+
+    /// Put away, its cards are still drawn as they stood while they fade,
+    /// and the switcher itself is through: no key, click or pointer is its.
+    func testFadingAwayItKeepsItsCardsAndTakesNothing() async throws {
+        try await withFades {
+            let (switcher, ids) = up()
+            let spot = middle(switcher, ids[1])
+            let picture = NSImage(size: NSSize(width: 1, height: 1))
+            let tab = Tab()
+            defer { tab.close() }
+            tab.setAddressOptimistically(try XCTUnwrap(URL(string: "https://example.test")))
+            switcher.showAll(row: [tab.id] + ids, current: ids[0])
+            switcher.cachePreview(picture, for: tab.id, address: try XCTUnwrap(tab.address))
+            let gesture = try XCTUnwrap(switcher.board?.gesture)
+
+            XCTAssertEqual(switcher.finish(picking: ids[2]), ids[2], "The tab is taken at once")
+            XCTAssertTrue(switcher.fading)
+            XCTAssertFalse(switcher.visible)
+            XCTAssertFalse(switcher.active, "⌃ and the arrows are the page's")
+            XCTAssertNil(switcher.home)
+            let board = try XCTUnwrap(switcher.board)
+            XCTAssertEqual(board.gesture, gesture, "The same panel")
+            XCTAssertEqual(board.candidates, [tab.id] + ids)
+            XCTAssertTrue(board.preview(for: tab) === picture, "with its pictures, kept no longer or not")
+            XCTAssertNil(switcher.preview(for: tab))
+
+            XCTAssertFalse(switcher.press(at: spot), "The click is the page's")
+            XCTAssertNil(switcher.pressedID)
+            XCTAssertFalse(switcher.lift(at: spot) { _ in XCTFail("Nothing is taken") })
+            switcher.hover(at: spot)
+            switcher.move(.right)
+            XCTAssertNil(switcher.selectedID)
+            XCTAssertNil(switcher.finish())
+
+            try await Task.sleep(for: .milliseconds(400))
+            XCTAssertFalse(switcher.fading)
+            XCTAssertNil(switcher.board, "Gone once it has faded")
+        }
+    }
+
+    /// ⌃Tab again before the last has faded: up whole, a gesture of its own,
+    /// and the last one's end doesn't take it down.
+    func testAnotherGestureWhileItFadesIsWhole() async throws {
+        try await withFades {
+            let (switcher, ids) = up()
+            let gesture = try XCTUnwrap(switcher.board?.gesture)
+            switcher.cancel()
+            XCTAssertTrue(switcher.fading)
+
+            let row = [ids[2], ids[0], ids[1]]
+            switcher.step(row: row, current: ids[2], backwards: false)
+            XCTAssertTrue(switcher.active)
+            XCTAssertEqual(switcher.board?.gesture, gesture, "Not up yet: what is drawn is still the last one's")
+            switcher.step(row: row, current: ids[2], backwards: false)
+            XCTAssertTrue(switcher.visible)
+            XCTAssertFalse(switcher.fading)
+            let board = try XCTUnwrap(switcher.board)
+            XCTAssertNotEqual(board.gesture, gesture, "Its own panel")
+            XCTAssertEqual(board.candidates, row)
+            XCTAssertEqual(board.selectedID, ids[1])
+
+            try await Task.sleep(for: .milliseconds(400))
+            XCTAssertTrue(switcher.visible)
+            XCTAssertEqual(switcher.board?.gesture, board.gesture)
+            XCTAssertEqual(switcher.finish(), ids[1])
+        }
+    }
+
+    /// Reduce animations: gone in the same turn, as it always was. So is one
+    /// never seen, a quick ⌃Tab.
+    func testNothingFadesWhereNothingShould() async throws {
+        await withFades(instant: true) {
+            let (switcher, _) = up()
+            switcher.cancel()
+            XCTAssertFalse(switcher.fading)
+            XCTAssertNil(switcher.board)
+        }
+        await withFades {
+            let switcher = TabSwitcher()
+            let ids = [UUID(), UUID()]
+            switcher.step(row: ids, current: ids[0], backwards: false)
+            XCTAssertNil(switcher.board)
+            XCTAssertEqual(switcher.finish(), ids[1])
+            XCTAssertNil(switcher.board)
+        }
+    }
 }

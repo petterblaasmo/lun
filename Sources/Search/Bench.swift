@@ -3204,8 +3204,9 @@ final class Bench {
             }
 
         case "switcher":
-            // The ⌃Tab switcher as it stands: up or not, the pick, and where
-            // the panel and each card are in the window (top-left points).
+            // The ⌃Tab switcher as it stands: up or not, or put away and
+            // still fading over the page, the pick, and where the panel and
+            // each card are in the window (top-left points).
             let sw = browser.tabSwitcher
             // "keys": Settings › Tabs › Keys in the tab switcher, on or off.
             if let on = request["keys"] as? Bool { browser.prefs.switcherKeys = on }
@@ -3219,7 +3220,7 @@ final class Bench {
             }
             func box(_ r: CGRect) -> [Double] { [r.minX, r.minY, r.width, r.height].map { Double($0) } }
             answer([
-                "visible": sw.visible, "selected": short(sw.selectedID),
+                "visible": sw.visible, "fading": sw.fading, "selected": short(sw.selectedID),
                 "candidates": sw.candidates.map { short($0) },
                 "moons": sw.moons.map { LittleWindow.holding($0)?.tab.address?.absoluteString ?? "" },
                 "muted": (browser.tabs + LittleWindow.all.map(\.tab)).filter(\.muted).map { short($0.id) },
