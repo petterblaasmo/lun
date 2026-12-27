@@ -50,6 +50,7 @@ final class StayBehindTests: XCTestCase {
 
     private var screen = Screen()
     private var browser: Browser!
+    private var previousFront: Browser?
     private let page = URL(string: "about:blank")!
 
     override class func setUp() {
@@ -64,9 +65,12 @@ final class StayBehindTests: XCTestCase {
         StayBehind.stage = screen.stage
         browser = Browser(record: WindowRecord())
         browser.closeAll()
+        previousFront = Front.shared.browser
+        Front.shared.set(browser)
     }
 
     override func tearDown() async throws {
+        Front.shared.set(previousFront)
         for little in LittleWindow.all { little.close() }
         // Whatever was still coming in has no window left.
         StayBehind.cameForward(Self.mail)
@@ -176,7 +180,8 @@ final class StayBehindTests: XCTestCase {
     /// space is chosen for it: the panel that asks has had the keys since.
     func testALinkASpaceIsChosenForIsOverTheAppItWasClickedIn() throws {
         screen.look = StayBehind.Look(launched: true, active: false, brought: false, before: 77)
-        let space = try XCTUnwrap(Spaces.known.keys.first)
+        let space = browser.spaceID
+        XCTAssertNotNil(Spaces.known[space])
         XCTAssertTrue(Links.open(page, in: space, little: true, over: StayBehind.Over(app: Self.mail)))
         XCTAssertTrue(try newest().0.staysBehind)
         XCTAssertEqual(screen.log, ["raise"])
@@ -279,6 +284,12 @@ final class StayBehindTests: XCTestCase {
     /// Five links from Mail before it has the front again are five windows,
     /// each a step down from the last, and all of them come in.
     func testSeveralAtOnceStepDownAndAllComeIn() throws {
+        // Small, and up in a corner: room to step down five times on any screen.
+        let saved = Store.settings.object(forKey: "little.frame")
+        defer { Store.settings.set(saved, forKey: "little.frame") }
+        let room = try XCTUnwrap(NSScreen.main).visibleFrame
+        Store.settings.set(NSStringFromRect(NSRect(x: room.minX + 20, y: room.maxY - 360, width: 420, height: 320)),
+                           forKey: "little.frame")
         broughtInFront()
         let windows = try (0..<5).map { _ in try link().1 }
         XCTAssertEqual(Set(windows.map(\.frame.origin.x)).count, 5)
@@ -408,14 +419,11 @@ final class StayBehindTests: XCTestCase {
         home.isReleasedWhenClosed = false
         browser.window = home
         Browsers.register(browser)
-        let previous = Front.shared.browser
-        Front.shared.set(browser)
         var forwarded: [Browser] = []
         let stage = Links.stage
         Links.stage.forward = { forwarded.append($0) }
         defer {
             Links.stage = stage
-            Front.shared.set(previous)
             Browsers.discard(browser)
             browser.window = nil
             home.close()
