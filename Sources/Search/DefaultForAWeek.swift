@@ -50,6 +50,9 @@ final class DefaultForAWeek: ObservableObject {
 
         /// Lun, whichever copy of it.
         var isLun: Bool { id.hasPrefix(Store.ownIdentifier) }
+        /// Arc, which closed on 22 December 2026: still on the Mac, but
+        /// nothing to go back to. Dia, by the same people, is another app.
+        var isClosed: Bool { id == "company.thebrowser.Browser" }
     }
 
     /// The browser there was, and when Lun took its place.
@@ -109,9 +112,9 @@ final class DefaultForAWeek: ObservableObject {
     var over: Bool { store.bool(forKey: Self.overKey) }
 
     /// The browser a week would remember: the default one now, unless that
-    /// is Lun, or a week was answered before.
+    /// is Lun or has closed, or a week was answered before.
     var previous: Handler? {
-        guard !over, let opener = mac.opener(), !opener.isLun else { return nil }
+        guard !over, let opener = mac.opener(), !opener.isLun, !opener.isClosed else { return nil }
         return opener
     }
 
