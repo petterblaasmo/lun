@@ -180,6 +180,15 @@ struct IconTile: View, Equatable {
 
     var body: some View {
         let _ = Bench.count("row")
+        if interactive {
+            controls(face)
+        } else {
+            // One of the map's: only its picture (see SideRow's body).
+            face.transition(.row(from: .center))
+        }
+    }
+
+    private var face: some View {
         ZStack {
             if middleCrossShows {
                 // The cross, drawn over this with what takes its press.
@@ -238,9 +247,16 @@ struct IconTile: View, Equatable {
                     .allowsHitTesting(false)
             }
         }
+        .animation(Motion.quick, value: tab.loading)
+        .animation(Motion.quick, value: speaker)
+        .animation(Motion.quick, value: tab.recording)
+    }
+
+    private func controls(_ content: some View) -> some View {
+        content
         .modifier(Give(pressed: pressed && prefs.tabsGive))
         .contentShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
-        .modifier(TabPress(enabled: interactive && !pickedAmongOthers, active: live, selected: $selectedOnPress, pressing: $pressed) {
+        .modifier(TabPress(enabled: !pickedAmongOthers, active: live, selected: $selectedOnPress, pressing: $pressed) {
             browser.clearTabSelection()
             browser.select(tab)
         })
@@ -254,15 +270,15 @@ struct IconTile: View, Equatable {
             if closable && !middle && (live || awaitsCross) { cross }
         }
         .modifier(OneClick(double: live) {
-            guard interactive, !selectedOnPress, TabClick.flags.intersection([.command, .shift, .option]).isEmpty else { return }
+            guard !selectedOnPress, TabClick.flags.intersection([.command, .shift, .option]).isEmpty else { return }
             browser.clearTabSelection()
             // The tile you're on has no room for its address: a click opens
             // the field over the page, as ⌘L does in this column.
             if live { browser.beginTabEdit(tab) } else { browser.select(tab) }
         })
-        .modifier(ModifiedTabClick { if interactive { browser.extendTabSelection(to: tab, modifiers: $0) } })
-        .modifier(OptionClick { if interactive { browser.optionClick(tab) } })
-        .overlay { if interactive { MiddleClick(tap: true, act: close) } }
+        .modifier(ModifiedTabClick { browser.extendTabSelection(to: tab, modifiers: $0) })
+        .modifier(OptionClick { browser.optionClick(tab) })
+        .overlay { MiddleClick(tap: true, act: close) }
         .onHover { over in hovering = over }
         // Begun again for another tab in this tile, and for one just picked:
         // the second of two quick clicks must not meet its cross.
@@ -273,19 +289,16 @@ struct IconTile: View, Equatable {
             if !Task.isCancelled { dwelledOn = tab.id }
         }
         .onAppear {
-            guard interactive else { return }
             Bench.rowAppeared(tab.id, hover: { hovering = $0 })
             IconTiles.appeared(tab.id, tile: me)
         }
         .onDisappear {
-            guard interactive else { return }
             Bench.rowDisappeared(tab.id)
             IconTiles.gone(tab.id, tile: me)
         }
         // Another space's tab come into this tile (Browser.rowKey): the
         // tile is the same, where it is too, and now stands for that tab.
         .onChange(of: tab.id) { was, now in
-            guard interactive else { return }
             let frame = IconTiles.frame(of: me)
             Bench.rowDisappeared(was)
             IconTiles.gone(was, tile: me)
@@ -294,16 +307,16 @@ struct IconTile: View, Equatable {
             if let frame { IconTiles.seen(now, tile: me, frame: frame, tip: tip) }
         }
         .onGeometryChange(for: CGRect.self, of: { $0.frame(in: .global) }) { frame in
-            if interactive { IconTiles.seen(tab.id, tile: me, frame: frame, tip: tip) }
+            IconTiles.seen(tab.id, tile: me, frame: frame, tip: tip)
         }
         .onChange(of: tip) { _, tip in
-            if interactive, let frame = IconTiles.frame(of: me) { IconTiles.seen(tab.id, tile: me, frame: frame, tip: tip) }
+            if let frame = IconTiles.frame(of: me) { IconTiles.seen(tab.id, tile: me, frame: frame, tip: tip) }
         }
-        .contextMenu { if interactive { TabMenu(browser: browser, tab: tab, close: close) } }
+        .contextMenu { TabMenu(browser: browser, tab: tab, close: close) }
         // A tile has no address to open: its card hangs from it (ideas 1081, 1118).
-        .modifier(SiteCardPanel.Square(id: tab.id, on: interactive))
+        .modifier(SiteCardPanel.Square(id: tab.id))
         .background {
-            if interactive && prefs.splitView && !half {
+            if prefs.splitView && !half {
                 SplitDropZone(browser: browser, tab: tab, kind: .strip)
             }
         }
@@ -313,12 +326,9 @@ struct IconTile: View, Equatable {
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(tip)
         .accessibilityAddTraits(.isButton)
-        .accessibilityAction(named: "Close tab") { if interactive { close() } }
+        .accessibilityAction(named: "Close tab") { close() }
         .animation(nil, value: hovering)
         .animation(Motion.quick, value: crossShows)
-        .animation(Motion.quick, value: tab.loading)
-        .animation(Motion.quick, value: speaker)
-        .animation(Motion.quick, value: tab.recording)
         .transition(.row(from: .center))
     }
 

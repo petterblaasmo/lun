@@ -3332,6 +3332,16 @@ private struct PinSquare: View, Equatable {
     }
 
     var body: some View {
+        if inMap {
+            // Another space's, ready for a swipe: only its picture (see
+            // SideRow's body).
+            face.transition(.row(from: .center))
+        } else {
+            controls(face)
+        }
+    }
+
+    private var face: some View {
         Group {
             if lettering, !inMap {
                 PinField(browser: browser, tab: tab)
@@ -3401,6 +3411,10 @@ private struct PinSquare: View, Equatable {
             if CornerSpeaker.shows(for: tab), !lettering { CornerSpeaker(tab: tab) }
         }
         .animation(Motion.quick, value: CornerSpeaker.shows(for: tab))
+    }
+
+    private func controls(_ content: some View) -> some View {
+        content
         .contentShape(RoundedRectangle(cornerRadius: corner, style: .continuous))
         .modifier(TabPress(enabled: !lettering && !pickedAmongOthers, active: live, selected: $selectedOnPress, again: { opened in
             // A double-click: home, from this square or another (PinDouble).
@@ -3423,16 +3437,16 @@ private struct PinSquare: View, Equatable {
         .onHover { on in
             hovering = on
             // A glance at its page, when it is asked for (PinPreview.swift).
-            if !inMap { PinPreview.hover(on, tab: tab, in: browser) }
+            PinPreview.hover(on, tab: tab, in: browser)
         }
         // Its answer to the pointer, for the bench (film's "hover"), as a
         // row's is: a hidden probe has no pointer.
-        .onAppear { if !inMap { Bench.rowAppeared(tab.id, hover: { hovering = $0 }) } }
-        .onDisappear { if !inMap { Bench.rowDisappeared(tab.id) } }
+        .onAppear { Bench.rowAppeared(tab.id, hover: { hovering = $0 }) }
+        .onDisappear { Bench.rowDisappeared(tab.id) }
         .contextMenu { TabMenu(browser: browser, tab: tab, close: { browser.close(tab) }) }
         // Another space's page draws its squares too: only this space's say
         // where they are.
-        .modifier(SiteCardPanel.Square(id: tab.id, on: !inMap && browser.tabs.contains { $0 === tab }))
+        .modifier(SiteCardPanel.Square(id: tab.id, on: browser.tabs.contains { $0 === tab }))
         // The glance says its name, and more.
         .help(prefs.pinPreviews ? "" : tab.label)
         .animation(nil, value: hovering)
@@ -3569,8 +3583,24 @@ private struct SideRow: View, Equatable {
 
     var body: some View {
         let _ = Bench.count("row")
+        if interactive {
+            controls(appearance(withCross))
+        } else {
+            // One of the map's (SideBar.pages): a picture of the row, ready
+            // for a swipe. It takes no click and no pointer, so it carries
+            // no gestures, menu, drop target or cross, and is cut at its
+            // edges as the row's mask cuts it. What it draws is the row's
+            // own (line, appearance), so nothing moves as the space lands.
+            appearance(line.clipped())
+                .animation(Motion.quick, value: dim)
+                .transition(.row(from: .leading))
+        }
+    }
+
+    /// What the row says, laid out: the same for the column and the map.
+    private var line: some View {
         HStack(spacing: 8) {
-            HStack(spacing: 8) {
+            let title = HStack(spacing: 8) {
                 if editing {
                     TabAddressField(browser: browser)
                         .frame(height: 16)
@@ -3626,11 +3656,16 @@ private struct SideRow: View, Equatable {
             .padding(.leading, 10)
             .padding(.trailing, status || peeking ? 0 : 10)
             .frame(height: layout.sideRow)
-            .contentShape(Rectangle())
-            .modifier(TabPress(enabled: interactive && !editing && !pickedAmongOthers, active: live, selected: $selectedOnPress, pressing: $pressed) {
-                browser.clearTabSelection()
-                browser.select(tab)
-            })
+
+            if interactive {
+                title.contentShape(Rectangle())
+                    .modifier(TabPress(enabled: !editing && !pickedAmongOthers, active: live, selected: $selectedOnPress, pressing: $pressed) {
+                        browser.clearTabSelection()
+                        browser.select(tab)
+                    })
+            } else {
+                title
+            }
 
             if peeking, let page = peek {
                 // Under the pointer the cross takes its place, unless the
@@ -3662,6 +3697,11 @@ private struct SideRow: View, Equatable {
         .padding(.trailing, status || peeking ? 7 : 0)
         .frame(height: layout.sideRow)
         .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    /// The row's cross at its end, and the title fading out under it.
+    private var withCross: some View {
+        line
         // The title keeps its length under the pointer and fades out
         // beneath the cross, rather than being cut shorter, so its end
         // doesn't jump on each row the pointer passes.
@@ -3698,6 +3738,11 @@ private struct SideRow: View, Equatable {
                 .padding(.trailing, 7)
             }
         }
+    }
+
+    /// Its ground and how it changes: the column's and the map's alike.
+    private func appearance(_ content: some View) -> some View {
+        content
         .animation(Motion.quick, value: tab.loading)
         .animation(Motion.quick, value: speaker)
         .animation(Motion.quick, value: tab.blockedPopups.isEmpty)
@@ -3711,30 +3756,34 @@ private struct SideRow: View, Equatable {
                     .allowsHitTesting(false)
             }
         }
+    }
+
+    /// Everything the row answers to: the column's own rows alone.
+    private func controls(_ content: some View) -> some View {
+        content
         .modifier(Shake(travel: shake))
         .modifier(Give(pressed: pressed && prefs.tabsGive))
         .contentShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
         .modifier(OneClick(double: false) {
-            guard interactive, !selectedOnPress, TabClick.flags.intersection([.command, .shift, .option]).isEmpty else { return }
+            guard !selectedOnPress, TabClick.flags.intersection([.command, .shift, .option]).isEmpty else { return }
             browser.clearTabSelection()
             if live { browser.beginTabEdit(tab) } else { browser.select(tab) }
         })
-        .modifier(ModifiedTabClick { if interactive && !editing { browser.extendTabSelection(to: tab, modifiers: $0) } })
-        .modifier(OptionClick { if interactive && !editing { browser.optionClick(tab) } })
-        .overlay { if interactive { MiddleClick(tap: true, act: close) } }
+        .modifier(ModifiedTabClick { if !editing { browser.extendTabSelection(to: tab, modifiers: $0) } })
+        .modifier(OptionClick { if !editing { browser.optionClick(tab) } })
+        .overlay { MiddleClick(tap: true, act: close) }
         .onHover(perform: hover)
-        .modifier(PinPreview.Row(id: tab.id, on: interactive && hovering))
-        .onAppear { if interactive { Bench.rowAppeared(tab.id, hover: hover) } }
-        .onDisappear { if interactive { Bench.rowDisappeared(tab.id) } }
+        .modifier(PinPreview.Row(id: tab.id, on: hovering))
+        .onAppear { Bench.rowAppeared(tab.id, hover: hover) }
+        .onDisappear { Bench.rowDisappeared(tab.id) }
         // Another space's tab come into this row (Browser.rowKey).
         .onChange(of: tab.id) { was, now in
-            guard interactive else { return }
             Bench.rowDisappeared(was)
             Bench.rowAppeared(now, hover: hover)
         }
-        .contextMenu { if interactive { TabMenu(browser: browser, tab: tab, close: close) } }
+        .contextMenu { TabMenu(browser: browser, tab: tab, close: close) }
         .background {
-            if interactive && prefs.splitView {
+            if prefs.splitView {
                 SplitDropZone(browser: browser, tab: tab, kind: .strip)
             }
         }
@@ -3752,7 +3801,7 @@ private struct SideRow: View, Equatable {
     private func hover(_ over: Bool) {
         hovering = over
         // A glance at its page, as a pin's square gives (PinPreview.swift).
-        if interactive { PinPreview.hover(over, tab: tab, in: browser) }
+        PinPreview.hover(over, tab: tab, in: browser)
     }
 
     @ViewBuilder
