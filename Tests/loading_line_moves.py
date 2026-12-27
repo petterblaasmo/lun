@@ -136,6 +136,9 @@ def settled(t, name, page, path=None, act=None):
     if act: act()
     else: go(page, path)
     time.sleep(1.5)
+    # Asked twice: in an idle app Core Animation keeps a finished move until
+    # something wakes it, and the first asking is what does.
+    line(); time.sleep(0.15)
     now = line()
     drawn = now.get("drawn") or {"opacity": 0.9 if now["shown"] else 0, "moves": False}
     t.ok(f"{name}: no line left", not now["shown"] and drawn["opacity"] < 0.01 and not drawn["moves"], now)
