@@ -28,7 +28,7 @@ final class PeekFindTests: XCTestCase {
         window = NSWindow(contentRect: NSRect(x: -20_000, y: -20_000, width: 1000, height: 700),
                           styleMask: .borderless, backing: .buffered, defer: true)
         window.isReleasedWhenClosed = false
-        host = NSHostingView(rootView: PeekLayer(browser: browser, corner: 0, squareTop: false).frame(width: 1000, height: 700))
+        host = NSHostingView(rootView: PeekLayer(browser: browser, corner: 0, squareTop: false, gap: 0, panel: 0, farLeft: false).frame(width: 1000, height: 700))
         window.contentView = host
         browser.window = window
         server = try LocalPageServer([
