@@ -1339,24 +1339,31 @@ final class Bench {
         case "player":
             // What plays in another tab, at the foot of the sidebar
             // (Player.swift): the tab it is for, and whether it was paused
-            // from there. With "act", what its buttons do first — still,
-            // play or away — or "go", a click on it, which takes the window
-            // over: a test run only, as select is.
+            // from there, and what each row shows of what its page plays.
+            // With "act", what its buttons do first — still, play, away,
+            // next or previous — or "go", a click on it, which takes the
+            // window over: a test run only, as select is.
             if let act = request["act"] as? String {
                 guard Store.testing else { answer(["error": "player's act only works on a --test run"]); return }
                 guard let tab = browser.player else { answer(["error": "nothing plays out of sight"]); return }
                 switch act {
                 case "still": tab.still()
                 case "play": tab.playAgain()
-                case "away": tab.handPause()
+                case "away": tab.track.putAway()
+                case "next": tab.track.press(.nexttrack)
+                case "previous": tab.track.press(.previoustrack)
                 case "go": browser.goToPlayer(tab)
-                default: answer(["error": "act is still, play, away or go"]); return
+                default: answer(["error": "act is still, play, away, next, previous or go"]); return
                 }
             }
             let tab = browser.player
             answer(["tab": tab.map { Bench.short($0) } ?? "", "tabs": browser.players.map { Bench.short($0) },
                     "stilled": tab?.stilled ?? false,
-                    "noisy": tab?.noisy ?? false, "sounding": browser.sounding.count])
+                    "noisy": tab?.noisy ?? false, "sounding": browser.sounding.count,
+                    "rows": browser.players.map(\.track).map { track in
+                        ["title": track.now.title, "artist": track.now.artist, "cover": track.art.map(Bench.colour) ?? "",
+                         "takes": track.now.takes.map(\.rawValue).sorted()] as [String: Any]
+                    }])
 
         case "eval":
             // "little": true, in the newest small window's page.

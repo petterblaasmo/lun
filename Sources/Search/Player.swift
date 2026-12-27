@@ -1,13 +1,18 @@
 import SwiftUI
 
-// What plays in another tab, at the foot of the sidebar: the tab's icon
-// and title, its pause, and a click on it to go there. Paused from here, it
-// stays, with its play and a cross to put it away, until it plays again,
+// What plays in another tab, at the foot of the sidebar: the track its page
+// says it plays, with its cover and artist, or else the tab's icon and
+// title; its pause, and a click on it to go there. Under the pointer, the
+// page's own Previous and Next too, where it takes them. Paused from here,
+// it stays, with its play and a cross to put it away, until it plays again,
 // its page goes or the tab sleeps.
 //
 // On unless turned off in Settings › Appearance › Tabs, and only with the
 // tabs down the side, titles and all: a sidebar of icons alone has no room
-// for its title and buttons. Off, nothing of it reaches a page: the pause
+// for its title and buttons. Off, nothing of it reaches a page. On, a page
+// carries one small script that keeps the handlers it gives for Next and
+// Previous, and does nothing in a page that gives none; what it plays is
+// read only while its tab has a row (both in PlayerTrack.swift). The pause
 // is two lines of script run in Search's world when it is pressed, and
 // never before.
 //
@@ -136,13 +141,13 @@ extension Browser {
 
     /// A tab's sound started or stopped, or the player paused it or let it
     /// go. Started, it is the newest; quiet and not paused from the player,
-    /// it has nothing to show.
+    /// nor on its way to another track, it has nothing to show.
     func heard(_ tab: Tab, noisy: Bool, stilled: Bool) {
         if noisy {
             guard sounding.last != tab.id else { return }
             sounding.removeAll { $0 == tab.id }
             sounding.append(tab.id)
-        } else if !stilled {
+        } else if !stilled, !tab.track.skipping {
             sounding.removeAll { $0 == tab.id }
         }
     }
@@ -157,23 +162,48 @@ struct PlayerRow: View {
     private var layout: TabLayout { browser.layout }
     @ObservedObject var prefs: Preferences
     @ObservedObject var tab: Tab
+    /// What its page says it plays (PlayerTrack.swift).
+    @ObservedObject private var track: PlayerTrack
 
     @State private var hovering = false
 
+    init(browser: Browser, prefs: Preferences, tab: Tab) {
+        self.browser = browser
+        self.prefs = prefs
+        self.tab = tab
+        track = tab.track
+    }
+
     var body: some View {
         HStack(spacing: 8) {
-            Mark(icon: tab.icon, letter: tab.monogram, size: prefs.roomyTabs ? 17 : 15)
-            Text(tab.label)
+            Mark(icon: track.art ?? tab.icon, letter: tab.monogram, size: prefs.roomyTabs ? 17 : 15)
+            line
                 .font(.system(size: prefs.sideTitle))
                 .lineLimit(1)
                 .truncationMode(.tail)
-                .foregroundStyle(hovering ? Palette.ink : Palette.muted)
+                .accessibilityLabel(track.now.artist.isEmpty ? title : "\(title), \(track.now.artist)")
+                // The buttons are there only under the pointer.
+                .accessibilityActions {
+                    ForEach(Playing.Step.allCases.filter(track.now.takes.contains), id: \.self) { step in
+                        Button(step.label) { track.press(step) }
+                    }
+                }
             Spacer(minLength: 0)
+            // The one at the end is where it is at rest: the pointer comes
+            // over it from the page, and a click meant for the pause would
+            // have landed on what had come in its place. The rest come in
+            // beside it, over the end of the title.
             if tab.stilled && hovering {
                 // Paused from here and not wanted again: the row goes until
                 // the tab plays again.
-                PlayerButton(symbol: "xmark", help: "Put Away") { tab.handPause() }
+                PlayerButton(symbol: "xmark", help: "Put Away") { track.putAway() }
                     .transition(.opacity)
+            }
+            if hovering {
+                ForEach(PlayerRow.steps(track.now.takes, paused: tab.stilled, in: layout.columnWidth - 2 * Metrics.sideInset), id: \.self) { step in
+                    PlayerButton(symbol: step.symbol, help: step.label) { track.press(step) }
+                        .transition(.opacity)
+                }
             }
             PlayerButton(symbol: tab.stilled ? "play.fill" : "pause.fill", help: tab.stilled ? "Play" : "Pause") {
                 if tab.stilled { tab.playAgain() } else { tab.still() }
@@ -199,6 +229,36 @@ struct PlayerRow: View {
         .help("Go to the tab")
         .animation(Motion.quick, value: hovering)
         .animation(Motion.quick, value: tab.stilled)
+        // Read as the row comes, and again when the tab gives a sign of
+        // another track. The page's own word comes by itself.
+        .onAppear { track.shown() }
+        .onDisappear { track.gone() }
+        .onChange(of: tab.title) { track.read() }
+        .onChange(of: tab.noisy) { track.read() }
+    }
+
+    private var title: String { track.now.title.isEmpty ? tab.label : track.now.title }
+
+    /// The title, and the artist after it, quieter: one line, so in a narrow
+    /// column the artist is what is cut first.
+    private var line: Text {
+        let artist = track.now.artist
+        guard !artist.isEmpty else {
+            return Text(verbatim: title).foregroundStyle(hovering ? Palette.ink : Palette.muted)
+        }
+        return Text(verbatim: title).foregroundStyle(Palette.ink) + Text(verbatim: "  " + artist).foregroundStyle(greys.muted)
+    }
+
+    /// The buttons there is room for in a row this wide, of those the page
+    /// takes, with some of the title still there to read: in a narrow column
+    /// Previous goes first, then Next.
+    static func steps(_ takes: Set<Playing.Step>, paused: Bool, in width: CGFloat) -> [Playing.Step] {
+        // The icon, the ends and the gaps, and the pause; each button more
+        // is 15 wide and a gap.
+        let title = width - 73 - (paused ? 23 : 0)
+        let most = max(0, Int((title - 40) / 23))
+        let wanted = [Playing.Step.nexttrack, .previoustrack].filter(takes.contains).prefix(most)
+        return Playing.Step.allCases.filter(wanted.contains)
     }
 }
 

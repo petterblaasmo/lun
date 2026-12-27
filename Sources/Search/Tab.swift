@@ -43,7 +43,7 @@ enum Web {
     @MainActor static func release(_ controller: WKUserContentController) {
         for name in [ScrollRelay.name, VeilRelay.name, FormRelay.name, ImageRelay.name, MediaKeys.name,
                      StoreRelay.name, PasskeyRelay.name, MiddleRelay.name, IconRelay.name, PopupGestureRelay.name, DuskRelay.name,
-                     TranslateRelay.name, PageDrafts.name, MeetPiPRelay.name, CardRelay.name] {
+                     TranslateRelay.name, PageDrafts.name, MeetPiPRelay.name, CardRelay.name, PlayerTrack.name] {
             controller.removeScriptMessageHandler(forName: name, contentWorld: world)
             controller.removeScriptMessageHandler(forName: name, contentWorld: .page)
         }
@@ -592,6 +592,8 @@ final class Tab: ObservableObject, Identifiable, HandsKeysBack {
         // Its videos too: the new one says when one of its own plays.
         playingVideo = false
         inPictureInPicture = false
+        // And what it said it plays.
+        track.left()
         // about:blank too: a document another page wrote into (an opener
         // sending its window there, then writing) is that page's, not the
         // one before it, and is offered nothing that belonged to it.
@@ -941,6 +943,8 @@ final class Tab: ObservableObject, Identifiable, HandsKeysBack {
     /// A video of its page is in macOS's picture in picture, as WebKit says
     /// (Browser): the system's window has the pause, and the player no row.
     var inPictureInPicture = false
+    /// What its page says it plays, for the player's row (PlayerTrack.swift).
+    let track = PlayerTrack()
     /// Darkened by Search, as its page last said (see Dusk.swift).
     @Published var dusked = false
     /// What the page measured: true, dark by itself; nil, not yet measured.
@@ -1590,6 +1594,8 @@ final class Tab: ObservableObject, Identifiable, HandsKeysBack {
         controller.add(translateRelay, contentWorld: Web.world, name: TranslateRelay.name)
         meetPiP.tab = self
         controller.add(meetPiP, contentWorld: Web.world, name: MeetPiPRelay.name)
+        track.tab = self
+        controller.add(track, contentWorld: Web.world, name: PlayerTrack.name)
         controller.addScriptMessageHandler(Autoconsent.shared, contentWorld: Autoconsent.world, name: Autoconsent.name)
         PopupGestureRelay.install(on: controller)
         Shield.shared.protect(controller)
@@ -1850,6 +1856,11 @@ final class Tab: ObservableObject, Identifiable, HandsKeysBack {
         if MeetPiP.applies(url ?? pageAddress) {
             add(MeetPiP.page, .atDocumentStart, mainFrameOnly: true, in: .page)
             add(MeetPiP.bridge, .atDocumentStart, mainFrameOnly: true, in: Web.world)
+        }
+        // Only with the player in the sidebar on: a page's own Next and
+        // Previous, for its row's buttons (see PlayerTrack.swift).
+        if Shared.prefs.showsPlayer {
+            add(PlayerTrack.page, .atDocumentStart, mainFrameOnly: true, in: .page)
         }
         // Only on a site that asks for Chrome before anything else, such as
         // Superhuman Mail: Chrome's name there (see ChromeOnlySites.swift).
@@ -3347,6 +3358,9 @@ final class Tab: ObservableObject, Identifiable, HandsKeysBack {
         pacing = false
         paceKept = nil
         ears.stop()
+        // Before its sound goes, which takes its row with it unless another
+        // track is on its way (Browser.heard).
+        track.forget()
         noisy = false
         quiet?.invalidate()
         quiet = nil
