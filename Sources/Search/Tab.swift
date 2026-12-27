@@ -589,10 +589,13 @@ final class Tab: ObservableObject, Identifiable, HandsKeysBack {
         // Its sign-in frame too: the new page speaks for its own boxes.
         signInFrameLeft()
         // What was paused from the tab went with the old page's tracks, and
-        // what it waited for with the old page.
+        // what it waited for with the old page. Its marks too: a page that
+        // had stopped both and only waited has no state of WebKit's left to
+        // change, and stayed marked as paused on every page after it.
         dropWaiting()
         cameraPaused = false
         microphonePaused = false
+        showCapture()
         // Its videos too: the new one says when one of its own plays.
         playingVideo = false
         inPictureInPicture = false
