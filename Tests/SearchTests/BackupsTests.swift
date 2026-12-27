@@ -293,10 +293,14 @@ final class BackupsTests: XCTestCase {
         XCTAssertEqual(backups.copies(of: "pins.json").map { text($0) }, ["latest", "day", "shrunk", "oldest"])
 
         func newest(refusing broken: Set<String>) -> String? {
-            backups.newest(of: "pins.json") { data in
+            // Its type said: left to the compiler, `value` was an optional
+            // too, and a refused copy one that read, as nil.
+            let decode: (Data) -> String? = { data in
                 let text = String(decoding: data, as: UTF8.self)
                 return broken.contains(text) ? nil : text
-            }?.value
+            }
+            let found: (data: Data, value: String)? = backups.newest(of: "pins.json", decode)
+            return found?.value
         }
         XCTAssertEqual(newest(refusing: []), "latest")
         XCTAssertEqual(newest(refusing: ["latest"]), "day")
