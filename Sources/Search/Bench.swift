@@ -1233,25 +1233,6 @@ final class Bench {
                         "tally": tally.map { ["errors": $0.errors, "failed": $0.failed, "total": $0.total] } ?? [:]])
             }
 
-        case "pinpreview":
-            // A pin's glance (PinPreview.swift) as it stands: why a card
-            // would not show now, what it says is waiting, and with "picture"
-            // the picture it would show — fetched as the card fetches it,
-            // and the pin's sleep after. Test runs only.
-            guard Store.testing else { answer(["error": "pinpreview only works on a --test run"]); return }
-            guard let tab = find(request, in: browser) else { answer(missing(request)); return }
-            if request["hover"] as? Bool == true { PinPreview.hover(true, tab: tab, in: browser) }
-            var out: [String: Any] = ["refusal": PinPreview.refusal(tab, in: browser) ?? "", "unread": PinPreview.glance(tab) ?? "",
-                                      "title": tab.title, "asleep": tab.asleep, "built": tab.built != nil,
-                                      "shown": PinPreview.isShown, "on": browser.prefs.pinPreviews, "last": PinPreview.last]
-            guard request["picture"] as? Bool == true else { answer(out); return }
-            tab.preview(width: PinPreviewCard.width) { image in
-                out["picture"] = image.map { NSStringFromSize($0.size) } ?? ""
-                out["asleepAfter"] = tab.asleep
-                out["builtAfter"] = tab.built != nil
-                answer(out)
-            }
-
         case "screenshots":
             // Screenshots in Downloads (Screenshots.swift): what is watched,
             // whether it was refused. Test runs only, on a folder of the

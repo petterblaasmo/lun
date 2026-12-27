@@ -3420,11 +3420,7 @@ private struct PinSquare: View, Equatable {
         .modifier(OptionClick { if !lettering { browser.optionClick(tab) } })
         // Put down, like ⌘W: close() is what knows a pin isn't removed.
         .overlay { MiddleClick(tap: true) { browser.close(tab) } }
-        .onHover { on in
-            hovering = on
-            // A glance at its page, when it is asked for (PinPreview.swift).
-            if !inMap { PinPreview.hover(on, tab: tab, in: browser) }
-        }
+        .onHover { on in hovering = on }
         // Its answer to the pointer, for the bench (film's "hover"), as a
         // row's is: a hidden probe has no pointer.
         .onAppear { if !inMap { Bench.rowAppeared(tab.id, hover: { hovering = $0 }) } }
@@ -3433,8 +3429,9 @@ private struct PinSquare: View, Equatable {
         // Another space's page draws its squares too: only this space's say
         // where they are.
         .modifier(SiteCardPanel.Square(id: tab.id, on: !inMap && browser.tabs.contains { $0 === tab }))
-        // The glance says its name, and more.
-        .help(prefs.pinPreviews ? "" : tab.label)
+        // Its name, which a square has no room for. A card with a picture of
+        // the page covered the page for a tab only passed over.
+        .help(tab.label)
         .animation(nil, value: hovering)
         .transition(.row(from: .center))
     }
@@ -3723,7 +3720,6 @@ private struct SideRow: View, Equatable {
         .modifier(OptionClick { if interactive && !editing { browser.optionClick(tab) } })
         .overlay { if interactive { MiddleClick(tap: true, act: close) } }
         .onHover(perform: hover)
-        .modifier(PinPreview.Row(id: tab.id, on: interactive && hovering))
         .onAppear { if interactive { Bench.rowAppeared(tab.id, hover: hover) } }
         .onDisappear { if interactive { Bench.rowDisappeared(tab.id) } }
         // Another space's tab come into this row (Browser.rowKey).
@@ -3751,8 +3747,6 @@ private struct SideRow: View, Equatable {
 
     private func hover(_ over: Bool) {
         hovering = over
-        // A glance at its page, as a pin's square gives (PinPreview.swift).
-        if interactive { PinPreview.hover(over, tab: tab, in: browser) }
     }
 
     @ViewBuilder

@@ -80,7 +80,7 @@ enum RetiredSettings {
         // for spaces. Set Up Like Arc goes: Lun's choices are
         // Arc's now. New tab position came back (see `returned`).
         "tabs.sleep", "tabs.switcherLeavesOutPins", "tabs.closeWindow", "field.closesTab",
-        "tabs.mirror", "spaces.commandNumbers", "pins.preview", "arc.setup",
+        "tabs.mirror", "spaces.commandNumbers", "arc.setup",
         // Fixed on (see `fixed`).
         "tabs.clickRenames", "pins.list", "pins.colour",
         // Drawn inside Profiles now.
@@ -145,10 +145,6 @@ enum RetiredSettings {
         // "on" written that day goes too.
         ("tabs.sleep.dim", false), ("tabs.closeGoesBack", true), ("tabs.lazy", true), ("tabs.shortcuts", true),
         ("tabs.newAfterLast", true), ("tabs.clickRenames", true), ("pins.list", true), ("pins.colour", true),
-        // The card with a picture of a tab's page on hover, off (10 Dec
-        // 2026): it covered the page for a tab only passed over. A pinned
-        // square says its name in a tooltip instead.
-        ("pins.preview", false),
         // Browsing (1 Dec 2026): Return takes the top suggestion, full
         // screen stays on this desktop, Esc twice leaves it, the floating
         // video minimizes, the site's own Markdown is read, Hide Elements

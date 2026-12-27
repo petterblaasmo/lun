@@ -685,12 +685,6 @@ final class Preferences: ObservableObject {
     @Published var developerLocal: Bool {
         didSet { store.set(developerLocal, forKey: DevMode.localKey) }
     }
-    /// A card with a picture of a tab's page, and what it says is waiting,
-    /// when the pointer rests on its pin or row (PinPreview.swift). On
-    /// unless turned off.
-    @Published var pinPreviews: Bool {
-        didSet { store.set(pinPreviews, forKey: "pins.preview") }
-    }
     /// The pinned squares at the top of the column as in Arc (issue 380):
     /// a sleeping one keeps its icon at full strength, and the live one is
     /// a solid card edged in its icon's colours (PinColour.swift). Off
@@ -1675,7 +1669,6 @@ final class Preferences: ObservableObject {
         // On by default, but off in test runs unless a test asks, so no
         // other probe's pages on 127.0.0.1 wear the bar.
         developerLocal = store.object(forKey: DevMode.localKey) as? Bool ?? !Store.testing
-        pinPreviews = store.object(forKey: "pins.preview") as? Bool ?? true
         pinColours = store.bool(forKey: "pins.colour")
         screenshotsInDownloads = store.bool(forKey: Screenshots.key)
         // The Mac's own Increase Contrast decides, where a switch of Lun's

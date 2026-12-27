@@ -54,7 +54,6 @@ enum KeptSettings {
         keep("screenshotsInDownloads", \.screenshotsInDownloads)
         keep("splitControls", \.splitControls)
         keep("meetPiP", \.meetPiP)
-        keep("pinPreviews", \.pinPreviews)
         keep("pinColours", \.pinColours)
         keep("hidingShapes", \.hidingShapes)
         keep("developerLocal", \.developerLocal)

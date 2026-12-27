@@ -2221,6 +2221,14 @@ struct TabMenu: View {
         if browser.isPickedAmongOthers(tab) { manyMenu } else { singleMenu }
     }
 
+    /// The name it was given (Rename) over its page's title: a square, and
+    /// a favourite's tile above all, shows no title of its own, and its
+    /// menu is where its name is seen.
+    static func heading(_ tab: Tab) -> String {
+        if let name = tab.name?.trimmingCharacters(in: .whitespacesAndNewlines), !name.isEmpty { return name }
+        return tab.title.isEmpty ? tab.label : tab.title
+    }
+
     @ViewBuilder
     private var groupMenu: some View {
         if browser.prefs.usesTabGroups && tab.pin == nil && !tab.shy && !tab.bench {
@@ -2347,7 +2355,7 @@ struct TabMenu: View {
         // A favourite's tile has no title: its menu starts with its name,
         // the one it was given or its page's.
         if tab.pin != nil, browser.layout.showsFavoriteTiles, !(tab.listed && rows) {
-            Text(PinPreviewCard.heading(tab))
+            Text(Self.heading(tab))
             Divider()
         }
         groupMenu
