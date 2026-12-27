@@ -96,7 +96,7 @@ struct WelcomeFind: Equatable {
         } else {
             if !read.isEmpty { lines.append(counted(read, alone: alone)) }
             if let one = locked.first {
-                lines.append(alone ? "Its spaces, pins and folders, read with \(one.name)'s key."
+                lines.append(alone ? "Its spaces, pins and open tabs, read with \(one.name)'s key."
                              : read.isEmpty ? "\(one.name)'s, read with its key." : "\(one.name)'s too, read with its key.")
             }
         }

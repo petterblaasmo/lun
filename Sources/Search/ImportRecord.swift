@@ -17,6 +17,9 @@ struct ImportRecord: Codable, Equatable {
     /// takeArc). Absent in a record from before they were kept.
     var spaces: Int?
     var pinned: Int?
+    /// Its open tabs that came with them, the ones put into Archived Tabs
+    /// among them.
+    var tabs: Int?
     /// Which profile here each of its own became, by its folder ("Profile
     /// 1"), so its spaces find their way back to the same one next time.
     var profiles: [String: UUID]?
@@ -31,7 +34,7 @@ enum ImportRecords {
     /// What an import from `name` just added, on top of what was noted
     /// before.
     static func note(_ name: String, bookmarks ids: [UUID] = [], bookmarks added: Int = 0, places: Int = 0, passwords: Int = 0,
-                     spaces: Int = 0, pinned: Int = 0) {
+                     took: SidebarTook = SidebarTook()) {
         var records = all
         var record = records[name] ?? ImportRecord(date: Date())
         record.date = Date()
@@ -39,8 +42,10 @@ enum ImportRecords {
         record.places += places
         record.passwords += passwords
         record.bookmarkIDs += ids
+        let (spaces, pinned, tabs) = (took.spaces, took.pins + took.tabs, took.open + took.archived)
         if spaces > 0 { record.spaces = (record.spaces ?? 0) + spaces }
         if pinned > 0 { record.pinned = (record.pinned ?? 0) + pinned }
+        if tabs > 0 { record.tabs = (record.tabs ?? 0) + tabs }
         records[name] = record
         all = records
     }

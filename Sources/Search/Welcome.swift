@@ -276,7 +276,7 @@ struct WelcomePanel: View {
     private func kind(_ kind: Haul.Kind, _ title: String, _ detail: String, on: Binding<Bool>, offered: Bool = true) -> some View {
         let line = haul?.lines[kind]
         return HStack(spacing: 14) {
-            // Spaces and pins are two numbers, in the line under the title.
+            // Spaces, pins and tabs are three numbers, in the line under the title.
             Said(title, detail, count: kind == .spaces ? nil
                  : line.flatMap { $0.stage == .refused || ($0.stage == .coming && $0.count == 0) ? nil : $0.count })
             if choosing {
@@ -322,8 +322,9 @@ struct WelcomePanel: View {
 
     /// The browsers found on this Mac, each under its own icon: any number
     /// of them can be picked, and are brought from one after another. One
-    /// with several profiles is asked about under them; open tabs, sign-ins
-    /// and extensions are in the full page (File › Bring Things Over…).
+    /// with several profiles is asked about under them; sign-ins, extensions
+    /// and the open tabs of a browser without spaces are in the full page
+    /// (File › Bring Things Over…).
     private var browsers: some View {
         let picked = Set(picks.map(\.id))
         let row = HStack(spacing: 10) {
@@ -1078,7 +1079,7 @@ struct Haul: Equatable {
     private(set) var troubles: [String] = []
     /// Passwords that came without being readable.
     var undecrypted = 0
-    /// What came of their spaces and pins, which one number can't say.
+    /// What came of their spaces, which one number can't say.
     private(set) var took = SidebarTook()
 
     /// How many browsers each kind is to come from.
@@ -1098,10 +1099,10 @@ struct Haul: Equatable {
         }
     }
 
-    /// One browser's spaces and pins, brought in.
+    /// One browser's spaces, with their pins and open tabs, brought in.
     mutating func landed(_ took: SidebarTook) {
         self.took = self.took + took
-        landed(.spaces, took.spaces + took.pins + took.tabs)
+        landed(.spaces, took.total)
     }
 
     /// One kind in words, for VoiceOver: nil for one not asked for.

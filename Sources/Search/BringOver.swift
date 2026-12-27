@@ -112,7 +112,7 @@ extension Browser {
         bring(0)
     }
 
-    /// Its spaces and pins, into the window the welcome stands over: the
+    /// Its spaces, pins and open tabs, into the window the welcome stands over: the
     /// profile picked there is this window's own (takeArc's `main`), so they
     /// are what is on screen when it is left. Spaces on first, for one space
     /// as for many: it comes as the space it was, with its name and picture
@@ -120,7 +120,7 @@ extension Browser {
     private func takeSidebar(_ sidebar: ArcSidebar, from source: ImportSource, profile: String?) -> SidebarTook {
         if !sidebar.spaces.isEmpty, !prefs.usesSpaces { prefs.usesSpaces = true }
         let took = takeArc(sidebar, from: source, profile: profile, main: profile)
-        ImportRecords.note(source.name, spaces: took.spaces, pinned: took.pins + took.tabs)
+        ImportRecords.note(source.name, took: took)
         return took
     }
 }

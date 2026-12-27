@@ -36,6 +36,9 @@ struct ImportPanel: View {
     /// A browser's open tabs and tab groups (see takeSession).
     /// Off unless asked for.
     @State private var wantsTabs = false
+    /// The open tabs that come with Arc's or Dia's spaces, asleep in them.
+    /// On: that browser has closed by now, and nobody can go back and look.
+    @State private var wantsToday = true
     /// What came from this browser before goes, and its bookmarks come
     /// fresh. Off unless asked for; passwords are never taken out.
     @State private var replaceBookmarks = false
@@ -225,11 +228,12 @@ struct ImportPanel: View {
             : head + ", its pinned tabs asleep in it"
     }
 
-    /// Whether Arc's own spaces are coming over: they hold its tabs, which
-    /// its session file holds again, so its open tabs then stay behind.
+    /// Whether Arc's or Dia's own spaces are coming over: they hold its
+    /// open tabs, which its session file holds again with the pinned ones
+    /// among them, so then the ones in the spaces are the ones to bring.
     /// Zen's open tabs leave its pins out, so both can come.
     private func takesArc(_ source: ImportSource) -> Bool {
-        wantsArc && source.sessionRepeatsSpaces && arcCounts[key(source, profile(of: source))] != nil
+        wantsArc && source.sessionRepeatsSpaces && arcCounts[key(source, profile(of: source))].map { !$0.isEmpty } == true
     }
 
     /// Whether the open tabs switch, on, would bring anything.
@@ -240,7 +244,6 @@ struct ImportPanel: View {
     /// What the open tabs side of the import will do.
     private func tabsDetail(_ preview: ImportSource.Preview?, _ source: ImportSource) -> String {
         guard let session = preview?.session, session.tabs > 0 else { return "None open in \(source.name)" }
-        if takesArc(source) { return "They come with Arc's spaces; turn those off to bring its open tabs instead" }
         func count(_ n: Int, _ one: String) -> String { n == 1 ? "1 \(one)" : "\(n.formatted()) \(one)s" }
         let tabs = session.found > session.tabs
             ? "The first \(session.tabs.formatted()) of \(session.found.formatted()) tabs" : count(session.tabs, "tab")
@@ -249,6 +252,15 @@ struct ImportPanel: View {
             return "\(tabs)\(groups) — asleep, each in the space of its Zen space's name or else this one; its pinned tabs come with its spaces"
         }
         return "\(tabs)\(groups) — asleep at the end of this space, pinned tabs as pins"
+    }
+
+    /// The open tabs that come with the spaces, and where they end up.
+    private func todayDetail(_ arc: SidebarCount, _ source: ImportSource) -> String {
+        if source.sidebarAsksKey { return "Asleep in their spaces until you go to them, read with \(source.name)'s key" }
+        guard arc.open > 0 else { return "None open in \(source.name)" }
+        let head = "Asleep in their spaces until you go to them"
+        guard arc.older > 0, browser.prefs.keepsHistory else { return head }
+        return head + ". A space keeps the \(ArcSidebar.openLimit) used last; \(arc.older.formatted()) older \(arc.older == 1 ? "one goes" : "ones go") to Archived Tabs for 30 days"
     }
 
     /// Safari, and browsers on this Mac with nothing where their data should
@@ -400,8 +412,14 @@ struct ImportPanel: View {
                 }
                 Rule()
             }
-            // Its open tabs and tab groups, asleep at the end of this space.
-            if source.readsOpenTabs {
+            // Its open tabs and tab groups: with its spaces, each in its own,
+            // or asleep at the end of this space.
+            if takesArc(source), let arc = arcCounts[key(source, profile(of: source))] {
+                Checked("Open tabs & tab groups", todayDetail(arc, source),
+                        count: source.sidebarAsksKey ? nil : counted(arc.open),
+                        on: $wantsToday, none: !source.sidebarAsksKey && arc.open == 0)
+                Rule()
+            } else if source.readsOpenTabs {
                 Checked("Open tabs & tab groups", tabsDetail(preview, source),
                         count: bringsTabs(source) ? preview?.session.tabs.formatted() : nil,
                         on: $wantsTabs, none: !bringsTabs(source))
@@ -471,10 +489,12 @@ struct ImportPanel: View {
         for (n, one) in [(preview.places, "place"), (preview.passwords, "password")] where n > 0 {
             parts.append(count(n, one))
         }
-        if preview.session.found > 0 { parts.append(count(preview.session.found, "open tab")) }
-        if let arc = arcCounts[key(source, profile(of: source))], arc.spaces > 0, !source.sidebarAsksKey {
-            parts.append(count(arc.spaces, "space"))
-        }
+        let arc = source.sidebarAsksKey ? nil : arcCounts[key(source, profile(of: source))]
+        // Arc's session holds its pinned tabs too: the ones open are the
+        // ones its sidebar has open.
+        let open = arc.flatMap { source.sessionRepeatsSpaces ? $0.open : nil } ?? preview.session.found
+        if open > 0 { parts.append(count(open, "open tab")) }
+        if let arc, arc.spaces > 0 { parts.append(count(arc.spaces, "space")) }
         if let record = ImportRecords.of(source.name) {
             parts.append("brought \(record.date.formatted(.dateTime.day().month()))")
         }
@@ -486,7 +506,7 @@ struct ImportPanel: View {
     private func broughtBefore(_ record: ImportRecord) -> String {
         func count(_ n: Int, _ one: String) -> String { n == 1 ? "1 \(one)" : "\(n.formatted()) \(one)s" }
         let parts = [(record.bookmarks, "bookmark"), (record.places, "place"), (record.passwords, "password"),
-                     (record.spaces ?? 0, "space"), (record.pinned ?? 0, "pinned tab")]
+                     (record.spaces ?? 0, "space"), (record.pinned ?? 0, "pinned tab"), (record.tabs ?? 0, "open tab")]
             .filter { $0.0 > 0 }.map { count($0.0, $0.1) }
         let what = parts.isEmpty ? "Nothing new" : ImportSource.listed(parts)
         return "\(what), \(record.date.formatted(.dateTime.day().month()))"
@@ -671,12 +691,20 @@ struct ImportPanel: View {
             said[3] = Said(ok: true, text: extensions.count == 1 ? "1 extension to confirm" : "\(extensions.count) extensions to confirm")
         }
         func land(_ sidebar: ArcSidebar) {
+            var sidebar = sidebar
+            if !wantsToday { sidebar.leaveOpen() }
+            let there = SidebarCount(sidebar).open
             let took = browser.takeArc(sidebar, from: source, profile: profile)
-            ImportRecords.note(source.name, spaces: took.spaces, pinned: took.pins + took.tabs)
-            arcLanded = source.sessionRepeatsSpaces
+            ImportRecords.note(source.name, took: took)
+            arcLanded = source.name == "Arc"
             func count(_ n: Int, _ one: String) -> String { n == 1 ? "1 \(one)" : "\(n.formatted()) \(one)s" }
-            said[4] = Said(ok: true, text: took.isEmpty ? "\(source.name)'s spaces and pins were all here already"
+            said[4] = Said(ok: true, text: took.spaces + took.pins + took.tabs == 0 ? "\(source.name)'s spaces and pins were all here already"
                            : "\(count(took.spaces, "new space")), \(count(took.pins, "pin")), \(count(took.tabs, "pinned tab"))")
+            guard there > 0 else { return }
+            let older = took.archived == 0 ? "" : "\(took.archived.formatted()) older in Archived Tabs for 30 days"
+            said[5] = Said(ok: true, text: took.open + took.archived == 0 ? "\(source.name)'s open tabs were all here already"
+                           : took.open == 0 ? older
+                           : "\(count(took.open, "open tab")), asleep in \(took.open == 1 ? "its space" : "their spaces")" + (older.isEmpty ? "" : "; \(older)"))
         }
         if wantsArc, arcCounts[key(source, profile)] != nil {
             if source.sidebarAsksKey {

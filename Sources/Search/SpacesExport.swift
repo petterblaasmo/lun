@@ -384,7 +384,7 @@ extension Browser {
         let took = takeArc(SpacesExport.sidebar(bundle))
         func count(_ n: Int, _ one: String) -> String { n == 1 ? "1 \(one)" : "\(n.formatted()) \(one)s" }
         return took.isEmpty ? "Those spaces were all here already"
-            : "\(count(took.spaces, "new space")), \(count(took.pins, "pin")), \(count(took.tabs, "tab"))"
+            : "\(count(took.spaces, "new space")), \(count(took.pins, "pin")), \(count(took.tabs + took.open, "tab"))"
     }
 }
 

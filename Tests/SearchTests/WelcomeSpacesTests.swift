@@ -247,7 +247,7 @@ final class WelcomeSpacesTests: XCTestCase {
                        ["4 spaces and 25 pins from Arc and Zen."])
         // Dia's aren't counted before its key is handed over.
         let dia = find("Dia", asksKey: true, counts: ["": one, "Default": one])
-        XCTAssertEqual(WelcomeFind.lines([dia], alone: true), ["Its spaces, pins and folders, read with Dia's key."])
+        XCTAssertEqual(WelcomeFind.lines([dia], alone: true), ["Its spaces, pins and open tabs, read with Dia's key."])
         XCTAssertEqual(WelcomeFind.lines([find("Arc", counts: ["": some, "Default": some]), dia], alone: false),
                        ["3 spaces and 24 pins from Arc.", "Dia's too, read with its key."])
         // Nothing there, or nothing readable.
@@ -256,6 +256,14 @@ final class WelcomeSpacesTests: XCTestCase {
         XCTAssertFalse(none.bringsSpaces)
         XCTAssertEqual(WelcomeFind.lines([find("Arc", counts: ["": some, "Default": some])], alone: true, took: SidebarTook(spaces: 3, pins: 24)),
                        ["3 spaces and 24 pins."])
+        // Its open tabs with them, and where the oldest of very many go.
+        let open = SidebarCount(spaces: 3, pinned: 24, open: 23), many = SidebarCount(spaces: 3, pinned: 24, open: 60, older: 10)
+        XCTAssertEqual(WelcomeFind.lines([find("Arc", counts: ["": open, "Default": open])], alone: true), ["3 spaces, 24 pins, and 23 open tabs."])
+        XCTAssertEqual(WelcomeFind.lines([find("Arc", counts: ["": many, "Default": many])], alone: true),
+                       ["3 spaces, 24 pins, and 60 open tabs, the 10 oldest archived."])
+        XCTAssertEqual(WelcomeFind.lines([find("Arc", counts: ["": many, "Default": many])], alone: true,
+                                         took: SidebarTook(spaces: 3, pins: 24, open: 50, archived: 10)),
+                       ["3 spaces, 24 pins, and 50 open tabs. 10 older in Archived Tabs."])
     }
 
     /// Nothing is left behind unsaid, and the lines are as many before the

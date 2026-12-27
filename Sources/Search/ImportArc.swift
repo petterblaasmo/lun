@@ -1,16 +1,17 @@
 import Foundation
 
-// Arc's sidebar, read: its spaces and what is pinned in each, and the
-// favourites above them. Arc keeps them in one plain JSON file beside its
-// profiles, StorableSidebar.json — no key, no keychain, nothing signed in.
-// This only reads it and says what is there; the import sheet makes the
-// spaces and pins (see ImportPanel).
+// Arc's sidebar, read: its spaces, what is pinned in each and what is open
+// under that, and the favourites above them. Arc keeps them in one plain
+// JSON file beside its profiles, StorableSidebar.json — no key, no keychain,
+// nothing signed in. This only reads it and says what is there; the welcome
+// and the import sheet make the spaces, pins and tabs (Browser.takeArc).
 //
 // The file keeps everything in flat lists of an id followed by its object:
-// spaces, and items — a tab, a folder ("list"), or a container of items —
-// joined by parentID and childrenIds. A space names its containers the same
-// way, a label followed by an id: the "pinned" one is what we take; the
-// "unpinned" one is Arc's Today, which lives a day and is left behind.
+// spaces, and items — a tab, a folder ("list"), a split view, a tab group, or
+// a container of items — joined by parentID and childrenIds. A space names
+// its containers the same way, a label followed by an id: the "pinned" one is
+// its pins, and the "unpinned" one is Arc's Today, its open tabs, which come
+// asleep (ImportOpenTabs.swift).
 //
 // Read as damaged files are: a folder is taken once and no deeper than 64,
 // only http and https addresses come, a password in one is dropped, and a
@@ -52,11 +53,20 @@ struct ArcSidebar: Equatable {
         /// Ardia's and Yab's favourites, Search's own squares); nil for the
         /// favourites of its profile.
         var favorites: [Item]? = nil
-        /// Its open tabs, asleep in it, each with its tab group's name: only
-        /// a Search spaces file brings these (see SpacesExport).
+        /// Its open tabs, asleep in it, each with its tab group's name:
+        /// Arc's Today, Dia's windows, or what a Search spaces file keeps
+        /// (see SpacesExport).
         var open: [Open] = []
+        /// The ones past the first fifty, used longest ago: into Archived
+        /// Tabs (see settleOpen).
+        var older: [Open] = []
     }
-    struct Open: Equatable { var item: Item; var group: String? }
+    struct Open: Equatable {
+        var item: Item
+        var group: String?
+        /// When it was last looked at, or made where that isn't kept.
+        var used: Date? = nil
+    }
     /// The icons at the top, shared by every space of their profile.
     var favorites: [Item]
     /// The same, by the profile they belong to ("Default", "Profile 1"),
@@ -81,21 +91,33 @@ struct SidebarCount: Equatable {
     var spaces = 0
     /// Its pinned pages and its favourites.
     var pinned = 0
+    /// Its open tabs, and how many of them are past the ones that stay open
+    /// (ArcSidebar.Space.older).
+    var open = 0
+    var older = 0
 
-    init(spaces: Int = 0, pinned: Int = 0) { self.spaces = spaces; self.pinned = pinned }
+    init(spaces: Int = 0, pinned: Int = 0, open: Int = 0, older: Int = 0) {
+        (self.spaces, self.pinned, self.open, self.older) = (spaces, pinned, open, older)
+    }
 
     init(_ sidebar: ArcSidebar) {
-        self.init(spaces: sidebar.spaces.count, pinned: sidebar.pinnedCount + sidebar.favorites.count)
+        let older = sidebar.spaces.reduce(0) { $0 + $1.older.count }
+        self.init(spaces: sidebar.spaces.count, pinned: sidebar.pinnedCount + sidebar.favorites.count,
+                  open: sidebar.spaces.reduce(older) { $0 + $1.open.count }, older: older)
     }
 
-    var isEmpty: Bool { spaces + pinned == 0 }
+    var isEmpty: Bool { spaces + pinned + open == 0 }
 
     static func + (a: SidebarCount, b: SidebarCount) -> SidebarCount {
-        SidebarCount(spaces: a.spaces + b.spaces, pinned: a.pinned + b.pinned)
+        SidebarCount(spaces: a.spaces + b.spaces, pinned: a.pinned + b.pinned, open: a.open + b.open, older: a.older + b.older)
     }
 
-    /// "3 spaces and 24 pins": a kind there is none of isn't worth a word.
-    var said: String { ImportSource.tally([(spaces, "space"), (pinned, "pin")]) }
+    /// "3 spaces, 24 pins, and 23 open tabs": a kind there is none of isn't
+    /// worth a word, and what won't stay open is.
+    var said: String {
+        ImportSource.tally([(spaces, "space"), (pinned, "pin"), (open, "open tab")])
+            + (older == 0 ? "" : older == 1 ? ", the oldest archived" : ", the \(older.formatted()) oldest archived")
+    }
 }
 
 /// What came of a sidebar brought over (Browser.takeArc).
@@ -104,19 +126,26 @@ struct SidebarTook: Equatable {
     var spaces = 0
     /// Pins made, squares and rows.
     var pins = 0
-    /// Its pinned pages that came as tabs, where Pinned rows are off, and a
-    /// spaces file's open ones.
+    /// Its pinned pages that came as tabs, where Pinned rows are off.
     var tabs = 0
+    /// Its open tabs, asleep in their spaces.
+    var open = 0
+    /// The older ones, put into Archived Tabs.
+    var archived = 0
 
-    var isEmpty: Bool { spaces + pins + tabs == 0 }
+    var total: Int { spaces + pins + tabs + open + archived }
+    var isEmpty: Bool { total == 0 }
 
     static func + (a: SidebarTook, b: SidebarTook) -> SidebarTook {
-        SidebarTook(spaces: a.spaces + b.spaces, pins: a.pins + b.pins, tabs: a.tabs + b.tabs)
+        SidebarTook(spaces: a.spaces + b.spaces, pins: a.pins + b.pins, tabs: a.tabs + b.tabs,
+                    open: a.open + b.open, archived: a.archived + b.archived)
     }
 
     /// The same words as before it came.
     var said: String {
-        isEmpty ? "All here already" : ImportSource.tally([(spaces, "space"), (pins + tabs, "pin")])
+        let here = ImportSource.tally([(spaces, "space"), (pins + tabs, "pin"), (open, "open tab")])
+        let put = archived == 0 ? nil : "\(archived.formatted()) older in Archived Tabs"
+        return isEmpty ? "All here already" : [here.isEmpty ? nil : here, put].compactMap { $0 }.joined(separator: ". ")
     }
 }
 
@@ -157,7 +186,8 @@ enum Arc {
         return parse(data, profile: profile)
     }
 
-    /// How many spaces and pinned things there are, for the sheet's counts.
+    /// How many spaces, pinned things and open tabs there are, for the
+    /// sheet's counts.
     static func counts(profile: String?) -> SidebarCount? {
         sidebar(profile: profile).map { SidebarCount($0) }
     }
@@ -186,8 +216,14 @@ enum Arc {
         // where Arc shows it, and can miss one moved in. The order is
         // childrenIds', with any it missed after; an item with no parentID
         // goes by childrenIds alone.
+        // A split view's panes stand where the split stood, each a page of
+        // its own, and so do the tabs of a group nobody gave a name; a named
+        // group is a folder of them.
         var taken = Set<String>()
         var total = 0
+        // When each page was last looked at, or made, in seconds since 2001:
+        // which of a long Today stay open.
+        var used: [URL: Date] = [:]
         func nodes(under id: String, depth: Int) -> [ArcSidebar.Node] {
             guard depth < 64, items[id] != nil else { return [] }
             let listed = ((items[id]?["childrenIds"] as? [Any]) ?? []).compactMap { $0 as? String }.filter { child in
@@ -195,31 +231,34 @@ enum Arc {
             }
             let inList = Set(listed)
             let missed = (byParent[id] ?? []).filter { !inList.contains($0) }
-            return (listed + missed).compactMap { childID -> ArcSidebar.Node? in
+            return (listed + missed).flatMap { childID -> [ArcSidebar.Node] in
                 guard total < 5000,
                       taken.insert(childID).inserted, let item = items[childID],
                       let data = item["data"] as? [String: Any]
-                else { return nil }
+                else { return [] }
                 if let tab = data["tab"] as? [String: Any] {
-                    guard let url = page(tab["savedURL"] as? String) else { return nil }
+                    guard let url = page(tab["savedURL"] as? String) else { return [] }
                     total += 1
+                    if let seconds = (tab["timeLastActiveAt"] as? NSNumber ?? item["createdAt"] as? NSNumber)?.doubleValue {
+                        used[url] = max(used[url] ?? .distantPast, Date(timeIntervalSinceReferenceDate: seconds))
+                    }
                     // Arc keeps a name typed for the tab on the item,
                     // beside the page's own savedTitle inside the tab.
                     let label = named(item["title"] as? String)
                     let savedTitle = named(tab["savedTitle"] as? String)
                     let title = savedTitle ?? label ?? url.host() ?? url.absoluteString
-                    return .item(.init(title: title, url: url, name: label == savedTitle ? nil : label))
+                    return [.item(.init(title: title, url: url, name: label == savedTitle ? nil : label))]
                 }
-                if data["list"] != nil {
-                    let inside = nodes(under: childID, depth: depth + 1)
-                    guard !inside.isEmpty else { return nil }
-                    return .folder(.init(title: named(item["title"] as? String) ?? "Folder", items: inside))
-                }
-                return nil
+                guard data["list"] != nil || data["tabGroup"] != nil || data["splitView"] != nil else { return [] }
+                let inside = nodes(under: childID, depth: depth + 1)
+                let name = named(item["title"] as? String) ?? (data["list"] == nil ? nil : "Folder")
+                guard !inside.isEmpty, data["splitView"] == nil, let name else { return inside }
+                return [.folder(.init(title: name, items: inside))]
             }
         }
 
         var spaces: [ArcSidebar.Space] = []
+        var todays: [String?] = []
         for case let space as [String: Any] in (main["spaces"] as? [Any]) ?? [] {
             let profile = profileName(space["profile"])
             guard inProfile(profile) else { continue }
@@ -227,8 +266,11 @@ enum Arc {
             let iconType = (space["customInfo"] as? [String: Any])?["iconType"] as? [String: Any]
             let emoji = iconType?["emoji_v2"] as? String
             let arcIcon = iconType?["icon"] as? String
-            let pinned = container("pinned", in: space["newContainerIDs"] as? [Any])
-                ?? container("pinned", in: space["containerIDs"] as? [Any])
+            func contents(_ label: String) -> String? {
+                container(label, in: space["newContainerIDs"] as? [Any]) ?? container(label, in: space["containerIDs"] as? [Any])
+            }
+            let pinned = contents("pinned")
+            todays.append(contents("unpinned"))
             spaces.append(.init(name: name, emoji: emoji, symbol: symbol(emoji: emoji, arcIcon: arcIcon, name: name), profile: profile,
                                 pinned: pinned.map { nodes(under: $0, depth: 0) } ?? []))
         }
@@ -247,7 +289,17 @@ enum Arc {
                 }
             }
         }
-        return ArcSidebar(favorites: favorites, favoritesByProfile: byProfile, spaces: spaces)
+        // What is open last, on a count of its own: however long a Today is,
+        // it costs no pin its place.
+        total = 0
+        for (at, today) in todays.enumerated() {
+            guard let today else { continue }
+            spaces[at].open = ArcSidebar.flat(nodes(under: today, depth: 0))
+                .map { .init(item: $0.item, group: $0.folder, used: used[$0.item.url]) }
+        }
+        var sidebar = ArcSidebar(favorites: favorites, favoritesByProfile: byProfile, spaces: spaces)
+        sidebar.settleOpen()
+        return sidebar
     }
 
     /// The id after `label` in a space's list of containers. Arc has written
@@ -405,8 +457,9 @@ enum Arc {
 }
 
 extension ImportSource {
-    /// The browser's spaces and pins — Arc's sidebar, or Zen's spaces read
-    /// into the same shape (see ImportZen.swift) — nil for any other.
+    /// The browser's spaces, pins and open tabs — Arc's sidebar, or Zen's
+    /// spaces read into the same shape (see ImportZen.swift) — nil for any
+    /// other.
     func arcSidebar(profile: String?) -> ArcSidebar? {
         switch self {
         case .chromium(let source) where source.name == "Arc": return Arc.sidebar(profile: profile)
@@ -442,10 +495,11 @@ extension ImportSource {
         }
     }
 
-    /// Whether its open tabs are its pinned tabs again, as Arc's session
-    /// file holds what its spaces do: then they don't come both ways.
+    /// Whether its spaces hold its open tabs, which its session file then
+    /// holds again, pinned ones and all: they come with the spaces, each in
+    /// its own, and not both ways.
     var sessionRepeatsSpaces: Bool {
-        if case .chromium(let source) = self { return source.name == "Arc" }
+        if case .chromium(let source) = self { return ["Arc", "Dia"].contains(source.name) }
         return false
     }
 }

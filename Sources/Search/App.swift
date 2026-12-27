@@ -609,8 +609,9 @@ struct SearchApp: App {
                     .shortcut("history.show")
                 Button("Downloads…") { browser.showDownloads(keyed: true) }
                     .shortcut("history.downloads")
-                // Only while tabs close by themselves (Closing.swift).
-                if browser.prefs.tabLife != .never {
+                // Only while tabs close by themselves (Closing.swift), or
+                // an import put some there.
+                if browser.offersArchive {
                     Button("Archived Tabs…") { browser.archiving = true }
                         .shortcut("history.archive")
                 }
@@ -2730,7 +2731,7 @@ struct ContentView: View {
                 if Command.split.contains(command.id), !browser.prefs.splitView { return false }
                 if Command.dusk.contains(command.id),
                    !Command.duskListed(command.id, darkensPages: browser.prefs.darkensPages, tab: browser.active) { return false }
-                if Command.archive.contains(command.id), browser.prefs.tabLife == .never { return false }
+                if Command.archive.contains(command.id), !browser.offersArchive { return false }
                 if Command.capture.contains(command.id), !browser.prefs.capturesPages { return false }
                 if Command.styles.contains(command.id), BoostDoor.host(for: browser.active) == nil { return false }
                 // An arrow the text system uses moves the caret, whichever

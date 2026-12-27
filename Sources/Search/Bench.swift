@@ -3682,8 +3682,9 @@ final class Bench {
             if what.contains("spaces") {
                 if let sidebar = source.arcSidebar(profile: profile) {
                     let took = browser.takeArc(sidebar, from: source, profile: profile)
-                    ImportRecords.note(source.name, spaces: took.spaces, pinned: took.pins + took.tabs)
+                    ImportRecords.note(source.name, took: took)
                     out["arc"] = ["spaces": took.spaces, "pins": took.pins, "tabs": took.tabs,
+                                  "open": took.open, "archived": took.archived,
                                   "names": browser.spaces.map(\.name), "usesSpaces": browser.prefs.usesSpaces,
                                   "colours": browser.spaces.map(\.colour), "icons": browser.spaces.map(\.symbol),
                                   "gradients": browser.spaces.map { $0.gradient?.colours ?? [] }]
