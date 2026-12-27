@@ -217,12 +217,12 @@ final class SettingsFileTests: XCTestCase {
             "bookmarks.bar": true, "bookmarks.side": true,
             // Lun's call now.
             "home.grid": !grid, "pages.dusk": !dusk, "bookmarks.iconsOnly": true, "fold.loadingLine": false,
-            "pins.list": false, "tabs.mirror": true, "pageZoom": 1.5, "links.peek": false,
+            "pins.list": false, "field.closesTab": true, "pageZoom": 1.5, "links.peek": false,
             "passwords.fill.prove": false, "sites.keep": true,
         ])
         let reading = try XCTUnwrap(SettingsFile.read(data, against: prefs, shortcuts: shortcuts))
         XCTAssertEqual(Set(reading.ignored), ["home.grid", "pages.dusk", "bookmarks.iconsOnly", "fold.loadingLine",
-                                              "pins.list", "tabs.mirror", "pageZoom", "links.peek",
+                                              "pins.list", "field.closesTab", "pageZoom", "links.peek",
                                               "passwords.fill.prove", "sites.keep"])
         reading.apply()
         XCTAssertEqual(prefs.addressBar, .above)

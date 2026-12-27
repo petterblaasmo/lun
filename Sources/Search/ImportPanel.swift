@@ -771,7 +771,7 @@ struct ImportPanel: View {
     /// pressed, what it turned on with Undo.
     private var arcOffer: some View {
         HStack(alignment: .firstTextBaseline, spacing: 10) {
-            Text(arcSaid ?? "Tabs on the left, pinned rows, and Arc's habits too?")
+            Text(arcSaid ?? "Tabs on the left, the same ones in every window, and Arc's habits too?")
                 .font(.system(size: 12.5))
                 .foregroundStyle(arcSaid == nil ? Palette.muted : Palette.ink)
                 .fixedSize(horizontal: false, vertical: true)
