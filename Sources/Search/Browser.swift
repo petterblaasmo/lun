@@ -3760,7 +3760,7 @@ final class Browser: NSObject, ObservableObject {
     }
 
     func announce(_ text: String, file: URL? = nil, tab: Tab.ID? = nil,
-                  popup: (tab: Tab.ID, popup: BlockedPopup)? = nil) {
+                  popup: (tab: Tab.ID, popup: BlockedPopup)? = nil, stay longer: TimeInterval? = nil) {
         announcement = text
         announcedFile = file
         announcedTab = tab
@@ -3770,7 +3770,7 @@ final class Browser: NSObject, ObservableObject {
         hush = work
         // A line that can be clicked stays long enough to reach: a file's
         // longest, as its name is read first.
-        let stay: TimeInterval = file != nil ? 4 : tab != nil || popup != nil ? 3 : 1.7
+        let stay: TimeInterval = longer ?? (file != nil ? 4 : tab != nil || popup != nil ? 3 : 1.7)
         DispatchQueue.main.asyncAfter(deadline: .now() + stay, execute: work)
     }
 

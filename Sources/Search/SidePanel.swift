@@ -299,6 +299,9 @@ final class SidePanelPages: NSObject {
     /// The page up in this window's panel, for SidePanelView and the bench.
     func web(in browser: Browser) -> WKWebView? { pages[ObjectIdentifier(browser)]?.web }
 
+    /// Every page in a panel, in front or parked.
+    var webs: [WKWebView] { pages.values.map(\.web) + parked.values.joined().map(\.page.web) }
+
     /// A website's page that arrived (committed) in this window's panel: what
     /// its line names, what goes to a tab and what follows a space switch.
     /// Not where it is only on its way to.

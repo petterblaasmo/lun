@@ -287,6 +287,11 @@ struct ExtensionsPage: View {
                         if item.enabled, let line = extensions.stoodDown[item.id] {
                             trouble(line)
                         }
+                        // Switched off by Lun: why, and that the switch
+                        // brings it back.
+                        if !item.enabled, let pace = item.paused {
+                            trouble("Paused: it was stuck in a loop, asking Lun for something \(ExtensionCosts.about(pace)) times a second, and a restart didn’t help. Switch it on to try again.")
+                        }
                         // Running, but without what it is for (#1208).
                         if let limit = context.flatMap({ Extensions.cantDo($0.webExtension.manifest) }) {
                             trouble(limit)

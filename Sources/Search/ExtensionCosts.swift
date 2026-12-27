@@ -1,0 +1,321 @@
+import Foundation
+import os
+import WebKit
+
+// What an extension costs, and a brake for one stuck in a loop.
+//
+// Everything an extension does in a page or its worker is charged to Lun:
+// each connection it opens is Lun's to route, and its scripts are held in
+// Lun's own memory once for every open page. React Developer Tools, its
+// worker failing as it started, reconnected from every page as fast as it
+// was told it had failed: 461,527 errors in 100 seconds, one of Lun's cores
+// full and the browser close to unusable (#1785), and nothing said which
+// extension it was, or that it was one.
+//
+// Counted always, as counting is all but free (ExtensionLedger).
+
+/// How often one extension asks Lun for something, and what Lun does about
+/// one that doesn't stop. An ask is a connection opened by one of its pages
+/// or by its script in a website, or a message or connection to an app
+/// (`runtime.sendNativeMessage`, `connectNative`; what Lun adds to WebKit's
+/// own APIs goes that way too).
+///
+/// One extension, from when it was loaded. Pure bookkeeping: the caller
+/// supplies the time, in seconds on any clock that only goes forward, and
+/// does what the answer says.
+///
+/// Where the numbers come from:
+/// - A loop: React Developer Tools at 4,600 a second for 100 seconds (#1785).
+///   Measured on an M-series Mac, 1,500 a second from each page it is in.
+/// - Honest use comes in bursts, one for each page loaded or window brought
+///   back: tabs × frames × the ports each opens, one to three. Fifty tabs of
+///   ten frames with three ports are 1,500 asks, over in two or three
+///   seconds. A password manager opens one or two ports a frame, once, and
+///   then hears from its worker over them, which is no new ask.
+/// - So it is the length that tells a loop from work, not the height: the
+///   limit is `limit` seconds with `wild` asks in each, out of the last
+///   `window`. The least that gets there is 7,500 asks spread evenly over
+///   15 seconds, the page load above five times over without a breath, and
+///   Lun only restarts the extension then. It is switched off only after
+///   doing the same again within ten minutes of that.
+/// - A loop that asks as fast as it can, waiting for nothing, never gets
+///   that far. WebKit gives a process up once 50,000 of its messages wait
+///   for Lun's main thread, each ask being several: a worker is there in a
+///   second or two, a page's script as soon as Lun is busy for as long.
+///   WebKit's log then says it ends the process, but on macOS 26.6 that one
+///   runs on, holding more by the second, and nobody hears it or can tell
+///   it anything: a page is dead to its tab. So a wild second is followed
+///   by a look at who made it (`cutOff`).
+struct ExtensionLedger {
+    /// This many asks make a second a wild one. A ninth of the loop reported,
+    /// so a slower Mac, which can't answer as many, reaches it too.
+    static let wild = 500
+    /// Wild seconds, out of the last eight, before it is answered slowly.
+    static let slow = 5
+    /// How long it then is: ten seconds, and twice as long each time it
+    /// begins again, up to five minutes. A loop that waits for each answer
+    /// is held to one round a second by that, and never needs more.
+    static let slowed: ClosedRange<TimeInterval> = 10...300
+    /// Wild seconds, out of the last `window`, before Lun steps in.
+    static let limit = 15
+    static let window = 20
+    /// How long after Lun restarted it another round counts as the same loop:
+    /// as long as a worker must stay up to be taken for well.
+    static let again: TimeInterval = ExtensionWorkerRestarts.healthy
+    /// Asks in ten seconds worth a line in Lun's log: a tenth of the limit's
+    /// pace, so that how close honest extensions come can be read there. One
+    /// line more each time that doubles.
+    static let noted = 500
+
+    enum Step: Equatable {
+        case nothing
+        /// Its busiest ten seconds so far, for the log.
+        case note(Int)
+        /// A wild second: whether it is still heard from is worth a look in
+        /// a moment.
+        case look
+        case restart
+        case pause
+    }
+
+    /// Its worker, or background page, was started this many times.
+    private(set) var starts = 0
+    private(set) var asks = 0
+    /// The most it asked for in ten seconds.
+    private(set) var busiest = 0
+    /// When Lun restarted it for a loop.
+    private(set) var restarted: TimeInterval?
+
+    /// The second being counted, and the nine before it that had any.
+    private var second = Int.min
+    private var count = 0
+    private var before: [(second: Int, count: Int)] = []
+    private var sum = 0
+    private var wilds: [Int] = []
+    /// The last wild second that is over, by its asks.
+    private var loudest = 0
+    /// The last time it was answered slowly: for how long, and until when.
+    private var held: TimeInterval = 0
+    private var until = -TimeInterval.infinity
+    private var next = ExtensionLedger.noted
+
+    mutating func started() { starts += 1 }
+
+    /// It asked for something: what to do about it, nearly always nothing.
+    mutating func asked(at now: TimeInterval) -> Step {
+        let this = Int(now.rounded(.down))
+        if this != second { turn(to: this) }
+        asks += 1
+        count += 1
+        busiest = max(busiest, sum + count)
+        if count == Self.wild {
+            wilds.append(this)
+            if wilds.count >= Self.limit { return stepIn(at: now) }
+            if now >= until, wilds.filter({ $0 > this - 8 }).count >= Self.slow {
+                held = min(Self.slowed.upperBound, max(Self.slowed.lowerBound, held * 2))
+                until = now + held
+            }
+            return .look
+        }
+        if busiest >= next {
+            while next <= busiest { next *= 2 }
+            return .note(busiest)
+        }
+        return .nothing
+    }
+
+    /// It asked so fast that WebKit gave it up, and its process is still at
+    /// it: the same as the limit reached.
+    mutating func cutOff(at now: TimeInterval) -> Step { stepIn(at: now) }
+
+    private mutating func stepIn(at now: TimeInterval) -> Step {
+        wilds = []
+        if let restarted, now - restarted < Self.again { return .pause }
+        restarted = now
+        return .restart
+    }
+
+    private mutating func turn(to this: Int) {
+        if count > 0 { before.append((second, count)) }
+        if count >= Self.wild { loudest = count }
+        before.removeAll { $0.second <= this - 10 }
+        sum = before.reduce(0) { $0 + $1.count }
+        wilds.removeAll { $0 <= this - Self.window }
+        second = this
+        count = 0
+    }
+
+    /// Whether it is answered slowly now.
+    func slowed(at now: TimeInterval) -> Bool { now < until }
+
+    /// Asks a second lately, over the whole seconds that had any, for the
+    /// line that says why.
+    var pace: Int { before.isEmpty ? count : sum / before.count }
+    /// The same for one that was cut off: its last wild second.
+    var burst: Int { max(count, loudest) }
+}
+
+/// The ledgers of one profile's extensions.
+@available(macOS 15.4, *)
+@MainActor
+final class ExtensionCosts {
+    private static let log = Logger(subsystem: "com.lunbrowser.lun", category: "ExtensionCosts")
+
+    weak var owner: Extensions?
+    private(set) var ledgers: [String: ExtensionLedger] = [:]
+
+    // MARK: counting
+
+    /// It was loaded by someone: launch, the switch, Reload. Counted from
+    /// nothing, as its fresh starts are; not when Lun restarts it.
+    func loaded(_ id: String) {
+        ledgers[id] = ExtensionLedger()
+    }
+
+    func started(_ id: String) { ledgers[id, default: ExtensionLedger()].started() }
+
+    /// It opened a connection, or called an app or one of Lun's own APIs.
+    /// Acted on in the next turn: this is called from inside WebKit's own
+    /// call about the very extension that is then unloaded.
+    func asked(_ id: String, from page: WKWebView? = nil) {
+        let now = ProcessInfo.processInfo.systemUptime
+        if let page { asked(id, from: page, in: Int(now)) }
+        let step = ledgers[id, default: ExtensionLedger()].asked(at: now)
+        if step == .nothing { return }
+        switch step {
+        case .nothing: break
+        case .look: look(at: id)
+        case .note(let lately):
+            Self.log.notice("\(id, privacy: .public) asked Lun for something \(lately, privacy: .public) times in ten seconds, its most so far; one that keeps to \(ExtensionLedger.wild, privacy: .public) a second for \(ExtensionLedger.limit, privacy: .public) seconds is restarted")
+        case .restart, .pause: act(step, on: id, pace: ledgers[id]?.pace ?? 0)
+        }
+    }
+
+    private func act(_ step: ExtensionLedger.Step, on id: String, pace: Int) {
+        if step == .pause {
+            Self.log.error("\(id, privacy: .public) is in a loop again after a restart, asking Lun for something \(pace, privacy: .public) times a second: pausing it")
+            DispatchQueue.main.async { [weak owner = self.owner] in owner?.pause(id, asking: pace) }
+        } else {
+            Self.log.error("\(id, privacy: .public) is in a loop, asking Lun for something \(pace, privacy: .public) times a second: restarting it")
+            DispatchQueue.main.async { [weak owner = self.owner] in
+                owner?.revive(id, because: "it was stuck in a loop, asking Lun for something \(Self.about(pace)) times a second", checkFirst: false)
+            }
+        }
+    }
+
+    /// What a page's script asked for in the second being counted, by
+    /// extension.
+    private final class PageSecond {
+        var second = 0
+        var asks: [String: Int] = [:]
+    }
+    private let seconds = NSMapTable<WKWebView, PageSecond>.weakToStrongObjects()
+    /// The pages that made a second a wild one all by themselves, which only
+    /// a loop does: an honest one opens a port or three in each of its
+    /// frames, once.
+    private(set) var loops: [String: NSHashTable<WKWebView>] = [:]
+
+    private func asked(_ id: String, from page: WKWebView, in second: Int) {
+        let counted = seconds.object(forKey: page) ?? PageSecond()
+        if counted.second == 0 { seconds.setObject(counted, forKey: page) }
+        if counted.second != second { (counted.second, counted.asks) = (second, [:]) }
+        counted.asks[id, default: 0] += 1
+        guard counted.asks[id] == ExtensionLedger.wild else { return }
+        let wild = loops[id] ?? .weakObjects()
+        wild.add(page)
+        loops[id] = wild
+    }
+
+    /// Those whose processes are being looked at.
+    private var looking: Set<String> = []
+
+    /// After a wild second: whether WebKit gave up its worker, or a page
+    /// with the loop in it (see ExtensionLedger). Told from one with much to
+    /// do by all of it at once, for twenty seconds: hardly an ask any more,
+    /// though it runs, and no answer to the plainest question, which it
+    /// gives between any two things it does.
+    private func look(at id: String) {
+        guard looking.insert(id).inserted else { return }
+        var known = suspects(id, with: [:])
+        Task { [weak self] in
+            // The page it is in has made a wild second by itself by then.
+            try? await Task.sleep(for: .seconds(1))
+            while let self, let asks = self.ledgers[id]?.asks {
+                known = self.suspects(id, with: known)
+                let used = known.keys.reduce(into: [:]) { $0[$1] = Stuck.cpu($1) }
+                guard !used.isEmpty else { break }
+                try? await Task.sleep(for: .seconds(Stuck.wait))
+                guard let now = self.ledgers[id]?.asks, now >= asks else { break }
+                // Still heard from, half as wild or more: the count has it.
+                if Double(now - asks) >= Stuck.wait * Double(ExtensionLedger.wild) / 2 { continue }
+                let running = used.filter { process, before in
+                    guard Stuck.started(process) == known[process], let after = Stuck.cpu(process), after >= before else { return false }
+                    return Double(after - before) / 1e9 >= Stuck.wait * Self.runs
+                }
+                guard !running.isEmpty else { break }
+                // Whoever is in it is asked, as others can share it. Nobody
+                // is: the worker WebKit let go of.
+                let asked = self.views(of: id).filter { view in Stuck.process(of: view).map { running[$0] != nil } ?? false }
+                let answering = Set(await Self.answering(asked, within: Stuck.wait).compactMap(Stuck.process(of:)))
+                let gone = running.keys.filter { !answering.contains($0) && Stuck.started($0) == known[$0] }
+                guard !gone.isEmpty, let step = self.ledgers[id]?.cutOff(at: ProcessInfo.processInfo.systemUptime) else { break }
+                Self.log.error("\(id, privacy: .public) asked so fast that WebKit gave up \(gone.count, privacy: .public) of its processes, still running: ending them")
+                // A page is then loaded again, as after any crash; WebKit,
+                // which thinks it ended the process itself, has to be told.
+                let dead = asked.filter { view in Stuck.process(of: view).map(gone.contains) ?? false }
+                gone.forEach(Stuck.end)
+                for view in dead where self.owner?.recovery.background(of: id) !== view { Web.ended(view) }
+                self.act(step, on: id, pace: self.ledgers[id]?.burst ?? 0)
+                break
+            }
+            self?.looking.remove(id)
+            self?.loops[id] = nil
+        }
+    }
+
+    /// The processes that could have an extension's loop in them, with when
+    /// each started, as a number can go to another process. Those known
+    /// already are kept: WebKit lets go of a worker it gave up, and nothing
+    /// leads to its process any more.
+    private func suspects(_ id: String, with known: [pid_t: UInt64]) -> [pid_t: UInt64] {
+        let views = [owner?.recovery.background(of: id)].compactMap { $0 } + (loops[id]?.allObjects ?? [])
+        return known.merging(views.compactMap(Stuck.process(of:)).compactMap { process in Stuck.started(process).map { (process, $0) } }) { $1 }
+            .filter { Stuck.started($0.key) == $0.value }
+    }
+
+    /// Every view that could be in a process with an extension's loop.
+    private func views(of id: String) -> [WKWebView] {
+        let its = owner.map { [$0.recovery.background(of: id), ExtensionOffscreen.view(for: $0.scoped(id))] } ?? []
+        return Web.pages.allObjects + SidePanelPages.shared.webs + (its + [ExtensionPopup.shared.view]).compactMap { $0 }
+    }
+
+    /// The share of a core that says a process runs and isn't asleep, or
+    /// waiting for you to close a dialog. A loop has a whole one, but got
+    /// less than half on a Mac with much else to do.
+    private static let runs = 0.25
+
+    /// Those of these that answer anything in that time.
+    private static func answering(_ views: [WKWebView], within limit: TimeInterval) async -> [WKWebView] {
+        guard !views.isEmpty else { return [] }
+        let heard = NSHashTable<WKWebView>.weakObjects()
+        views.forEach { view in view.evaluateJavaScript("1") { _, _ in heard.add(view) } }
+        try? await Task.sleep(for: .seconds(limit))
+        return heard.allObjects
+    }
+
+    /// The answer to one that seems to be in a loop, held back a second.
+    /// What it asked for is done first and at once: held back itself, two
+    /// changes to one thing could land in the wrong order.
+    func holdBack(_ id: String) async {
+        guard ledgers[id]?.slowed(at: ProcessInfo.processInfo.systemUptime) == true else { return }
+        try? await Task.sleep(for: .seconds(1))
+    }
+
+    /// "about 3,000": one figure, and a half where it matters.
+    nonisolated static func about(_ pace: Int) -> String {
+        var step = 1
+        while pace / step >= 20 { step *= 10 }
+        let round = max(1, (pace + step / 2) / step) * step
+        return "about \(round.formatted(.number.locale(Locale(identifier: "en_US"))))"
+    }
+}

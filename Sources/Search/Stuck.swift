@@ -60,7 +60,7 @@ enum Stuck {
 
     /// CPU time the process has used, in nanoseconds. The kernel counts it
     /// in Mach ticks, which on Apple silicon aren't nanoseconds.
-    private static func cpu(_ pid: pid_t) -> UInt64? {
+    static func cpu(_ pid: pid_t) -> UInt64? {
         var usage = rusage_info_v2()
         let read = withUnsafeMutablePointer(to: &usage) {
             $0.withMemoryRebound(to: rusage_info_t?.self, capacity: 1) {
@@ -77,11 +77,17 @@ enum Stuck {
 
     /// When the process started, in microseconds: with its number, which
     /// process it is.
-    private static func started(_ pid: pid_t) -> UInt64? {
+    static func started(_ pid: pid_t) -> UInt64? {
         var info = proc_bsdinfo()
         let size = Int32(MemoryLayout<proc_bsdinfo>.size)
         guard proc_pidinfo(pid, PROC_PIDTBSDINFO, 0, &info, size) == size else { return nil }
         return info.pbi_start_tvsec &* 1_000_000 &+ info.pbi_start_tvusec
+    }
+
+    /// Ends a process that no longer hears WebKit, and so would never wind
+    /// down: an extension's, stuck in a loop (ExtensionCosts).
+    static func end(_ pid: pid_t) {
+        if isPage(pid) { kill(pid, SIGKILL) }
     }
 
     /// End only a WebKit page process.

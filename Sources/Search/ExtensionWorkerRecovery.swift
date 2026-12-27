@@ -16,6 +16,10 @@ final class ExtensionWorkerRecovery {
     }
     private var waiting: [String: [String: Observation]] = [:]
     static let observerLimit = 4096
+    /// Told of every worker that starts, and every port a script in a
+    /// website opens: each is counted (ExtensionCosts).
+    var started: ((String) -> Void)?
+    var opened: ((String, WKWebView?) -> Void)?
 
     private final class WeakContext {
         weak var value: WKWebExtensionContext?
@@ -30,6 +34,9 @@ final class ExtensionWorkerRecovery {
     /// Written into newly installed shims. Worker-only wake does not advance
     /// it: a new page must not mistake earlier idle wakes for its own restart.
     func generation(for id: String) -> Int { generations[id, default: 0] }
+
+    /// The background view an extension has now, if it runs.
+    func background(of id: String) -> WKWebView? { backgrounds[id]?.view }
 
     func attach(_ controller: WKUserContentController) {
         guard !controllers.contains(controller) else { return }
@@ -126,6 +133,7 @@ final class ExtensionWorkerRecovery {
               backgrounds[id]?.view !== view else { return }
         let background = Background(view)
         backgrounds[id] = background
+        started?(id)
         // The worker before this one is gone, and its hosts with it.
         let scope = Extensions.owner(of: context)?.scoped(id) ?? id
         ExtensionNative.stopWorkerHosts(of: scope)
@@ -246,6 +254,7 @@ final class ExtensionWorkerRecovery {
                 replyHandler(nil, "Extension context is not loaded")
                 return
             }
+            owner.opened?(id, message.webView)
             guard let generation = request["generation"] as? Int, generation >= 0,
                   generation <= owner.generation(for: id) else { replyHandler(nil, "Invalid worker generation"); return }
             let lifetime = owner.lifetime(for: id)

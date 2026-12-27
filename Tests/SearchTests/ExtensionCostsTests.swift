@@ -1,0 +1,219 @@
+import AppKit
+import WebKit
+import XCTest
+@testable import Search
+
+/// How often an extension asks Lun for something, and when that is a loop.
+final class ExtensionLedgerTests: XCTestCase {
+    /// Asks evenly spread over whole seconds, and every answer that wasn't
+    /// "nothing", a line for the log or a look at it, with when it came.
+    private func ask(_ ledger: inout ExtensionLedger, _ each: Int, a second: Range<Int>) -> [(at: Int, step: ExtensionLedger.Step)] {
+        var steps: [(at: Int, step: ExtensionLedger.Step)] = []
+        for now in second {
+            for one in 0..<each {
+                switch ledger.asked(at: Double(now) + Double(one) / Double(each)) {
+                case .nothing, .note, .look: break
+                case let step: steps.append((now, step))
+                }
+            }
+        }
+        return steps
+    }
+
+    func testTheReportedLoopIsRestartedThenPaused() {
+        // React Developer Tools, #1785: 461,527 in 100 seconds.
+        var ledger = ExtensionLedger()
+        let steps = ask(&ledger, 4_615, a: 0..<100)
+        XCTAssertEqual(steps.first?.step, .restart)
+        XCTAssertEqual(steps.first?.at, 14, "in its fifteenth second")
+        XCTAssertEqual(steps.dropFirst().first?.step, .pause)
+        XCTAssertEqual(steps.dropFirst().first?.at, 29, "half a minute in all, where it ran for a hundred seconds")
+        XCTAssertEqual(ledger.pace, 4_615)
+    }
+
+    func testABurstIsNoLoopHoweverHigh() {
+        // A window of 200 tabs brought back, twelve frames each, two ports a
+        // frame: 4,800 asks in three seconds. Then an ask a second all day.
+        var ledger = ExtensionLedger()
+        XCTAssertTrue(ask(&ledger, 1_600, a: 0..<3).isEmpty)
+        XCTAssertFalse(ledger.slowed(at: 3), "nor is it answered a moment later than it was")
+        XCTAssertTrue(ask(&ledger, 1, a: 3..<86_400).isEmpty)
+        // The same again every quarter of a minute, for an hour.
+        for turn in 0..<240 {
+            XCTAssertTrue(ask(&ledger, 1_600, a: (100_000 + turn * 15)..<(100_003 + turn * 15)).isEmpty, "burst \(turn)")
+        }
+    }
+
+    /// A password manager with a port in every frame, and somebody who opens
+    /// a heavy page every two seconds without a break: a tenth of the pace.
+    func testAPasswordManagerOnAWildDayOfBrowsingStaysFarBelow() {
+        var ledger = ExtensionLedger()
+        // Thirty frames, two ports each, and four calls to Lun's own APIs.
+        for page in 0..<1_800 {
+            for one in 0..<64 {
+                switch ledger.asked(at: Double(page * 2) + Double(one) / 100) {
+                case .restart, .pause: return XCTFail("page \(page)")
+                default: break
+                }
+            }
+        }
+        XCTAssertEqual(ledger.busiest, 320, "in ten seconds: a loop reaches that in a fifteenth of one")
+        XCTAssertLessThan(ledger.busiest, ExtensionLedger.noted, "not even worth a line in the log")
+    }
+
+    func testJustUnderTheLimitIsLeftAlone() {
+        var ledger = ExtensionLedger()
+        XCTAssertTrue(ask(&ledger, ExtensionLedger.wild - 1, a: 0..<600).isEmpty)
+        XCTAssertFalse(ledger.slowed(at: 600))
+    }
+
+    func testALoopThatDrawsBreathIsStillOne() {
+        var ledger = ExtensionLedger()
+        var steps: [ExtensionLedger.Step] = []
+        // Three seconds of it, one without.
+        for turn in 0..<20 { steps += ask(&ledger, 900, a: (turn * 4)..<(turn * 4 + 3)).map(\.step) }
+        XCTAssertEqual(Array(steps.prefix(2)), [.restart, .pause])
+        // Half of the time isn't.
+        var other = ExtensionLedger()
+        for turn in 0..<200 { XCTAssertTrue(ask(&other, 900, a: (turn * 4)..<(turn * 4 + 2)).isEmpty) }
+    }
+
+    func testAnswersAreHeldBackOnlyWhileItLasts() {
+        var ledger = ExtensionLedger()
+        _ = ask(&ledger, 800, a: 0..<4)
+        XCTAssertFalse(ledger.slowed(at: 4))
+        _ = ask(&ledger, 800, a: 4..<6)
+        XCTAssertTrue(ledger.slowed(at: 6))
+        XCTAssertFalse(ledger.slowed(at: 16), "quiet since")
+    }
+
+    /// It asks again as each answer comes: 900 times a second, and once a
+    /// second while its answers are held back. That is the whole cure.
+    func testALoopThatWaitsForItsAnswersIsCalmedByWaiting() {
+        var ledger = ExtensionLedger()
+        for now in 0..<3_600 {
+            let each = ledger.slowed(at: Double(now)) ? 1 : 900
+            XCTAssertTrue(ask(&ledger, each, a: now..<(now + 1)).isEmpty, "\(now)")
+        }
+        XCTAssertLessThan(ledger.asks, 3_600 * 25, "of 3,240,000 in that hour")
+    }
+
+    func testLongAfterARestartItBeginsAgain() {
+        var ledger = ExtensionLedger()
+        XCTAssertEqual(ask(&ledger, 2_000, a: 0..<15).map(\.step), [.restart])
+        let later = Int(ExtensionLedger.again) + 60
+        XCTAssertEqual(ask(&ledger, 2_000, a: later..<(later + 15)).map(\.step), [.restart], "ten good minutes: another matter")
+        XCTAssertEqual(ask(&ledger, 2_000, a: (later + 60)..<(later + 75)).map(\.step), [.pause])
+    }
+
+    /// A worker that waits for nothing: tens of thousands of asks within a
+    /// second or two, and then Lun hears nothing of it for good.
+    func testOneThatWentSilentAfterAFloodIsRestartedThenPaused() {
+        var ledger = ExtensionLedger()
+        var looks: [Int] = []
+        for now in 0..<2 {
+            for one in 0..<15_000 where ledger.asked(at: Double(now) + Double(one) / 15_000) == .look { looks.append(now) }
+        }
+        XCTAssertEqual(looks, [0, 1], "one for each wild second")
+        XCTAssertEqual(ledger.burst, 15_000)
+        XCTAssertEqual(ledger.cutOff(at: 22), .restart)
+        // An ask from a page meanwhile hides nothing of how fast it was.
+        XCTAssertEqual(ledger.asked(at: 23), .nothing)
+        XCTAssertEqual(ledger.burst, 15_000)
+        XCTAssertEqual(ask(&ledger, 15_000, a: 25..<26).count, 0)
+        XCTAssertEqual(ledger.cutOff(at: 46), .pause)
+        // Nothing honest is looked at but in the second it is that busy.
+        var other = ExtensionLedger()
+        for now in 0..<100 {
+            for _ in 0..<(ExtensionLedger.wild - 1) where other.asked(at: Double(now)) == .look { XCTFail("\(now)") }
+        }
+    }
+
+    func testTheLogHearsOfItsBusiestTenSecondsOnceForEachDoubling() {
+        var ledger = ExtensionLedger()
+        var notes: [Int] = []
+        for now in 0..<300 {
+            for _ in 0..<(now < 100 ? 40 : 110) {
+                if case .note(let lately) = ledger.asked(at: Double(now)) { notes.append(lately) }
+            }
+        }
+        XCTAssertEqual(notes, [500, 1_000], "forty a second is no news; a hundred and ten is, twice")
+        XCTAssertEqual(ledger.busiest, 1_100)
+        XCTAssertEqual(ledger.asks, 100 * 40 + 200 * 110)
+        ledger.started()
+        ledger.started()
+        XCTAssertEqual(ledger.starts, 2)
+    }
+}
+
+/// The brake on a real one: off, and nothing of the person's lost.
+@available(macOS 15.4, *)
+@MainActor
+final class ExtensionPauseTests: XCTestCase {
+    override class func setUp() {
+        TestWorld.enter()
+        super.setUp()
+    }
+
+    private func install() async throws -> String {
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent("pause-\(UUID().uuidString)", isDirectory: true)
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        addTeardownBlock { try? FileManager.default.removeItem(at: folder) }
+        try Data(#"{"manifest_version": 3, "name": "Looper", "version": "1", "permissions": ["storage"]}"#.utf8)
+            .write(to: folder.appendingPathComponent("manifest.json"))
+        let id = Crx.unpackedID(for: URL(fileURLWithPath: Crx.realPath(of: folder), isDirectory: true))
+        Extensions.shared.installFolder(at: folder, confirm: false)
+        for _ in 0..<750 where Extensions.shared.contexts[id] == nil { try await Task.sleep(for: .milliseconds(20)) }
+        XCTAssertNotNil(Extensions.shared.contexts[id], "it loads")
+        return id
+    }
+
+    func testPausedIsSwitchedOffAndTheSwitchBringsItBack() async throws {
+        _ = NSApplication.shared
+        let extensions = Extensions.shared
+        let id = try await install()
+        defer { extensions.remove(id) }
+        func item() -> Installed? { extensions.installed.first { $0.id == id } }
+        extensions.setPrivate(id, true)
+        extensions.setSettings(["kept": true], for: id)
+
+        extensions.pause(id, asking: 3_000)
+        XCTAssertEqual(item()?.enabled, false)
+        XCTAssertEqual(item()?.paused, 3_000, "its row says why it is off")
+        XCTAssertNil(extensions.contexts[id])
+        XCTAssertEqual(extensions.settings(for: id)["kept"] as? Bool, true)
+        XCTAssertTrue(FileManager.default.fileExists(atPath: extensions.package(id).path))
+
+        extensions.setEnabled(id, true)
+        XCTAssertNil(item()?.paused, "tried again: nothing held against it")
+        for _ in 0..<750 where extensions.contexts[id] == nil { try await Task.sleep(for: .milliseconds(20)) }
+        let context = try XCTUnwrap(extensions.contexts[id], "it runs again")
+        XCTAssertTrue(context.hasAccessToPrivateData, "still allowed in private tabs, as you chose")
+        XCTAssertEqual(extensions.costs.ledgers[id]?.asks ?? 0, 0, "counted from nothing")
+    }
+
+    func testAListFromBeforeReadsAsNotPaused() throws {
+        let before = Data(#"{"id":"a","name":"A","version":"1","enabled":false,"fromStore":true,"permissions":[]}"#.utf8)
+        XCTAssertNil(try JSONDecoder().decode(Installed.self, from: before).paused)
+        var item = try JSONDecoder().decode(Installed.self, from: before)
+        item.paused = 1_500
+        XCTAssertEqual(try JSONDecoder().decode(Installed.self, from: JSONEncoder().encode(item)).paused, 1_500, "the row says why after a relaunch, too")
+    }
+
+    /// Its process is looked at, as WebKit may have given it up. Enough asks
+    /// for one of two seconds, should they fall on both.
+    func testAPageWithTheLoopInItIsKnown() {
+        let costs = ExtensionCosts(), page = WKWebView(), honest = WKWebView()
+        for _ in 0..<3 * ExtensionLedger.wild { costs.asked("a", from: page) }
+        for _ in 0..<39 { costs.asked("a", from: honest) }
+        XCTAssertEqual(costs.loops["a"]?.allObjects, [page])
+        XCTAssertNil(costs.loops["b"])
+    }
+
+    func testThePaceIsSaidInRoundNumbers() {
+        XCTAssertEqual(ExtensionCosts.about(4_615), "about 5,000")
+        XCTAssertEqual(ExtensionCosts.about(1_520), "about 1,500")
+        XCTAssertEqual(ExtensionCosts.about(560), "about 600")
+        XCTAssertEqual(ExtensionCosts.about(12_300), "about 12,000")
+    }
+}

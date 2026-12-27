@@ -45,6 +45,10 @@ struct Installed: Codable, Identifiable, Equatable {
     /// description of it): its version. Shown in Settings › Extensions until
     /// it is taken in, so one held can't go unseen (idea 1147).
     var heldUpdate: String? = nil
+    /// Switched off by Lun, as it was stuck in a loop: how many times a
+    /// second it asked Lun for something (ExtensionCosts). Kept, so its row
+    /// still says why after a relaunch, until it is switched on again.
+    var paused: Int? = nil
 
     /// Whether Reload may copy from `source` under this id: a link put on
     /// the way since would bring in another folder, which has another id.
@@ -119,6 +123,8 @@ final class Extensions: NSObject, ObservableObject {
     let profile: UUID
     let defaults: UserDefaults
     let recovery = ExtensionWorkerRecovery()
+    /// What each one asks of Lun, and the brake on one stuck in a loop.
+    let costs = ExtensionCosts()
     // A group change should only wake workers that can see that group.
     lazy var groupWatch = GroupWatch(
         read: { [weak self] in
@@ -385,6 +391,9 @@ final class Extensions: NSObject, ObservableObject {
         controllerMade = Date()
         super.init()
         controller.delegate = self
+        costs.owner = self
+        recovery.started = { [weak self] in self?.costs.started($0) }
+        recovery.opened = { [weak self] in self?.costs.asked($0, from: $1) }
         let read = InstalledList.read(list)
         installed = read.items
         listWritable = read.writable
@@ -1160,6 +1169,7 @@ final class Extensions: NSObject, ObservableObject {
         // Loaded by someone (launch, switched on, Reload): its fresh starts
         // are counted from nothing again.
         restarts[item.id] = nil
+        costs.loaded(item.id)
         if let forgetting = forgetting[item.id] { await forgetting.value }
         // The shim this build of Search carries, in place of whatever the
         // build that installed it carried — away from the main thread: the
@@ -2240,6 +2250,7 @@ final class Extensions: NSObject, ObservableObject {
         guard let index = installed.firstIndex(where: { $0.id == id }) else { return }
         guard installed[index].enabled != on else { return }
         installed[index].enabled = on
+        installed[index].paused = nil
         save()
         if on {
             let item = installed[index]
@@ -2249,6 +2260,29 @@ final class Extensions: NSObject, ObservableObject {
             ExtensionCapture.forget(id, in: self)
         }
         BrowserProxy.shared.extensionsChanged(self)
+    }
+
+    /// Switched off by Lun: it was stuck in a loop, and a restart didn't
+    /// help (ExtensionLedger). Its data, settings, sites, private tabs and
+    /// what it may record stay as they are, and the switch it has always had
+    /// brings it back; its row says why it is off, and the window says it
+    /// once.
+    ///
+    /// Not one the pages go through: without the extension that set the
+    /// proxy they would load straight from the Mac, a VPN's too, with
+    /// nobody having chosen that. Its row says so instead.
+    func pause(_ id: String, asking pace: Int) {
+        guard let index = installed.firstIndex(where: { $0.id == id }), installed[index].enabled else { return }
+        if profile == Profile.personalID, BrowserProxy.shared.extensionInControl == id {
+            standsDown(id, "It’s stuck in a loop, asking Lun for something \(ExtensionCosts.about(pace)) times a second, which slows Lun down. Your pages go through its proxy, so Lun left it on. Switch it off and on to try again.")
+            return
+        }
+        installed[index].enabled = false
+        installed[index].paused = pace
+        save()
+        unload(id)
+        BrowserProxy.shared.extensionsChanged(self)
+        browser?.announce("\(installed[index].name) was paused: it was stuck in a loop", stay: 6)
     }
 
     func openOptions(_ id: String) {
@@ -3373,6 +3407,20 @@ extension Extensions: WKWebExtensionControllerDelegate {
     /// have, answered by this app. To anything else — a Chrome native
     /// messaging host installed on this Mac, spoken to the way Chrome would.
     func webExtensionController(_ controller: WKWebExtensionController, sendMessage message: Any, toApplicationWithIdentifier applicationIdentifier: String?, for extensionContext: WKWebExtensionContext) async throws -> Any? {
+        let id = extensionContext.uniqueIdentifier
+        // Letting go of a port is no new ask: opening it was one.
+        if (message as? [String: Any])?["api"] as? String != "background.unobserve" { costs.asked(id) }
+        do {
+            let reply = try await answer(message, to: applicationIdentifier, for: extensionContext)
+            await costs.holdBack(id)
+            return reply
+        } catch {
+            await costs.holdBack(id)
+            throw error
+        }
+    }
+
+    private func answer(_ message: Any, to applicationIdentifier: String?, for extensionContext: WKWebExtensionContext) async throws -> Any? {
         if applicationIdentifier == nil || applicationIdentifier == ExtensionShims.application {
             return try await ExtensionShims.answer(message, from: extensionContext, owner: self)
         }
@@ -3388,15 +3436,27 @@ extension Extensions: WKWebExtensionControllerDelegate {
         } catch {
             // An extension asking an app that isn't there, over and over —
             // a retry loop — is answered slowly once it has asked a dozen
-            // times in a second, so it can't swamp the browser.
+            // times in a second, so it can't swamp the browser. No more than
+            // that dozen is kept: a loop that waits for no answer has asked
+            // thousands of times by then, and going through them all at each
+            // one took Lun half a minute.
             let key = id + "→" + host, now = Date()
-            failures[key] = (failures[key] ?? []).filter { now.timeIntervalSince($0) < 1 } + [now]
+            failures[key] = (failures[key] ?? []).suffix(12).filter { now.timeIntervalSince($0) < 1 } + [now]
             if (failures[key]?.count ?? 0) > 12 { try? await Task.sleep(for: .seconds(1)) }
             throw error
         }
     }
 
     func webExtensionController(_ controller: WKWebExtensionController, connectUsing port: WKWebExtension.MessagePort, for extensionContext: WKWebExtensionContext) async throws {
+        let id = extensionContext.uniqueIdentifier
+        costs.asked(id)
+        do { try connect(port, for: extensionContext) } catch {
+            await costs.holdBack(id)
+            throw error
+        }
+    }
+
+    private func connect(_ port: WKWebExtension.MessagePort, for extensionContext: WKWebExtensionContext) throws {
         let id = extensionContext.uniqueIdentifier
         let ports = nativePorts[id] ?? NSHashTable<WKWebExtension.MessagePort>.weakObjects()
         ports.add(port)
