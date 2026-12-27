@@ -1118,7 +1118,7 @@ final class Extensions: NSObject, ObservableObject {
             // A page already up that it lists gets its chrome.runtime now,
             // ahead of the scripts WebKit runs there as it loads (#288).
             ExtensionExternal.arriving(item.id, manifest: found.manifest, owner: self)
-            do { try controller.load(context) }
+            do { try controller.take(context) }
             catch { undoRecovery(); throw error }
             watch(context)
             if contexts[item.id] == nil, loadsThisRun.contains(item.id) { loadedBefore.insert(item.id); installing.remove(item.id) }
@@ -1197,8 +1197,7 @@ final class Extensions: NSObject, ObservableObject {
         loadTickets[id, default: 0] += 1
         notStarted[id] = nil
         guard let context = contexts[id] else { return false }
-        var unloaded = false
-        do { try controller.unload(context); unloaded = true } catch {}
+        let unloaded = controller.letGo(context)
         // All paths retire the same endpoint: recovery, reload, disable and
         // remove. Complete observers before their views are closed, too.
         if unloaded { recovery.restarted(id, replacingContext: replacingContext) }
@@ -1528,7 +1527,7 @@ final class Extensions: NSObject, ObservableObject {
         do {
             loadedBefore.insert(id)
             installing.remove(id)
-            try controller.load(context)
+            try controller.take(context)
             contexts[id] = context
             if let kept, !kept.isEmpty {
                 Task { await Extensions.restoreSessionStorage(kept, in: context) }
@@ -1613,10 +1612,8 @@ final class Extensions: NSObject, ObservableObject {
         }
     }
 
-    /// What an error says. One WebKit throws, as it refuses to load an
-    /// extension, is a WKNSError as well, and `localizedDescription` or
-    /// `as NSError` on it bridges it: on macOS 26.7 that gave a bad pointer
-    /// (0x4), and Lun quit instead of saying why.
+    /// What an error says. One WebKit gives for a manifest it can't read is
+    /// a WKNSError as well, and is read as those are.
     nonisolated static func text(of error: Error) -> String {
         guard let own = webKits(error) else { return error.localizedDescription }
         return errors(in: [own] as NSArray).first?.text ?? ""
@@ -1802,7 +1799,11 @@ final class Extensions: NSObject, ObservableObject {
         var left = defaults.stringArray(forKey: Extensions.forgettingKey) ?? []
         if !left.contains(id) { left.append(id) }
         defaults.set(left, forKey: Extensions.forgettingKey)
-        forgetting[id] = Task { if await forgetData(of: id) { forgotten(id) } }
+        // Removed again while the first is still clearing: loading waited for
+        // it, so it covers this too, and WebKit takes one stand-in at a time.
+        if forgetting[id] == nil {
+            forgetting[id] = Task { if await forgetData(of: id) { forgotten(id) } }
+        }
     }
 
     /// Ids whose data is still to clear, kept until it is: a quit or a crash
@@ -1857,8 +1858,8 @@ final class Extensions: NSObject, ObservableObject {
             let standIn = WKWebExtensionContext(for: try await WKWebExtension(resourceBaseURL: folder))
             standIn.uniqueIdentifier = id
             standIn.baseURL = base
-            try controller.load(standIn)
-            defer { try? controller.unload(standIn) }
+            try controller.take(standIn)
+            defer { controller.letGo(standIn) }
             guard let configuration = standIn.webViewConfiguration else { return false }
             let page = HiddenPage(configuration)
             guard await page.loadBlank(at: base) else {
@@ -3141,6 +3142,41 @@ extension Extensions: WKWebExtensionControllerDelegate {
             throw ExtensionNative.Refused(why: "Access to native messaging requires the nativeMessaging permission.")
         }
         try ExtensionNative.connect(port, from: id, scope: scoped(id))
+    }
+}
+
+/// Loading and unloading without WebKit's own error. On macOS 26.7 the one it
+/// hands back when it refuses is already gone, and whatever it was asked ended
+/// Lun (a bad pointer, 0x4). So WebKit is given nowhere to put one, and why it
+/// refused is worked out here.
+@available(macOS 15.4, *)
+extension WKWebExtensionController {
+    struct Refused: LocalizedError {
+        let why: String
+        var errorDescription: String? { why }
+    }
+
+    func take(_ context: WKWebExtensionContext) throws {
+        guard !extensionContexts.contains(context) else { throw Refused(why: "It is loaded already.") }
+        let origin = Self.origin(context.baseURL)
+        guard !extensionContexts.contains(where: { Self.origin($0.baseURL) == origin }) else {
+            throw Refused(why: "Another extension is loaded at the same address.")
+        }
+        guard quietly("loadExtensionContext:error:", context) else { throw Refused(why: "WebKit refused to load it.") }
+    }
+
+    /// False when it wasn't loaded here.
+    @discardableResult
+    func letGo(_ context: WKWebExtensionContext) -> Bool {
+        extensionContexts.contains(context) && quietly("unloadExtensionContext:error:", context)
+    }
+
+    private static func origin(_ url: URL) -> String { "\(url.scheme ?? "")://\(url.host() ?? "")".lowercased() }
+
+    private func quietly(_ name: String, _ context: WKWebExtensionContext) -> Bool {
+        typealias Ask = @convention(c) (AnyObject, Selector, AnyObject, UnsafeMutableRawPointer?) -> Bool
+        let selector = NSSelectorFromString(name)
+        return unsafeBitCast(method(for: selector), to: Ask.self)(self, selector, context, nil)
     }
 }
 

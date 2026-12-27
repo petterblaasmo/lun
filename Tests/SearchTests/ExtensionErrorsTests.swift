@@ -41,26 +41,34 @@ final class ExtensionErrorsTests: XCTestCase {
         XCTAssertEqual(Extensions.errors(of: context).count, (context.value(forKey: "errors") as? NSArray)?.count)
     }
 
-    /// What WebKit throws rather than records. Read through Swift's Error,
-    /// these ended the app on macOS 26.7.
+    /// WebKit refuses a second extension at one address, and a second time
+    /// the same one. The error it hands back then ended the app on macOS 26.7.
     @MainActor
-    func testAnErrorWebKitThrowsIsReadWithoutBridging() async throws {
+    func testARefusalToLoadIsSaidWithoutWebKitsError() async throws {
         try Data(#"{"manifest_version": 3, "name": "Twice", "version": "1"}"#.utf8).write(to: root.appendingPathComponent("manifest.json"))
         let found = try await WKWebExtension(resourceBaseURL: root)
         let controller = WKWebExtensionController(configuration: .nonPersistent())
         let address = try XCTUnwrap(URL(string: "webkit-extension://twice/"))
         let first = WKWebExtensionContext(for: found), second = WKWebExtensionContext(for: found)
         for context in [first, second] { context.baseURL = address }
-        try controller.load(first)
-        defer { try? controller.unload(first) }
-        do {
-            try controller.load(second)
-            XCTFail("two at one address")
-        } catch {
-            XCTAssertTrue(Extensions.text(of: error).contains("same base URL"), Extensions.text(of: error))
-            XCTAssertEqual(Extensions.reason(error), Extensions.text(of: error))
+        XCTAssertFalse(controller.letGo(first), "not loaded yet")
+        try controller.take(first)
+        XCTAssertTrue(first.isLoaded)
+        XCTAssertThrowsError(try controller.take(second)) {
+            XCTAssertEqual(Extensions.reason($0), "Another extension is loaded at the same address.")
         }
+        XCTAssertThrowsError(try controller.take(first)) { XCTAssertEqual(Extensions.reason($0), "It is loaded already.") }
+        XCTAssertFalse(second.isLoaded)
+        XCTAssertTrue(controller.letGo(first))
+        XCTAssertFalse(first.isLoaded)
+        XCTAssertFalse(controller.letGo(first))
+        // The address is free again.
+        try controller.take(second)
+        XCTAssertTrue(controller.letGo(second))
+    }
 
+    @MainActor
+    func testAManifestThatCantBeReadSaysSo() async throws {
         try Data(#"{"manifest_version": 3,"#.utf8).write(to: root.appendingPathComponent("manifest.json"))
         do {
             _ = try await WKWebExtension(resourceBaseURL: root)
