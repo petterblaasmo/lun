@@ -1327,8 +1327,9 @@ struct SettingsPanel: View {
                 .padding(.leading, SettingsPanel.iconColumn + SettingsPanel.iconGap)
             }
         case "icloud":
-            // Delete Lun's data from iCloud: an action under Sync.
-            if icloud.on {
+            // Delete Lun's data from iCloud: an action under Sync. Still
+            // there after a try that didn't reach iCloud.
+            if icloud.on || icloud.eraseDue {
                 Rule()
                 Line("Delete Lun's data from iCloud", "For every device. What is on each one stays, and sync turns off here") {
                     generalControl("icloud.erase")

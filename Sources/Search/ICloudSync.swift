@@ -715,6 +715,9 @@ final class ICloudSync: ObservableObject {
     /// while SyncDefault.asksFirst.
     nonisolated static let askedKey = "icloud.sync.asked"
 
+    /// Set from when Lun's data was to be deleted from iCloud until it was.
+    nonisolated static let eraseKey = "icloud.erase.due"
+
     enum Account: Equatable {
         /// Not asked yet.
         case unknown
@@ -780,6 +783,12 @@ final class ICloudSync: ObservableObject {
     @Published private(set) var lastSynced: Date?
     @Published private(set) var problem: String?
     @Published private(set) var account: Account = .unknown
+    /// Lun's data was to be deleted from iCloud, and may still be there: the
+    /// Mac was offline, or Lun was quit first. Off since, and Delete is
+    /// still offered (Settings), until it is gone or sync is on again.
+    @Published private(set) var eraseDue: Bool
+    /// It is being deleted now.
+    @Published private var erasing = false
 
     /// This build can: signed with the iCloud entitlements, not a test run.
     let available: Bool
@@ -822,6 +831,7 @@ final class ICloudSync: ObservableObject {
         self.makeEngine = makeEngine
         ledger.mac = mac
         on = defaults.bool(forKey: ICloudSync.onKey)
+        eraseDue = defaults.bool(forKey: ICloudSync.eraseKey)
     }
 
     /// Anything running, waiting or listening: nothing while it's off.
@@ -975,6 +985,7 @@ final class ICloudSync: ObservableObject {
         defaults.set(true, forKey: ICloudSync.onKey)
         defaults.set(true, forKey: ICloudSync.askedKey)
         defaults.removeObject(forKey: ICloudSync.offKey)
+        forgetErasing()
         // A new id each time: turning off took the old one's record away,
         // and two Macs cloned before ICloudLedger.mac part this way.
         ledger = ICloudLedger(folders: true, mac: mac)
@@ -994,6 +1005,7 @@ final class ICloudSync: ObservableObject {
         defaults.set(true, forKey: ICloudSync.onKey)
         defaults.removeObject(forKey: ICloudSync.askedKey)
         defaults.removeObject(forKey: ICloudSync.offKey)
+        forgetErasing()
     }
 
     /// Off: this device's tabs leave the others; everything else stays, in
@@ -1022,21 +1034,62 @@ final class ICloudSync: ObservableObject {
     }
 
     /// Everything Search keeps in iCloud, gone, for every device; sync off
-    /// here. What is on each device stays.
+    /// here. What is on each device stays. Until iCloud has said it is gone
+    /// the line under the switch says it isn't, and this can be asked
+    /// again. Never tried again by itself: another device may have started
+    /// again meanwhile, and that would be deleted.
     func erase() {
-        guard let engine else { return }
+        guard available, !erasing, engine != nil || eraseDue else { return }
+        // Off since a try that failed: an engine for this alone.
+        let engine = self.engine ?? makeEngine(self, nil)
         stop()
         on = false
         defaults.removeObject(forKey: ICloudSync.onKey)
+        defaults.set(true, forKey: ICloudSync.eraseKey)
+        defaults.set(ICloudSync.eraseCutShort, forKey: ICloudSync.offKey)
+        eraseDue = true
+        erasing = true
         detach { sync in
-            do { try await ICloudSync.outside { try await engine.eraseZone() } } catch { sync.problem = ICloudSync.say(error) }
+            var failure: Error?
+            do { try await ICloudSync.outside { try await engine.eraseZone() } } catch { failure = error }
             engine.close()
+            sync.erased(failure)
         }
         ledger = ledger.fresh()
         save()
         others = [:]
         othersHistory = [:]
         lastSynced = nil
+        problem = nil
+    }
+
+    private func erased(_ failure: Error?) {
+        // Turned on again meanwhile: that says how it stands.
+        guard !on else { erasing = false; return }
+        if let failure {
+            defaults.set(ICloudSync.notErased(failure), forKey: ICloudSync.offKey)
+        } else {
+            defaults.removeObject(forKey: ICloudSync.offKey)
+            forgetErasing()
+        }
+        erasing = false
+    }
+
+    private func forgetErasing() {
+        defaults.removeObject(forKey: ICloudSync.eraseKey)
+        eraseDue = false
+    }
+
+    /// Lun ended before iCloud answered.
+    private static let eraseCutShort = "Off, but Lun's data may still be in iCloud. Delete again to be sure"
+
+    /// Why Lun's data is still in iCloud, and what to do.
+    static func notErased(_ error: Error) -> String {
+        let still = "Off, but Lun's data is still in iCloud"
+        switch (error as? CKError)?.code {
+        case .networkFailure?, .networkUnavailable?: return still + ": this Mac is offline. Delete again when it's back"
+        default: return still + ". Try Delete again. \(say(error))"
+        }
     }
 
     private func begin() {
@@ -1806,6 +1859,7 @@ final class ICloudSync: ObservableObject {
     }
 
     func engineState(_ state: Data?) {
+        guard on else { return }
         ledger.state = state
         save()
     }
@@ -1826,6 +1880,9 @@ final class ICloudSync: ObservableObject {
 
     /// What one fetch brought, as CloudKit handed it over.
     func received(_ arrivals: [(key: String, data: Data, at: Date, fields: Data?)], gone: [String]) {
+        // Off, with an engine still deleting something from iCloud: nothing
+        // more is taken from it.
+        guard on else { return }
         if arrivals.contains(where: { isRemade($0.key, $0.fields) }) { zoneGone(); return }
         fetched(arrivals, gone: gone)
         synced()
@@ -1841,6 +1898,7 @@ final class ICloudSync: ObservableObject {
     /// What iCloud said to the records sent: those it took, and those it
     /// didn't, with why.
     func answered(saved took: [(key: String, fields: Data?, data: Data?)], refused: [(key: String, error: CKError)]) {
+        guard on else { return }
         for record in took { saved(record.key, fields: record.fields, data: record.data) }
         var problems: [(key: String, line: String)] = []
         for (key, error) in refused {
@@ -2028,7 +2086,7 @@ final class ICloudSync: ObservableObject {
             return Store.testing && ICloudSync.entitled ? "Off in a test run" : "Needs a build of Lun signed for iCloud"
         }
         if folderSyncOn && !on { return "Turn off Sync Macs through a folder first" }
-        guard on else { return offReason ?? otherwise }
+        guard on else { return erasing ? "Deleting Lun's data from iCloud…" : offReason ?? otherwise }
         // Both on (from before the switches kept them apart): `start`
         // leaves iCloud off, and says so here rather than "Checking".
         if folderSyncOn && engine == nil { return "Not syncing while Sync Macs through a folder is on. Turn that off" }
@@ -2220,6 +2278,8 @@ final class CloudKitEngine: ICloudEngine, CKSyncEngineDelegate, @unchecked Senda
     nonisolated(unsafe) private weak var owner: ICloudSync?
     nonisolated(unsafe) private var container: CKContainer
     nonisolated(unsafe) private var engine: CKSyncEngine!
+    /// What iCloud said to deleting the zone, from the event that says so.
+    nonisolated(unsafe) private var zoneDeletion: Result<Void, CKError>?
 
     @MainActor
     init(owner: ICloudSync, state: Data?) {
@@ -2248,9 +2308,26 @@ final class CloudKitEngine: ICloudEngine, CKSyncEngineDelegate, @unchecked Senda
 
     func send() async throws { try await engine.sendChanges() }
 
+    /// Gone, or an error. A deletion the engine would go on trying by itself
+    /// is taken back, as it is closed after this (ICloudSync.erase), and so
+    /// is whatever else was on its way up.
     func eraseZone() async throws {
-        engine.state.add(pendingDatabaseChanges: [.deleteZone(CloudKitEngine.zoneID)])
-        try await engine.sendChanges()
+        let deletion = CKSyncEngine.PendingDatabaseChange.deleteZone(CloudKitEngine.zoneID)
+        makesZone(false)
+        engine.state.remove(pendingRecordZoneChanges: engine.state.pendingRecordZoneChanges)
+        zoneDeletion = nil
+        engine.state.add(pendingDatabaseChanges: [deletion])
+        defer { engine.state.remove(pendingDatabaseChanges: [deletion]) }
+        var failure: Error?
+        do { try await engine.sendChanges() } catch { failure = error }
+        switch zoneDeletion {
+        case .success?: return
+        case .failure(let error)?: throw error
+        case nil:
+            // No word of it: said by the send, or still waiting to go.
+            if let failure { throw failure }
+            if engine.state.pendingDatabaseChanges.contains(deletion) { throw CKError(.networkUnavailable) }
+        }
     }
 
     func account() async -> ICloudSync.Account {
@@ -2337,6 +2414,13 @@ final class CloudKitEngine: ICloudEngine, CKSyncEngineDelegate, @unchecked Senda
         case .fetchedDatabaseChanges(let changes):
             if changes.deletions.contains(where: { $0.zoneID == CloudKitEngine.zoneID }) {
                 await MainActor.run { owner.zoneGone() }
+            }
+        case .sentDatabaseChanges(let changes):
+            if changes.deletedZoneIDs.contains(CloudKitEngine.zoneID) {
+                zoneDeletion = .success(())
+            } else if let error = changes.failedZoneDeletes[CloudKitEngine.zoneID] {
+                // Gone already is what was asked for.
+                zoneDeletion = error.code == .zoneNotFound || error.code == .userDeletedZone ? .success(()) : .failure(error)
             }
         case .fetchedRecordZoneChanges(let changes):
             let arrivals = changes.modifications.compactMap { modification -> (key: String, data: Data, at: Date, fields: Data?)? in

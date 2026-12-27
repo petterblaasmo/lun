@@ -541,6 +541,56 @@ final class ICloudNetsTests: XCTestCase {
         XCTAssertEqual(mac.spaceList.count, 2)
     }
 
+    /// Lun quit before the data was gone: still said, and still offered,
+    /// at the next launch, until it is gone or sync is on again.
+    func testADeletionCutShortIsStillSaidAtTheNextLaunch() async throws {
+        let mac = FakeMac(), cloud = Cloud(), before = settings(), defaults = settings()
+        mac.spaceList = [Space.first(), space("Work")]
+        let here = await joined(mac, cloud, defaults: before)
+        XCTAssertFalse(here.sync.eraseDue)
+        here.engine.offline = true
+        here.sync.erase()
+        XCTAssertTrue(here.sync.eraseDue)
+        XCTAssertTrue(said(here).contains("Deleting"), said(here))
+
+        // As the next launch finds it, with no answer yet.
+        for key in [ICloudSync.onKey, ICloudSync.askedKey, ICloudSync.offKey, ICloudSync.eraseKey] {
+            defaults.set(before.object(forKey: key), forKey: key)
+        }
+        let next = device(mac, cloud, defaults: defaults)
+        next.sync.start()
+        XCTAssertFalse(next.sync.on)
+        XCTAssertFalse(next.sync.isScheduled)
+        XCTAssertTrue(next.sync.eraseDue, "Delete is offered")
+        XCTAssertTrue(said(next).contains("in iCloud"), said(next))
+
+        next.sync.turnOn()
+        XCTAssertFalse(next.sync.eraseDue)
+        XCTAssertNil(defaults.object(forKey: ICloudSync.eraseKey))
+        XCTAssertNil(next.sync.offReason)
+        await next.sync.join()
+        next.sync.turnOff()
+        XCTAssertEqual(said(next), "off")
+        XCTAssertNotNil(cloud.zone, "and nothing deleted it by itself")
+    }
+
+    /// Each answer by itself.
+    func testWhatICloudsAnswersMean() {
+        for key in ["spaces", "settings", "bookmarks", "pins.\(UUID())", "pinfolders.\(UUID())"] {
+            XCTAssertEqual(ICloudAnswer.to(.unknownItem, saving: key, known: true), .zoneGone, key)
+            XCTAssertEqual(ICloudAnswer.to(.unknownItem, saving: key, known: false), .sendAsNew, key)
+        }
+        for key in ["device.A", "history.A", "bookmarks.2", "bookmarks.11"] {
+            XCTAssertEqual(ICloudAnswer.to(.unknownItem, saving: key, known: true), .sendAsNew, key)
+        }
+        for code in [CKError.Code.zoneNotFound, .userDeletedZone] {
+            XCTAssertEqual(ICloudAnswer.to(code, saving: "device.A", known: true), .zoneGone)
+        }
+        XCTAssertEqual(ICloudAnswer.to(.serverRecordChanged, saving: "spaces", known: true), .conflict)
+        XCTAssertEqual(ICloudAnswer.to(.networkFailure, saving: "spaces", known: true), .waits)
+        XCTAssertEqual(ICloudAnswer.to(.quotaExceeded, saving: "spaces", known: true), .refused)
+    }
+
     /// Off, saying why, with nothing put back.
     private func gone(_ device: Device, _ cloud: Cloud, line: UInt = #line) {
         XCTAssertNil(cloud.zone, "not made again", line: line)
