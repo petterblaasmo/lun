@@ -94,6 +94,9 @@ enum FilterRules {
     /// exceptions each repeats. Nil as many as WebKit takes.
     static func convert(_ texts: [String], own: Own = Own(), blocksPerPart: Int? = nil) -> Converted {
         var reading = Reading()
+        // Room at once for what the blocks come to. Grown into, it leaves as
+        // much again behind it, which macOS is slow to take back.
+        reading.blocks.bytes.reserveCapacity(texts.reduce(0) { $0 + $1.utf8.count } * 9 / 2)
         for text in texts {
             // One line at a time from the text's bytes: as Characters, four
             // megabytes take seconds.
@@ -172,6 +175,19 @@ enum FilterRules {
                 FilterRules.quote(value, to: &bytes)
             }
             bytes.append(UInt8(ascii: "]"))
+        }
+    }
+
+    /// Rules one after the other, as the array WebKit reads: written once, in
+    /// the text itself. Each ends in a comma, and the last one's closes it.
+    private static func text(_ rules: [ArraySlice<UInt8>]) -> String {
+        let size = 1 + rules.reduce(0) { $0 + $1.count }
+        return String(unsafeUninitializedCapacity: size) { out in
+            out[0] = UInt8(ascii: "[")
+            var at = 1
+            for some in rules { at = out[at...].update(fromContentsOf: some) }
+            out[at - 1] = UInt8(ascii: "]")
+            return at
         }
     }
 
@@ -427,21 +443,12 @@ enum FilterRules {
             repeat {
                 let end = blocks.count - start.count <= room ? (count: blocks.count, bytes: blocks.bytes.count)
                     : marks.last { $0.count <= start.count + room } ?? (count: blocks.count, bytes: blocks.bytes.count)
-                var bytes: [UInt8] = [UInt8(ascii: "[")]
-                bytes.reserveCapacity(first.bytes.count + end.bytes - start.bytes + after.bytes.count + 1)
-                bytes += first.bytes
-                bytes += blocks.bytes[start.bytes..<end.bytes]
-                bytes += after.bytes
-                bytes[bytes.count - 1] = UInt8(ascii: "]") // Over the last comma.
-                parts.append(Part(json: String(decoding: bytes, as: UTF8.self), count: first.count + end.count - start.count + after.count))
+                let json = FilterRules.text([first.bytes[...], blocks.bytes[start.bytes..<end.bytes], after.bytes[...]])
+                parts.append(Part(json: json, count: first.count + end.count - start.count + after.count))
                 start = end
             } while start.count < blocks.count
-            var hiding = hidingRules(own: own)
-            if hiding.count > 0 {
-                hiding.bytes.insert(UInt8(ascii: "["), at: 0)
-                hiding.bytes[hiding.bytes.count - 1] = UInt8(ascii: "]")
-                parts.append(Part(json: String(decoding: hiding.bytes, as: UTF8.self), count: hiding.count))
-            }
+            let hiding = hidingRules(own: own)
+            if hiding.count > 0 { parts.append(Part(json: FilterRules.text([hiding.bytes[...]]), count: hiding.count)) }
             return Converted(parts: parts, report: report)
         }
     }
