@@ -343,6 +343,9 @@ final class AgentLab: NSObject, ObservableObject {
     /// The view the window's stage puts in the page's place while you watch.
     func stageView() -> LabView { made() }
 
+    /// The colour of the space it is watched in, for the bar and the marks.
+    func wear(_ tint: Color?) { view?.model.set(\.tint, tint) }
+
     /// Whether a page is on the stage of your window: it is counted as seen
     /// there, as in the room, so it never slows for being watched in a
     /// window that is covered (PageView.viewDidMoveToWindow).
@@ -746,6 +749,9 @@ struct AgentStageHost: NSViewRepresentable {
 
     func updateNSView(_ box: NSView, context: Context) {
         let view = AgentLab.shared.stageView()
+        // After this pass, not in it: the model redraws views of its own.
+        let tint = context.environment.spaceTint
+        DispatchQueue.main.async { AgentLab.shared.wear(tint) }
         guard view.superview !== box else { return }
         view.removeFromSuperview()
         view.frame = box.bounds

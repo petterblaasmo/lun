@@ -235,15 +235,15 @@ final class AgentWatch {
     }
 }
 
-/// The one bar over an agent's page in your stage: the agent, and whether
-/// it works; what it asks of you, or what it is doing; its steps; Submit
-/// and Don't for a step it holds (AgentAsk), Take Over or Hand Back; Stop;
-/// and back to your tab. A page no agent has any more (AgentDone) is yours
+/// The one bar over an agent's page in your stage: the agent, whether it
+/// works, and its Stop (AgentChip, as in the line under a tab of yours);
+/// what it asks of you, or what it is doing; its steps; Don't and Submit
+/// for a step it holds (AgentAsk), Take Over or Hand Back; and back to your
+/// tab. A page no agent has any more (AgentDone) is yours
 /// to use: only the way back.
 struct AgentWatchBar: View {
     @ObservedObject var model: LabModel
     @ObservedObject private var asks = AgentAsk.shared
-    @Environment(\.spaceTint) private var tint
     @State private var steps = false
 
     /// A step held on the page shown, before it submits.
@@ -254,45 +254,35 @@ struct AgentWatchBar: View {
     }
 
     var body: some View {
-        HStack(spacing: 10) {
-            Circle()
-                .fill(model.busy && !model.held ? Palette.accent(tint) : Palette.muted)
-                .frame(width: 7, height: 7)
-                .accessibilityLabel(model.busy ? "Working" : "Idle")
-            Text(model.client ?? "Agent")
-                .font(.system(size: 13, weight: .medium))
-                .foregroundStyle(Palette.ink)
-                .lineLimit(1)
-                .fixedSize()
+        HStack(spacing: 8) {
+            AgentChip(name: model.client ?? "Agent", lit: model.busy && !model.held, stop: model.free ? nil : model.stop)
             line
-                .font(.system(size: 13))
+                .font(.system(size: 12))
                 .lineLimit(1)
                 .truncationMode(.tail)
                 .frame(maxWidth: .infinity, alignment: .leading)
             if !model.free {
-                CardButton(title: "Steps") { steps.toggle() }
+                Button("Steps") { steps.toggle() }
+                    .buttonStyle(FootChip(on: steps))
+                    .help("What it did on this page")
                     .popover(isPresented: $steps, arrowEdge: .bottom) {
                         LabStepsList(model: model)
                             .frame(width: 320, height: 360)
+                            .environment(\.spaceTint, model.tint)
                     }
                 if let (tab, _) = question {
-                    CardButton(title: "Submit") { AgentAsk.shared.allow(tab) }
-                    CardButton(title: "Don’t") { AgentAsk.shared.deny(tab) }
+                    Pill("Don’t") { AgentAsk.shared.deny(tab) }
+                    Pill("Submit", filled: true) { AgentAsk.shared.allow(tab) }
                 } else if model.hasPage {
-                    CardButton(title: model.held ? "Hand Back" : "Take Over", act: model.press)
+                    Pill(model.held ? "Hand Back" : "Take Over", filled: model.held, action: model.press)
                         .help(model.held ? "Give the page back to the agent" : "Use the page yourself; the agent waits until you hand it back")
                 }
-                CardButton(title: "Stop", act: model.stop)
-                    // File › Stop Agent's key stops every agent: said here only
-                    // while this is the one there is.
-                    .shortcutHelp { keys in
-                        let words = "Disconnect it. Its tabs stay where they are."
-                        return AgentWords.others == 0 ? keys.tip(words, "file.stopAgent") : words
-                    }
             }
             IconButton("xmark", label: "Back to your tab", glyph: 11, size: 24, hit: 24, tip: "Back to your tab", action: model.leave)
         }
-        .padding(.horizontal, 12)
+        .environment(\.spaceTint, model.tint)
+        .padding(.leading, 9)
+        .padding(.trailing, 8)
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .background(Palette.ground)
         .overlay(alignment: .bottom) { Palette.hairline.frame(height: 1) }

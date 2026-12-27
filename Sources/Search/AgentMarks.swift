@@ -77,27 +77,15 @@ final class AgentMarks: ObservableObject {
     /// The mark over a page of `size`, as AgentMarkLayer draws it, on
     /// nothing: for the bench's picture, which puts WebKit's picture of the
     /// page over the window's drawing.
-    static func picture(_ tab: Tab, size: CGSize) -> NSImage? {
+    static func picture(_ tab: Tab, size: CGSize, tint: Color?) -> NSImage? {
         guard let mark = shared.marks[tab.id] else { return nil }
-        let scale = scale(tab)
-        let box = CGRect(x: mark.box.minX * scale, y: mark.box.minY * scale,
-                         width: mark.box.width * scale, height: mark.box.height * scale).insetBy(dx: -3, dy: -3)
-        let blue = NSColor(LabColours.agent)
-        return NSImage(size: size, flipped: true) { _ in
-            let outline = NSBezierPath(roundedRect: box, xRadius: 5, yRadius: 5)
-            blue.withAlphaComponent(0.12).setFill()
-            outline.fill()
-            blue.setStroke()
-            outline.lineWidth = 2
-            outline.stroke()
-            let words = NSAttributedString(string: mark.verb, attributes: [
-                .font: NSFont.systemFont(ofSize: 10.5, weight: .semibold), .foregroundColor: NSColor.white])
-            let chip = CGRect(x: box.minX, y: max(0, box.minY - 18), width: words.size().width + 10, height: words.size().height + 3)
-            blue.setFill()
-            NSBezierPath(roundedRect: chip, xRadius: 4, yRadius: 4).fill()
-            words.draw(at: CGPoint(x: chip.minX + 5, y: chip.minY + 1.5))
-            return true
-        }
+        let dark = NSApp.effectiveAppearance.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua
+        let renderer = ImageRenderer(content: AgentMarkDrawing(mark: mark, scale: scale(tab))
+            .frame(width: size.width, height: size.height, alignment: .topLeading)
+            .environment(\.spaceTint, tint)
+            .environment(\.colorScheme, dark ? .dark : .light))
+        renderer.scale = 2
+        return renderer.nsImage
     }
 
     /// For the bench.
@@ -116,22 +104,8 @@ struct AgentMarkLayer: View {
     var body: some View {
         ZStack(alignment: .topLeading) {
             if let mark = marks.marks[tab.id] {
-                let scale = AgentMarks.scale(tab)
-                let box = CGRect(x: mark.box.minX * scale, y: mark.box.minY * scale,
-                                 width: mark.box.width * scale, height: mark.box.height * scale).insetBy(dx: -3, dy: -3)
-                RoundedRectangle(cornerRadius: 5, style: .continuous)
-                    .fill(LabColours.agent.opacity(0.12))
-                    .overlay(RoundedRectangle(cornerRadius: 5, style: .continuous).stroke(LabColours.agent, lineWidth: 2))
-                    .frame(width: box.width, height: box.height)
-                    .offset(x: box.minX, y: box.minY)
-                Text(mark.verb)
-                    .font(.system(size: 10.5, weight: .semibold))
-                    .foregroundStyle(.white)
-                    .padding(.horizontal, 5)
-                    .padding(.vertical, 1.5)
-                    .background(RoundedRectangle(cornerRadius: 4, style: .continuous).fill(LabColours.agent))
-                    .fixedSize()
-                    .offset(x: box.minX, y: max(0, box.minY - 18))
+                AgentMarkDrawing(mark: mark, scale: AgentMarks.scale(tab))
+                    .transition(.opacity)
             }
         }
         .frame(width: page.width, height: page.height, alignment: .topLeading)
@@ -140,5 +114,58 @@ struct AgentMarkLayer: View {
         .allowsHitTesting(false)
         .animation(Motion.quick, value: marks.marks[tab.id])
         .accessibilityHidden(true)
+    }
+}
+
+/// The element outlined, and what the agent does to it on a small card of
+/// Lun's own over its corner, with the agent's dot: read on any page, where
+/// words on the space's colour would not be.
+struct AgentMarkDrawing: View {
+    let mark: AgentMarks.Mark
+    let scale: CGFloat
+    @Environment(\.spaceTint) private var tint
+
+    private static let height: CGFloat = 22
+
+    var body: some View {
+        let box = CGRect(x: mark.box.minX * scale, y: mark.box.minY * scale,
+                         width: mark.box.width * scale, height: mark.box.height * scale).insetBy(dx: -4, dy: -4)
+        // Over it, or under it where the page's top leaves no room.
+        let over = box.minY - Self.height - 5
+        ZStack(alignment: .topLeading) {
+            AgentOutline()
+                .frame(width: box.width, height: box.height)
+                .offset(x: box.minX, y: box.minY)
+            HStack(spacing: 6) {
+                Circle().fill(AgentOutline.colour(tint)).frame(width: 6, height: 6)
+                Text(mark.verb)
+                    .font(.system(size: 12, weight: .medium))
+                    .foregroundStyle(Palette.ink)
+            }
+            .padding(.leading, 8)
+            .padding(.trailing, 9)
+            .frame(height: Self.height)
+            .fixedSize()
+            .elevated(.lift, in: Capsule())
+            .offset(x: max(4, box.minX), y: over >= 4 ? over : box.maxY + 5)
+        }
+    }
+}
+
+/// Round what an agent touches on a page, a tab of yours or its own: the
+/// space's colour, between two faint lines that keep it in sight on a page
+/// of any colour.
+struct AgentOutline: View {
+    @Environment(\.spaceTint) private var tint
+
+    /// The space's; near black where it has none, as ink let through or a
+    /// dark window's light ink would be lost on a white page.
+    static func colour(_ tint: Color?) -> Color { tint ?? Color(white: 0.12) }
+
+    var body: some View {
+        let shape = RoundedRectangle(cornerRadius: Radius.row, style: .continuous)
+        shape.fill(Self.colour(tint).opacity(0.10))
+            .overlay(shape.inset(by: -1).strokeBorder(Color.white.opacity(0.75), lineWidth: 4))
+            .overlay(shape.strokeBorder(Self.colour(tint), lineWidth: 2))
     }
 }

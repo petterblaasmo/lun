@@ -1363,6 +1363,7 @@ struct ContentView: View {
             }
         }
         .padding(.bottom, 30)
+        .modifier(OverFoot(browser: browser))
         .animation(Motion.settle, value: browser.veiling)
         .animation(Motion.settle, value: browser.asking)
         .animation(Motion.settle, value: browser.offering)

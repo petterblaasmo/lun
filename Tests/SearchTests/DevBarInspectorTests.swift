@@ -83,7 +83,7 @@ final class DevBarInspectorTests: XCTestCase {
         let window = NSWindow(contentRect: NSRect(origin: NSPoint(x: -20_000, y: -20_000), size: Self.size),
                               styleMask: .borderless, backing: .buffered, defer: false)
         window.isReleasedWhenClosed = false
-        window.contentView = NSHostingView(rootView: DevStatusLine(browser: browser, tab: tab, viewport: .zero, corner: 0)
+        window.contentView = NSHostingView(rootView: DevStatusLine(browser: browser, tab: tab, viewport: .zero)
             .frame(width: Self.size.width, height: Self.size.height))
         window.orderFrontRegardless()
         XCTAssertFalse(NSScreen.screens.contains { $0.frame.intersects(window.frame) }, "never on a screen")
@@ -91,10 +91,10 @@ final class DevBarInspectorTests: XCTestCase {
         return (browser, tab, window)
     }
 
-    /// The first of the four buttons at the bar's end, 22 points each, 4
-    /// points from its edge.
+    /// The first of the three buttons at the bar's end, 22 points each and 2
+    /// apart, 6 points from its edge.
     private func pressHammer(in window: NSWindow) async throws {
-        let at = NSPoint(x: Self.size.width - 4 - 22 * 3.5, y: Self.size.height / 2)
+        let at = NSPoint(x: Self.size.width - 6 - 24 * 2 - 11, y: Self.size.height / 2)
         for type in [NSEvent.EventType.leftMouseDown, .leftMouseUp] {
             NSApp.sendEvent(try XCTUnwrap(NSEvent.mouseEvent(
                 with: type, location: at, modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime,

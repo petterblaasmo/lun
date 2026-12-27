@@ -59,36 +59,68 @@ struct DevEmulation: Equatable {
     }
 }
 
-/// The line's three pickers: device, appearance and network.
+/// The line's three pickers: the page's size, its appearance and its
+/// network. Each says how things are, and what it was set to in words, in
+/// the space's colour, once that isn't the page's own.
 struct DevEmulationMenus: View {
     @ObservedObject var tab: Tab
+    /// The page's room on the stage.
+    let viewport: CGSize
     @ObservedObject private var mode = DevMode.shared
 
     var body: some View {
         let now = mode.emulation(for: tab)
-        HStack(spacing: 4) {
-            pick(now.device ?? "Responsive", on: now.device != nil, help: "Device size") {
-                Button("Responsive") { set { $0.device = nil } }
-                Divider()
-                ForEach(DevEmulation.devices, id: \.self) { name in
-                    let size = LabDevices.known.first { $0.name == name }.map { " · \($0.width)×\($0.height)" } ?? ""
-                    Button(name + size) { set { $0.device = name } }
-                }
+        let noCache = mode.skipsCache(tab.pageAddress)
+        pick(on: now.device != nil, help: "The page's size: try it on a device") {
+            Button("Responsive") { set { $0.device = nil } }
+            Divider()
+            ForEach(DevEmulation.devices, id: \.self) { name in
+                let size = LabDevices.known.first { $0.name == name }.map { " · \($0.width)×\($0.height)" } ?? ""
+                Button(name + size) { set { $0.device = name } }
             }
-            pick(now.scheme?.capitalized ?? "Auto", on: now.scheme != nil, help: "Light or dark, as the page sees it") {
-                Button("As the Mac Is") { set { $0.scheme = nil } }
-                Divider()
-                Button("Light") { set { $0.scheme = "light" } }
-                Button("Dark") { set { $0.scheme = "dark" } }
-            }
-            pick(now.network == .normal ? "Network" : now.network.title, on: now.network != .normal,
-                 help: "The page's requests, slowed or cut off") {
-                ForEach(DevEmulation.Network.allCases) { network in
-                    Button(network.title + (network.latency > 0 ? " (+\(network.latency) ms)" : "")) { set { $0.network = network } }
-                }
-            }
+        } label: {
+            Text(verbatim: size(now))
         }
-        .fixedSize()
+        pick(on: now.scheme != nil, help: "Light or dark, as the page sees it") {
+            Button("As the Mac Is") { set { $0.scheme = nil } }
+            Divider()
+            Button("Light") { set { $0.scheme = "light" } }
+            Button("Dark") { set { $0.scheme = "dark" } }
+        } label: {
+            face(now.scheme == "light" ? "sun.max" : now.scheme == "dark" ? "moon" : "circle.lefthalf.filled",
+                 now.scheme?.capitalized)
+        }
+        .accessibilityLabel("Appearance")
+        pick(on: now.network != .normal || noCache, help: "The page's requests: slowed, cut off, or never from the cache") {
+            ForEach(DevEmulation.Network.allCases) { network in
+                Button(network.title + (network.latency > 0 ? " (+\(network.latency) ms)" : "")) { set { $0.network = network } }
+            }
+            Divider()
+            Toggle("Cache Off for This Site's Reloads", isOn: Binding(
+                get: { mode.skipsCache(tab.pageAddress) }, set: { mode.setSkipsCache($0, for: tab.pageAddress) }))
+        } label: {
+            face(now.network == .offline ? "wifi.slash" : "wifi", Self.said(now.network, noCache: noCache))
+        }
+        .accessibilityLabel("Network")
+    }
+
+    /// What the network is set to, nil for a page's own.
+    static func said(_ network: DevEmulation.Network, noCache: Bool) -> String? {
+        switch (network, noCache) {
+        case (.normal, false): nil
+        case (.normal, true): "No cache"
+        case (_, false): network.title
+        case (_, true): network.title + ", no cache"
+        }
+    }
+
+    /// The device by name where one is picked, the size the stage lays the
+    /// page out at (no larger than the room), and its zoom where it has any.
+    private func size(_ now: DevEmulation) -> String {
+        let size = now.size.map { CGSize(width: min($0.width, viewport.width), height: min($0.height, viewport.height)) } ?? viewport
+        let zoom = Int((tab.zoom * 100).rounded())
+        return [now.device, "\(Int(size.width)) × \(Int(size.height))", zoom == 100 ? nil : "\(zoom)%"]
+            .compactMap { $0 }.joined(separator: "  ")
     }
 
     private func set(_ change: (inout DevEmulation) -> Void) {
@@ -97,31 +129,19 @@ struct DevEmulationMenus: View {
         mode.emulate(next, for: tab)
     }
 
-    private func pick(_ title: String, on: Bool, help: String, @ViewBuilder _ items: () -> some View) -> some View {
-        Menu {
-            items()
-        } label: {
-            Text(title)
-                .font(.system(size: 11.5, weight: .medium))
-                .foregroundStyle(on ? Palette.ink : Palette.muted)
+    private func face(_ symbol: String, _ said: String?) -> some View {
+        HStack(spacing: 5) {
+            Image(systemName: symbol).font(.system(size: 10.5, weight: .medium))
+            if let said { Text(said) }
         }
-        .menuStyle(.button)
-        .buttonStyle(DevChipButton(on: on))
-        .menuIndicator(.hidden)
-        .fixedSize()
-        .help(help)
     }
-}
 
-/// A picker's chip, in the window's colours: the accent's wash when it is set.
-private struct DevChipButton: ButtonStyle {
-    let on: Bool
-
-    func makeBody(configuration: Configuration) -> some View {
-        configuration.label
-            .padding(.horizontal, 8)
-            .padding(.vertical, 3)
-            .background(Capsule().fill(on ? LabColours.agent.opacity(0.25) : Palette.fill.opacity(configuration.isPressed ? 1.6 : 1)))
-            .contentShape(Capsule())
+    private func pick(on: Bool, help: String, @ViewBuilder _ items: () -> some View, @ViewBuilder label: () -> some View) -> some View {
+        Menu { items() } label: { label() }
+            .menuStyle(.button)
+            .buttonStyle(FootChip(on: on))
+            .menuIndicator(.hidden)
+            .fixedSize()
+            .help(help)
     }
 }

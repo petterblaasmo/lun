@@ -5223,11 +5223,11 @@ final class Bench {
                                     image?.draw(in: rect)
                                     // "marks": what is drawn over the page, as the
                                     // window has it above the page (AgentMarks).
-                                    if request["marks"] as? Bool == true { AgentMarks.picture(tab, size: rect.size)?.draw(in: rect) }
+                                    if request["marks"] as? Bool == true { AgentMarks.picture(tab, size: rect.size, tint: browser.washSpace.tint)?.draw(in: rect) }
                                     for other in others.taken {
                                         other.image.draw(in: other.rect)
                                         if request["marks"] as? Bool == true {
-                                            AgentMarks.picture(other.tab, size: other.rect.size)?.draw(in: other.rect)
+                                            AgentMarks.picture(other.tab, size: other.rect.size, tint: browser.washSpace.tint)?.draw(in: other.rect)
                                         }
                                     }
                                     NSGraphicsContext.restoreGraphicsState()

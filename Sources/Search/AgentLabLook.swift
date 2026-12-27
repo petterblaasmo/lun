@@ -388,6 +388,10 @@ final class LabModel: ObservableObject {
     /// No agent's any more (AgentDone): the page is yours to use without
     /// taking it over.
     @Published var free = false
+    /// The colour of the space of the window it is watched in: the bar and
+    /// the marks are drawn in views of their own, which its environment
+    /// doesn't reach.
+    @Published var tint: Color?
     /// Where you last clicked, in the page's CSS pixels, and on which tab.
     @Published var you: LabYou?
 
@@ -412,9 +416,6 @@ enum LabColours {
     static let muted = Color(nsColor: Palette.NS.stageInk)
     static let line = Color(nsColor: Palette.NS.stageLine)
     static let fill = Color(nsColor: Palette.NS.stageFill)
-    /// The agent's own colour: the Mac's accent, as a pointer of its own
-    /// would be drawn in the page.
-    static let agent = Color(nsColor: .controlAccentColor)
     static let idle = Color(nsColor: Palette.NS.stageInk)
 }
 
@@ -437,9 +438,7 @@ struct LabMarksView: View {
         ZStack(alignment: .topLeading) {
             if on, let box = marks.box {
                 let lit = LabGeometry.box(box, zoom: marks.zoom, viewport: model.viewport, screen: model.screen).insetBy(dx: -2, dy: -2)
-                RoundedRectangle(cornerRadius: Radius.card, style: .continuous)
-                    .fill(LabColours.agent.opacity(0.08))
-                    .overlay(RoundedRectangle(cornerRadius: Radius.card, style: .continuous).strokeBorder(LabColours.agent, lineWidth: 2))
+                AgentOutline()
                     .frame(width: lit.width, height: lit.height)
                     .offset(x: lit.minX, y: lit.minY)
                     .animation(Motion.glide, value: marks.moves)
@@ -465,13 +464,14 @@ struct LabMarksView: View {
                     .id(marks.clicks)
                     .offset(x: spot.x - 22, y: spot.y - 22)
                     .opacity(marks.clicks > 0 ? 1 : 0)
-                LabPointer(fill: LabColours.agent, edge: .white)
+                LabPointer(fill: AgentOutline.colour(model.tint), edge: .white)
                     .offset(x: spot.x - 4, y: spot.y - 2)
                     .animation(Motion.slow, value: marks.moves)
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         .overlay(alignment: .bottom) { foot }
+        .environment(\.spaceTint, model.tint)
         .allowsHitTesting(false)
     }
 
@@ -520,11 +520,12 @@ struct LabPointer: View {
 /// A ring that grows and fades where the agent clicked: made afresh for
 /// each click, still where nothing should move.
 private struct LabRipple: View {
+    @Environment(\.spaceTint) private var tint
     @State private var grown = false
 
     var body: some View {
         Circle()
-            .strokeBorder(LabColours.agent, lineWidth: 2)
+            .strokeBorder(AgentOutline.colour(tint), lineWidth: 2)
             .frame(width: 44, height: 44)
             .scaleEffect(grown ? 1.4 : 0.3)
             .opacity(grown ? 0 : 0.9)

@@ -1,77 +1,55 @@
 import SwiftUI
 
-// The agent's line under a tab of yours it works in: a tab on one of your
-// dev servers ("Use my dev servers"), which is yours and stays in your
+// The agent in the line under a tab of yours it works in: a tab on one of
+// your dev servers ("Use my dev servers"), which is yours and stays in your
 // rows, so it has no row under the agent's card to say what goes on in it.
-// One slim line, in the window's own colours with a wash of the space's:
-// which agent, what it is doing in plain words ("Clicking “Sign in”"), and
-// Stop. Asked before it submits a form here (AgentAsk), the question and
-// its two answers instead, as large as any question's. The stage makes the
-// page that much shorter (PaneStage), as it does for Developer Mode's
-// line, so nothing of the page is under it.
+// Which agent, with its Stop, and what it is doing in plain words ("Clicking
+// “Sign in”"), at the start of the line Developer Mode has there (DevFoot),
+// where the site's address is otherwise: the page keeps its height as an
+// agent comes and goes. Asked before it submits a form here (AgentAsk), the
+// question is the card's at the window's foot (AgentSubmitQuestion), and
+// the line says it waits; with the card up for the other page of a split,
+// the question and its two answers are here instead.
 
 struct AgentYourLine: View {
-    static let height: CGFloat = 30
-
     @ObservedObject var tab: Tab
     @ObservedObject var session: AgentSession
-    /// A hairline over it; not right under a page, which has its own (DevFoot).
-    var ruled = true
+    /// The question's answers are here (DevStatusLine.answers).
+    var answers = false
     @ObservedObject private var ask = AgentAsk.shared
-    @Environment(\.spaceTint) private var tint
+    @Environment(\.greys) private var greys
 
     var body: some View {
         let question = ask.question(for: tab)
         HStack(spacing: 8) {
-            AgentDot(lit: session.busy || question != nil)
-                .frame(width: 14)
-            Text(session.name)
-                .font(.system(size: 12, weight: .medium))
-                .foregroundStyle(Palette.ink)
-                .lineLimit(1)
-                .fixedSize()
-            if let question {
-                (Text("Submit? ").fontWeight(.semibold) + Text(question.what))
-                    .font(.system(size: 12))
-                    .foregroundStyle(Palette.ink)
+            AgentChip(name: session.name, lit: session.busy || question != nil) { [session] in
+                AgentControl.shared.stop(session)
+            }
+            if let question, answers {
+                (Text("Submit? ").fontWeight(.medium) + Text(question.what))
+                    .foregroundStyle(greys.ink)
                     .lineLimit(1)
                     .truncationMode(.middle)
-                    .layoutPriority(-1)
+                    .help(question.said)
                 Spacer(minLength: 8)
                 Pill("Don’t") { ask.deny(tab) }
                     .help("Tell \(session.name) not to")
                 Pill("Submit", filled: true) { ask.allow(tab) }
                     .help("Let \(session.name) press it")
             } else {
+                let status = question == nil ? status : "Waiting for you"
                 Text(status)
-                    .font(.system(size: 12))
-                    .foregroundStyle(Palette.muted)
+                    .foregroundStyle(greys.muted)
                     .lineLimit(1)
                     .truncationMode(.tail)
-                    .layoutPriority(-1)
-                Spacer(minLength: 8)
-                CardButton(title: "Stop", act: { [session] in AgentControl.shared.stop(session) })
-                    .help("Disconnect \(session.name)")
+                    // One step gives way to the next, rather than jumping.
+                    .contentTransition(.opacity)
+                    .animation(Motion.quick, value: status)
             }
         }
-        .padding(.leading, 8)
-        .padding(.trailing, 6)
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .background {
-            ZStack {
-                Palette.ground
-                Self.wash(tint, asking: question != nil)
-            }
-        }
-        .overlay(alignment: .top) { if ruled { Palette.hairline.frame(height: 1) } }
+        .font(.system(size: 12))
         .accessibilityElement(children: .contain)
         .accessibilityLabel(question == nil ? "\(session.name), \(status)" : "\(session.name) asks before submitting")
-    }
-
-    /// The space's colour over the window's: faint, and stronger while it
-    /// asks.
-    static func wash(_ tint: Color?, asking: Bool) -> Color {
-        Palette.accent(tint).opacity(asking ? 0.16 : 0.08)
     }
 
     /// What it is doing in this tab, said for people; or what it did here
@@ -81,5 +59,46 @@ struct AgentYourLine: View {
         if let here, !here.done { return AgentPhrases.doing(here) }
         guard session.busy else { return "Idle" }
         return here.map(AgentPhrases.did) ?? "Working"
+    }
+}
+
+/// An agent by name, with its dot and its Stop: in the line under your tab
+/// (AgentYourLine) and in the bar over a page of its own (AgentWatchBar).
+/// In the space's colour while it works, a quiet grey while it is idle.
+/// Stop stays put beside the name, whatever is said after it.
+struct AgentChip: View {
+    let name: String
+    let lit: Bool
+    /// Nil for one with nothing left to stop.
+    var stop: (() -> Void)?
+    @Environment(\.greys) private var greys
+    @Environment(\.spaceTint) private var tint
+
+    static let height: CGFloat = 22
+
+    var body: some View {
+        HStack(spacing: 6) {
+            AgentDot(lit: lit)
+            Text(name)
+                .font(.system(size: 12, weight: .medium))
+                .foregroundStyle(greys.ink)
+                .lineLimit(1)
+                .fixedSize()
+            if let stop {
+                IconButton("stop.fill", label: "Stop \(name)", glyph: 7.5, weight: .regular, size: 16, hit: 22, round: true,
+                           tint: greys.muted, tip: "", action: stop)
+                    // The key only while this is the one agent, as it stops
+                    // every one there is.
+                    .shortcutHelp { [name] keys in
+                        let words = "Disconnect \(name)"
+                        return AgentWords.others == 0 ? keys.tip(words, "file.stopAgent") : words
+                    }
+            }
+        }
+        .padding(.leading, 9)
+        .padding(.trailing, stop == nil ? 10 : 4)
+        .frame(height: Self.height)
+        .background(Capsule().fill(lit ? greys.accent(tint).opacity(0.16) : greys.wash))
+        .animation(Motion.quick, value: lit)
     }
 }
