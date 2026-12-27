@@ -594,6 +594,13 @@ private final class SitePanelDelegate: NSObject, ObservableObject, WKNavigationD
         arrived = webView.url
     }
 
+    /// WebKit's warning about a fraudulent site: its Go Back closes the panel
+    /// where there is nothing before the page (FraudWarning.swift).
+    @objc(_webViewDidShowSafeBrowsingWarning:)
+    func webViewDidShowSafeBrowsingWarning(_ webView: WKWebView) {
+        FraudWarning.shown(over: webView) { [weak self] _ in self?.browser?.closeSidePanel() }
+    }
+
     @objc(_webView:renderingProgressDidChange:)
     func webView(_ webView: WKWebView, renderingProgressDidChange events: UInt) {
         if events & PageView.firstFrame != 0 { SidePanelPages.showFirstFrame(webView) }
