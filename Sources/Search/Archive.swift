@@ -109,7 +109,12 @@ final class Archive: ObservableObject {
     /// title or address.
     func listed(matching hunt: String = "", now: Date = Date()) -> [Archived] {
         let words = hunt.lowercased().split(whereSeparator: \.isWhitespace)
-        return Archive.trimmed(tabs, now: now).filter { tab in
+        // In order and within the cap already, as every change to the list
+        // leaves it: only the month moves on while nothing is changed.
+        let since = now.addingTimeInterval(-Archive.lasts)
+        let fresh = tabs.prefix { $0.closed >= since }
+        if words.isEmpty { return Array(fresh) }
+        return fresh.filter { tab in
             let text = (tab.title + " " + tab.url.absoluteString).lowercased()
             return words.allSatisfy { text.contains($0) }
         }
