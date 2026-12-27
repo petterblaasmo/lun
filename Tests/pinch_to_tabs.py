@@ -113,6 +113,7 @@ def main():
         # Let go, and caught on its way back. A hidden window gets no frames,
         # and is stepped on from a twentieth of a second.
         r = pinch(IN[:5], after=100)
+        t.ok("let go too soon, it goes straight back", all(b <= a for a, b in zip(r["way"], r["way"][1:])), r["way"])
         caught = pinch([], end="hold", after=200)
         t.ok("a page on its way is held where it is", caught["flying"] and 0 < caught["progress"] < r["way"][0], (r["way"], caught["progress"]))
         t.ok("…still, under still fingers", max(caught["way"]) - min(caught["way"]) < 0.001, caught)

@@ -633,8 +633,10 @@ final class PinchToTabs: ObservableObject {
         let turn = turn
         let end: CGFloat = place == .grid ? 1 : 0
         let way = progress - end
-        // Held still before they went, and there is no speed left.
-        let speed = mark.map { CACurrentMediaTime() - $0.when < 0.05 } == true ? speed : 0
+        // Held still before they went, and there is no speed left. Nor is any
+        // of it the other way: a page on its way back sets off back.
+        let moving = mark.map { CACurrentMediaTime() - $0.when < 0.05 } == true && speed * way < 0
+        let speed = moving ? speed : 0
         glide?.stop()
         guard abs(way) > 0.001, let view = browser?.window?.contentView else {
             put(end)
