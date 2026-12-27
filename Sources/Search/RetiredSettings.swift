@@ -66,9 +66,8 @@ enum RetiredSettings {
         "mail.default", "icloud.erase", "downloads.ask",
         // Appearance, cut to its six choices (1 Dec 2026). At their
         // default: pages left as they are, the page as a card, the New Tab
-        // row, a new tab's background following the space's colour (no
-        // Home background), titles only on the bookmarks bar.
-        "pages.dusk", "layout.cards", "sidebar.newTabRow", "home.theme", "bookmarks.iconsOnly",
+        // row, titles only on the bookmarks bar.
+        "pages.dusk", "layout.cards", "sidebar.newTabRow", "bookmarks.iconsOnly",
         // Fixed on (see `fixed`): the loading line and animated downloads.
         "fold.loadingLine", "motion.downloads",
         // Drawn inside another choice: Address bar above the page in Address
@@ -197,7 +196,6 @@ enum RetiredSettings {
         "quit.confirm", "downloads.screenshots", "start.fresh", "sync.folder",
         // Appearance (see `rows`).
         "pages.dusk", "layout.cards", "sidebar.newTabRow", "bookmarks.iconsOnly",
-        "home.theme", "home.theme.image", "home.tuning", "home.shuffle",
         // Tabs & Spaces (see `rows`).
         "tabs.sleep", SleepPace.key, "tabs.switcherLeavesOutPins", "tabs.closeWindow",
         "field.closesTab", "tabs.mirror", "spaces.commandNumbers",

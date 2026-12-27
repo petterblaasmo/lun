@@ -602,6 +602,26 @@ struct OKLab: Equatable {
     }
 }
 
+extension Color {
+    /// "#RRGGBB"; anything else is a mid grey rather than a crash.
+    init(hex: String) {
+        let c = Color.channels(hex)
+        self.init(red: c.0, green: c.1, blue: c.2)
+    }
+
+    var hex: String {
+        guard let c = NSColor(self).usingColorSpace(.sRGB) else { return "#888888" }
+        return String(format: "#%02X%02X%02X", Int((c.redComponent * 255).rounded()),
+                      Int((c.greenComponent * 255).rounded()), Int((c.blueComponent * 255).rounded()))
+    }
+
+    private static func channels(_ hex: String) -> (Double, Double, Double) {
+        let digits = hex.hasPrefix("#") ? String(hex.dropFirst()) : hex
+        guard digits.count == 6, let n = UInt32(digits, radix: 16) else { return (0.53, 0.53, 0.53) }
+        return (Double((n >> 16) & 255) / 255, Double((n >> 8) & 255) / 255, Double(n & 255) / 255)
+    }
+}
+
 // MARK: - drawing
 
 /// The window's size, for a gradient to run across the whole of it (see

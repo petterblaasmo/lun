@@ -542,7 +542,7 @@ enum Metrics {
 /// of rows or a field, what floats over the page from a field (the
 /// launcher, a list under it), and a panel or a question. A shape inside
 /// another takes the outer's less the gap between them, so their curves run
-/// alongside: a theme's ring is 13 round a 10 picture, 3 away.
+/// alongside: a field's ring is 13 round a 10 field, 3 away.
 enum Radius {
     static let control: CGFloat = 6
     static let row: CGFloat = 8

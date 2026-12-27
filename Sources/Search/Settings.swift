@@ -758,17 +758,13 @@ struct SettingsPanel: View {
     /// so a row keeps its control whichever page it is moved to.
     @ViewBuilder
     private func control(_ item: SettingsItem) -> some View {
-        if item.id == "home.theme" {
-            ThemesPage(prefs: prefs, layout: browser.layout)
-        } else {
-            generalControl(item.id)
-            appearanceControl(item.id)
-            tabsControl(item.id)
-            browsingControl(item.id)
-            spacesControl(item.id)
-            keptControl(item.id)
-            otherControl(item.id)
-        }
+        generalControl(item.id)
+        appearanceControl(item.id)
+        tabsControl(item.id)
+        browsingControl(item.id)
+        spacesControl(item.id)
+        keptControl(item.id)
+        otherControl(item.id)
     }
 
     @ViewBuilder

@@ -71,13 +71,11 @@ enum SettingsIndex {
         .init(id: "agents", page: .general, title: "Coding agents", icon: "cursorarrow.rays"),
 
         // Everything that changes how Lun looks is on this one page: light
-        // and dark, the glass and the space's colour, the window, and what
-        // a new tab wears (once a page of its own, Themes).
+        // and dark, the glass and the space's colour, and the window.
         .init(id: "theme", page: .appearance, title: "Look", icon: "circle.lefthalf.filled", untitled: true),
         .init(id: "window", page: .appearance, title: "Window", icon: "macwindow"),
         .init(id: "tablook", page: .appearance, title: "Tabs", icon: "textformat.size"),
         .init(id: "motion", page: .appearance, title: "Motion", icon: "wind"),
-        .init(id: "themes", page: .appearance, title: "New tab", icon: "photo.artframe"),
 
         // Tabs & Spaces: Tabs, and what was Spaces & Pins.
         .init(id: "memory", page: .tabs, title: "Tabs you leave", icon: "moon.zzz"),
@@ -187,14 +185,6 @@ enum SettingsIndex {
               title: "Open Downloads", detail: "From its button, ⇧⌘J and History › Downloads",
               more: "In a tab, as the side panel's card floating by the downloads button, or in the side panel beside the page.",
               keys: ["downloads.open"], words: ["downloads window", "popover", "side panel"]),
-
-        // Themes
-        .init(id: "home.theme", group: "themes", icon: "photo.artframe",
-              title: "Home background", detail: "Paint the blank tab: a wall, stickers, a colour, a gradient or your own picture",
-              more: "Off by default. Drawn once and kept, so it costs nothing while you browse, and only the blank tab shows it. A picture you choose is copied inside Lun; nothing leaves your Mac.",
-              keys: ["home.theme", "home.theme.image", "home.tuning", "home.shuffle"],
-              words: ["themes", "wallpaper", "background", "mural", "painting", "scenery", "shuffle", "stickers", "gradient", "colour", "color", "new tab", "image"],
-              kind: .wide),
 
         // Appearance
         .init(id: "look", group: "theme", icon: "circle.lefthalf.filled",
