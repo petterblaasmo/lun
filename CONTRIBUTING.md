@@ -14,6 +14,8 @@ Security problems go through [SECURITY.md](SECURITY.md), not an issue.
 
 How issues are sorted into releases is in [docs/RELEASES.md](docs/RELEASES.md).
 
+Lun began from the browser Search. What is still kept in step with it, and how its releases are read, is in [UPSTREAM.md](UPSTREAM.md).
+
 Everyone here keeps to the [code of conduct](CODE_OF_CONDUCT.md).
 
 ## Building and running

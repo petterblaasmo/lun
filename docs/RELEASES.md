@@ -31,7 +31,7 @@ An issue is closed, with a line saying why, when:
 - It's a setting Lun has chosen not to have (`RetiredSettings.swift`).
 - It's done in Lun already: say where.
 
-Issues opened on upstream Search are not copied here. What a release of Search changed is read once, as one tick list: `scripts/upstream_changelog.py`.
+Issues opened on upstream Search are not copied here. What a release of Search changed is read once, as one tick list ([UPSTREAM.md](../UPSTREAM.md)).
 
 ## A beta
 
