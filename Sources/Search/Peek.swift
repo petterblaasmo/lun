@@ -52,7 +52,31 @@ struct PeekOrigin: Equatable {
     }
 }
 
+/// A peek waiting on the tab it was opened from while another tab's is the
+/// one up (Browser.parkedPeeks), with where it came from, which it still goes
+/// back to.
+struct ParkedPeek {
+    let page: Tab
+    let origin: PeekOrigin
+}
+
 extension Browser {
+    /// Every peeked page this window has: the one up or hidden, and those
+    /// waiting on other tabs.
+    var allPeekPages: [Tab] {
+        parkedPeeks.values.map(\.page) + [peekTab].compactMap { $0 }
+    }
+
+    /// The peek opened from a tab, in front or waiting: whose icon it wears.
+    func peek(of tab: Tab) -> Tab? {
+        peekFrom == tab.id ? peekTab : parkedPeeks[tab.id]?.page
+    }
+
+    /// The peeked page a web view is, in front or waiting.
+    func peekPage(of webView: WKWebView) -> Tab? {
+        allPeekPages.first { $0.built === webView }
+    }
+
     /// Shown. With Settings › Keyboard & Mouse › Peek stays with its tab on,
     /// only while the tab it was opened from is on screen: another tab
     /// hides it, and coming back shows it again. Off, another tab puts it
@@ -76,16 +100,55 @@ extension Browser {
         let shown = peekInFront
         // In front, it is the tab extensions find there; hidden, it isn't.
         if #available(macOS 15.4, *) { Extensions.of(profileID).settle(self) }
-        hush(page, !shown)
-        if !shown {
-            settleCapture(for: page)
-            if let web = page.built { cancelDisplay(for: web) }
+        if shown {
+            hush(page, false)
+            peekSeen = page.id
+            // Asleep since, as a tab left as long would be, or its page went
+            // while it was hidden (pageProcessEnded): back now.
+            if !page.wake(), page.stale { page.revive() }
+        } else {
+            leavePeek(page)
         }
-        // Its page went while it was hidden (pageProcessEnded): back now.
-        if shown, page.stale { page.revive() }
         if shown, let held = heldDialogs.removeValue(forKey: page.id) {
             DispatchQueue.main.async { held.forEach { $0.present() } }
         }
+    }
+
+    /// A peek's page gone out of sight, hidden or waiting on its tab: it
+    /// plays, hears and asks nothing, and is left from now on.
+    private func leavePeek(_ page: Tab) {
+        hush(page, true)
+        settleCapture(for: page)
+        if let web = page.built { cancelDisplay(for: web) }
+        guard peekSeen == page.id else { return }
+        peekSeen = nil
+        page.touch()
+    }
+
+    /// The tab in front changed. One with a peek of its own waiting has it
+    /// back, and the one that was up waits on its own tab in turn: every tab
+    /// keeps the peek opened from it, and one is up at a time. A tab with
+    /// none leaves the last one where it is, hidden (see peekInFront).
+    func switchPeeks(to id: Tab.ID) {
+        guard peekFrom != id, parkedPeeks[id] != nil else { return }
+        // One on its way to being a tab gets there first (see landPeek).
+        guard peekGrowth == nil else { return }
+        parkPeek()
+        guard let waiting = parkedPeeks.removeValue(forKey: id) else { return }
+        peekOrigin = waiting.origin
+        peekTab = waiting.page
+        peekFrom = id
+    }
+
+    /// The peek that is up put aside, to wait on the tab it was opened from.
+    private func parkPeek() {
+        guard let page = peekTab, let from = peekFrom else { return }
+        parkedPeeks[from] = ParkedPeek(page: page, origin: peekOrigin)
+        peekTab = nil
+        peekFrom = nil
+        peekGrowth = nil
+        peekPinch = 0
+        leavePeek(page)
     }
 
     /// A peek's page made to wait, or to go on: what it plays and hears.
@@ -101,16 +164,21 @@ extension Browser {
         if web.microphoneCaptureState == from { web.setMicrophoneCaptureState(to) {} }
     }
 
-    /// A page up in the panel, over `tab`, in place of one already there:
-    /// every peek comes in here. Out of `press`, or of the last one in this
-    /// window if that was a moment ago.
+    /// A page up in the panel, over `tab`: every peek comes in here, in place
+    /// of the one that tab had. Another tab's waits on its own tab. Out of
+    /// `press`, or of the last one in this window if that was a moment ago.
     private func showPeek(_ page: Tab, over tab: Tab, from press: CGPoint? = nil) {
-        if peekTab != nil { closePeek() }
+        if !prefs.peekStays { closeAllPeeks() }
+        closePeek(of: tab)
+        // On its way to being a tab, behind this one by now: it is one.
+        if peekGrowth != nil, !peekInFront { landPeek(beside: false) }
+        parkPeek()
         peekOrigin = press.map { PeekOrigin(press: $0) } ?? PeekOrigin(last: lastPress)
         withAnimation(Motion.settle) {
             peekTab = page
             peekFrom = tab.id
         }
+        peekSeen = page.id
         // Not in the row, so extensions are told of it here (see openedAside).
         if #available(macOS 15.4, *) { Extensions.of(profileID).openedAside(page, over: self) }
         followFind(another: true)
@@ -215,12 +283,45 @@ extension Browser {
             peekGrowth = nil
             peekPinch = 0
         }
+        letGo(ofPeek: page)
+        followFind(another: true)
+    }
+
+    /// A tab's own peek, up, hidden or waiting, goes with it.
+    func closePeek(of tab: Tab) {
+        if peekFrom == tab.id { closePeek() }
+        if let waiting = parkedPeeks.removeValue(forKey: tab.id) { letGo(ofPeek: waiting.page) }
+    }
+
+    /// One waiting on a tab, by its page. False when it is none of them.
+    func closeParkedPeek(_ page: Tab) -> Bool {
+        guard let from = parkedPeeks.first(where: { $0.value.page === page })?.key else { return false }
+        parkedPeeks[from] = nil
+        letGo(ofPeek: page)
+        return true
+    }
+
+    /// Every peek waiting on a tab.
+    func closeParkedPeeks() {
+        let waiting = parkedPeeks.values.map(\.page)
+        guard !waiting.isEmpty else { return }
+        parkedPeeks = [:]
+        for page in waiting { letGo(ofPeek: page) }
+    }
+
+    /// The one up and every one waiting.
+    func closeAllPeeks() {
+        closePeek()
+        closeParkedPeeks()
+    }
+
+    /// A peeked page gone for good, with what it was asking.
+    private func letGo(ofPeek page: Tab) {
         heldDialogs.removeValue(forKey: page.id)?.forEach { $0.dismiss() }
         dropCertificateAsks(for: page.id)
         settleCapture(for: page)
         if let web = page.built { cancelDisplay(for: web) }
         page.close()
-        followFind(another: true)
     }
 
     /// Kept, by ⌘O, ⌘↩, its button or a pinch: the panel grows to the place
@@ -299,7 +400,10 @@ extension Browser {
         insert(page, at: place)
         guard seen else {
             hush(page, false)
-            return tabSwitcher.openedBehind(page.id)
+            tabSwitcher.openedBehind(page.id)
+            // The tab picked while it grew may have a peek of its own.
+            if let activeID { switchPeeks(to: activeID) }
+            return followPeek()
         }
         if beside, prefs.splitView, let from, canJoin(page, beside: from) {
             if grown, let window { PaneStage.stages.object(forKey: window)?.arrived = page.id }
@@ -486,9 +590,9 @@ private struct PeekFind: View {
     }
 }
 
-/// The peek's icon, worn by the pin it was opened from while it is up: on
-/// a square's corner, at the end of a row. The letter of its site until
-/// the icon comes in.
+/// The peek's icon, worn by the tab it was opened from while it is up,
+/// hidden or waiting: on a square's or an icon's corner, at the end of a row.
+/// The letter of its site until the icon comes in.
 struct PeekBadge: View {
     @ObservedObject var page: Tab
     var size: CGFloat = 16

@@ -122,6 +122,8 @@ final class Browser: NSObject, ObservableObject {
             // the one come back to loses it (see MeetPiP.swift).
             MeetPiP.switched(from: oldValue.flatMap { id in tabs.first { $0.id == id } },
                              to: activeID.flatMap { id in tabs.first { $0.id == id } })
+            // A tab with a peek waiting on it comes back with it.
+            if let activeID { switchPeeks(to: activeID) }
             followPeek()
             // A tab picked, from the column or from the keys, puts away the
             // column its key brought out (peekColumn); the pointer's own
@@ -1174,7 +1176,7 @@ final class Browser: NSObject, ObservableObject {
     /// way waits, and only the last such move is sent after it, so a page
     /// that is slow to restyle is never sent a queue of colours.
     private func preview(_ tint: Tint?, on host: String) {
-        for tab in tabs + parkedTabs + [peekTab].compactMap({ $0 }) where SiteStyles.host(of: tab.pageAddress) == host {
+        for tab in tabs + parkedTabs + allPeekPages where SiteStyles.host(of: tab.pageAddress) == host {
             guard let web = tab.built else { continue }
             let config = BoostColours.config(tint)
             if previewing.contains(ObjectIdentifier(web)) {
@@ -1317,7 +1319,7 @@ final class Browser: NSObject, ObservableObject {
             tab.applyVeils(css + passing)
         }
         for browser in Browsers.all {
-            for tab in browser.tabs + browser.parkedTabs + [browser.peekTab].compactMap({ $0 }) { dress(tab) }
+            for tab in browser.tabs + browser.parkedTabs + browser.allPeekPages { dress(tab) }
         }
         for little in LittleWindow.all { dress(little.tab) }
     }
@@ -2855,7 +2857,7 @@ final class Browser: NSObject, ObservableObject {
         guard value == false, kind.media else { return }
 
         let browsers = Browsers.all + (Browsers.all.contains { $0 === self } ? [] : [self])
-        let tabs = browsers.flatMap { $0.tabs + $0.parkedTabs + [$0.peekTab].compactMap { $0 } }
+        let tabs = browsers.flatMap { $0.tabs + $0.parkedTabs + $0.allPeekPages }
             + LittleWindow.all.map(\.tab)
         var visited: Set<ObjectIdentifier> = []
         for tab in tabs where !tab.shy {
@@ -4088,9 +4090,16 @@ final class Browser: NSObject, ObservableObject {
     /// The peek kept and on its way to being the tab: the place it grows to
     /// (see keepPeek). None while it is only looked at.
     @Published var peekGrowth: PeekGrowth?
-    /// The tab the peek was opened from: a pin wears the peek's icon while
+    /// The tab the peek was opened from, which wears the peek's icon while
     /// it is up (see PeekBadge).
     @Published var peekFrom: UUID?
+    /// The peeks waiting on tabs of their own while another tab's is the one
+    /// above, by the tab each was opened from (see Browser.switchPeeks).
+    /// Never the tab in `peekFrom`.
+    @Published var parkedPeeks: [Tab.ID: ParkedPeek] = [:]
+    /// The peek last seen in front: once it isn't, it counts as left from
+    /// then, as a tab does, for the sleep timer (see followPeek).
+    var peekSeen: Tab.ID?
     /// Which way the last change of space went: 1 to the next, -1 back.
     /// Read by the space's icon as the space changes (SpaceDot), which draws
     /// it again then anyway. Published, it drew the whole window again as a
@@ -4659,13 +4668,15 @@ final class Browser: NSObject, ObservableObject {
             }
             .store(in: &bag)
         // Peek stays with its tab turned off: a peek hidden behind another
-        // tab goes at once, as that tab would have put it away. Left, it
-        // would come back over whatever tab is in front.
+        // tab goes at once, as that tab would have put it away, and so do
+        // those waiting on tabs of their own. Left, one would come back over
+        // whatever tab is in front.
         prefs.$peekStays
             .dropFirst()
             .sink { [weak self] on in
-                guard let self, !on, let from = peekFrom, !visibleTabIDs.contains(from) else { return }
-                closePeek()
+                guard let self, !on else { return }
+                closeParkedPeeks()
+                if let from = peekFrom, !visibleTabIDs.contains(from) { closePeek() }
             }
             .store(in: &bag)
         // What is on screen, read once the setting has changed: a peek
@@ -5715,7 +5726,7 @@ final class Browser: NSObject, ObservableObject {
         dropQuestions()
         if floating != nil { land(covering: false) }
         if pictured != nil { unpicture() }
-        if peekTab != nil { closePeek() }
+        closeAllPeeks()
         closeSidePanel()
         SidePanelPages.shared.forget(in: self)
         for tab in tabs + parkedTabs { tab.close() }
@@ -6882,7 +6893,7 @@ final class Browser: NSObject, ObservableObject {
     func putAway(_ tab: Tab) {
         guard tabs.contains(where: { $0.id == tab.id }) else { return }
         // Its page goes, and its peek, hidden or not, with it.
-        if peekFrom == tab.id { closePeek() }
+        closePeek(of: tab)
         leaveSplit(tab)
         heldDialogs.removeValue(forKey: tab.id)?.forEach { $0.dismiss() }
         dropQuestions(for: tab.id)
@@ -6978,7 +6989,7 @@ final class Browser: NSObject, ObservableObject {
     func close(_ tab: Tab, goingBack: Bool = false) {
         guard let index = tabs.firstIndex(where: { $0.id == tab.id }) else { return }
         // Its peek, hidden or not, goes with it.
-        if peekFrom == tab.id { closePeek() }
+        closePeek(of: tab)
         let pair = split(for: tab)
         let partner = pair.flatMap { pair in tabs.first { $0.id == pair.partner(of: tab.id) } }
         // A pin pinned with its pair stays in it (see pin): the pair is
@@ -7862,7 +7873,7 @@ final class Browser: NSObject, ObservableObject {
         else { return false }
         if let web = tab.built { cancelDisplay(for: web) }
         // Its peek, hidden or not, doesn't follow it to another space.
-        if peekFrom == tab.id { closePeek() }
+        closePeek(of: tab)
         let partner = split(for: tab).flatMap { pair in tabs.first { $0.id == pair.partner(of: tab.id) } }
         leaveSplit(tab)
 
@@ -8126,7 +8137,7 @@ final class Browser: NSObject, ObservableObject {
     private func detach(_ tab: Tab) {
         guard let index = tabs.firstIndex(where: { $0.id == tab.id }) else { return }
         // Its peek, hidden or not, doesn't follow it to another window.
-        if peekFrom == tab.id { closePeek() }
+        closePeek(of: tab)
         if let web = tab.built { cancelDisplay(for: web) }
         let partner = split(for: tab).flatMap { pair in tabs.first { $0.id == pair.partner(of: tab.id) } }
         leaveSplit(tab)
@@ -12076,7 +12087,7 @@ extension Browser: WKNavigationDelegate, WKUIDelegate {
         cancelDisplay(for: webView)
         // What the page behind asked and is still waiting to ask goes with
         // the page: shown later, it would pass for the next page's question.
-        if let tab = anyTab(for: webView) ?? (peekTab?.built === webView ? peekTab : nil),
+        if let tab = anyTab(for: webView) ?? peekPage(of: webView),
            let held = heldDialogs.removeValue(forKey: tab.id) {
             held.forEach { $0.dismiss() }
         }
@@ -12852,7 +12863,7 @@ extension Browser: WKNavigationDelegate, WKUIDelegate {
             decide = decisionHandler
             // A peek's own page, which isn't in the row: its question goes
             // when it does, or when it is hidden (see followPeek).
-            decideTab = ownTab(for: webView) ?? (peekTab?.built === webView ? peekTab : nil)
+            decideTab = ownTab(for: webView) ?? peekPage(of: webView)
             askedAbout = shy ? "" : key
             askedRevision = shy ? nil : revision
             asking = CaptureAsk(host: host, wants: wants)
@@ -12937,7 +12948,7 @@ extension Browser: WKNavigationDelegate, WKUIDelegate {
     func askedToShareScreen(_ webView: WKWebView, origin: WKSecurityOrigin, frame: WKFrameInfo,
                             systemAudio: Bool, decisionHandler: @escaping (Int) -> Void) {
         if tab(for: webView)?.agent == true { return decisionHandler(0) }
-        let peek = peekTab.flatMap { $0.built === webView ? $0 : nil }
+        let peek = peekPage(of: webView)
         let little = littleTab(for: webView)
         guard decideDisplay == nil, decide == nil,
               let tab = (tabs + parkedTabs).first(where: { $0.built === webView }) ?? peek ?? little
@@ -13066,7 +13077,7 @@ extension Browser: WKNavigationDelegate, WKUIDelegate {
                                completionHandler: @escaping (Bool) -> Void) {
         // A page of this window's own (a tab, in this space or another, or
         // its peek), or a small window's, asked over that window.
-        func owner() -> Tab? { anyTab(for: webView) ?? (peekTab?.built === webView ? peekTab : nil) ?? littleTab(for: webView) }
+        func owner() -> Tab? { anyTab(for: webView) ?? peekPage(of: webView) ?? littleTab(for: webView) }
         guard let asker = owner(), !asker.agent else { return completionHandler(false) }
         guard !domain.isEmpty, !current.isEmpty, domain != current else { return completionHandler(false) }
         ask(from: webView, show: { [weak self, weak webView] in
@@ -13196,7 +13207,7 @@ extension Browser: WKNavigationDelegate, WKUIDelegate {
             // A peek or a small window opens at the size the site has, or
             // the one in Settings, as a tab does: neither is in the row,
             // and both opened at 100% (#691).
-            if let page = peekTab?.built === webView ? peekTab : littleTab(for: webView) {
+            if let page = peekPage(of: webView) ?? littleTab(for: webView) {
                 // Passkeys check the committed page, including here where
                 // the tab has no row yet (#1263).
                 page.didCommit()
@@ -13478,7 +13489,7 @@ extension Browser: WKNavigationDelegate, WKUIDelegate {
     func popupTab(for webView: WKWebView) -> Tab? {
         guard webView.navigationDelegate === self else { return nil }
         return anyTab(for: webView)
-            ?? (peekTab?.built === webView ? peekTab : nil)
+            ?? peekPage(of: webView)
             ?? littleTab(for: webView)
     }
 
@@ -13487,7 +13498,7 @@ extension Browser: WKNavigationDelegate, WKUIDelegate {
     /// row. Only the small windows this browser looks after, so that two
     /// windows don't both dress one.
     private var dressed: [Tab] {
-        tabs + parkedTabs + [peekTab].compactMap { $0 } + LittleWindow.all.map(\.tab).filter { $0.delegate === self }
+        tabs + parkedTabs + allPeekPages + LittleWindow.all.map(\.tab).filter { $0.delegate === self }
     }
 
     /// The tab a page belongs to, in the space on screen or another: a page

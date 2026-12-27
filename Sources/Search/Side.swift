@@ -3296,7 +3296,7 @@ private struct PinSquare: View, Equatable {
         lettering = browser.editingPin == tab.id
         selected = browser.selectedTabIDs.contains(tab.id)
         pickedAmongOthers = browser.isPickedAmongOthers(tab)
-        peek = browser.peekFrom == tab.id ? browser.peekTab : nil
+        peek = browser.peek(of: tab)
     }
 
     static func == (a: PinSquare, b: PinSquare) -> Bool {
@@ -3507,7 +3507,7 @@ private struct SideRow: View, Equatable {
         editing = interactive && browser.editingTab == tab.id
         selected = browser.selectedTabIDs.contains(tab.id)
         pickedAmongOthers = browser.isPickedAmongOthers(tab)
-        peek = browser.peekFrom == tab.id ? browser.peekTab : nil
+        peek = browser.peek(of: tab)
         refusals = browser.refusals
         putsAway = browser.putsAway(tab)
         paired = browser.pinnedPair(of: tab) != nil
@@ -3539,9 +3539,10 @@ private struct SideRow: View, Equatable {
     /// The speaker, which can be pressed, and so steps in beside the cross
     /// under the pointer rather than hiding beneath it as the ring does.
     private var speaker: Bool { !tab.loading && (tab.noisy || tab.muted) }
-    /// A pinned row with a peek opened from it: the peek's icon at its end,
-    /// as on a square's corner.
-    private var peeking: Bool { !editing && tab.pin != nil && peek != nil }
+    /// A row with a peek opened from it: the peek's icon at its end, as on a
+    /// square's corner. Said on every tab's, not a pin's alone: it is how a
+    /// peek left behind another tab is found again.
+    private var peeking: Bool { !editing && peek != nil }
     /// Where the page is, said on the row you're on (Settings › Tabs › Show
     /// the address on the tab you're on).
     private var rest: AtRest? { live && !editing ? AtRest.said(tab.restAddress, always: layout.saysAddressOnTab) : nil }

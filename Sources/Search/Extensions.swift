@@ -979,7 +979,10 @@ final class Extensions: NSObject, ObservableObject {
     /// its own button closes it. An agent's page is the agent's.
     func closeAside(_ tab: Tab) {
         if let little = LittleWindow.holding(tab.id) { return little.close() }
-        browsers.first { $0.peekTab === tab }?.closePeek()
+        for browser in browsers {
+            if browser.peekTab === tab { return browser.closePeek() }
+            if browser.closeParkedPeek(tab) { return }
+        }
     }
 
     /// Whether an extension sees any private tab, in a row or out of one.

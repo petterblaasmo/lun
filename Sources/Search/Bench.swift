@@ -2031,6 +2031,11 @@ final class Bench {
             // The column folded away, out for a look, and the lights with it (see Fold.swift).
             out["peek"] = hidden(browser.peekTab) ? "" : browser.peekTab?.address?.absoluteString ?? ""
             out["peekFrom"] = browser.peekFrom?.uuidString ?? ""
+            // The peeks waiting on other tabs than the one it was opened
+            // from, by the tab each belongs to (see Peek.swift).
+            out["parkedPeeks"] = browser.parkedPeeks.map { from, peek in
+                ["from": from.uuidString, "url": peek.page.address?.absoluteString ?? "", "asleep": peek.page.asleep] as [String: Any]
+            }
             // Over the page now, or hidden while its tab is not (see peekInFront).
             out["peekShown"] = browser.peekInFront
             // The size the peek's page is drawn at (see Tab.applyRememberedZoom).

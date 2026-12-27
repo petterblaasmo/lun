@@ -625,8 +625,9 @@ extension Browser {
         }
         guard id != spaceID else { return }
         // A peek that stays with its tab belongs to a tab on this space. The
-        // next space doesn't keep that page running out of sight.
-        if prefs.peekStays, peekTab != nil { closePeek() }
+        // next space doesn't keep that page, or those waiting on other tabs
+        // here, running out of sight.
+        if prefs.peekStays { closeAllPeeks() }
         cancelTabEdit()
         // A pin kept in every space has one page in this window, and it
         // comes along (see pinPages). The row it comes to is read now if it

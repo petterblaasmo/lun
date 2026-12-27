@@ -126,7 +126,7 @@ struct IconTile: View, Equatable {
         self.half = half
         selected = browser.selectedTabIDs.contains(tab.id)
         pickedAmongOthers = browser.isPickedAmongOthers(tab)
-        peek = browser.peekFrom == tab.id ? browser.peekTab : nil
+        peek = browser.peek(of: tab)
         grouped = browser.group(of: tab) != nil
     }
 
