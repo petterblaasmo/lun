@@ -278,6 +278,10 @@ class Try:
             sv.finish()
             for kind in ("WebKit", "Caches", "HTTPStorages"):
                 shutil.rmtree(Path.home() / "Library" / kind / self.bundle, ignore_errors=True)
+            for domain in (self.bundle, sv.SUITE):
+                subprocess.run(["defaults", "delete", domain], capture_output=True)
+                (Path.home() / "Library/Preferences" / f"{domain}.plist").unlink(missing_ok=True)
+            (Path.home() / "Library/HTTPStorages" / f"{self.bundle}.binarycookies").unlink(missing_ok=True)
             subprocess.run(["security", "delete-generic-password", "-a", f"com.apple.WebKit.WebCrypto.master+{self.bundle}"], capture_output=True)
             shutil.rmtree(self.work, ignore_errors=True)
 
