@@ -84,7 +84,7 @@ final class PeekPerTabTests: XCTestCase {
         let (one, two) = try await twoPeeks()
         browser.closePeek()
         XCTAssertNil(browser.peekTab)
-        XCTAssertNil(two.built, "its page went")
+        try await until("its page went with the panel") { two.built == nil }
         XCTAssertNil(browser.peek(of: second))
         browser.select(first)
         XCTAssertTrue(browser.peekTab === one)
@@ -94,7 +94,7 @@ final class PeekPerTabTests: XCTestCase {
     func testAnotherFromTheSameTabTakesItsPlace() async throws {
         let one = try await peek("/peek-one", from: first)
         let two = try await peek("/peek-two", from: first)
-        XCTAssertNil(one.built)
+        try await until("the first one's page went") { one.built == nil }
         XCTAssertTrue(browser.peekTab === two)
         XCTAssertEqual(browser.allPeekPages.count, 1)
     }
