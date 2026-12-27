@@ -524,7 +524,7 @@ final class FormRelay: NSObject, WKScriptMessageHandler {
         var kind = (el.type || 'text').toLowerCase();
         if (kind !== 'text' && kind !== 'email' && kind !== 'tel') return false;
         return tokens(el).indexOf('new-password') >= 0
-          && !/pass|pwd|mot de passe|contrase|kennwort|wachtwoord|senha|parol/.test(words(el));
+          && !/pass|pwd|mot de passe|contrase|kennwort|wachtwoord|senha|parol|adgangskode|kodeord|l[o\\u00f6]senord/.test(words(el));
       }
       function blanket(pass) {
         if (!pass || tokens(pass).indexOf('new-password') < 0) return false;
@@ -588,15 +588,33 @@ final class FormRelay: NSObject, WKScriptMessageHandler {
           .join(' ').toLowerCase();
       }
       function aside(el) {
+        var said = words(el);
         if (/^(q|to|cc|bcc|subject)$/.test(((el.name || '') + '').toLowerCase()) || /^(q|to|cc|bcc|subject)$/.test((el.id || '').toLowerCase())) return true;
-        if (/(^|[\\s_\\-\\[])title($|[\\s_\\-\\]])|query|search|recherche|suche|buscar|otp|otc|one-time|captcha|code|coupon|promo|voucher|gift|recipient|destinataire|comment|message|description|project|projet/.test(words(el))) return true;
+        if (/(^|[\\s_\\-\\[])title($|[\\s_\\-\\]])|query|search|recherche|suche|buscar|otp|otc|one-time|captcha|code|coupon|promo|voucher|gift|recipient|destinataire|comment|message|description|project|projet/.test(said) || asideNordic.test(said)) return true;
         return !!(el.closest && el.closest('[role="search"], [role="combobox"] input, form[role="search"]'))
           || (el.getAttribute('role') || '') === 'combobox' && !vouched(el);
       }
+      // The same in Norwegian, Danish and Swedish: a code, a search, a
+      // message, a subject, a comment, a description, a title, a recipient,
+      // a gift card, a project, a review. Held to a word's edge where the
+      // letters stand in other words too, and by hand: a regular
+      // expression's own edge takes ø, å and ä for the end of a word. A code
+      // ends its word (engangskode, postkod, koden), so the Danish for a
+      // password, kodeord, isn't one. A search starts its word, so a visit
+      // (besøk) isn't one, nor is an application (søknad) or whoever makes
+      // it (søker). A message stands alone: an error (feilmelding) and a
+      // text (tekstmelding) are said of a sign-in's own boxes.
+      var asideNordic = /engangs|eng\\u00e5ngs|kode?n?(?![a-z\\u00df-\\u00ff])|(^|[^a-z\\u00df-\\u00ff])(s(\\u00f8|\\u00f6|oe)[kg](?!nad|er|and|ende)|sok(e(felt|ord|tekst|boks)?)?(?![a-z\\u00df-\\u00ff])|melding(en|er)?(?![a-z\\u00df-\\u00ff])|meddel(else|ande)|beskj?ed|emne|\\u00e4mne|titt?el(?![a-z\\u00df-\\u00ff]))|kommentar|beskriv(else|ning)|overskrift|rubrik|mottak(er|are)|mottagar|modtager|gavekort|presentkort|kupong|prosjekt|projekt|anmeldelse/;
       // What a box says it takes: a name to sign in with, in a few languages.
-      var who = /user|login|log-in|logon|e-?mail|courriel|correo|identifi|account|compte|cuenta|konto|phone|mobile|portable|t[e\\u00e9]l[e\\u00e9]phone|benutzer|nutzer|anmelde|usuario|utente|utilizador|gebruiker|nom d.utilisateur|fiscal|(^|[\\s_\\-])spi($|[\\s_\\-])/;
+      var who = /user|login|log-in|logon|e-?mail|courriel|correo|identifi|account|compte|cuenta|konto(?!r)|phone|mobile|portable|t[e\\u00e9]l[e\\u00e9]phone|benutzer|nutzer|anmelde|usuario|utente|utilizador|gebruiker|nom d.utilisateur|fiscal|(^|[\\s_\\-])spi($|[\\s_\\-])/;
+      // The same in Norwegian, Danish and Swedish: a user, an email, a phone
+      // number, a sign-in. Not a consumer (forbruker), nor the end of
+      // "create-post" and "repost", nor mobility: "epost" and "mobil" start
+      // their word, or come after what a box's id has before them.
+      var whoNordic = /(?<!f[o\\u00f6]r)bru[gk][ea]r|anv[a\\u00e4]ndar|(^|[^a-z\\u00df-\\u00ff]|txt|input|login|bruker|bruger|kunde)(e[_\\-]?post(?!er|ing|ed)|mobil(?!it|is)|tlf)|mailadress|mejl|telefon|inn?logg|p[a\\u00e5]logg/;
+      function saysWho(said) { return who.test(said) || whoNordic.test(said); }
       function claimsName(el) {
-        return vouched(el) || (el.type || '').toLowerCase() === 'email' || who.test(words(el)) || who.test(caption(el));
+        return vouched(el) || (el.type || '').toLowerCase() === 'email' || saysWho(words(el)) || saysWho(caption(el));
       }
       // What is written just above or before a box that has no <label>, no
       // name and no placeholder, as an app's boxes are drawn (a div saying
@@ -616,6 +634,16 @@ final class FormRelay: NSObject, WKScriptMessageHandler {
       // A form, or a page, that is clearly about something else.
       var otherForm = /project|projet|title|titre|descri|comment|message|compose|reply|(?<!e-?mail[\\s_\\-]?)address|adresse|coupon|promo|newsletter|subscri|abonn|checkout|cart|basket|panier|shipping|billing|payment|paiement|search|contact|feedback|survey|invite|share/;
       var otherPage = /checkout|\\/cart|basket|panier|commande|payment|paiement|newsletter|subscribe|abonnement/;
+      // The same in Norwegian, Danish and Swedish: a contact form's, a
+      // newsletter's or a basket's "E-post" is no more a sign-in than its
+      // "Email" is.
+      var otherFormNordic = /kontakt|nyhe[td]sbrev|p(\\u00e5|aa?)melding|tilmelding|tilbakemelding|anm[a\\u00e4]lan|kommentar|meddel|beskj?ed|handle(kurv|vogn)|indk(\\u00f8|oe?)bskurv|varukorg|kundvagn|betaling|betalning|levering|leverans|(^|[^a-z\\u00df-\\u00ff])(s(\\u00f8|\\u00f6|oe)[kg](?!nad|er|and|ende)|sok(?![a-df-z]))|unders(\\u00f8|\\u00f6|oe?)[kg]|prosjekt|projekt|invita|inbjud|rabatt/;
+      var otherPageNordic = /\\/kass[ae]n?([^a-z]|$)|handle(kurv|vogn)|\\/kurv|indkoebskurv|varukorg|kundvagn|betaling|betalning|nyhe[td]sbrev/;
+      function isOtherForm(said) { return otherForm.test(said) || otherFormNordic.test(said); }
+      function onOtherPage() {
+        var path = location.pathname.toLowerCase();
+        return otherPage.test(path) || otherPageNordic.test(path);
+      }
       function about(scope) {
         if (!scope || scope === document || !scope.getAttribute) return '';
         return [scope.id, scope.getAttribute('name'), scope.getAttribute('class'), scope.getAttribute('aria-label'),
@@ -623,9 +651,9 @@ final class FormRelay: NSObject, WKScriptMessageHandler {
       }
       // The page looks like a sign-in: its address or its form's says so,
       // or a button near the box is a sign-in's.
-      var signInPath = /log-?in|log-?on|sign-?in|sign_in|signon|auth(?!or)|account|identif|connexion|connect|session|sso|saml|idp/;
-      var signInHost = /^(login|signin|auth|accounts?|sso|id|idp|identity|connexion|connect|secure|compte)\\./;
-      var signInButton = /^(next|continue|continuer|suivant|sign ?in|log ?in|login|log on|se connecter|connexion|me connecter|s.identifier|weiter|anmelden|einloggen|siguiente|continuar|iniciar sesi[o\\u00f3]n|entrar|acceder|avanti|accedi|volgende|inloggen|doorgaan|dalej|zaloguj)(\\s|$)/;
+      var signInPath = /log-?in|log-?on|sign-?in|sign_in|signon|auth(?!or)|account|identif|connexion|connect|session|sso|saml|idp|logg-?inn|logga-?in|inn?logg|p(aa?|%c3%a5)logg|konto(?!r)/;
+      var signInHost = /^(login|signin|auth|accounts?|sso|id|idp|identity|connexion|connect|secure|compte|konto|logg-?inn|logga-?in|innlogging|inloggning)\\./;
+      var signInButton = /^(next|continue|continuer|suivant|sign ?in|log ?in|login|log on|se connecter|connexion|me connecter|s.identifier|weiter|anmelden|einloggen|siguiente|continuar|iniciar sesi[o\\u00f3]n|entrar|acceder|avanti|accedi|volgende|inloggen|doorgaan|dalej|zaloguj|logg inn|logg? p\\u00e5|log ind|logga in|neste|n\\u00e6ste|n\\u00e4sta|fortsett|forts\\u00e6t|forts\\u00e4tt|(g\\u00e5 )?vid[ea]re|hald fram)(\\s|$)/;
       function looksLikeSignIn(el, scope) {
         if (signInHost.test(location.hostname) || signInPath.test(location.pathname.toLowerCase())) return true;
         var action = scope && scope.getAttribute ? scope.getAttribute('action') : '';
@@ -654,7 +682,7 @@ final class FormRelay: NSObject, WKScriptMessageHandler {
         // the page out, and most boxes never claim a name.
         if (!el || (el.tagName || '').toLowerCase() !== 'input' || elsewhere(el) || !claimsName(el) || aside(el) || !texty(el)) return null;
         var scope = el.form || (el.closest && el.closest('form')) || document;
-        if (otherForm.test(about(scope)) || otherPage.test(location.pathname.toLowerCase())) return null;
+        if (isOtherForm(about(scope)) || onOtherPage()) return null;
         var all = scope.querySelectorAll('input'), others = 0;
         for (var i = 0; i < all.length; i++) {
           if (all[i] !== el && texty(all[i]) && !aside(all[i])) others++;
@@ -747,7 +775,7 @@ final class FormRelay: NSObject, WKScriptMessageHandler {
         if (otherCode.test(said)) return false;
         var scope = el.form || (el.closest && el.closest('form')) || document;
         // Not what a form's address asks: that is often a long random token.
-        if (otherForm.test(about(scope).split('?')[0]) || otherPage.test(location.pathname.toLowerCase())) return false;
+        if (isOtherForm(about(scope).split('?')[0]) || onOtherPage()) return false;
         if (el.closest && el.closest('[role="search"], form[role="search"]')) return false;
         // What is written before a box with no label of its own counts too:
         // a line over a bare box (idea 1346).

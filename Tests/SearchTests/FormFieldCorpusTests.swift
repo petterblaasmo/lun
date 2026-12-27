@@ -63,7 +63,7 @@ final class FormFieldCorpusTests: XCTestCase {
                        // Idea 1346: a Catalan SSO's code box, other languages, a bare box after a password.
                        "code-catalan-sso", "code-catalan-caption", "code-spanish", "code-german", "code-italian",
                        "code-portuguese", "code-dutch", "code-bare-numeric-sso", "notcode-catalan-postal",
-                       "notcode-gutschein", "notcode-spanish-promo", "notcode-bare-numeric"] {
+                       "notcode-gutschein", "notcode-spanish-promo", "notcode-bare-numeric", "code-norwegian"] {
             XCTAssertTrue(files.contains(needed), "\(needed).html is in the corpus")
         }
         for fixture in all where fixture.file.hasPrefix("code-") { XCTAssertTrue(fixture.code, fixture.file) }
@@ -161,6 +161,55 @@ final class FormFieldCorpusTests: XCTestCase {
         XCTAssertEqual(answer?["value"] as? String, "")
     }
 
+    /// Norwegian, Danish and Swedish names for a sign-in's name box, alone on
+    /// a first step; and the words that rule one out, or only look like one.
+    func testNordicWordsForANameBox() async throws {
+        let web = try await load("norwegian-first-step")
+        func offered(_ label: String) async throws -> String? {
+            try await call(web, """
+            const box = document.querySelector('[data-probe]');
+            box.labels[0].textContent = \(String(reflecting: label));
+            const verdict = window.__officeForms.verdict(box);
+            return !verdict ? 'none' : verdict.wide ? 'wide' : 'exact';
+            """) as? String
+        }
+        for name in ["Brukernavn", "Brukarnamn", "Bruker-ID", "E-post", "Epostadresse", "Telefonnummer", "Mobil", "Tlf.",
+                     "Brugernavn", "Mailadresse", "Användarnamn", "E-postadress", "Mejl", "Påloggingsnavn",
+                     // The words that rule a box out, inside others.
+                     "Mobil (vi sender en tekstmelding)", "E-post brukt i søknaden", "Bruker-ID for søkere"] {
+            let got = try await offered(name)
+            XCTAssertEqual(got, "wide", name)
+        }
+        for other in ["Engangskode til bruker", "Skriv inn koden sendt på e-post", "Engångskod till användare", "Postkode for bruker",
+                      "Søk etter bruker", "Søg bruger", "Sök användare", "Melding til bruker", "Besked til bruger",
+                      "Meddelande till användare", "Beskjed på e-post", "Emne for e-post", "Kommentar til bruker", "Mottakers e-post",
+                      // Not a user, an email, an account or a phone.
+                      "Emnenavn", "Søknad", "Besøksadresse", "Forbruker", "Kontor", "Mobilitet", "Create-post", "Repost", "Kodeord"] {
+            let got = try await offered(other)
+            XCTAssertEqual(got, "none", other)
+        }
+    }
+
+    /// A sign-in's button in the same languages makes a lone name box one.
+    func testNordicSignInButtons() async throws {
+        let web = try await load("norwegian-first-step")
+        func offered(_ button: String) async throws -> String? {
+            try await call(web, """
+            document.querySelector('button').textContent = \(String(reflecting: button));
+            const verdict = window.__officeForms.verdict(document.querySelector('[data-probe]'));
+            return !verdict ? 'none' : verdict.wide ? 'wide' : 'exact';
+            """) as? String
+        }
+        for button in ["Logg inn", "Logg på", "Neste", "Fortsett", "Gå videre", "Log ind", "Næste", "Fortsæt", "Logga in", "Nästa", "Gå vidare"] {
+            let got = try await offered(button)
+            XCTAssertEqual(got, "wide", button)
+        }
+        for button in ["Send", "Lagre", "Søk", "Nesten ferdig", "Logg"] {
+            let got = try await offered(button)
+            XCTAssertEqual(got, "exact", button)
+        }
+    }
+
     /// The fixtures the brief names are all there, so the corpus can't
     /// quietly shrink.
     func testTheCorpusCoversTheNamedSites() throws {
@@ -168,7 +217,10 @@ final class FormFieldCorpusTests: XCTestCase {
         for needed in ["gcloud-new-project", "github-new-repo", "notion-page-title", "slack-message",
                        "gmail-compose-to", "amazon-search", "urssaf-login", "google-identifier",
                        "impots-identifier", "norma-password-only", "okta-username", "newsletter-signup",
-                       "checkout-email"] {
+                       "checkout-email",
+                       // Norwegian, Danish and Swedish, both ways round.
+                       "norwegian-first-step", "norwegian-signin-loose", "danish-first-step", "swedish-first-step",
+                       "norwegian-contact", "norwegian-newsletter", "swedish-basket"] {
             XCTAssertTrue(files.contains(needed), "\(needed).html is in the corpus")
         }
     }
