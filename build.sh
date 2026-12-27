@@ -64,6 +64,21 @@ case "$ARCH" in
   x86_64) OUT="build/intel"; PACK="Lun-Intel"; FEED="appcast-intel.json"; FEEDID="com.lunbrowser.lun.appcast.intel" ;;
   *) echo "SEARCH_ARCH is arm64 or x86_64, not “$ARCH”" >&2; exit 1 ;;
 esac
+# A beta (./release.sh --beta): SEARCH_BETA is its version, 0.6.15-beta.2.
+# The same app made the same way, but no file of it has a release's name, and
+# its feed is signed under an identifier of its own, so neither feed can be
+# handed out as the other (Updater.feedName, feedIdentifier). The version
+# says beta so that What's New, which opens once for each version it has an
+# entry for, waits for the release.
+BETA="${SEARCH_BETA:-}"
+if [ -n "$BETA" ]; then
+  [[ "$BETA" =~ ^[0-9]+\.[0-9]+\.[0-9]+-beta\.[0-9]+$ ]] || { echo "SEARCH_BETA is a version like 0.6.15-beta.2, not “$BETA”" >&2; exit 1; }
+  [ "$STEP" = "app" ] && { echo "SEARCH_BETA is only for what goes in a DMG" >&2; exit 1; }
+  case "$ARCH" in
+    arm64) PACK="Lun-Beta"; FEED="appcast-beta.json"; FEEDID="com.lunbrowser.lun.appcast.beta" ;;
+    x86_64) PACK="Lun-Beta-Intel"; FEED="appcast-beta-intel.json"; FEEDID="com.lunbrowser.lun.appcast.beta.intel" ;;
+  esac
+fi
 APP="$OUT/Lun.app"
 # SEARCH_APP puts the app somewhere else: ./dev.sh keeps its copy in
 # build/dev/, so build/Lun.app, which the tests and fresh.sh open, stays put.
@@ -116,6 +131,7 @@ if [ "$DEV" = 1 ]; then
   esac
 fi
 VERSION="$(tr -d '[:space:]' < VERSION)"
+[ -n "$BETA" ] && VERSION="$BETA"
 # A build number that only ever goes up, so the updater can tell newer from
 # older without parsing version strings. SEARCH_BUILD hands one in:
 # release.sh's, so a release's two builds carry the same number.
@@ -632,6 +648,9 @@ NOTES=""
 if [ -f NOTES.md ]; then
   NOTES="$(awk 'NF { printf "%s%s", (n++ ? " " : ""), $0; next } n { exit }' NOTES.md \
     | sed -e 's/\\/\\\\/g' -e 's/"/\\"/g')"
+  # A beta cut before its words are written says none, rather than what was
+  # new in the release before it.
+  [[ -z "$BETA" || "$NOTES" == "Lun ${BETA%-beta.*}:"* ]] || NOTES=""
 fi
 # The developer tools packages for this chip, built and signed by
 # build_devtools, each served from devtools/ beside the other files, with

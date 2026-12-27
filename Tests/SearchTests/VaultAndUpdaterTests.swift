@@ -168,7 +168,9 @@ final class VaultAndUpdaterTests: XCTestCase {
         let root = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
         let build = try String(contentsOf: root.appendingPathComponent("build.sh"), encoding: .utf8)
         for chip in ["arm64", "x86_64"] {
-            XCTAssertTrue(build.contains(#"FEED="\#(Updater.feedName(for: chip))"; FEEDID="\#(Updater.feedIdentifier(for: chip))""#), chip)
+            for beta in [false, true] {
+                XCTAssertTrue(build.contains(#"FEED="\#(Updater.feedName(for: chip, beta: beta))"; FEEDID="\#(Updater.feedIdentifier(for: chip, beta: beta))""#), chip)
+            }
         }
         XCTAssertTrue(build.contains(#""arch": "$ARCH""#))
     }

@@ -33,6 +33,26 @@ An issue is closed, with a line saying why, when:
 
 `scripts/upstream_issues.py` copies issues opened upstream into Lun and labels each one `triage`; a closed copy is never copied again.
 
+## A beta
+
+`./release.sh --beta` makes a beta the way a release is made, from any branch whose commit is on GitHub, and drafts it as a pre-release. It is named for the release it leads to and numbered: `v0.6.15-beta.1`. Nobody is offered it until the draft is published, with "Set as a pre-release" left ticked. `./release.sh --beta --try` makes the same files, unnotarised, and uploads nothing.
+
+Only a Lun that was told to take betas looks for them:
+
+```sh
+defaults write com.lunbrowser.lun update.beta -bool true
+```
+
+Choose Check for Updates… in the Lun menu, or wait for Lun to look by itself. From then on it takes the newer of the newest beta and the newest release, so a beta is followed by the next one and then by the release. Everyone else, the site and Homebrew go by GitHub's latest release, which a pre-release never is. What's New opens for the release, not for its betas.
+
+To leave:
+
+```sh
+defaults delete com.lunbrowser.lun update.beta
+```
+
+Lun stays on the beta it has until a newer release is out.
+
 ## Reading a crash report
 
 The app people run has no names in it, only addresses. From 0.6.15 each release has the names beside it, one ZIP for each chip: `Lun-0.6.15-dSYM-arm64.zip` for Apple silicon, `Lun-0.6.15-dSYM-x86_64.zip` for Intel. Unzip the one for the report's version and chip, and ask:
