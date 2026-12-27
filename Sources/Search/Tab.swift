@@ -4543,6 +4543,16 @@ final class PageView: WKWebView {
     /// GitHub list came back 181 points to the side and 961 short of where it
     /// was left). So the glide goes to no page at all.
     private var went = false
+    /// A link or an address on its way, whose page hasn't come yet: until it
+    /// does, the page on screen is still WebKit's current one. Going back
+    /// would step past it, and on a tab's first page there is no back at all.
+    /// Then a swipe back stops the load, and you stay where you are. Not a
+    /// reload, or a step through the history: `startsNewPage` is which kind
+    /// the load was allowed as (Browser, the navigation delegate).
+    var pendingPage: WKNavigation?
+    var startsNewPage = false
+    private var canStopForBack: Bool { pendingPage != nil && isLoading && backForwardList.currentItem != nil }
+    private var canSwipeBack: Bool { canGoBack || leave != nil || canStopForBack }
     private var pulls = 0
     /// Armed and held there: in a moment the disc becomes the list of pages
     /// that way, and moving the fingers up or down picks one (as in Dia).
@@ -4684,7 +4694,7 @@ final class PageView: WKWebView {
         // wheel, and before the page gets that event: a grid that takes the
         // start of a gesture and lets the rest go at its edge is only then
         // heard taking it. One that goes up or down never does (armSwipe).
-        let leans = !gliding && Swipe.followsTheMac && (canGoBack || leave != nil || canGoForward)
+        let leans = !gliding && Swipe.followsTheMac && (canSwipeBack || canGoForward)
             && abs(event.scrollingDeltaX) > abs(event.scrollingDeltaY)
             && (event.phase == .began || event.phase == .changed && !spent && axis == nil && !listening)
         if leans { armSwipe(at: convert(event.locationInWindow, from: nil)) }
@@ -4776,7 +4786,7 @@ final class PageView: WKWebView {
             // Nowhere to go that way, or the page was scrolling sideways
             // a moment ago: nothing to show, and nothing more to read
             // from this gesture.
-            if refused || (back ? !canGoBack && leave == nil : !canGoForward) {
+            if refused || (back ? !canSwipeBack : !canGoForward) {
                 spent = true
                 return
             }
@@ -4808,7 +4818,7 @@ final class PageView: WKWebView {
     }
 
     /// Back from the first page, where that means leaving.
-    private var leaves: Bool { back && !canGoBack && leave != nil }
+    private var leaves: Bool { back && !canGoBack && leave != nil && !canStopForBack }
 
     /// Not from inside the event: leaving closes the window this view is in,
     /// and the page with it.
@@ -4929,6 +4939,7 @@ final class PageView: WKWebView {
         // The glide is not the page's either way (see `went`).
         went = true
         let gesture = pulls
+        let pending = pendingPage, current = backForwardList.currentItem
         // The page has the last word. WebKit scrolls a sideways box before
         // the page hears of the wheel event, and a page busy with each one —
         // a large Google Sheet — answers long after the fingers have lifted:
@@ -4939,7 +4950,11 @@ final class PageView: WKWebView {
         // swiped before it could hear, is asked what is under the fingers.
         heard(check: answered ? nil : swipePoint, deltaX: back ? -1 : 1, refuseOnTimeout: free == nil) { [weak self] taken in
             guard let self, pulls == gesture else { return }
-            guard !refused, !taken else {
+            // The page on its way can have come meanwhile: then back is back
+            // to the one that was on screen. Anything else that changed, a
+            // load stopped or another begun, is no longer what was swiped.
+            let came = pending != nil && pendingPage == nil && backForwardList.currentItem !== current
+            guard !refused, !taken, pendingPage === pending || came else {
                 // Its own after all: the rest of the glide is the page's.
                 went = false
                 settle(nil)
@@ -4959,6 +4974,9 @@ final class PageView: WKWebView {
         } else if stops != nil, items.indices.contains(picked) {
             let item = items[picked]
             afterTheBounce { [weak self] in self?.go(to: item) }
+        } else if back, canStopForBack {
+            // With ⌘ there is nothing to open: back is the page you are on.
+            if !elsewhere { stopLoading() }
         } else if leaves {
             leaveSoon()
         } else if back {
@@ -5024,10 +5042,18 @@ final class PageView: WKWebView {
             once.done = true
             then(taken)
         }
-        let asked: [String: Any] = ["check": point != nil, "x": Double(point?.x ?? 0), "y": Double(point?.y ?? 0), "dx": deltaX]
+        // A page on its way takes the timers of the one on screen with it as
+        // it comes: that one is asked at once, and what it says of the last
+        // wheel events is waited for here.
+        let waitsHere = pendingPage != nil
+        let asked: [String: Any] = ["check": point != nil, "x": Double(point?.x ?? 0), "y": Double(point?.y ?? 0), "dx": deltaX,
+                                    "waits": !waitsHere]
         callAsyncJavaScript(Swipe.heard, arguments: asked, in: nil, in: Web.world) { result in
             let taken = (try? result.get()) as? Bool ?? false
-            MainActor.assumeIsolated { finish(taken) }
+            MainActor.assumeIsolated {
+                guard waitsHere else { return finish(taken) }
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.08) { finish(taken) }
+            }
         }
         DispatchQueue.main.asyncAfter(deadline: .now() + 1) { finish(refuseOnTimeout) }
     }

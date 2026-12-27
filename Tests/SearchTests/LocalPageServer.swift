@@ -18,6 +18,8 @@ final class LocalPageServer {
         /// kept waiting there for `holds` seconds first.
         var breaksOff: Int?
         var holds: TimeInterval = 0
+        /// The answer waits for a word of the test's: a page on its way.
+        var beforeHeaders: DispatchSemaphore?
     }
 
     private let socket: Int32
@@ -146,6 +148,7 @@ final class LocalPageServer {
 
         let page = pages[path].flatMap { $0.once && again ? nil : $0 } ?? Page(status: "404 Not Found", type: "text/html",
                                        body: "<!doctype html><title>Not found</title><p>Nothing here</p>")
+        _ = page.beforeHeaders?.wait(timeout: .now() + 15)
         let body = Data(page.body.utf8)
         let head = "HTTP/1.1 \(page.status)\r\n"
             + "Content-Type: \(page.type)\r\n"

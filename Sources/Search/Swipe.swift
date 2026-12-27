@@ -304,7 +304,7 @@ enum Swipe {
     /// True when the swipe is the page's after all. `check`: it never said,
     /// so what is under the fingers is looked at instead.
     static let heard = """
-    await new Promise(function (done) { setTimeout(done, 80); });
+    if (waits) await new Promise(function (done) { setTimeout(done, 80); });
     return !!(check && window.__officeSwipeCheck && window.__officeSwipeCheck(x, y, dx));
     """
 }
