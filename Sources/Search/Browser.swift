@@ -3934,6 +3934,9 @@ final class Browser: NSObject, ObservableObject {
     private var lastClear: (batch: UUID, blank: Tab.ID?)?
 
     private var bag = Set<AnyCancellable>()
+    /// How many things the window itself listens to: the same however many
+    /// tabs have come and gone (see listen(to:)).
+    var listeningCount: Int { bag.count }
     /// The minute-by-minute look for tabs to put to sleep, and the ear for
     /// macOS saying memory is short. See Sleep.swift.
     var dozing: Timer?
@@ -8167,6 +8170,8 @@ final class Browser: NSObject, ObservableObject {
     func receive(_ tab: Tab) {
         prepare(tab)
         if !tab.shy { tab.rehome(in: spaceID) }
+        // Playing as it came: this window heard nothing start.
+        if tab.noisy || tab.stilled { heard(tab, noisy: tab.noisy, stilled: tab.stilled) }
         let blanks = tabs.filter { $0.isBlank && !$0.bench && split(for: $0) == nil }
         tabs.insert(tab, at: placeForNew())
         select(tab, floatPrevious: false)
@@ -10453,7 +10458,17 @@ final class Browser: NSObject, ObservableObject {
         }
     }
 
+    /// What this window kept by a tab's id, gone as the tab leaves it: closed
+    /// (Tab.close), or another window's now (prepare). It is not heard here
+    /// again to put any of it right.
+    func dropTraces(of tab: Tab) {
+        rowKeys[tab.id] = nil
+        // Only when it is there: the window is drawn again for a change.
+        if sounding.contains(tab.id) { sounding.removeAll { $0 == tab.id } }
+    }
+
     func prepare(_ tab: Tab) {
+        if let before = tab.delegate as? Browser, before !== self { before.dropTraces(of: tab) }
         tab.delegate = self
         armSwipeClose(tab)
         // With two pages up, the keys going to the other one — Tab walked
@@ -10598,6 +10613,18 @@ final class Browser: NSObject, ObservableObject {
             zoomShown = percent
             announce("\(percent)%")
         }
+        listen(to: tab)
+    }
+
+    /// What this window listens to in a tab, kept with the tab and not with
+    /// the window. In the window's own set, every tab closed over a week of
+    /// use left its five behind, and a tab moved to another window went on
+    /// being heard by the first. A tab prepared again is listened to once,
+    /// and one taken from another window is heard here before that window
+    /// lets go of it: its listeners are the ones these take the place of.
+    func listen(to tab: Tab) {
+        var listeners = Set<AnyCancellable>()
+        defer { tab.listeners = listeners }
 
         // What plays, and what the player paused, for the player at the foot
         // of the sidebar (Player.swift).
@@ -10607,7 +10634,7 @@ final class Browser: NSObject, ObservableObject {
                 guard let self, let tab else { return }
                 heard(tab, noisy: noisy, stilled: stilled)
             }
-            .store(in: &bag)
+            .store(in: &listeners)
 
         // A page's title lands a beat after the page itself, and a history
         // entry that only ever holds an address is half a memory.
@@ -10615,19 +10642,19 @@ final class Browser: NSObject, ObservableObject {
         tab.$address
             .dropFirst()
             .sink { [weak self] _ in self?.rememberSession() }
-            .store(in: &bag)
+            .store(in: &listeners)
 
         tab.$muted
             .dropFirst()
             .sink { [weak self] _ in self?.rememberSession() }
-            .store(in: &bag)
+            .store(in: &listeners)
 
         // Named or grouped here: so in the other windows, with Same tabs in
         // every window on (Twins.swift). Nothing otherwise.
         tab.$name.dropFirst().map { _ in () }
             .merge(with: tab.$groupID.dropFirst().map { _ in () })
             .sink { [weak self] in self?.twinsSoon() }
-            .store(in: &bag)
+            .store(in: &listeners)
 
         tab.$title
             .dropFirst()
@@ -10637,7 +10664,7 @@ final class Browser: NSObject, ObservableObject {
                 guard let tab, !tab.shy, tab.translator == nil, let url = tab.address else { return }
                 self?.history(of: tab).retitle(url, title)
             }
-            .store(in: &bag)
+            .store(in: &listeners)
     }
 
     /// Put the cursor back in the field, from wherever asked.
