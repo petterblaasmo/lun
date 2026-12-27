@@ -461,6 +461,10 @@ class Try:
         self.tab = tab
         if not until(10, lambda: self.on("eval", js="document.visibilityState").get("value") == "visible"):
             raise Unknown("no page is drawn out of sight here")
+        # Left as it came into sight, that page's script was put in the next
+        # one instead: Proton Pass then ran there twice, and neither marked
+        # the form (6 of 24 pages; none of 24 after a moment).
+        time.sleep(2)
         self.on("go", url=self.address)
         if not until(20, lambda: self.on("eval", js="document.readyState === 'complete' && !!document.getElementById('p')").get("value")):
             raise Unknown("the sign-in page didn't load")
