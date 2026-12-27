@@ -2115,7 +2115,12 @@ final class Bench {
             // so its own shortcuts see it first, as they do a real press;
             // `key` goes straight to a page instead. Only on a SEARCH_PROBE run.
             guard Store.testing else { answer(["error": "press only works on a --test run — it would press keys in your browser"]); return }
-            guard let code = request["code"] as? Int, let chars = request["chars"] as? String
+            // "held": as a hand presses it: the modifiers go down before the
+            // key, as a flags change of their own, and are let go of this
+            // many seconds after it. "alone": those with no key between (55
+            // is ⌘).
+            let alone = request["alone"] as? Bool == true
+            guard let code = request["code"] as? Int ?? (alone ? 55 : nil), let chars = request["chars"] as? String ?? (alone ? "" : nil)
             else { answer(["error": "press needs a key code and the characters it types"]); return }
             var flags: NSEvent.ModifierFlags = []
             for name in request["mods"] as? [String] ?? [] {
@@ -2141,22 +2146,34 @@ final class Bench {
                 ? LittleWindow.all.last?.windowNumber ?? 0
                 : (request["sheet"] as? Bool == true ? browser.window?.attachedSheet : nil)?.windowNumber
                     ?? (browser.window ?? Links.window)?.windowNumber ?? 0
-            // "letgo": the modifiers let go of, as a flags change with
-            // none left, after the press.
-            let types: [NSEvent.EventType] = request["letgo"] as? Bool == true
-                ? [.keyDown, .keyUp, .flagsChanged] : [.keyDown, .keyUp]
-            for type in types {
+            let post: (NSEvent.EventType, NSEvent.ModifierFlags) -> Void = { type, flags in
                 guard let event = NSEvent.keyEvent(
-                    with: type, location: .zero, modifierFlags: type == .flagsChanged ? [] : flags,
+                    with: type, location: .zero, modifierFlags: flags,
                     timestamp: ProcessInfo.processInfo.systemUptime,
                     windowNumber: number, context: nil,
                     characters: chars, charactersIgnoringModifiers: chars,
                     isARepeat: repeats && type == .keyDown, keyCode: UInt16(code)
-                ) else { continue }
+                ) else { return }
                 NSApp.postEvent(event, atStart: false)
             }
-            DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) {
-                answer(["active": browser.active.map { String($0.id.uuidString.prefix(8)).lowercased() } ?? ""])
+            let held = request["held"] as? Double
+            if held != nil { post(.flagsChanged, flags) }
+            if !alone { post(.keyDown, flags); post(.keyUp, flags) }
+            // "letgo": the modifiers let go of, as a flags change with
+            // none left, after the press.
+            if request["letgo"] as? Bool == true, held == nil { post(.flagsChanged, []) }
+            // "numbers": the tabs that had theirs up (⌘1–9) as the modifiers
+            // were let go of.
+            let done: (Int) -> Void = { numbers in
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) {
+                    answer(["active": browser.active.map { String($0.id.uuidString.prefix(8)).lowercased() } ?? "", "numbers": numbers])
+                }
+            }
+            guard let held else { done(0); return }
+            DispatchQueue.main.asyncAfter(deadline: .now() + held) {
+                let numbers = browser.tabShortcutNumbers.count
+                post(.flagsChanged, [])
+                done(numbers)
             }
 
         case "key":
@@ -2576,7 +2593,9 @@ final class Bench {
 
         case "perfselect":
             // The Nth tab of the row (loose or pinned, as the row has them)
-            // picked, timed as perftimed times a command. Test runs only.
+            // picked, timed as perftimed times a command, and how many times
+            // the window said it changed: in the pick itself ("told"), and
+            // in what followed ("toldAfter"). Test runs only.
             guard Store.testing else { answer(["error": "perfselect is for test runs"]); return }
             let index = request["index"] as? Int ?? 0
             guard browser.tabs.indices.contains(index) else { answer(["error": "no tab \(index)", "tabs": browser.tabs.count]); return }
@@ -2584,12 +2603,18 @@ final class Bench {
             let wasBuilt = tab.built != nil
             let seconds = min(10, request["seconds"] as? Double ?? 0.8)
             let cpu0 = PerfLog.cpuMs()
+            var told = 0
+            let watch = browser.objectWillChange.sink { _ in told += 1 }
             let start = CFAbsoluteTimeGetCurrent()
             let done = Bench.timePasses(for: seconds, from: start)
             browser.select(tab)
             let call = ((CFAbsoluteTimeGetCurrent() - start) * 10000).rounded() / 10
+            let atOnce = told
             done { passes in
+                watch.cancel()
                 var out = PerfLog.summary(passes)
+                out["told"] = atOnce
+                out["toldAfter"] = told - atOnce
                 out["callMs"] = call
                 out["cpuMs"] = ((PerfLog.cpuMs() - cpu0) * 10).rounded() / 10
                 out["wasBuilt"] = wasBuilt
