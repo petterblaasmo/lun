@@ -195,8 +195,7 @@ extension Browser {
         // On glass, the column keeps it until it has gone (columnGlass).
         if layout.sidebar, glassy { leaveOnGlass(!out) }
         // Going away, the page grows with the column's slide (PageRide).
-        // Under Reduce
-        // Motion or Reduce animations, where the column goes at once, the
+        // Under Reduce Motion, where the column goes at once, the
         // page is given the column's room first, and the column goes only
         // once WebKit has drawn the page at that size: gone before the page
         // was drawn, its place was a flat band of the page's ground until

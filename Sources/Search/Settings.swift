@@ -976,7 +976,6 @@ struct SettingsPanel: View {
                 set: { on in withAnimation(Motion.glide) { prefs.bookmarksInSidebar = on } }
             ))
         case "motion.light": Switch(on: $prefs.lightMotion)
-        case "motion.instant": Switch(on: $prefs.instantMotion)
         case "motion.downloads": Switch(on: $prefs.animatesDownloads)
         case "note.split": Always()
         default: EmptyView()

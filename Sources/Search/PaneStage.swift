@@ -1283,7 +1283,7 @@ extension PaneStage {
             })
         }
         // Under Reduce Motion nothing travels: the old pictures dissolve
-        // into the new layout. With Reduce animations, not even that.
+        // into the new layout.
         guard !reduced else { return fade() }
         NSAnimationContext.runAnimationGroup({ context in
             // Search's glide, as near as a curve comes to its spring:

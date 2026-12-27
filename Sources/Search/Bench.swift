@@ -7566,6 +7566,8 @@ final class Bench {
                 browser.prefs.sidePosition = position
             }
             if let mode = (request["pages120"] as? String).flatMap(FastPages.init) { browser.prefs.fastPages = mode }
+            // The Mac's Reduce Motion as this run should see it, as foldtime's.
+            if request.keys.contains("reduceMotion"), Store.testing { Motion.testReduceMotion = request["reduceMotion"] as? Bool }
             if let on = request["dusk"] as? Bool { browser.prefs.darkensPages = on }
             if let on = request["captures"] as? Bool { browser.prefs.capturesPages = on }
             if let zoom = request["pageZoom"] as? Double { browser.prefs.pageZoom = zoom }

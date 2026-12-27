@@ -37,7 +37,7 @@ enum RetiredSettings {
         // winner, and text too small to read is the Mac's to make larger.
         "sidebar.roomy",
         // Said twice: the Mac's own setting, or another row, decides.
-        "scrollbars.fade", "tabs.highContrast", "motion.instant", "pins.linksNewTab", "launcher.little",
+        "scrollbars.fade", "tabs.highContrast", "pins.linksNewTab", "launcher.little",
         // Drawn inside another row now (Show the bookmarks bar, Bring
         // things over, Open the address field from any app).
         "bookmarks.side", "arc.import", "launcher.key",
@@ -179,7 +179,7 @@ enum RetiredSettings {
         "pages.120", "pages.120.mode", "spaces.buttons", "pins.home", "pins.peek", "pins.commandNewTab",
         "field.hidesPage", "newtab.recent", "passkeys", "privacy.clickIDs", "privacy.gpc",
         "keys.backspaceBack", "swipe.history", "update.notice",
-        "scrollbars.fade", "tabs.highContrast", "motion.instant", "pins.linksNewTab", "launcher.little",
+        "scrollbars.fade", "tabs.highContrast", "pins.linksNewTab", "launcher.little",
         "address.width",
         // Fixed on for a day, then back to off: ⌘S and the window's edge
         // move the column on its short springs, which is how it was liked.

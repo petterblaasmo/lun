@@ -391,7 +391,7 @@
  "ReaderTwinTests": 7.4,
  "RecordingPillTests": 0.8,
  "RedirectGroupsTests": 2.8,
- "ReduceAnimationsTests": 2.8,
+ "ReduceMotionTests": 2.8,
  "ReloadKeyFirstTests": 0.2,
  "ReloadPickedTabsTests": 1.7,
  "RemovePinTests": 0.5,

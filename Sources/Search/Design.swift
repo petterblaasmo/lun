@@ -757,29 +757,18 @@ struct EdgeGrip: View {
 // One spring for anything that moves between two places, one for anything that
 // arrives or leaves. Using the same two everywhere is most of why a thing feels
 // like a single piece of software rather than a pile of views.
-// When macOS Reduce Motion is on in System Settings, or Reduce animations in
-// Search's own, transitions become immediate so the interface does not jump
-// or slide.
+// When macOS Reduce Motion is on in System Settings, transitions become
+// immediate so the interface does not jump or slide.
 enum Motion {
     /// Whether interface transitions should be immediate, following the
-    /// Mac's own accessibility setting or Search's Reduce animations.
+    /// Mac's own accessibility setting.
     static var reduced: Bool {
-        instant || (testReduceMotion ?? NSWorkspace.shared.accessibilityDisplayShouldReduceMotion)
+        testReduceMotion ?? NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
     }
 
-    /// A test run's stand-in for the Mac's Reduce Motion, so what Reduce
-    /// animations does alone can be seen on a Mac that has it on.
+    /// A test run's stand-in for the Mac's Reduce Motion, so both ways can
+    /// be seen whatever the Mac running it has chosen.
     nonisolated(unsafe) static var testReduceMotion: Bool?
-
-    /// Settings › Appearance › Reduce animations, for Search alone: every
-    /// transition is immediate, as under Reduce Motion, and so are the fades
-    /// Reduce Motion keeps. The tab ⌘1–⌘9 picks is lit at once, the page
-    /// shows at once, a panel is there or gone. Kept here rather than read
-    /// from the settings each time, since quick is asked for in nearly every
-    /// row's body; Preferences sets it as it reads and writes the switch.
-    nonisolated(unsafe) static var instant = false
-
-    nonisolated static let instantKey = "motion.instant"
 
     /// Whether the Mac is short of power: Low Power Mode is on, or it is hot
     /// enough that macOS is holding its processors back. Then the two springs
@@ -841,10 +830,9 @@ enum Motion {
 
     /// One thing fading into another with nothing moving: a page's cover,
     /// the line a tab says at rest, a hint. A fade is what Reduce Motion
-    /// asks for in place of movement, so the Mac's setting leaves it; only
-    /// Reduce animations in Settings takes it away.
+    /// asks for in place of movement, so the Mac's setting leaves it.
     static var dissolve: Animation? {
-        instant ? nil : .easeOut(duration: 0.2)
+        .easeOut(duration: 0.2)
     }
 
     /// Something meant to be watched arrive, not just to be there: the
@@ -928,9 +916,9 @@ enum Motion {
         case .quick: return reduced ? 0 : 0.14
         case .settle: return reduced ? 0 : light ? 0.16 : 0.30
         case .glide: return reduced ? 0 : light ? 0.16 : 0.34
-        case .dissolve: return instant ? 0 : 0.2
+        case .dissolve: return 0.2
         case .slow: return reduced ? 0 : light ? 0.16 : 0.45
-        case .reveal: return instant ? 0 : 0.12
+        case .reveal: return 0.12
         }
     }
 
@@ -970,15 +958,15 @@ enum Motion {
     /// fade, so the Mac's Reduce Motion keeps it. Not on a test run, which
     /// reads what a window shows the moment it is up.
     @MainActor static func arrive(_ window: NSWindow) {
-        guard duration(.reveal) > 0, !Store.testing else { return }
+        guard !Store.testing else { return }
         window.alphaValue = 0
         run(.reveal) { window.animator().alphaValue = 1 }
     }
 
     /// The same panel going: faded out, then `gone` (which takes it out of
-    /// order). At once where nothing should move.
+    /// order). At once on a test run, as above.
     @MainActor static func leave(_ window: NSWindow, then gone: @escaping @MainActor () -> Void) {
-        guard duration(.reveal) > 0, !Store.testing, window.isVisible else { return gone() }
+        guard !Store.testing, window.isVisible else { return gone() }
         run(.reveal, { window.animator().alphaValue = 0 }, then: gone)
     }
 
@@ -1057,11 +1045,9 @@ enum Motion {
     /// Slide the column in and out with the Mac's Reduce Motion on: the
     /// column fades in place where it would slide, as Apple's own sidebars
     /// do under Reduce Motion, rather than doing nothing at all, which read
-    /// as a switch that does nothing. Search's own Reduce animations still
-    /// means at once (see `instant`).
+    /// as a switch that does nothing.
     static var fadesColumn: Bool {
-        !instant && slide(out: true) != nil
-            && (testReduceMotion ?? NSWorkspace.shared.accessibilityDisplayShouldReduceMotion)
+        reduced && slide(out: true) != nil
     }
 
     /// That fade's length.
@@ -1089,8 +1075,8 @@ enum Motion {
     // MARK: lengths that are one surface's own
     //
     // Each was tuned where it is used and keeps its number. They are here
-    // so that no file sets a length of its own, and so the two switches
-    // reach them: nought where nothing should move.
+    // so that no file sets a length of its own, and so Reduce Motion
+    // reaches them: nought where nothing should move.
 
     /// A hint over the page that is read and never pressed (the pointer's
     /// lock, "esc again" in full screen): there a little sooner than it
@@ -1107,9 +1093,7 @@ enum Motion {
 
     /// That line fading once the page is in. A fade, so the Mac's Reduce
     /// Motion keeps it.
-    static var lineFades: TimeInterval {
-        instant ? 0 : 0.3
-    }
+    static let lineFades: TimeInterval = 0.3
 
     /// One space's page fading into the next while the rows slide
     /// (PaneStage.show), on timing(.dissolve).
@@ -1232,7 +1216,7 @@ enum Motion {
     /// The check a finished download shows in its button for a moment,
     /// fading back to the arrow. A fade, as a dissolve is, a little quicker.
     static var checkFade: Animation? {
-        instant ? nil : .easeOut(duration: 0.16)
+        .easeOut(duration: 0.16)
     }
 
     // MARK: what follows the fingers
@@ -1258,19 +1242,6 @@ enum Motion {
     /// The same let back out from a side: underdamped (`damping` is the
     /// ratio), a little past its place and back to it.
     static let flingBack: (pull: CGFloat, damping: CGFloat, within: CGFloat) = (16, 0.5, 0.9)
-
-    // MARK: what the system moves
-
-    /// Whether a popover comes and goes on the system's own animation:
-    /// `popover.animates = Motion.popovers` wherever an NSPopover is made.
-    /// A popover is the system's to move, and under the Mac's Reduce Motion
-    /// the system changes it itself; only Reduce animations is Lun's to
-    /// apply. One made by SwiftUI's `.popover` (PopoverSide) can't be told
-    /// either way and keeps the system's: the one exception to `instant`,
-    /// with menus, alerts and standard windows.
-    static var popovers: Bool {
-        !instant
-    }
 }
 
 /// Lun's wordmark: three letters from one round-ended stroke, drawn for Lun

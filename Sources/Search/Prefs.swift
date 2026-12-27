@@ -1042,14 +1042,6 @@ final class Preferences: ObservableObject {
     @Published var lightMotion: Bool {
         didSet { store.set(lightMotion, forKey: Motion.lightKey) }
     }
-    /// Every transition immediate, whatever the Mac's Reduce Motion says
-    /// (see Motion.instant). Off unless turned on.
-    @Published var instantMotion: Bool {
-        didSet {
-            store.set(instantMotion, forKey: Motion.instantKey)
-            Motion.instant = instantMotion
-        }
-    }
     /// A new download's file arcs from the click into the downloads button,
     /// and a check shows in the button once it is in (DownloadFlight.swift).
     /// Off unless turned on; Reduce Motion skips both.
@@ -1909,9 +1901,6 @@ final class Preferences: ObservableObject {
         // On for everyone who never touched it (Drice, 25 Nov 2026).
         lightMotion = store.object(forKey: Motion.lightKey) as? Bool ?? true
         animatesDownloads = store.bool(forKey: "motion.downloads")
-        let instant = store.bool(forKey: Motion.instantKey)
-        instantMotion = instant
-        Motion.instant = instant
         // Left behind by the Web Inspector's switch, from before it was
         // always there.
         store.removeObject(forKey: "inspector")
@@ -2042,7 +2031,6 @@ final class Preferences: ObservableObject {
         take(\.tabClickKeepsName, store.bool(forKey: "tabs.clickKeepsName"))
         take(\.tabClickRenames, store.bool(forKey: "tabs.clickRenames"))
         take(\.clearKeepsFront, store.bool(forKey: "tabs.clearKeepsFront"))
-        take(\.instantMotion, store.bool(forKey: Motion.instantKey))
         take(\.showsTabShortcuts, store.bool(forKey: "tabs.shortcuts"))
         take(\.spacesOnCommand, store.bool(forKey: Preferences.spacesOnCommandKey))
         take(\.bookmarksBar, store.bool(forKey: "bookmarks.bar"))

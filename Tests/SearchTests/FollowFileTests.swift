@@ -25,7 +25,7 @@ final class FollowFileTests: XCTestCase {
         XCTAssertEqual(read, [
             "look", "navigationLeft", "defaultSidebar", "sidePosition", "sideHides", "roomyTabs", "sideIcons", "sideWidth",
             "sidePanelWidth", "cards", "glyph", "tabsGive", "showsTabShortcuts", "bookmarksBar", "alwaysShowsDownloads",
-            "foldsToIcons", "instantMotion", "compactStrip",
+            "foldsToIcons", "compactStrip",
             // Look and layout settings added since, each read again as it was
             // added: the column's slide, buttons at the top, the card in full
             // screen, the address bar and its width, the scroll bars, the glass window and the

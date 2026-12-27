@@ -3,12 +3,10 @@ import SwiftUI
 import XCTest
 @testable import Search
 
-/// Settings › Appearance › Reduce animations (Motion.instant): off unless
-/// turned on, kept, and with it on nothing in Search's interface moves.
+/// The Mac's Reduce Motion (Motion.reduced): with it on nothing in Search's
+/// interface moves, and what fades still does.
 @MainActor
-final class ReduceAnimationsTests: XCTestCase {
-    private var saved: Any?
-
+final class ReduceMotionTests: XCTestCase {
     override class func setUp() {
         TestWorld.enter()
         super.setUp()
@@ -16,57 +14,33 @@ final class ReduceAnimationsTests: XCTestCase {
 
     override func setUp() {
         super.setUp()
-        saved = Store.settings.object(forKey: Motion.instantKey)
-        Store.settings.removeObject(forKey: Motion.instantKey)
-        Motion.instant = false
         // Whatever the Mac running the tests has chosen.
         Motion.testReduceMotion = false
     }
 
     override func tearDown() {
-        Store.settings.set(saved, forKey: Motion.instantKey)
-        Motion.instant = false
         Motion.testReduceMotion = nil
         Motion.testLowPower = nil
         super.tearDown()
     }
 
-    func testOffUnlessTurnedOn() {
-        XCTAssertFalse(Preferences().instantMotion)
-        XCTAssertFalse(Motion.instant)
-    }
-
-    func testTheSwitchIsKeptAndReadAgainAtLaunch() {
-        Preferences().instantMotion = true
-        XCTAssertTrue(Motion.instant)
-        XCTAssertTrue(Store.settings.bool(forKey: Motion.instantKey))
-        Motion.instant = false
-        XCTAssertTrue(Preferences().instantMotion)
-        XCTAssertTrue(Motion.instant)
-        Preferences().instantMotion = false
-        XCTAssertFalse(Motion.instant)
-    }
-
     /// ⌘1–⌘9's highlight moves on glide and quick, a space on its own
-    /// ease-out behind Motion.reduced, a page's first frame on seconds.
-    func testOnEveryTransitionIsImmediate() {
-        Motion.instant = true
+    /// ease-out behind Motion.reduced.
+    func testOnEverythingThatTravelsIsImmediate() {
+        Motion.testReduceMotion = true
         XCTAssertTrue(Motion.reduced)
         XCTAssertNil(Motion.glide)
         XCTAssertNil(Motion.settle)
         XCTAssertNil(Motion.quick)
         XCTAssertNil(Motion.folding(out: true))
         XCTAssertNil(Motion.folding(out: false))
-        XCTAssertNil(Motion.dissolve)
         XCTAssertNil(Motion.slow)
         XCTAssertNil(Motion.drawn)
         XCTAssertNil(Motion.shake)
         XCTAssertNil(Motion.carry)
-        XCTAssertEqual(Motion.duration(.reveal), 0)
-        XCTAssertEqual(Motion.duration(.dissolve), 0)
         XCTAssertEqual(Motion.duration(.glide), 0)
-        for length in ownLengths { XCTAssertEqual(length, 0) }
-        XCTAssertFalse(Motion.popovers)
+        // The loading line's fade alone keeps its length.
+        XCTAssertEqual(ownLengths, [0, 0, 0, 0.3, 0, 0, 0, 0])
         // Low Power Mode's short ease-out is still a movement.
         Motion.testLowPower = true
         Store.settings.set(true, forKey: Motion.lightKey)
@@ -89,7 +63,6 @@ final class ReduceAnimationsTests: XCTestCase {
         XCTAssertEqual(Motion.duration(.settle), 0.30)
         // What was tuned where it is used moves as long as it did.
         XCTAssertEqual(ownLengths, [0.15, 0.2, 0.2, 0.3, 0.15, 0.32, 0.22, 0.18])
-        XCTAssertTrue(Motion.popovers)
     }
 
     /// The lengths that are one surface's own (the hint over a page, the
@@ -100,8 +73,9 @@ final class ReduceAnimationsTests: XCTestCase {
          Motion.spaceFade, Motion.panes, Motion.resize, Motion.tuck]
     }
 
-    /// Reduce Motion alone keeps its fades; Reduce animations takes those too.
-    func testReduceMotionAloneKeepsItsFades() {
+    /// Reduce Motion keeps the fades: they are what it asks for in place of
+    /// movement.
+    func testReduceMotionKeepsItsFades() {
         Motion.testReduceMotion = true
         XCTAssertTrue(Motion.reduced)
         XCTAssertNil(Motion.glide)
@@ -115,12 +89,6 @@ final class ReduceAnimationsTests: XCTestCase {
         XCTAssertEqual(Motion.lineFades, 0.3)
         XCTAssertEqual(Motion.hint(shown: true), 0)
         XCTAssertEqual(Motion.tuck, 0)
-        // A popover is the system's, which answers Reduce Motion itself.
-        XCTAssertTrue(Motion.popovers)
-        Motion.instant = true
-        XCTAssertNil(Motion.dissolve)
-        XCTAssertEqual(Motion.duration(.reveal), 0)
-        XCTAssertEqual(Motion.lineFades, 0)
     }
 
     /// The ring in a loading tab turns whatever is asked, since a ring
@@ -139,13 +107,11 @@ final class ReduceAnimationsTests: XCTestCase {
         XCTAssertTrue(breath.autoreverses)
         XCTAssertEqual(breath.repeatCount, .infinity)
 
-        for stilled in [{ Motion.testReduceMotion = true }, { Motion.testReduceMotion = false; Motion.instant = true }] {
-            stilled()
-            XCTAssertNotNil(Motion.loop(.spin, CABasicAnimation()))
-            XCTAssertNil(Motion.loop(.sweep, CABasicAnimation()))
-            XCTAssertNil(Motion.loop(.breathe, CAAnimationGroup()))
-            XCTAssertEqual(Motion.pulse().peak, 1)
-        }
+        Motion.testReduceMotion = true
+        XCTAssertNotNil(Motion.loop(.spin, CABasicAnimation()))
+        XCTAssertNil(Motion.loop(.sweep, CABasicAnimation()))
+        XCTAssertNil(Motion.loop(.breathe, CAAnimationGroup()))
+        XCTAssertEqual(Motion.pulse().peak, 1)
     }
 
     /// The window's buttons go with the column on the column's own numbers.
@@ -166,17 +132,13 @@ final class ReduceAnimationsTests: XCTestCase {
         XCTAssertEqual(eased.duration, 0.22)
     }
 
-    /// A developer tools package is told the two switches, so its panels
-    /// hold still when the rest of the window does.
+    /// A developer tools package is told too, so its panels hold still when
+    /// the rest of the window does.
     func testADeveloperToolsPackageIsToldTheSame() {
         let host = DevToolsHostBridge(id: "motion")
         XCTAssertFalse(host.reducesMotion)
-        XCTAssertFalse(host.stillsMotion)
         Motion.testReduceMotion = true
         XCTAssertTrue(host.reducesMotion)
-        XCTAssertFalse(host.stillsMotion)
-        Motion.instant = true
-        XCTAssertTrue(host.stillsMotion)
     }
 
     /// No view writes a curve of its own: an Animation literal belongs in
@@ -194,7 +156,7 @@ final class ReduceAnimationsTests: XCTestCase {
     }
 
     /// Nor a length: what AppKit and Core Animation are given comes from
-    /// Motion, so Reduce Motion and Reduce animations reach it.
+    /// Motion, so Reduce Motion reaches it.
     func testNoLengthIsSetOutsideTheVocabulary() throws {
         let set = #"(\.duration\s*=[^=]|setAnimationDuration\()"#
         let found = try lines(matching: set, in: "Search", except: "Design.swift") { !$0.contains("Motion.") }

@@ -35,7 +35,7 @@ final class SettingsFileTests: XCTestCase {
         // The keys Prefs.swift names through a constant, each by its value.
         let constants: [String: String?] = [
             "Self.agentsOffKey": Preferences.agentsOffKey,
-            "DevMode.localKey": DevMode.localKey, "Motion.instantKey": Motion.instantKey, "Motion.lightKey": Motion.lightKey,
+            "DevMode.localKey": DevMode.localKey, "Motion.lightKey": Motion.lightKey,
             "Motion.makesRoomKey": Motion.makesRoomKey,
             "Motion.slidesKey": Motion.slidesKey, "PageTranslator.alwaysKey": PageTranslator.alwaysKey,
             "Preferences.backspaceKey": Preferences.backspaceKey, "Preferences.confirmQuitKey": Preferences.confirmQuitKey,

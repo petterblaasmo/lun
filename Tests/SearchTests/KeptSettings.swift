@@ -172,7 +172,6 @@ enum KeptSettings {
         keep("bounces", \.bounces)
         keep("fastPages", \.fastPages)
         keep("lightMotion", \.lightMotion)
-        keep("instantMotion", \.instantMotion)
         keep("peekClick", \.peekClick)
         keep("peeksLinks", \.peeksLinks)
         keep("peekStays", \.peekStays)
