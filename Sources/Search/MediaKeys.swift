@@ -27,7 +27,8 @@ import WebKit
 // A held player given its next source (the next song of a playlist in a tab
 // behind) is let go of then, before it plays: started muted and unmuted a
 // moment later, WebKit pauses it, as nobody clicked, and the list stood still
-// until the person came back. A source that never plays takes no keys.
+// until the person came back. With its sound it can have the keys again, so
+// one that hasn't played ten seconds later is held as before.
 //
 // Only what has played is muted: a player that never made a sound, or one on
 // a page the tab has moved on to, was never the Now Playing one. Out of reach
@@ -216,29 +217,41 @@ final class MediaKeys: NSObject, WKScriptMessageHandler {
         // event neither marks it as played nor unmutes what Search holds.
         if (!e.isTrusted) return;
         played.add(e.target);
+        settled(e.target);
         release(e.target);
       }
-      // Its next source, before that plays: see the top of this file.
-      function moves(e) { if (e.isTrusted) release(e.target); }
+      // Its next source, before that plays: see the top of this file. Counted
+      // from the newest one, and no more once it plays: a pause after that is
+      // the tab's to count, as any is.
+      var moved = new WeakMap();
+      function settled(el) { clearTimeout(moved.get(el)); moved.delete(el); }
+      function moves(e) {
+        var el = e.target;
+        if (!e.isTrusted || !(held.has(el) || moved.has(el))) return;
+        settled(el);
+        release(el);
+        moved.set(el, setTimeout(function () { settled(el); hold(el); }, \(Int(wait * 1000))));
+      }
       function changed(e) {
         // Unmuted by the page, or its controls, while held: theirs wins.
         if (held.has(e.target) && !e.target.muted) held.delete(e.target);
       }
+      function hold(el) {
+        if (!el.paused || el.muted || held.has(el) || !played.has(el)) return;
+        held.add(el);
+        // Its own ears too: taken out of the page, or the page's listeners
+        // wiped by document.open(), it still hears its play.
+        if (!watched.has(el)) {
+          watched.add(el);
+          el.addEventListener('play', plays, true);
+          el.addEventListener('emptied', moves, true);
+          el.addEventListener('loadstart', moves, true);
+          el.addEventListener('volumechange', changed, true);
+        }
+        set(el, true);
+      }
       window.__officeMedia = function () {
-        document.querySelectorAll('audio, video').forEach(function (el) {
-          if (!el.paused || el.muted || held.has(el) || !played.has(el)) return;
-          held.add(el);
-          // Its own ears too: taken out of the page, or the page's listeners
-          // wiped by document.open(), it still hears its play.
-          if (!watched.has(el)) {
-            watched.add(el);
-            el.addEventListener('play', plays, true);
-            el.addEventListener('emptied', moves, true);
-            el.addEventListener('loadstart', moves, true);
-            el.addEventListener('volumechange', changed, true);
-          }
-          set(el, true);
-        });
+        document.querySelectorAll('audio, video').forEach(hold);
       };
       document.addEventListener('play', function (e) {
         if (!e.isTrusted) return;
