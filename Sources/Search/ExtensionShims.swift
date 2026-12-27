@@ -7275,12 +7275,14 @@ enum ExtensionShims {
             for trace in browser.history.everything() where trace.last >= start && trace.last <= end {
                 browser.history.forget(trace.key)
             }
+            Backups.wipe(of: browser.profileID, since: start)
             return nil
         case "history.deleteAll":
             browser.history.forget()
             // As Clear History does: the pages icons were kept for go too.
             Favicons.shared.forgetAll()
             Shared.forgetDownloadAddresses()
+            Backups.wipe(of: browser.profileID)
             return nil
 
         // MARK: downloads
@@ -8281,6 +8283,7 @@ enum ExtensionShims {
         if what["history"] == true, origins == nil {
             for trace in browser.history.everything() where trace.last >= since { browser.history.forget(trace.key) }
             Shared.forgetDownloadAddresses()
+            Backups.wipe(of: browser.profileID, since: since)
         }
     }
 

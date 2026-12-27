@@ -14,7 +14,8 @@ import Foundation
 ///     one; the last 30 are kept.
 ///
 /// They hold the addresses of tabs, so they go with what they record: when
-/// history is cleared (`wipe`) and when a profile is deleted (`forget`).
+/// history is cleared or you sign out of everything (`wipe`), and when a
+/// profile is deleted (`forget`).
 /// Neither sync ever reads the folder: Sync.swift writes files of its own in
 /// the folder chosen, ICloudSync sends records. Time Machine keeps it, as it
 /// keeps the files themselves.
@@ -147,6 +148,106 @@ struct Backups: Sendable {
         keeping(file)?.newest(of: file.lastPathComponent, decode)
     }
 
+    // MARK: - cleared with what they hold
+
+    /// History cleared in a window of `profile`, from `since` on: every copy
+    /// with something of that time in it, of every file kept. A copy holds
+    /// all of what its file did, so none can be cut to a space or a profile.
+    /// The files themselves, whose tabs are open still, are copied afresh.
+    @MainActor static func wipe(of profile: UUID, since: Date = .distantPast) {
+        settle()
+        own.wipe(since: since)
+        // The history set aside for not reading, this profile's alone, and
+        // the downloads', whose addresses go with any profile's.
+        let spaces = Spaces.read(profile: profile).map { "history-space-\($0.id.uuidString)" }
+        let mine = ["history", "archive"].map { profile == Profile.personalID ? $0 : "\($0)-\(profile.uuidString)" } + spaces
+        own.wipeAside(of: Set(mine + ["downloads"]), since: since)
+        // Held where it is, it is history all the same, and none of it is
+        // on screen to be seen left behind. Only with all of it: what is
+        // older isn't to go because it can't be read.
+        guard since == .distantPast else { return }
+        for name in mine {
+            let file = Store.file(name + ".json")
+            if Store.held(file) || Store.held(file.standardizedFileURL) { Disk.remove(file, now: true) }
+        }
+    }
+
+    /// Signed out of everything: every copy, as an address can sign in too.
+    @MainActor static func wipe() {
+        settle()
+        own.wipe()
+    }
+
+    /// Every copy with something from `since` on in it, whole: the last save
+    /// it holds is its date. What was set aside for not reading holds the
+    /// same, and so does a save cut off before its rename
+    /// (.<name>.<turn>.writing), once nothing has touched it for a minute:
+    /// one of this run's is written in well under that.
+    func wipe(since: Date = .distantPast, now: Date = Date()) {
+        Self.lock.lock()
+        for copy in everything() where Self.date(copy) >= since { Self.remove(copy) }
+        for url in Self.list(home, hidden: true) {
+            let name = url.lastPathComponent, date = Self.date(url)
+            let going = Self.aside(name).map { Self.keeps($0 + ".json") } ?? (name.hasPrefix(".") && name.hasSuffix(".writing") && date < now - 60)
+            if going, date >= since { Self.remove(url) }
+        }
+        Self.lock.unlock()
+        renew()
+    }
+
+    /// What was set aside of `stems`' files, from `since` on.
+    func wipeAside(of stems: Set<String>, since: Date) {
+        for url in Self.list(home) {
+            guard let stem = Self.aside(url.lastPathComponent), stems.contains(stem), Self.date(url) >= since else { continue }
+            Self.remove(url)
+        }
+    }
+
+    /// A profile deleted, with its spaces: every copy and every file set
+    /// aside that is one of theirs, or a list that names one of them. A list
+    /// that can't be looked into may, and goes.
+    @MainActor static func forget(profile: UUID, spaces: [UUID]) {
+        settle()
+        own.forget([profile] + spaces)
+    }
+
+    func forget(_ ids: [UUID]) {
+        // The profile's spaces deleted before it, by the lists that had them.
+        let known = copies(of: "spaces.json").compactMap { try? Data(contentsOf: $0) }
+            .compactMap { try? JSONDecoder().decode([Space].self, from: $0) }.joined()
+        let theirs = known.filter { space in space.profile.map { ids.contains($0) } ?? false }.map(\.id)
+        let all = Set(ids + theirs).map(\.uuidString)
+        func names(_ url: URL) -> Bool {
+            let name = url.lastPathComponent
+            if all.contains(where: { name.contains($0) }) { return true }
+            guard let stem = name.split(separator: ".").first, Self.lists.contains(stem + ".json") else { return false }
+            guard let data = try? Data(contentsOf: url) else { return true }
+            return all.contains { data.range(of: Data($0.utf8)) != nil }
+        }
+        Self.lock.lock()
+        for copy in everything() where names(copy) { Self.remove(copy) }
+        for url in Self.list(home) where Self.aside(url.lastPathComponent) != nil && names(url) { Self.remove(url) }
+        Self.lock.unlock()
+        renew()
+    }
+
+    /// The saves asked for so far, landed: one still on its way would have
+    /// the file as it was before it copied for the day, after a wipe.
+    private static func settle() {
+        for name in Set(lists + list(Store.folder).map(\.lastPathComponent)) where keeps(name) { Disk.settle(Store.file(name)) }
+    }
+
+    /// The stem of a file set aside for not reading (Store.quarantine), nil
+    /// for any other.
+    private static func aside(_ name: String) -> String? {
+        name.range(of: ".unreadable-").map { String(name[..<$0.lowerBound]) }
+    }
+
+    /// Every copy, half made ones included.
+    private func everything() -> [URL] {
+        ([latest, shrunk] + dayFolders()).flatMap { Self.list($0, hidden: true) }
+    }
+
     // MARK: - what is let go of
 
     /// At launch: the days past the last 14 gone, and a latest copy made of
@@ -224,9 +325,9 @@ struct Backups: Sendable {
     private static func remove(_ url: URL) { try? FileManager.default.removeItem(at: url) }
     private static func exists(_ url: URL) -> Bool { FileManager.default.fileExists(atPath: url.path) }
 
-    private static func list(_ folder: URL) -> [URL] {
+    private static func list(_ folder: URL, hidden: Bool = false) -> [URL] {
         ((try? FileManager.default.contentsOfDirectory(atPath: folder.path)) ?? [])
-            .filter { !$0.hasPrefix(".") }.map { folder.appendingPathComponent($0) }
+            .filter { hidden || !$0.hasPrefix(".") }.map { folder.appendingPathComponent($0) }
     }
 
     private static func size(_ url: URL) -> Int? {

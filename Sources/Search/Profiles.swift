@@ -243,6 +243,7 @@ final class Profiles: ObservableObject {
         Store.settings.removeObject(forKey: "space.current.\(id.uuidString)")
         list.removeAll { $0.id == id }
         write()
+        Backups.forget(profile: id, spaces: gone.map(\.id))
     }
 
     /// The spaces a profile holds, for Settings.

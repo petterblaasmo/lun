@@ -403,6 +403,156 @@ final class BackupsTests: XCTestCase {
         XCTAssertEqual(Store.misread, [])
     }
 
+    // MARK: - cleared with what they hold
+
+    /// A copy of each kind, set-aside files and cut-off saves, with their
+    /// dates: what goes is whatever has something from the time cleared.
+    private func fill() throws {
+        try put("open", "session.json", at: noon(10))
+        try put("open", "Backups/latest/session.json", at: noon(10))
+        try put("pins", "pins.json", at: noon(3))
+        try put("pins", "Backups/latest/pins.json", at: noon(3))
+        try put("day", "Backups/2026-12-10/session.json", at: noon(9))
+        try put("day", "Backups/2026-12-06/session.json", at: noon(5))
+        try put("shrunk", "Backups/shrunk/session.1.json", at: noon(8))
+        try put("shrunk", "Backups/shrunk/session.2.json", at: noon(4))
+        try put("half", "Backups/latest/.session.json.writing", at: noon(9))
+        try put("aside", "session.unreadable-1.json", at: noon(9))
+        try put("aside", "windows.unreadable-2.json", at: noon(4))
+        try put("cut", ".session.json.7.writing", at: noon(9))
+        try put("being written", ".session.json.8.writing", at: noon(10))
+        for name in ["history", "bookmarks", "downloads"] { try put("aside", "\(name).unreadable-1.json", at: noon(9)) }
+    }
+
+    /// Every file under `home`, by its path in it.
+    private func all() -> Set<String> {
+        let root = home.resolvingSymlinksInPath().path + "/"
+        var found: Set<String> = []
+        for case let url as URL in files.enumerator(at: home, includingPropertiesForKeys: [.isRegularFileKey])!
+        where (try? url.resourceValues(forKeys: [.isRegularFileKey]))?.isRegularFile == true {
+            found.insert(String(url.resolvingSymlinksInPath().path.dropFirst(root.count)))
+        }
+        return found
+    }
+
+    private let left: Set = ["session.json", "pins.json", ".session.json.8.writing",
+                             "history.unreadable-1.json", "bookmarks.unreadable-1.json", "downloads.unreadable-1.json"]
+
+    func testClearingEverythingEmptiesTheCopies() throws {
+        try fill()
+        backups.wipe(now: noon(10).addingTimeInterval(30))
+        // What is open still is copied afresh, with nothing else in it.
+        XCTAssertEqual(all(), left.union(["Backups/latest/session.json", "Backups/latest/pins.json"]))
+        XCTAssertEqual(copy("latest/session.json"), "open")
+    }
+
+    func testClearingARangeTakesTheCopiesWithSomethingOfThatTime() throws {
+        try fill()
+        backups.wipe(since: noon(8), now: noon(10).addingTimeInterval(30))
+        XCTAssertEqual(all(), left.union([
+            "Backups/latest/session.json", "Backups/latest/pins.json", "Backups/2026-12-06/session.json",
+            "Backups/shrunk/session.2.json", "windows.unreadable-2.json",
+        ]))
+    }
+
+    /// The history set aside is each profile's own; the downloads' is
+    /// everybody's, and the bookmarks aren't where you have been.
+    func testClearHistoryTakesTheCopiesAndTheHistorySetAside() throws {
+        let other = UUID().uuidString
+        let browser = Browser(record: WindowRecord())
+        let kept = ["bookmarks.unreadable-1.json", "history-\(other).unreadable-1.json", "archive-\(other).unreadable-1.json"]
+        for (range, since) in [(HistoryRange.all, Date.distantPast), (.lastHour, noon(12).addingTimeInterval(-3_600))] {
+            let recent = noon(12).addingTimeInterval(-60)
+            for name in ["history.unreadable-1.json", "archive.unreadable-1.json", "downloads.unreadable-1.json", "pins.unreadable-1.json",
+                         "Backups/2026-12-12/pins.json", "Backups/shrunk/pins.1.json"] + kept {
+                try put("[]", name, at: recent, in: Store.folder)
+            }
+            try put("[]", "Backups/2026-12-01/pins.json", at: noon(1), in: Store.folder)
+            browser.clearHistory(range: range, now: noon(12))
+            let names = try files.contentsOfDirectory(atPath: Store.folder.path).filter { $0.contains(".unreadable-") }
+            XCTAssertEqual(Set(names), Set(kept), "\(range)")
+            let folder = Backups.own.folder
+            XCTAssertFalse(files.fileExists(atPath: folder.appendingPathComponent("2026-12-12/pins.json").path), "\(range)")
+            XCTAssertFalse(files.fileExists(atPath: folder.appendingPathComponent("shrunk/pins.1.json").path), "\(range)")
+            XCTAssertEqual(files.fileExists(atPath: folder.appendingPathComponent("2026-12-01/pins.json").path), since != .distantPast, "\(range)")
+            sweep()
+        }
+    }
+
+    /// A history that couldn't be read nor moved shows nothing, and goes
+    /// with everything all the same; not with the last hour.
+    func testHistoryHeldWhereItIsGoesWithAllOfIt() throws {
+        try XCTSkipIf(geteuid() == 0, "nothing is closed to root")
+        let browser = Browser(record: WindowRecord()), file = Store.file("archive.json")
+        defer { try? files.removeItem(at: file) }
+        try put("[", "archive.json", in: Store.folder)
+        try close(Store.folder)
+        XCTAssertNil(Store.read(file) { try? JSONDecoder().decode([String].self, from: $0) })
+        open(Store.folder)
+        browser.clearHistory(range: .lastHour)
+        XCTAssertEqual(text(file), "[")
+        browser.clearHistory()
+        XCTAssertFalse(files.fileExists(atPath: file.path))
+    }
+
+    func testSigningOutOfEverythingEmptiesTheCopies() throws {
+        let browser = Browser(record: WindowRecord())
+        try put("[]", "Backups/2026-12-12/pins.json", at: noon(11), in: Store.folder)
+        try put("[]", "windows.unreadable-1.json", at: noon(11), in: Store.folder)
+        try put("[]", "history.unreadable-1.json", at: noon(11), in: Store.folder)
+        browser.clearSites()
+        XCTAssertFalse(files.fileExists(atPath: Backups.own.folder.appendingPathComponent("2026-12-12/pins.json").path))
+        XCTAssertFalse(files.fileExists(atPath: Store.file("windows.unreadable-1.json").path))
+        XCTAssertTrue(files.fileExists(atPath: Store.file("history.unreadable-1.json").path), "the history isn't what was cleared")
+    }
+
+    /// Every copy that is a profile's, or names it: its spaces' rows, one it
+    /// deleted before among them, and the lists with them in. Copies from
+    /// before it was made, and everybody else's, stay.
+    func testADeletedProfileTakesItsCopies() throws {
+        let profile = UUID(), space = UUID(), earlier = UUID(), other = UUID()
+        var gone = Space(id: earlier, name: "Earlier", colour: 0)
+        gone.profile = profile
+        let spaces = String(decoding: try JSONEncoder().encode([Space.first(), gone]), as: UTF8.self)
+        try put(spaces, "Backups/2026-12-05/spaces.json", at: noon(4))
+        try put("[]", "Backups/2026-12-01/spaces.json", at: noon(1))
+        try put("[]", "Backups/latest/spaces.json", at: noon(9))
+        try put(#"{"\#(space.uuidString)":[]}"#, "Backups/2026-12-05/pins.json", at: noon(4))
+        try put(#"{"\#(other.uuidString)":[]}"#, "Backups/2026-12-06/pins.json", at: noon(5))
+        for id in [space, earlier, other] {
+            try put("row", "Backups/2026-12-05/session-\(id.uuidString).json", at: noon(4))
+            try put("row", "session-\(id.uuidString).unreadable-1.json", at: noon(4))
+        }
+        try put("row", "Backups/shrunk/session-\(space.uuidString).1.json", at: noon(4))
+        try put("half \(space.uuidString) of it", "windows.unreadable-1.json", at: noon(4))
+        try put("half of another", "windows.unreadable-2.json", at: noon(4))
+        try put("history", "history-\(profile.uuidString).unreadable-1.json", at: noon(4))
+        try put("history", "history.unreadable-1.json", at: noon(4))
+
+        backups.forget([profile, space])
+        XCTAssertEqual(all(), ["Backups/2026-12-01/spaces.json", "Backups/latest/spaces.json", "Backups/2026-12-06/pins.json",
+                               "Backups/2026-12-05/session-\(other.uuidString).json", "session-\(other.uuidString).unreadable-1.json",
+                               "windows.unreadable-2.json", "history.unreadable-1.json"])
+    }
+
+    /// Through Settings' own delete: nothing under Backups names it after.
+    func testDeletingAProfileLeavesNoCopyOfIt() throws {
+        let made = Profiles.shared.add(named: "Gone")
+        Session.write(space: made.home, Session.Shape(tabs: [Session.Entry(url: "https://gone.example/", title: "Gone")], active: 0))
+        Pins.adopt([made.home: [PinDef(id: UUID(), letter: "G", home: "https://pin.example/", title: "Gone")]],
+                   in: [made.home], shared: [], profile: made.id)
+        Disk.drain()
+        let row = Backups.own.folder.appendingPathComponent("latest/session-\(made.home.uuidString).json")
+        XCTAssertTrue(files.fileExists(atPath: row.path))
+        Profiles.shared.delete(made.id)
+        Disk.drain()
+        for case let url as URL in files.enumerator(at: Backups.own.folder, includingPropertiesForKeys: nil)! {
+            XCTAssertFalse(url.lastPathComponent.contains(made.home.uuidString), url.path)
+            let held = text(url) ?? ""
+            XCTAssertFalse(held.contains(made.id.uuidString) || held.contains(made.home.uuidString), url.path)
+        }
+    }
+
     // MARK: - a launch
 
     /// The files of someone who has just updated have no copies yet, and

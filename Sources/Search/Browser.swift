@@ -2547,6 +2547,7 @@ final class Browser: NSObject, ObservableObject {
                 cleared.leave()
             }
         }
+        Backups.wipe()
         cleared.notify(queue: .main, execute: done)
         announce("Signed out of everything")
     }
@@ -2664,6 +2665,7 @@ final class Browser: NSObject, ObservableObject {
         Favicons.shared.forgetAll()
         SiteSearch.forget()
         Shared.forgetDownloadAddresses()
+        Backups.wipe(of: profileID)
         announce("History cleared")
     }
 
@@ -2679,6 +2681,7 @@ final class Browser: NSObject, ObservableObject {
         }
         forgetClosed(with: space, since: since)
         Shared.forgetDownloadAddresses(since: since)
+        Backups.wipe(of: profileID, since: since)
         announce("History cleared")
     }
 
