@@ -9,22 +9,26 @@ import QuartzCore
 /// one, nor a page's corners from its row's (#1701).
 enum LayerPicture {
     /// A whole window: its frame's layers one at a time and laid over each
-    /// other here, since the frame drawn as one comes out empty.
+    /// other here, since the frame drawn as one comes out empty. `behind`
+    /// stands in for the desktop, for a window of glass: nothing is behind a
+    /// window kept off every screen, and its blur came out one flat shade.
+    /// Laid under `content` alone, the layer the glass is in: the window's
+    /// own frame is drawn below it, and would have hidden the picture.
     @MainActor
-    static func window(_ frame: CALayer, scale: CGFloat) -> CGImage? {
+    static func window(_ frame: CALayer, scale: CGFloat, behind: CGImage? = nil, under content: CALayer? = nil) -> CGImage? {
         let size = frame.bounds.size
         guard let space = CGColorSpace(name: CGColorSpace.sRGB),
               let over = CGContext(data: nil, width: Int(size.width * scale), height: Int(size.height * scale), bitsPerComponent: 8,
                                    bytesPerRow: 0, space: space, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) else { return nil }
         over.scaleBy(x: scale, y: scale)
         for layer in frame.sublayers ?? [] where !layer.isHidden {
-            if let picture = composited(layer, scale: scale) { over.draw(picture, in: layer.frame) }
+            if let picture = composited(layer, scale: scale, behind: layer === content ? behind : nil) { over.draw(picture, in: layer.frame) }
         }
         return over.makeImage()
     }
 
     @MainActor
-    static func composited(_ layer: CALayer, scale: CGFloat) -> CGImage? {
+    static func composited(_ layer: CALayer, scale: CGFloat, behind: CGImage? = nil) -> CGImage? {
         guard let device = MTLCreateSystemDefaultDevice(), let queue = device.makeCommandQueue(),
               let space = CGColorSpace(name: CGColorSpace.sRGB) else { return nil }
         let size = layer.bounds.size
@@ -52,6 +56,12 @@ enum LayerPicture {
             CATransaction.flush()
         }
         moved {
+            if let behind {
+                let desktop = CALayer()
+                desktop.contents = behind
+                desktop.frame = CGRect(origin: .zero, size: size)
+                root.addSublayer(desktop)
+            }
             root.addSublayer(layer)
             layer.position = CGPoint(x: size.width * layer.anchorPoint.x, y: size.height * layer.anchorPoint.y)
             renderer.layer = root
