@@ -103,7 +103,11 @@
 	<key>search.engine</key>
 	<string>kagi</string>
 	<key>search.keywords</key>
-	<string>[{"keyword": "w", "template": "https://en.wikipedia.org/wiki/%s"}]</string>
+	<data>
+	W3siaWQiOiAiMDAwMDAwMEEtQUFBQS00QkJCLThDQ0MtMDAwMDAwMDAwMDBBIiwgImtl
+	eXdvcmQiOiAidyIsICJ0ZW1wbGF0ZSI6ICJodHRwczovL2VuLndpa2lwZWRpYS5vcmcv
+	d2lraS8lcyJ9XQ==
+	</data>
 	<key>sidebar</key>
 	<true/>
 	<key>sidebar.foldButton</key>
