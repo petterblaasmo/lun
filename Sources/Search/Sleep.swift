@@ -405,6 +405,15 @@ extension Browser {
         } else if active?.opener == tab.id {
             return "the page on screen came from it"
         }
+        // One the site sized, as a sign-in's is, waits on this page wherever
+        // it is: in a window of its own, whose browser isn't this one, or in
+        // a tab behind the one you are looking at. Asleep, this page left it
+        // with nobody to hand its answer to. Only those: a link opened in a
+        // new tab has an opener here too, and needs nothing of it.
+        let waits = { (other: Tab) in other.popup && other.opener == tab.id && other.built != nil }
+        if Browsers.all.contains(where: { !$0.shut && ($0.tabs.contains(where: waits) || $0.parkedTabs.contains(where: waits)) }) {
+            return "its pop-up is open"
+        }
         return nil
     }
 
