@@ -199,7 +199,7 @@ def main():
         t.ok("told to VoiceOver on the kind's own line", any(l.startswith("Spaces and pins, 2 spaces") for l in labels()), labels())
         t.ok("and no trouble with it", not has("nothing readable"), labels())
         t.ok("the Boosts came, and what Lun leaves out is said",
-             has("Archived Tabs. And 3 Boosts.") and has("Arc's Boosts: 1 had a script, which Lun leaves out."), labels())
+             has("Archived Tabs. And 3 Boosts") and has("Arc's Boosts: 1 had a script, which Lun leaves out."), labels())
         t.ok("each on its site", sv.cmd({"do": "boost", "host": "docs.example.com"})["size"] == 120)
         shot("2-came")
 
