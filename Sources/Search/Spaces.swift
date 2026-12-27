@@ -1057,17 +1057,20 @@ extension Browser {
         return Spaces.icons.first { !used.contains($0) } ?? "briefcase"
     }
 
-    /// A new space — signed in where the others are, or starting afresh with
-    /// its own cookies and sign-ins. By default it starts empty and on screen.
-    func addSpace(named name: String, icon: String? = nil, colour: Int = 0, sharesSignIns: Bool = true) {
+    /// A new space — signed in where the others are, or with its own cookies
+    /// and sign-ins, starting with a copy of theirs or afresh. By default it
+    /// starts empty and on screen.
+    func addSpace(named name: String, icon: String? = nil, colour: Int = 0, signIns: SignInStart = .shared) {
         makingSpace = false
-        let made = Space(id: UUID(), name: name, colour: colour, icon: icon ?? freeIcon, sharesSignIns: sharesSignIns,
+        let made = Space(id: UUID(), name: name, colour: colour, icon: icon ?? freeIcon, sharesSignIns: signIns == .shared,
                          profile: profileID == Profile.personalID ? nil : profileID)
         // The profile's first space is its home, not its permanent leftmost
         // position. A newly made space belongs at the right-hand end, even
         // after the home has been moved away from the start.
         spaces.append(made)
         Spaces.write(spaces, profile: profileID)
+        // Before anything is loaded there, a tab moved to it included.
+        if signIns == .copied { copySignIns(to: made) }
         if let afterSpaceCreated {
             self.afterSpaceCreated = nil
             afterSpaceCreated(made)
@@ -1104,7 +1107,7 @@ extension Browser {
             SpaceSwipe.shared.slide(self, to: spaces.count, from: here)
         } else {
             Ask.newSpace(
-                then: { name, shared in self.addSpace(named: name, sharesSignIns: shared) },
+                then: { name, signIns in self.addSpace(named: name, signIns: signIns) },
                 cancelled: { self.cancelSpaceCreation() }
             )
         }
@@ -2417,17 +2420,28 @@ enum Ask {
         }
     }
 
-    /// A new space's name, and whether it keeps the sign-ins the others
-    /// have — for when the column isn't there to hold the card.
-    static func newSpace(then: @escaping (String, Bool) -> Void, cancelled: @escaping () -> Void) {
-        let question = Question("New Space", detail: "Its own tabs. Signed in where your other spaces are, unless it starts afresh.",
-                                confirm: "Create", fields: [.init(placeholder: "Work")],
-                                check: "Start signed out, with its own cookies")
+    /// A new space's name, and what it is signed in to — for when the
+    /// column isn't there to hold the card.
+    static func newSpace(then: @escaping (String, SignInStart) -> Void, cancelled: @escaping () -> Void) {
+        let question = newSpace()
         question.ask(over: Links.window) { ok in
             let name = question.text.trimmingCharacters(in: .whitespacesAndNewlines)
             guard ok, !name.isEmpty else { cancelled(); return }
-            then(name, !question.checked)
+            then(name, signIns(picked: question))
         }
+    }
+
+    static func newSpace() -> Question {
+        Question("New Space",
+                 detail: "Its own tabs. With a copy it starts signed in to most sites, and signing out there leaves your other spaces as they are.",
+                 confirm: "Create", fields: [.init(placeholder: "Work")],
+                 choice: .init(label: "Sign-ins:", options: SignInStart.allCases.map(\.nameInMenu)))
+    }
+
+    /// The choice in newSpace's menu.
+    static func signIns(picked question: Question) -> SignInStart {
+        let picked = question.choice?.picked ?? 0
+        return SignInStart.allCases.indices.contains(picked) ? SignInStart.allCases[picked] : .shared
     }
 
     /// Something to say, with nothing to answer but OK.

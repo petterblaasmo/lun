@@ -392,6 +392,24 @@ final class SessionCookies: NSObject, WKHTTPCookieStoreObserver {
         shared.bringBackIfRestarted(Self.key(store), then: go)
     }
 
+    /// How a copy into a new space's store went.
+    enum Copied: Equatable {
+        /// There, and the sites its cookies are for.
+        case copied(Set<String>)
+        /// Not there: the space starts signed out.
+        case failed
+        /// Forgotten before it was through, so it isn't to be there.
+        case stopped
+    }
+
+    /// The new space's `store` given a copy of what `source` is signed in
+    /// with (SignInCopy.swift), its pages waiting meanwhile from this very
+    /// step on, as at a launch and no longer (CookieGate).
+    static func copy(from source: WKWebsiteDataStore, to store: WKWebsiteDataStore,
+                     then done: @escaping @MainActor (Copied) -> Void) {
+        shared.copy(from: source, to: store, then: done)
+    }
+
     /// Lun is quitting: every store watched is read once more and what
     /// changed written, `done` called once that is over or after
     /// `quitLimit` at most. False, and `done` never called, if there is
@@ -654,8 +672,9 @@ final class SessionCookies: NSObject, WKHTTPCookieStoreObserver {
     /// process they now live in noted; the store's pages wait meanwhile.
     /// Not once anything has been forgotten since: "Sign out of everything"
     /// or a deleted space in the middle stops it there.
-    private func restore(_ key: String, _ back: [HTTPCookie]) {
-        guard let store = watched[key] else { return }
+    /// `then`: once they are set, or there was nothing to set.
+    private func restore(_ key: String, _ back: [HTTPCookie], then: (@MainActor () -> Void)? = nil) {
+        guard let store = watched[key] else { then?(); return }
         let jar = store.httpCookieStore
         // What to set back, and the generation it belongs to, taken now:
         // a save meanwhile can't empty it, a forget meanwhile ends it.
@@ -671,6 +690,7 @@ final class SessionCookies: NSObject, WKHTTPCookieStoreObserver {
                 let now = Self.networkProcess(of: store)
                 if now != 0 { self.networkSeen[key] = now }
                 self.gate.end(key)
+                then?()
             }
             guard left > 0 else { return done() }
             for cookie in missing {
@@ -693,6 +713,71 @@ final class SessionCookies: NSObject, WKHTTPCookieStoreObserver {
             // Pages did go ahead: what they have set since is newer than
             // the file, so the jar is read again.
             if self?.gate.passed(key) == true { jar.getAllCookies(fill) } else { fill(present) }
+        }
+    }
+
+    // MARK: - a copy for a new space
+
+    /// One copy on its way: the sites it has brought, and whether it is over.
+    @MainActor
+    private final class CopyRun {
+        var brought: Set<String>?
+        var over = false
+    }
+
+    private func copy(from source: WKWebsiteDataStore, to store: WKWebsiteDataStore,
+                      then done: @escaping @MainActor (Copied) -> Void) {
+        let from = Self.key(source), to = Self.key(store)
+        // Only ever between two stores that stay and are followed here: a
+        // private window's is neither.
+        guard from != to, watched[from] === source, watched[to] === store else { return done(.failed) }
+        gate.begin(to)
+        let run = CopyRun(), asked = generation[to, default: 0]
+        // Signed out of everything since, or the space deleted: what was
+        // read is what was being cleared, and none of it goes in after.
+        let wanted: @MainActor () -> Bool = { [weak self] in
+            self?.watched[to] === store && self?.generation[to, default: 0] == asked
+        }
+        let finish: @MainActor (Copied) -> Void = { [weak self] outcome in
+            guard let self, !run.over else { return }
+            run.over = true
+            let stopped = !wanted()
+            // Given up on: what is still on its way isn't put in later either.
+            if outcome == .failed, !stopped { generation[to, default: 0] += 1 }
+            gate.end(to)
+            // Into the file for the next launch: WebKit announces no change
+            // in a store like this one.
+            changed(to)
+            arm(to)
+            done(stopped ? .stopped : outcome)
+        }
+        // A network process that doesn't answer doesn't leave the space
+        // waiting for it.
+        DispatchQueue.main.asyncAfter(deadline: .now() + SignInCopy.limit) {
+            MainActor.assumeIsolated { finish(run.brought.map(Copied.copied) ?? .failed) }
+        }
+        Task { @MainActor [weak self] in
+            guard let self else { return }
+            // The session cookies of the last run may still be on their way
+            // into the one copied from.
+            bringBackIfRestarted(from) {}
+            await gate.over(from)
+            let clean = generation[from, default: 0]
+            async let storage = SignInCopy.storage(of: source)
+            let cookies = SignInCopy.cookies(of: await source.httpCookieStore.allCookies())
+            // A site cleared there meanwhile isn't brought here.
+            guard generation[from, default: 0] == clean, clearing[from] == nil else { return finish(.failed) }
+            // As at a launch: nothing over what a page has set here since.
+            await withCheckedContinuation { (set: CheckedContinuation<Void, Never>) in
+                self.restore(to, cookies) { set.resume() }
+            }
+            guard SignInCopy.arrived(cookies, in: await store.httpCookieStore.allCookies()) else { return finish(.failed) }
+            run.brought = SignInCopy.sites(of: cookies)
+            for data in await storage {
+                guard !run.over, wanted() else { break }
+                await SignInCopy.put(data, in: store)
+            }
+            finish(.copied(run.brought ?? []))
         }
     }
 

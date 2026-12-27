@@ -7417,7 +7417,17 @@ final class Bench {
             // space keeps apart. Test runs only: it moves your tabs about.
             guard Store.testing else { answer(["error": "space only works on a --test run"]); return }
             switch request["action"] as? String ?? "" {
-            case "new": browser.addSpace(named: request["name"] as? String ?? "Test", sharesSignIns: request["fresh"] as? Bool != true)
+            case "new":
+                // Signed in with the others, "fresh", or with a "copy".
+                browser.addSpace(named: request["name"] as? String ?? "Test",
+                                 signIns: request["copy"] as? Bool == true ? .copied : request["fresh"] as? Bool == true ? .fresh : .shared)
+            case "card":
+                // The card for a new space, up at once and filled in: name,
+                // icon, colour, and "signIns": shared, copied or fresh.
+                // "up": false puts it away.
+                NewSpaceCard.staged = (request["name"] as? String ?? "", request["icon"] as? String, request["colour"] as? Int ?? 0,
+                                       SignInStart.allCases.first { "\($0)" == request["signIns"] as? String } ?? .shared)
+                browser.makingSpace = request["up"] as? Bool != false
             case "go": browser.switchSpace(index: (request["index"] as? Int ?? 1) - 1)
             case "delete": browser.deleteSpace(browser.spaceID)
             case "swipe":

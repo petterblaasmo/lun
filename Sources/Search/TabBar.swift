@@ -81,7 +81,7 @@ struct TabBar: View {
                 // window; the tabs keep the run they sit on, and the buttons
                 // theirs, only as tall as they are: above and below them is
                 // title bar too.
-                DragStrip(reserved: lights + dot + leading + (making ? min(540, row.room) : row.run) + Metrics.tabGap + Metrics.plusWidth, trailing: doors + 12,
+                DragStrip(reserved: lights + dot + leading + (making ? min(NewSpaceCard.wide, row.room) : row.run) + Metrics.tabGap + Metrics.plusWidth, trailing: doors + 12,
                           band: making ? nil : TabBar.band, onDoubleClick: browser.newTab,
                           menu: { [weak b = browser] in b.map { ColumnMenu.make(for: $0, strip: true) } })
                 // And the corner the lights sit in, which is title bar too —
@@ -120,7 +120,7 @@ struct TabBar: View {
                     // between them (see SpaceSwipe). Past the last, a new one.
                     ZStack(alignment: .leading) {
                         if making {
-                            NewSpaceCard(browser: browser, inline: true)
+                            NewSpaceCard(browser: browser, inline: true, room: row.room)
                                 .fixedSize()
                                 .modifier(SwipeShift(offset: browser.spaceSwipeOffset))
                         } else {
@@ -267,10 +267,10 @@ struct TabBar: View {
                         // The card for a new space, with its field, only while
                         // the fingers bring it.
                         if spaceAt + 1 >= browser.spaces.count, browser.drawsPage(after: spaceAt) {
-                            SwipeCard(side: browser.swipeSide, browser: browser, inline: true)
+                            SwipeCard(side: browser.swipeSide, browser: browser, width: row.room, inline: true)
                         }
                     }
-                    .frame(width: making ? min(540, row.room) : row.run, height: layout.strip, alignment: stands && !making ? .bottomLeading : .leading)
+                    .frame(width: making ? min(NewSpaceCard.wide, row.room) : row.run, height: layout.strip, alignment: stands && !making ? .bottomLeading : .leading)
                     // Only up and down: a neighbour's row may run wider than this one.
                     .mask(Rectangle().frame(width: 4000, height: layout.strip))
 
@@ -406,7 +406,7 @@ struct TabBar: View {
     @ViewBuilder
     private func page(_ index: Int, in strip: CGFloat, pill: Namespace.ID) -> some View {
         if index == browser.spaces.count {
-            NewSpaceCard(browser: browser, inline: true)
+            NewSpaceCard(browser: browser, inline: true, room: room(in: strip))
                 .fixedSize()
                 .allowsHitTesting(false)
         } else {
