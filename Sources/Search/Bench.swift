@@ -8623,11 +8623,12 @@ final class Bench {
                     "loaded": context != nil, "private": context?.hasAccessToPrivateData ?? false,
                     "failure": extensions.notStarted[item.id] ?? "",
                     "stoodDown": extensions.stoodDown[item.id] ?? "",
-                    // What it asked of Lun (ExtensionCosts).
+                    // What it asked of Lun and holds (ExtensionCosts).
                     "paused": item.paused ?? 0,
                     "costs": [
                         "starts": extensions.costs.ledgers[item.id]?.starts ?? 0, "asks": extensions.costs.ledgers[item.id]?.asks ?? 0,
-                        "busiest": extensions.costs.ledgers[item.id]?.busiest ?? 0,
+                        "busiest": extensions.costs.ledgers[item.id]?.busiest ?? 0, "holds": extensions.costs.weights[item.id]?.total ?? 0,
+                        "line": extensions.costs.weights[item.id]?.line ?? "", "more": extensions.costs.more(item.id),
                     ] as [String: Any],
                     "cantDo": context.flatMap { Extensions.cantDo($0.webExtension.manifest) } ?? "",
                     "base": context?.baseURL.absoluteString ?? "",

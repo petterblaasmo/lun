@@ -146,6 +146,89 @@ final class ExtensionLedgerTests: XCTestCase {
     }
 }
 
+/// What an extension wrote, from the head of its storage's journal.
+final class ExtensionJournalTests: XCTestCase {
+    private func rounds(_ rounds: UInt32, _ size: Int) throws -> UInt32 {
+        let file = FileManager.default.temporaryDirectory.appendingPathComponent("journal-\(UUID())")
+        defer { try? FileManager.default.removeItem(at: file) }
+        var head = Data([0x37, 0x7f, 0x06, 0x82, 0, 0x2d, 0xe2, 0x18, 0, 0, 0x10, 0])
+        head.append(contentsOf: withUnsafeBytes(of: rounds.bigEndian) { Array($0) })
+        try (head + Data(count: size - head.count)).write(to: file)
+        return ExtensionLedger.rounds(of: file)
+    }
+
+    func testItsRoundsAreRead() throws {
+        XCTAssertEqual(try rounds(0x0102, 4_000), 0x0102)
+        XCTAssertEqual(try rounds(9, 20), 0, "cut short: nothing said")
+        XCTAssertEqual(ExtensionLedger.rounds(of: URL(fileURLWithPath: "/nowhere/at/all")), 0)
+    }
+
+    func testOnlyWhatWasWrittenSinceItWasLoadedCounts() {
+        var ledger = ExtensionLedger()
+        ledger.begins(at: 40)
+        ledger.wrote(upTo: 40)
+        XCTAssertEqual(ledger.written, 0)
+        ledger.wrote(upTo: 43)
+        XCTAssertEqual(ledger.written, 3 * ExtensionLedger.round)
+        // Closed and opened again meanwhile: counted from nothing.
+        ledger.wrote(upTo: 2)
+        XCTAssertEqual(ledger.written, 5 * ExtensionLedger.round)
+        ledger.wrote(upTo: 0)
+        XCTAssertEqual(ledger.written, 5 * ExtensionLedger.round)
+    }
+}
+
+/// What it says an extension holds: rounded, and only when it is a lot.
+final class ExtensionWeightTests: XCTestCase {
+    private let megabyte = ExtensionWeight.megabyte
+
+    func testItSaysNothingOfAnOrdinaryOne() {
+        XCTAssertNil(ExtensionWeight().line)
+        XCTAssertNil(ExtensionWeight(scripts: 90 * megabyte, pages: 40, own: 180 * megabyte).line)
+    }
+
+    func testItSaysAHeavyOneInRoundNumbers() {
+        XCTAssertEqual(ExtensionWeight(scripts: 600 * megabyte, pages: 30, own: 271 * megabyte).line, "holds about 900 MB of memory")
+        XCTAssertEqual(ExtensionWeight(own: 300 * megabyte).line, "holds about 300 MB of memory")
+        XCTAssertEqual(ExtensionWeight(scripts: 11 << 30, pages: 200).line, "holds about 11 GB of memory")
+    }
+
+    func testRounding() {
+        XCTAssertEqual(ExtensionWeight.about(3 * megabyte), "less than 100 MB")
+        XCTAssertEqual(ExtensionWeight.about(120 * megabyte), "about 100 MB")
+        XCTAssertEqual(ExtensionWeight.about(949 * megabyte), "about 900 MB")
+        XCTAssertEqual(ExtensionWeight.about(951 * megabyte), "about 1 GB")
+        XCTAssertEqual(ExtensionWeight.about(1024 * megabyte), "about 1 GB")
+        XCTAssertEqual(ExtensionWeight.about(1300 * megabyte), "about 1.3 GB")
+    }
+
+    func testWhereItGoes() {
+        let weight = ExtensionWeight(scripts: 600 * megabyte, pages: 30, own: 210 * megabyte, helpers: 20 * megabyte, helping: 1)
+        XCTAssertEqual(weight.parts, "Memory: about 600 MB for its scripts in 30 open pages, about 200 MB for its own pages and background, less than 100 MB in an app it runs on this Mac.")
+        XCTAssertEqual(ExtensionWeight().parts, "")
+    }
+
+    func testEveryCopyAnExtensionPutsIntoAPageCounts() {
+        let page = ExtensionCopies(in: 1)
+        // Thirteen frames, loaded and then loaded again.
+        for _ in 0..<26 { page.add(["overlay.js"], from: "a") }
+        page.add(["menu.js", "menu.css"], from: "a")
+        page.add(["overlay.js"], from: "b")
+        XCTAssertEqual(page.counts["a"], [["overlay.js"]: 26, ["menu.js", "menu.css"]: 1])
+        XCTAssertEqual(page.counts["b"], [["overlay.js"]: 1])
+    }
+
+    func testAFileIsHeldInWholePages() {
+        XCTAssertEqual(ExtensionWeight.held(Data()), 0)
+        XCTAssertEqual(ExtensionWeight.held(Data("let a = 1".utf8)), 16_384)
+        XCTAssertEqual(ExtensionWeight.held(Data(repeating: 0x20, count: 16_385)), 32_768)
+        XCTAssertEqual(ExtensionWeight.held(Data(String(repeating: "é", count: 16_000).utf8)), 16_384, "32,000 bytes in the file, a byte each in memory")
+        // One character beyond those and every one of them takes two bytes.
+        XCTAssertEqual(ExtensionWeight.held(Data((String(repeating: " ", count: 16_000) + "→").utf8)), 32_768)
+        XCTAssertEqual(ExtensionWeight.held(Data(String(repeating: "🙂", count: 4_097).utf8)), 32_768, "two halves each")
+    }
+}
+
 /// The brake on a real one: off, and nothing of the person's lost.
 @available(macOS 15.4, *)
 @MainActor

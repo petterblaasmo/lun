@@ -123,7 +123,7 @@ final class Extensions: NSObject, ObservableObject {
     let profile: UUID
     let defaults: UserDefaults
     let recovery = ExtensionWorkerRecovery()
-    /// What each one asks of Lun, and the brake on one stuck in a loop.
+    /// What each one costs, and the brake on one stuck in a loop.
     let costs = ExtensionCosts()
     // A group change should only wake workers that can see that group.
     lazy var groupWatch = GroupWatch(
@@ -394,6 +394,7 @@ final class Extensions: NSObject, ObservableObject {
         costs.owner = self
         recovery.started = { [weak self] in self?.costs.started($0) }
         recovery.opened = { [weak self] in self?.costs.asked($0, from: $1) }
+        recovery.injected = { [weak self] in self?.costs.injected($0, $1, into: $2) }
         let read = InstalledList.read(list)
         installed = read.items
         listWritable = read.writable

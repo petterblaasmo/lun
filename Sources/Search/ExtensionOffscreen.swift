@@ -44,6 +44,8 @@ final class ExtensionOffscreen: NSObject, WKNavigationDelegate, WKUIDelegate, WK
 
     static func hasDocument(for id: String) -> Bool { documents[id] != nil }
 
+    static func view(for id: String) -> WKWebView? { documents[id]?.web }
+
     /// Why the document showing in this view was made — nil for any other
     /// view — for ExtensionCapture, which lends a recording one to the pill.
     static func reasons(of web: WKWebView) -> Set<String>? {

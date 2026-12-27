@@ -5640,7 +5640,8 @@ enum ExtensionShims {
         // guard's own entries, which carry its mark, are taken out again.
         const mark = "\#(guardMark)";
         const run = (injection) => Promise.resolve(executeScript({ ...injection, files: ["\#(guardFile)", ...injection.files] }))
-          .then((results) => Array.isArray(results) ? results.filter((r) => !(r && r.result === mark)) : results);
+          .then((results) => Array.isArray(results) ? results.filter((r) => !(r && r.result === mark)) : results)
+          .then(told(injection.target, injection.files));
         // A worker WebKit put to sleep and started again runs its start-up
         // code again, and an extension that injects its files into every open
         // page as it starts (Bitwarden's 1.8 MB autofill script, into every
@@ -5688,12 +5689,28 @@ enum ExtensionShims {
           return answers.every((a) => a && Number.isInteger(a.frameId) && a.result && a.result.key === key && typeof a.result.had === "boolean")
             ? answers : null;
         };
+        // Each of those copies is Lun's memory. So a frame given big files
+        // says so itself, from the extension's own world in it: that is how
+        // Lun knows which tab holds them (ExtensionCosts). Which files are
+        // big is asked once, and nothing more is done for the others.
+        const big = new Map();
+        const tell = async (target, given) => {
+          const files = given.map(String), key = files.join("\n");
+          if (!big.has(key)) big.set(key, native("scripting.big", [files]).catch(() => false));
+          if (await big.get(key) !== true) return;
+          await executeScript({ target, injectImmediately: true, args: [files], func: (files) => {
+            globalThis.webkit?.messageHandlers?.searchWorkerRecovery?.postMessage({ files })?.catch(() => {});
+          } });
+        };
+        const told = (target, files) => (results) => { tell(target, files).catch(() => {}); return results; };
         put(chrome.scripting, "executeScript", (...args) => {
           const injection = args[0];
           if (!injection || typeof injection !== "object" || !Array.isArray(injection.files) || !injection.files.length
               || String(injection.world || "ISOLATED").toUpperCase() === "MAIN"
               || injection.files.some((f) => String(f).replace(/^\/+/, "") === "\#(guardFile)")) {
-            return executeScript(...args);
+            const p = executeScript(...args);
+            return injection && Array.isArray(injection.files) && p && typeof p.then === "function"
+              ? p.then(told(injection.target, injection.files)) : p;
           }
           const callback = typeof args[args.length - 1] === "function" ? args.pop() : null;
           const p = repeated(injection).then((answers) => {
@@ -8082,6 +8099,9 @@ enum ExtensionShims {
                   let loaded = owner.loadedAt[id],
                   worthSkipping(first as? [String] ?? [], in: owner.package(id)) else { return nil }
             return String(loaded.timeIntervalSinceReferenceDate)
+        // Whether a copy of these is worth counting (the shim's executeScript).
+        case "scripting.big":
+            return worthSkipping(first as? [String] ?? [], in: owner.package(id))
         case "scripting.file":
             return try scriptingFile(first as? String ?? "", arguments: args.dropFirst().first as? [Any] ?? [], in: owner.package(id))
         case "userScripts.file":

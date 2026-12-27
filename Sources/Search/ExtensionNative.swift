@@ -274,6 +274,12 @@ enum ExtensionNative {
         HostPipe.stopAll()
     }
 
+    /// The processes of the hosts connected to an extension, to be weighed
+    /// with it (ExtensionCosts).
+    @MainActor static func helpers(of extensionID: String) -> [pid_t] {
+        Live.pipes.values.filter { $0.extensionID == extensionID }.compactMap(\.pipe.pid)
+    }
+
     /// Hosts that are connected, held until they end.
     private enum Live {
         nonisolated(unsafe) static var pipes: [ObjectIdentifier: (pipe: HostPipe, port: WKWebExtension.MessagePort, extensionID: String, worker: Bool, name: String, started: Date)] = [:]
@@ -365,6 +371,7 @@ final class HostPipe: @unchecked Sendable {
     private let writing = NSLock()
     /// The host's name, for the log only.
     var name = ""
+    var pid: pid_t? { process.isRunning ? process.processIdentifier : nil }
     var onMessage: ((Any) -> Void)?
     var onExit: (() -> Void)?
     /// Once the host's process has exited: how it ended (its status or the

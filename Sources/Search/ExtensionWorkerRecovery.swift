@@ -20,6 +20,8 @@ final class ExtensionWorkerRecovery {
     /// website opens: each is counted (ExtensionCosts).
     var started: ((String) -> Void)?
     var opened: ((String, WKWebView?) -> Void)?
+    /// And of big files an extension put into a frame of a page.
+    var injected: ((String, [String], WKWebView) -> Void)?
 
     private final class WeakContext {
         weak var value: WKWebExtensionContext?
@@ -239,6 +241,12 @@ final class ExtensionWorkerRecovery {
         func userContentController(_ userContentController: WKUserContentController,
                                    didReceive message: WKScriptMessage,
                                    replyHandler: @escaping @MainActor (Any?, String?) -> Void) {
+            // A copy more of its files in this page (the shim's executeScript).
+            if let files = (message.body as? [String: Any])?["files"] as? [String] {
+                if let owner, owner.handlers[id] === self, let view = message.webView { owner.injected?(id, files, view) }
+                replyHandler(nil, nil)
+                return
+            }
             guard let request = message.body as? [String: Any], let token = request["token"] as? String,
                   !token.isEmpty, token.count <= 128 else { replyHandler(nil, "Invalid observer"); return }
             guard let owner, owner.handlers[id] === self else {
