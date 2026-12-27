@@ -33,7 +33,7 @@ final class SealedFrameFindTests: XCTestCase {
         // beside it is one that isn't shown.
         web.loadHTMLString("""
             <!doctype html><body><p>outsideword</p><p>bothword</p>
-            <iframe id=sealed sandbox="allow-scripts" style="width:300px;height:120px" srcdoc="<p>sealedword bothword</p><p>Bothword</p><iframe srcdoc='<p>bothword</p>'></iframe><p style='margin-top:900px'>deepword</p><script>window.addEventListener('message', e => e.source.postMessage([String(getSelection()), scrollY, CSS.highlights.get('search-find-match')?.size ?? 0], '*'))</script>"></iframe>
+            <iframe id=sealed sandbox="allow-scripts" style="width:300px;height:120px" srcdoc="<p>sealedword bothword</p><p>Bothword</p><iframe srcdoc='<p>bothword</p>'></iframe><p style='margin-top:900px'>deepword</p><script>window.addEventListener('message', e => e.source.postMessage([String(getSelection()), scrollY], '*'))</script>"></iframe>
             <iframe sandbox style="display:none" srcdoc="<p>bothword unseenword</p>"></iframe>
             </body>
             """, baseURL: URL(string: "https://find-tests.invalid/sealed")!)
@@ -59,8 +59,11 @@ final class SealedFrameFindTests: XCTestCase {
                                    steps: fresh ? 0 : steps, generation: generation)
     }
 
-    /// What the frame has selected, how far it has scrolled and how many
-    /// matches are lit in it, by its own word: nothing else can look in it.
+    /// What the frame has selected and how far it has scrolled, by its own
+    /// word: nothing else can look in it. How many matches are lit is asked
+    /// in the world that lights them: WebKit keeps a copy of the set for each
+    /// world that has read it, and the page's went on saying 2 once they
+    /// were out.
     private func inside() async -> (selected: String, scrolled: Double, lit: Int)? {
         let said = await withCheckedContinuation { (continuation: CheckedContinuation<[Any]?, Never>) in
             web.callAsyncJavaScript("""
@@ -71,8 +74,15 @@ final class SealedFrameFindTests: XCTestCase {
                 });
                 """, arguments: [:], in: nil, in: .page) { continuation.resume(returning: (try? $0.get()) as? [Any]) }
         }
-        guard let said, said.count == 3, let selected = said[0] as? String else { return nil }
-        return (selected, (said[1] as? NSNumber)?.doubleValue ?? 0, (said[2] as? NSNumber)?.intValue ?? 0)
+        guard let said, said.count == 2, let selected = said[0] as? String,
+              let frame = await PageFind.frames(of: web).first else { return nil }
+        let lit = await withCheckedContinuation { (continuation: CheckedContinuation<Int, Never>) in
+            web.callAsyncJavaScript("return CSS.highlights.get('search-find-match')?.size ?? 0",
+                                    arguments: [:], in: frame.info, in: Web.world) {
+                continuation.resume(returning: ((try? $0.get()) as? NSNumber)?.intValue ?? -1)
+            }
+        }
+        return (selected, (said[1] as? NSNumber)?.doubleValue ?? 0, lit)
     }
 
     func testTheWordsInTheFrameAreCountedWithThePages() async throws {
