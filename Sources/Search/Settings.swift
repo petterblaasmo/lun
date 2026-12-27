@@ -1336,6 +1336,13 @@ struct SettingsPanel: View {
                 }
                 .padding(.leading, SettingsPanel.iconColumn + SettingsPanel.iconGap)
             }
+            // For somebody who synced through a folder until that went: a
+            // line of its own, as the row's two are its own words.
+            if let gone = FolderSyncGone.line() {
+                Rule()
+                Line(FolderSyncGone.title, gone) { EmptyView() }
+                    .padding(.leading, SettingsPanel.iconColumn + SettingsPanel.iconGap)
+            }
         case SettingsPanel.spaceColour:
             // The space menu's Colour…, in the card rather than behind a
             // button: the same picker on the same space, so a change made

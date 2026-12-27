@@ -155,7 +155,7 @@ enum SettingsIndex {
         .init(id: "icloud", group: "devices", icon: "icloud",
               title: "Sync with iCloud", detail: "With your iPhone and other Macs: tabs, pins, spaces, bookmarks, recent history, settings",
               more: "Through your own iCloud: Lun on your iPhone and your other Macs see this Mac's open tabs (under History and in the address field, as Tabs on Your Other Devices) and share its pins, spaces, bookmarks, search engine and look. The last 500 places in its history go too, for the address field on your other Macs. Private tabs never go, nor your passwords, cookies or sign-ins. Nobody who makes Lun can read it, and with Advanced Data Protection on for your Apple Account, neither can Apple. In a new Lun its switch is on in the welcome, where you can turn it off before anything goes; in a Lun you had before it is off until you turn it on. Nothing leaves this Mac while it's off. The way to sync with your iPhone.",
-              keys: ["icloud.sync"], words: ["sync", "icloud", "iphone", "ios", "cloudkit", "other devices", "devices", "icloud tabs", "tabs on other devices", "handoff", "cloudkit sync", "iphone sync", "delete", "erase"]),
+              keys: ["icloud.sync"], words: ["sync", "icloud", "iphone", "ios", "cloudkit", "other devices", "devices", "icloud tabs", "tabs on other devices", "handoff", "cloudkit sync", "iphone sync", "delete", "erase", "folder", "dropbox", "icloud drive"]),
         .init(id: "icloud.erase", group: "devices", icon: "trash",
               title: "Delete Lun's data from iCloud", detail: "For every device. What is on each one stays, and sync turns off here",
               words: ["icloud", "delete", "erase", "remove", "sync"], parent: "icloud"),
