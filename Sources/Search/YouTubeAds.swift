@@ -106,8 +106,9 @@ import WebKit
 // "Something went wrong" instead.
 //
 // Both go into a tab only while Shield is on and not paused for the site the
-// tab is on (Settings' "Block on youtube.com" turns them off there), and each
-// does nothing in a frame that isn't one of YouTube's hosts.
+// tab is on (Settings' "Block on youtube.com" turns them off there). WebKit
+// is told YouTube's hosts and puts them in no other frame (Armed.script's
+// `on`), and each looks at its host itself as well.
 
 enum YouTubeAds {
     /// Where the scripts work. Exact hosts: accounts.youtube.com and the
@@ -132,8 +133,8 @@ enum YouTubeAds {
         guard Shield.shared.enabled, !Shield.shared.isPaused(on: site) else { return [] }
         let hosts = hostsThisRun
         return [
-            Armed.script(page(hosts: hosts), .atDocumentStart, mainFrameOnly: false, in: .page),
-            Armed.script(skipper(hosts: hosts), .atDocumentStart, mainFrameOnly: false, in: Web.world),
+            Armed.script(page(hosts: hosts), .atDocumentStart, mainFrameOnly: false, in: .page, on: hosts),
+            Armed.script(skipper(hosts: hosts), .atDocumentStart, mainFrameOnly: false, in: Web.world, on: hosts),
         ]
     }
 

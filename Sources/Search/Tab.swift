@@ -1760,8 +1760,8 @@ final class Tab: ObservableObject, Identifiable, HandsKeysBack {
         guard let controller = contentController else { return }
         var scripts: [WKUserScript] = []
         func add(_ source: String, _ time: WKUserScriptInjectionTime, mainFrameOnly: Bool, in world: WKContentWorld,
-                 line: UInt = #line) {
-            scripts.append(Armed.script(source, time, mainFrameOnly: mainFrameOnly, in: world, line: line))
+                 on hosts: [String] = [], line: UInt = #line) {
+            scripts.append(Armed.script(source, time, mainFrameOnly: mainFrameOnly, in: world, on: hosts, line: line))
         }
         add(PopupGestureRelay.script, .atDocumentStart, mainFrameOnly: false, in: Web.world)
         add(ScrollRelay.script, .atDocumentEnd, mainFrameOnly: true, in: Web.world)
@@ -1904,8 +1904,8 @@ final class Tab: ObservableObject, Identifiable, HandsKeysBack {
             add(dusk, .atDocumentStart, mainFrameOnly: false, in: Web.world)
         }
         // YouTube's ads, while Shield is on for the site this tab is on
-        // (see YouTubeAds.swift). Every frame; each script does nothing in a
-        // frame that isn't YouTube's.
+        // (see YouTubeAds.swift). Every frame of YouTube's, on any site;
+        // another frame never sees them.
         scripts += YouTubeAds.scripts(for: Dusk.host(of: url ?? pageAddress))
         // A YouTube video that stands still after an ad, Shield or not.
         if YouTubePlayback.needed { add(YouTubePlayback.script(hosts: YouTubeAds.hostsThisRun), .atDocumentStart, mainFrameOnly: false, in: .page) }
@@ -5380,15 +5380,49 @@ enum Armed {
         let mainFrameOnly: Bool
         let world: ObjectIdentifier
     }
-    private static var made: [Place: (source: String, script: WKUserScript)] = [:]
+    private static var made: [Place: (source: String, hosts: [String], script: WKUserScript)] = [:]
 
+    /// `on`: the only hosts it is for, exact ones without a port; WebKit
+    /// then leaves it out of a frame from anywhere else, which reads none of
+    /// it. An empty frame or one written by its page (about:blank, srcdoc)
+    /// has no host, so it is left out of those too. Where WebKit can't be
+    /// told, every frame gets it as before: a script for some hosts looks at
+    /// `location.hostname` itself as well.
     static func script(_ source: String, _ time: WKUserScriptInjectionTime, mainFrameOnly: Bool, in world: WKContentWorld,
-                       file: StaticString = #fileID, line: UInt = #line) -> WKUserScript {
+                       on hosts: [String] = [], file: StaticString = #fileID, line: UInt = #line) -> WKUserScript {
         let place = Place(file: UInt(bitPattern: file.utf8Start), line: line, start: time == .atDocumentStart,
                           mainFrameOnly: mainFrameOnly, world: ObjectIdentifier(world))
-        if let kept = made[place], kept.source == source { return kept.script }
-        let script = WKUserScript(source: LightScript.of(source), injectionTime: time, forMainFrameOnly: mainFrameOnly, in: world)
-        made[place] = (source, script)
+        if let kept = made[place], kept.source == source, kept.hosts == hosts { return kept.script }
+        let light = LightScript.of(source)
+        let script = (hosts.isEmpty ? nil : only(on: hosts, light, time, mainFrameOnly: mainFrameOnly, in: world))
+            ?? WKUserScript(source: light, injectionTime: time, forMainFrameOnly: mainFrameOnly, in: world)
+        made[place] = (source, hosts, script)
         return script
     }
+
+    // WebKit's own way to say which addresses a script is for. Private, so
+    // asked for before it is used.
+    private static let matching = NSSelectorFromString("_initWithSource:injectionTime:forMainFrameOnly:includeMatchPatternStrings:excludeMatchPatternStrings:associatedURL:contentWorld:")
+    private typealias Matching = @convention(c) (AnyObject, Selector, NSString, Int, Bool, NSArray, NSArray, NSURL, WKContentWorld) -> Unmanaged<AnyObject>?
+
+    /// Whether WebKit can be told.
+    static var canMatch: Bool { WKUserScript.instancesRespond(to: matching) }
+
+    private static func only(on hosts: [String], _ light: String, _ time: WKUserScriptInjectionTime, mainFrameOnly: Bool,
+                             in world: WKContentWorld) -> WKUserScript? {
+        // The address is the script's own name in an error, "user-script:"
+        // and a number, as WebKit names the others.
+        named += 1
+        guard canMatch, let name = NSURL(string: "user-script:\(named)"),
+              let make = class_getMethodImplementation(WKUserScript.self, matching),
+              let blank = (WKUserScript.self as AnyObject).perform(NSSelectorFromString("alloc")) else { return nil }
+        // `*` is http and https, and a host is met at any port.
+        let patterns = hosts.map { "*://\($0)/*" }
+        // An initialiser takes over the object it is given and hands one back.
+        return unsafeBitCast(make, to: Matching.self)(blank.takeUnretainedValue(), matching, light as NSString, time.rawValue, mainFrameOnly,
+                                                      patterns as NSArray, NSArray(), name, world)?.takeRetainedValue() as? WKUserScript
+    }
+
+    /// Far past WebKit's own count, so no two scripts have one name.
+    private static var named = 900_000
 }
