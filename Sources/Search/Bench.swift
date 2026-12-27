@@ -508,7 +508,8 @@ final class Bench {
             // in lines sends them, and where the page was every 4 ms from
             // the first: the positions it went through say whether a notch
             // jumped or glided (WheelGlide). "smooth" sets the switch first.
-            // Only on a SEARCH_PROBE run.
+            // "look": false asks the page nothing on the way, for what a
+            // notch costs (Tests/scroll_cost.py). Only on a SEARCH_PROBE run.
             guard Store.testing else { answer(["error": "notches only works on a --test run"]); return }
             guard let tab = find(request, in: browser), let web = tab.built else { answer(missing(request)); return }
             if let on = request["smooth"] as? Bool { WheelGlide.on = on }
@@ -539,7 +540,7 @@ final class Bench {
                     if seen.last?[1] != y { seen.append([t, y]) }
                 }
             }
-            RunLoop.main.add(look, forMode: .common)
+            if request["look"] as? Bool != false { RunLoop.main.add(look, forMode: .common) }
             for n in 0..<notches {
                 DispatchQueue.main.asyncAfter(deadline: .now() + 0.05 + Double(n) * gap) {
                     if let e = notch() { web.scrollWheel(with: e) }
@@ -548,7 +549,7 @@ final class Bench {
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.05 + Double(notches) * gap + 0.6) {
                 look.invalidate()
                 // Steps of a notch: positions it went through before the next.
-                answer(["positions": seen, "last": seen.last?[1] ?? -1, "smooth": WheelGlide.on])
+                answer(["positions": seen, "last": seen.last?[1] ?? -1, "smooth": WheelGlide.on, "steps": web.glider.steps])
             }
 
         case "pause-capture":
