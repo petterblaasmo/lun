@@ -104,7 +104,8 @@ final class ArcImportOrderTests: XCTestCase {
                 }
             }
         }
-        XCTAssertEqual(column(browser.listedPins), arcs)
+        // (Not listedPins, which has none while the tabs are across the top.)
+        XCTAssertEqual(column(browser.tabs.filter { $0.pin != nil }), arcs)
         // And at the next launch, with new tabs for the same pins.
         let next = browser.reconcilePins([], space: browser.spaceID)
         XCTAssertEqual(column(next), arcs)
