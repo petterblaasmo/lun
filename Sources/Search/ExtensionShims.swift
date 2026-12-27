@@ -7850,6 +7850,8 @@ enum ExtensionShims {
             let left = held.filter { !everything.contains($0.key.string) }
             guard left.count != held.count else { return true }
             context.grantedPermissionMatchPatterns = left
+            // Struck off at once, whatever WebKit tells of a list set whole.
+            ExtensionOptionalGrants.strike(context, in: owner.defaults)
             Extensions.rebuildScripts(context)
             return true
         case "permissions.remove":

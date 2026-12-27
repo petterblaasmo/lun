@@ -1094,8 +1094,9 @@ final class Extensions: NSObject, ObservableObject {
             if found.requestedPermissions.contains(.declarativeNetRequest) {
                 context.setPermissionStatus(.grantedExplicitly, for: .declarativeNetRequestWithHostAccess)
             }
-            // Every site it asked for, unless "Runs on" says fewer.
-            Extensions.grantSites(context, as: siteAccess(item.id))
+            // Every site it asked for, unless "Runs on" says fewer, and what
+            // you gave it since, as Chrome keeps it.
+            ExtensionOptionalGrants.restore(context, access: siteAccess(item.id), in: defaults)
             clickGrants[item.id] = nil
             // Its own sign-in address, https://<id>.chromiumapp.org, which
             // is never loaded (see ExtensionAuth.handOver). WebKit shows an
@@ -1614,8 +1615,11 @@ final class Extensions: NSObject, ObservableObject {
     /// context, and then doesn't try again: the extension would be dead
     /// until someone noticed. It is taken up afresh as soon as that shows.
     private var errorWatchers: [String: NSObjectProtocol] = [:]
+    /// What it is given or gives back while it runs, written down.
+    private var grantWatchers: [String: ExtensionOptionalGrants.Watch] = [:]
     private func watch(_ context: WKWebExtensionContext) {
         let id = context.uniqueIdentifier
+        grantWatchers[id] = ExtensionOptionalGrants.Watch(context, owner: self)
         if let old = errorWatchers[id] { NotificationCenter.default.removeObserver(old) }
         errorWatchers[id] = NotificationCenter.default.addObserver(forName: WKWebExtensionContext.errorsDidUpdateNotification, object: context, queue: .main) { [weak self, weak context] _ in
             MainActor.assumeIsolated {
@@ -1751,6 +1755,8 @@ final class Extensions: NSObject, ObservableObject {
         errors[id] = nil
         setSettings([:], for: id)
         defaults.removeObject(forKey: "extensions.granted.\(id)")
+        ExtensionOptionalGrants.forget(id, in: defaults)
+        grantWatchers[id] = nil
         loadsThisRun.remove(id)
         loadedBefore.remove(id)
         installing.remove(id)
@@ -2157,9 +2163,14 @@ final class Extensions: NSObject, ObservableObject {
 
     /// The sites its manifest names, granted as it loads: never one for
     /// extension pages, another's or all of them, nor for files on this Mac
-    /// (see `fence`, which is set after).
-    static func grantSites(_ context: WKWebExtensionContext) {
-        for pattern in fewest(context.webExtension.allRequestedMatchPatterns.filter { !withheld($0) }) {
+    /// (see `fence`, which is set after). `given`: the optional ones you have
+    /// said yes to since (ExtensionOptionalGrants). One for every website is
+    /// granted beside the sites the manifest names, never in their place:
+    /// given back, it leaves them (see "permissions.removeWebsites").
+    static func grantSites(_ context: WKWebExtensionContext, given: [WKWebExtension.MatchPattern] = []) {
+        let asked = context.webExtension.allRequestedMatchPatterns.filter { !withheld($0) }
+        let named = given.filter { !reachesEveryWebsite($0) }
+        for pattern in fewest(asked + named) + fewest(given.filter(reachesEveryWebsite)) {
             context.setPermissionStatus(.grantedExplicitly, for: pattern)
         }
     }
@@ -2206,8 +2217,8 @@ final class Extensions: NSObject, ObservableObject {
     /// it holds reaches them already, for chrome.permissions.getAll: Chrome
     /// names every one, and WebKit only those granted. As far as "Runs on"
     /// and its clicks let it, one scheme at a time, as they were granted
-    /// before #1393. Not a pattern for every website: WebKit names those
-    /// from the manifest itself.
+    /// before #1393, and the optional ones you gave it since. Not a pattern
+    /// for every website: WebKit names those from the manifest itself.
     func leftOut(_ context: WKWebExtensionContext) -> [String] {
         let id = context.uniqueIdentifier
         let asked = context.webExtension.allRequestedMatchPatterns
@@ -2219,8 +2230,10 @@ final class Extensions: NSObject, ObservableObject {
         case .click: break
         }
         sites += (clickGrants[id] ?? [:]).values.flatMap { SiteAccess.narrowed(asked, on: $0.host, subdomains: false) }
+        // Each on its own: they came one yes at a time.
+        let given = access.restricted ? [] : ExtensionOptionalGrants.sites(context, in: defaults)
         let held = Array(context.grantedPermissionMatchPatterns.keys)
-        return Dictionary(grouping: sites) { $0.scheme ?? "" }.values.flatMap(Extensions.fewest).filter { site in
+        return (Dictionary(grouping: sites) { $0.scheme ?? "" }.values.flatMap(Extensions.fewest) + given).filter { site in
             !Extensions.reachesEveryWebsite(site) && !held.contains { $0.string == site.string }
                 && !Extensions.fewest(held + [site]).contains { $0.string == site.string }
         }.map(\.string)
