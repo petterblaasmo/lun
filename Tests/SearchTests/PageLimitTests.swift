@@ -193,17 +193,19 @@ final class PageLimitTests: XCTestCase {
     }
 
     func testAPinInTheSpaceOnScreenSleepsInItsPlace() async throws {
+        let before = try await page(in: browser, 0)
         let pin = try await page(in: browser, 90)
         let after = try await page(in: browser, 0)
         pin.pin = "P"
         browser.activeID = after.id
-        let place = browser.tabs.firstIndex { $0 === pin }
         XCTAssertEqual(browser.awake(because: pin), "pinned", "the clock leaves it alone, as before")
-        limit(100)
+        limit(200)
         await look()
         XCTAssertTrue(pin.asleep)
         XCTAssertEqual(pin.pin, "P")
-        XCTAssertEqual(browser.tabs.firstIndex { $0 === pin }, place)
+        // Beside the same tabs, not at the same number: the window's empty
+        // first tab goes a moment after it is left.
+        XCTAssertEqual(browser.tabs.filter { !$0.isBlank }.map(\.id), [before, pin, after].map(\.id))
     }
 
     /// Every kind of page nobody has looked at for an hour and a half, and a
