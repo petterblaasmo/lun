@@ -16,7 +16,7 @@ final class RetiredSettingsTests: XCTestCase {
     func testRetiredRowsAreNeitherListedNorFound() {
         let listed = Set(SettingsIndex.items.map(\.id))
         XCTAssertTrue(listed.isDisjoint(with: RetiredSettings.rows), "\(listed.intersection(RetiredSettings.rows))")
-        for words in ["downloads button", "shorter tab bar", "backspace", "glass style", "reduce animations", "news by email"] {
+        for words in ["downloads button", "shorter tab bar", "backspace", "glass style", "reduce animations"] {
             XCTAssertTrue(SettingsIndex.find(words).allSatisfy { !RetiredSettings.rows.contains($0.id) }, words)
         }
         XCTAssertTrue(SettingsIndex.find("backspace goes back").isEmpty)

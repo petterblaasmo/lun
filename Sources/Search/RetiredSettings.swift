@@ -40,7 +40,7 @@ enum RetiredSettings {
         // things over, Open the address field from any app).
         "bookmarks.side", "arc.import", "launcher.key",
         // From before.
-        "address.width", "glyph", "news.updates", "news.iphone",
+        "address.width", "glyph",
         // Always on (see `fixed`).
         "downloads.open", "sidebar.slides", "sidebar.narrowIcons", "sidebar.player",
         "tabs.pinCounts", "tabs.give", "motion.light", "tabs.frontBeside", "tabs.swipeBackCloses",

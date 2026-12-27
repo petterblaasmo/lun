@@ -107,7 +107,6 @@ enum SettingsIndex {
         .init(id: "clear", page: .privacy, title: "Clear", icon: "trash"),
 
         .init(id: "updates", page: .about, title: "Lun", icon: "arrow.triangle.2.circlepath"),
-        .init(id: "news", page: .about, title: "News by email", icon: "envelope.open"),
         .init(id: "developer", page: .about, title: "Developer", icon: "hammer"),
 
         // Drawn by ExtensionsPage itself; here so the find field reaches it.
@@ -899,18 +898,6 @@ enum SettingsIndex {
         .init(id: "about.licences", group: "updates", icon: "doc.text",
               title: "Licences", detail: "The open-source code Lun is made from",
               words: ["license", "licence", "open source", "copyright", "acknowledgements", "third party"]),
-        // An email field each, never sent without a press (OptIn.swift).
-        // Only booleans are kept, never the address.
-        .init(id: "news.updates", group: "news", icon: "envelope",
-              title: "News by email", detail: "Rare emails: useful new features and big updates, nothing else",
-              more: "Your email goes to the site with the word app-settings and which Mac download this is, and through Resend, our email service. Every email has a link to stop them. This Mac remembers only that you joined, never the address.",
-              keys: [OptIn.joinedKey],
-              words: ["newsletter", "email", "mailing list", "subscribe", "news", "updates by email"], kind: .wide),
-        .init(id: "news.iphone", group: "news", icon: "iphone",
-              title: "Lun for iPhone beta", detail: "Ask for the iPhone beta, sent to your email",
-              more: "Your email goes to the site with the word app-settings, for your beta access and now and then news about the beta. Every email has a link to stop them. This Mac remembers only that you asked, never the address.",
-              keys: [OptIn.betaKey],
-              words: ["iphone", "ios", "beta", "testflight", "mobile", "phone", "email"], kind: .wide),
         .init(id: "devtools", group: "developer", icon: "hammer",
               title: "Developer Tools", detail: "Chrome-style developer tools, an optional download beside Web Inspector",
               more: "Web Inspector stays in View › Web Inspector; Developer Tools takes ⌥⌘I, ⌥⌘J and ⌥⌘C. It is downloaded only when you ask, checked against Office Commun's signature before every use, and loaded only when you first open one of its tools. Their scripts run in a world of their own, only on a tab you open them on. Remove deletes every file of it.",
@@ -1025,7 +1012,6 @@ enum SettingsIndex {
         case "privacy.httpsFirst": return HTTPSFirst.possible
         // Both come with the signed feed (Updater), which Lun doesn't have yet.
         case "updates.version", "updates.auto", "updates.notice", "devtools": return Updater.available || Store.testing
-        case "news.updates", "news.iphone": return OptIn.on
         default: return true
         }
     }

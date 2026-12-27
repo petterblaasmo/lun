@@ -1264,8 +1264,6 @@ struct SettingsPanel: View {
         case "bench": Switch(on: $prefs.bench)
         case "sites.scripts": Switch(on: $prefs.userScripts)
         case "agents": Switch(on: Binding(get: { prefs.agents }, set: { turnAgents($0) }))
-        case "news.updates": OptInSettingsField(betaOnly: false) { _ = browser.open($0, foreground: true) }
-        case "news.iphone": OptInSettingsField(betaOnly: true) { _ = browser.open($0, foreground: true) }
         default: EmptyView()
         }
     }
