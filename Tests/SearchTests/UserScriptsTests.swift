@@ -395,7 +395,7 @@ final class UserScriptsTests: XCTestCase {
 
         let row = SettingsIndex.item(key)
         XCTAssertEqual(row?.keys, [key])
-        XCTAssertEqual(row?.group, SettingsIndex.developer, "beside Developer's other switches")
+        XCTAssertEqual(row?.group, "developer", "beside Developer's other switches")
         XCTAssertEqual(row?.findOnly, false)
         for word in ["userscript", "greasemonkey", "tampermonkey", "page scripts"] {
             XCTAssertTrue(SettingsIndex.find(word).contains { $0.id == key }, word)

@@ -1523,7 +1523,7 @@ final class AgentControl: ObservableObject {
         Shared.prefs.stopAgentsAsking()
         for each in sessions where each.consent.state != .allowed {
             each.hello?(AgentRefusal(code: "not_allowed", message: "You were not allowed to use Lun",
-                                     hint: "The person turned off asking. They can turn on Settings › General › Coding agents › “Let coding agents use Lun”.").said)
+                                     hint: "The person turned off asking. They can turn on Settings › Agents & Developer › Coding agents › “Let coding agents use Lun”.").said)
             each.hello = nil
         }
         stop()

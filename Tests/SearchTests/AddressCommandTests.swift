@@ -80,6 +80,8 @@ final class AddressCommandTests: XCTestCase {
         XCTAssertEqual(AddressCommand.listed("priv tab", in: browser).first, .menu("file.newPrivateTab"))
         XCTAssertEqual(AddressCommand.listed("appear", in: browser).first, .page(.appearance))
         XCTAssertEqual(AddressCommand.listed("privacy", in: browser).first, .page(.privacy))
+        XCTAssertEqual(AddressCommand.listed("agents", in: browser).first, .page(.developer))
+        XCTAssertTrue(AddressCommand.listed("developer", in: browser).contains(.page(.developer)))
         XCTAssertTrue(AddressCommand.listed("zoom", in: browser).starts(with: [.menu("view.zoomIn"), .menu("view.zoomOut")]))
         // And by the name it had before.
         XCTAssertEqual(AddressCommand.listed("import from", in: browser).first, .menu("file.import"))

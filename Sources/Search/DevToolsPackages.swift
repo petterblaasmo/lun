@@ -4,7 +4,7 @@ import SwiftUI
 import WebKit
 
 // Developer tools packages: optional downloads beside Web Inspector, which
-// stays Search's inspector (Settings › About › Developer). The signed feed
+// stays Search's inspector (Settings › Agents & Developer). The signed feed
 // lists them (build.sh write_devtools); each is a signed bundle with one
 // principal class that speaks SearchPluginAPI.
 //
@@ -853,7 +853,7 @@ struct DevToolsStage: ViewModifier {
     }
 }
 
-// MARK: - Settings › About › Developer
+// MARK: - Settings › Agents & Developer
 
 /// Each package the feed offers or that is installed: what it is, what it
 /// adds over Web Inspector, its size and version, and what to do with it.

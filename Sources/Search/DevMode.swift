@@ -10,7 +10,7 @@ import WebKit
 //
 // On by itself for a site on this Mac — localhost, 127.0.0.1, [::1], and
 // names ending in .localhost or .test — and for a Webflow staging site
-// (name.webflow.io), unless Settings › About › Developer says otherwise;
+// (name.webflow.io), unless Settings › Agents & Developer says otherwise;
 // turned on or off for any site from its site card or with
 // ⇧⌥⌘I, and remembered for that site. Nothing changes for any other site:
 // someone who never opens one of these never sees it.
@@ -47,7 +47,7 @@ final class DevMode: ObservableObject {
 
     private let store: UserDefaults
 
-    /// Whether a site on this Mac turns it on by itself (Settings › About ›
+    /// Whether a site on this Mac turns it on by itself (Settings › Agents &
     /// Developer). Set here only by unit tests.
     var localOverride: Bool?
     var local: Bool { localOverride ?? Shared.prefs.developerLocal }

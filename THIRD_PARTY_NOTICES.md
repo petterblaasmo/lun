@@ -4,7 +4,7 @@ Lun is MIT licensed (see [LICENSE](LICENSE)), except for one file under the
 Mozilla Public License 2.0, named below. It began in November 2026 as a fork
 of [Search](https://github.com/driceroland/Search) by Office Commun, also
 MIT, and still takes fixes from it. Parts of the optional developer tools
-packages, which Lun downloads only when asked (Settings › About ›
+packages, which Lun downloads only when asked (Settings › Agents &
 Developer), are adapted from the projects below, under their own licenses.
 Each package carries this file in its bundle
 (Contents/Resources/THIRD_PARTY_NOTICES.md). One part of the app itself is

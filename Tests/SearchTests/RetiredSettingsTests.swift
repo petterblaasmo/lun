@@ -2,7 +2,7 @@ import XCTest
 @testable import Search
 
 /// Settings after the cut: the switches Lun took out are neither drawn nor
-/// found and read as Lun has them, eleven pages are eight, and each page is
+/// found and read as Lun has them, eleven pages are nine, and each page is
 /// its few choices and actions, with nothing behind More options.
 @MainActor
 final class RetiredSettingsTests: XCTestCase {
@@ -241,8 +241,15 @@ final class RetiredSettingsTests: XCTestCase {
         XCTAssertTrue(fixed.isDisjoint(with: RetiredSettings.keys), "fixed on and put aside at once")
     }
 
-    func testEightPagesAndTheOldNamesStillOpenOne() {
-        XCTAssertEqual(rail, [.general, .appearance, .tabs, .browsing, .privacy, .extensions, .keyboard, .about])
+    func testNinePagesAndTheOldNamesStillOpenOne() {
+        XCTAssertEqual(rail, [.general, .appearance, .tabs, .browsing, .privacy, .extensions, .developer, .keyboard, .about])
+        XCTAssertEqual(rail, SettingsPanel.Page.allCases)
+        // Where agents and Developer were: an address or a session that
+        // names one of those opens it still, and there is one by name.
+        XCTAssertEqual(SettingsPanel.Page.named("general"), .general)
+        XCTAssertEqual(SettingsPanel.Page.named("about"), .about)
+        XCTAssertEqual(SettingsPanel.Page.named("agents"), .developer)
+        XCTAssertEqual(SettingsPanel.Page.named("developer"), .developer)
         XCTAssertEqual(SettingsPanel.Page.named("themes"), .appearance)
         XCTAssertEqual(SettingsPanel.Page.named("spaces"), .tabs)
         XCTAssertEqual(SettingsPanel.Page.named("passwords"), .privacy)
@@ -266,7 +273,7 @@ final class RetiredSettingsTests: XCTestCase {
             (page, SettingsIndex.groups(of: page).flatMap { SettingsIndex.items(in: $0.id) }.map(\.id))
         })
         XCTAssertEqual(rows[.general], ["general.default", "mail.webmail", "general.import", "general.exportSpaces",
-                                        "icloud", "handoff", "downloads.folder", "agents"])
+                                        "icloud", "handoff", "downloads.folder"])
         // The six of the mockup, and App icon (0.1.11), whose one row opens
         // the picker. Hiding the column at the edge is Lun's call: off.
         XCTAssertEqual(Set(rows[.appearance] ?? []), ["space.colour", "look", "tabs.layout", "address.shown", "bookmarks.bar",
@@ -282,29 +289,52 @@ final class RetiredSettingsTests: XCTestCase {
         XCTAssertEqual(Set(rows[.privacy] ?? []), ["shield", "privacy.cookieBanners", "passwords.save", "passwords.apple",
                                                     "passwords.open", "privacy.forget", "clear.history", "clear.cookies",
                                                     "clear.cache", "contacts.fill"])
-        XCTAssertEqual(rows[.about], ["updates.version", "updates.auto", "about.notes", "about.feedback", "about.licences",
-                                      "devtools", "bench", "sites.scripts"])
+        XCTAssertEqual(rows[.developer], ["agents", "devtools", "bench", "sites.scripts"])
+        XCTAssertEqual(rows[.about], ["updates.version", "updates.auto", "about.notes", "about.feedback", "about.licences"])
         XCTAssertNil(SettingsIndex.item("arc.setup"))
     }
 
-    func testDeveloperIsItsOwnCardOnAbout() {
-        let developer = Set(SettingsIndex.items(in: SettingsIndex.developer).map(\.id))
-        XCTAssertEqual(developer, ["devtools", "bench", "sites.scripts"])
-        XCTAssertEqual(SettingsIndex.group(SettingsIndex.developer)?.page, .about)
-        XCTAssertEqual(SettingsIndex.groups(of: .about).last?.id, SettingsIndex.developer, "at the bottom")
-    }
-
-    /// Coding agents are a heading of their own on General, moved there
-    /// from About's Developer: the same one row, found by the same words.
-    func testCodingAgentsAreTheirOwnHeadingOnGeneral() throws {
+    /// Coding agents and Developer share a page: agents first and in its
+    /// name, for whoever uses one and is no developer. The same one row,
+    /// found by the same words.
+    func testCodingAgentsComeFirstOnThePageTheyShareWithDeveloper() throws {
+        XCTAssertEqual(SettingsIndex.groups(of: .developer).map(\.title), ["Coding agents", "Developer"])
+        XCTAssertEqual(SettingsPanel.Page.developer.title, "Agents & Developer")
         let agents = try XCTUnwrap(SettingsIndex.item("agents"))
-        XCTAssertEqual(agents.page, .general)
-        XCTAssertEqual(SettingsIndex.group(agents.group)?.title, "Coding agents")
-        XCTAssertEqual(SettingsIndex.groups(of: .general).last?.id, agents.group, "last on General")
+        XCTAssertEqual(agents.page, .developer)
         XCTAssertEqual(SettingsIndex.items(in: agents.group).map(\.id), ["agents"])
         for words in ["claude code", "codex", "mcp", "cursor", "claude desktop"] {
             XCTAssertTrue(SettingsIndex.find(words).contains { $0.id == "agents" }, words)
         }
+    }
+
+    /// Where a text sends someone is a page there is: Settings' own texts,
+    /// and what agents, their helper, their plugin and the README say.
+    func testEveryPageATextNamesIsThere() throws {
+        let root = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
+        func files(_ folder: String, _ prefix: String) throws -> [String] {
+            try FileManager.default.contentsOfDirectory(atPath: root.appendingPathComponent(folder).path)
+                .filter { $0.hasPrefix(prefix) && $0.hasSuffix(".swift") }.map { "\(folder)/\($0)" }
+        }
+        var texts = SettingsIndex.items.map { ($0.id, "\($0.detail) \($0.more ?? "")") }
+        for path in try files("Sources/Search", "Agent") + files("Sources/LunAgent", "") + ["README.md", "plugins/lun/bin/lun-mcp"] {
+            let lines = try String(contentsOf: root.appendingPathComponent(path), encoding: .utf8).components(separatedBy: "\n")
+            texts += lines.filter { !$0.trimmingCharacters(in: .whitespaces).hasPrefix("//") }.map { (path, $0) }
+        }
+        let pages = SettingsPanel.Page.allCases.map(\.title)
+        var named = 0
+        for (place, text) in texts {
+            let own = text.replacingOccurrences(of: "System Settings › ", with: "")
+            for said in own.components(separatedBy: "Settings › ").dropFirst() {
+                named += 1
+                XCTAssertTrue(pages.contains { said.hasPrefix($0) }, "\(place): Settings › \(said.prefix(40))")
+                // And a heading named after it is on that page.
+                let under = said.components(separatedBy: " › ").dropFirst().first ?? ""
+                let headings = SettingsIndex.groups.filter { under.hasPrefix($0.title) }
+                XCTAssertTrue(headings.isEmpty || headings.contains { said.hasPrefix($0.page.title) }, "\(place): Settings › \(said.prefix(60))")
+            }
+        }
+        XCTAssertGreaterThan(named, 10, "the texts were read")
     }
 
     func testTheBookmarksBarIsOneChoiceOverTwoKeys() {
@@ -375,7 +405,7 @@ final class RetiredSettingsTests: XCTestCase {
 
     func testRowsLeft() {
         let drawn = SettingsIndex.items.filter { !$0.findOnly }
-        print("ROWS drawn=\(drawn.count) developer=\(SettingsIndex.items(in: SettingsIndex.developer).count)")
+        print("ROWS drawn=\(drawn.count) developer=\(SettingsIndex.items(in: "developer").count)")
         for page in rail {
             let rows = SettingsIndex.groups(of: page).flatMap { SettingsIndex.items(in: $0.id) }
             print("ROWS \(page.rawValue) \(rows.count): \(rows.map(\.id).joined(separator: " "))")

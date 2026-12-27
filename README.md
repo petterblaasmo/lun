@@ -131,7 +131,7 @@ Every key can be changed in Settings › Shortcuts.
 
 ## Coding agents
 
-Claude Code, Codex and other coding agents can use Lun over MCP once you turn on Settings › General › Coding agents › Let coding agents use Lun. Lun asks in its window before each one starts, and you can stop it there. An agent works in headless tabs of its own, with the console, the network, mocks, Lighthouse, a check for what's wrong with a page, screenshots at every width in light and dark, and visual baselines.
+Claude Code, Codex and other coding agents can use Lun over MCP once you turn on Settings › Agents & Developer › Coding agents › Let coding agents use Lun. Lun asks in its window before each one starts, and you can stop it there. An agent works in headless tabs of its own, with the console, the network, mocks, Lighthouse, a check for what's wrong with a page, screenshots at every width in light and dark, and visual baselines.
 
 For Claude Code, the plugin adds Lun and a skill that teaches the workflow:
 

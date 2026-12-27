@@ -9,8 +9,8 @@ import WebKit
 // A way for a script on this Mac to drive the browser you already have open,
 // in tabs of its own, without ever taking the window from you.
 //
-// Off unless switched on in Settings › General. On, the app listens on a Unix
-// socket in its own folder — readable by this user and nobody else, and the
+// Off unless switched on in Settings › Agents & Developer. On, it listens on a
+// Unix socket in its own folder — readable by this user and nobody else, and the
 // other end is checked for the same uid before a word is read. One JSON
 // object per line in, one per line out, one request per connection. The
 // tabs it opens sit at the end of your row with a flask on them, are never

@@ -66,9 +66,6 @@ enum SettingsIndex {
         .init(id: "browser", page: .general, title: "Your browser", icon: "globe.desk"),
         .init(id: "devices", page: .general, title: "Sync and other devices", icon: "icloud"),
         .init(id: "downloads", page: .general, title: "Downloads", icon: "arrow.down.circle"),
-        // Its own heading, where it was a row of About's Developer: a coding
-        // agent is something people use Lun with, not a developer's switch.
-        .init(id: "agents", page: .general, title: "Coding agents", icon: "cursorarrow.rays"),
 
         // Everything that changes how Lun looks is on this one page: light
         // and dark, the glass and the space's colour, the window, and what
@@ -106,16 +103,19 @@ enum SettingsIndex {
         .init(id: "forms", page: .privacy, title: "Filling in forms", icon: "character.cursor.ibeam"),
         .init(id: "clear", page: .privacy, title: "Clear", icon: "trash"),
 
+        // Agents & Developer. A coding agent is something people use Lun
+        // with, not a developer's switch: its heading, once last on General,
+        // comes first here and is in the page's name. Developer was the
+        // last card on About.
+        .init(id: "agents", page: .developer, title: "Coding agents", icon: "cursorarrow.rays"),
+        .init(id: "developer", page: .developer, title: "Developer", icon: "hammer"),
+
         .init(id: "updates", page: .about, title: "Lun", icon: "arrow.triangle.2.circlepath"),
         .init(id: "news", page: .about, title: "News by email", icon: "envelope.open"),
-        .init(id: "developer", page: .about, title: "Developer", icon: "hammer"),
 
         // Drawn by ExtensionsPage itself; here so the find field reaches it.
         .init(id: "extensions", page: .extensions, title: "Installed", icon: "puzzlepiece.extension"),
     ]
-
-    /// The group drawn as a card of its own at the bottom of About.
-    static let developer = "developer"
 
     static func group(_ id: String) -> SettingsGroup? { groups.first { $0.id == id } }
     static func groups(of page: SettingsPanel.Page) -> [SettingsGroup] { groups.filter { $0.page == page } }
@@ -919,6 +919,8 @@ enum SettingsIndex {
               more: "Your email goes to the site with the word app-settings, for your beta access and now and then news about the beta. Every email has a link to stop them. This Mac remembers only that you asked, never the address.",
               keys: [OptIn.betaKey],
               words: ["iphone", "ios", "beta", "testflight", "mobile", "phone", "email"], kind: .wide),
+
+        // Agents & Developer
         .init(id: "devtools", group: "developer", icon: "hammer",
               title: "Developer Tools", detail: "Chrome-style developer tools, an optional download beside Web Inspector",
               more: "Web Inspector stays in View › Developer › Web Inspector; Developer Tools takes ⌥⌘I, ⌥⌘J and ⌥⌘C. It is downloaded only when you ask, checked against Lun's own signature before every use, and loaded only when you first open one of its tools. Their scripts run in a world of their own, only on a tab you open them on. Remove deletes every file of it.",

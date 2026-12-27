@@ -221,7 +221,7 @@ final class AgentQuestionTests: XCTestCase {
             agents.showForTest(nil)
             windows.last?.contentView = nil
         }
-        XCTAssertEqual(AgentQuestion.turnsOn, "Allowing it turns on Let coding agents use Lun, in Settings › General.")
+        XCTAssertEqual(AgentQuestion.turnsOn, "Allowing it turns on Let coding agents use Lun, in Settings › Agents & Developer.")
     }
 
     /// The folder's box answers its click at once: ticked from the click

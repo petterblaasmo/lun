@@ -123,7 +123,7 @@ try:
     card(answer=True); time.sleep(0.5)
     st = up()
     t.ok("one fails: says which, why and where the line is", st.get("title") == "Lun couldn't add itself to Codex"
-         and "Lun is in Claude Code." in st["detail"] and "Settings › General › Coding agents" in st["detail"]
+         and "Lun is in Claude Code." in st["detail"] and "Settings › Agents & Developer › Coding agents" in st["detail"]
          and st["detail"].endswith("Codex: Error: config.toml is read-only"), st)
     picture("failed")
     card(answer=True)

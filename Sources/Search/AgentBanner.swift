@@ -818,12 +818,12 @@ struct AgentQuestion: View {
 
     /// Under the words when Allow can't be remembered.
     static let askedAgain = "Lun can't remember this agent, so it will ask again next time."
-    static let turnsOn = "Allowing it turns on Let coding agents use Lun, in Settings › General."
+    static let turnsOn = "Allowing it turns on Let coding agents use Lun, in Settings › Agents & Developer."
 
     private var allowHelp: String {
         guard session.notRemembered == nil else { return "Allowed this time only." }
         return "Lun remembers this, and won't ask again while it is the same agent. "
-            + "Forget it in Settings › General › Coding agents."
+            + "Forget it in Settings › Agents & Developer › Coding agents."
     }
 
     /// The name is the program's own word for itself; this is macOS's.

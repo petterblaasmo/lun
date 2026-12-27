@@ -4,7 +4,7 @@ import SwiftUI
 import WebKit
 
 // Developer Tools: Chrome-style developer tools docked beside the
-// page, as a package Search downloads on request (Settings › About ›
+// page, as a package Search downloads on request (Settings › Agents &
 // Developer). Elements and Styles, Console, Sources and the debugger,
 // Network, Application, Performance, Memory, CSS overview, Coverage and
 // Issues, with Lighthouse, the Recorder and the device toolbar (Shared/).

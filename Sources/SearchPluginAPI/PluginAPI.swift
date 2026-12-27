@@ -3,7 +3,7 @@ import WebKit
 
 // What Search and a developer tools package say to each other, and nothing
 // more. A package is a signed bundle Search downloads on request (Settings ›
-// About › Developer), checks before every load, and loads only when one of
+// Agents & Developer), checks before every load, and loads only when one of
 // its tools is first used. Its principal class conforms to
 // SearchDevToolsPlugin; Search hands it a SearchDevToolsHost.
 //

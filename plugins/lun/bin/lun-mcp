@@ -11,5 +11,5 @@ app=$(mdfind "kMDItemCFBundleIdentifier == 'com.lunbrowser.lun'" 2>/dev/null | h
 if [ -n "$app" ] && [ -x "$app/Contents/Helpers/lun" ]; then
   exec "$app/Contents/Helpers/lun" mcp "$@"
 fi
-echo "lun: Lun isn't installed. Get it from https://lunbrowser.com, then turn on Settings › About › Developer › Let coding agents use Lun." >&2
+echo "lun: Lun isn't installed. Get it from https://lunbrowser.com, then turn on Settings › Agents & Developer › Coding agents › Let coding agents use Lun." >&2
 exit 1

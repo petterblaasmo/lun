@@ -90,7 +90,7 @@ enum AgentAutoSetup {
     // MARK: - what it says
 
     /// Where all of this is, whatever you answer: it isn't asked twice.
-    static let place = "Settings › General › Coding agents"
+    static let place = "Settings › Agents & Developer › Coding agents"
 
     /// Nil with nothing to ask: agents are on, and have Lun.
     static func question(on: Bool, adding names: [String]) -> Question? {

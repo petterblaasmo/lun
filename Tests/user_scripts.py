@@ -6,8 +6,8 @@ Build first (`./build.sh`), then `python3 Tests/user_scripts.py`.
 A script in the test world's Scripts folder runs on the page its @match
 names, in a world of its own: what it writes on the page is there, what it
 leaves on its own window isn't. A page it doesn't match gets nothing, and
-off, no page does. With PICTURES=folder, Settings › About is pictured in
-light and dark, the switch on with the script listed (and with BEFORE=1,
+off, no page does. With PICTURES=folder, Settings › Agents & Developer is
+pictured in light and dark, the switch on with the script listed (and with BEFORE=1,
 as a build without the row has it), never from the screen.
 """
 import os
@@ -51,10 +51,10 @@ def own_world_seen(id):
 
 
 def picture(name):
-    """Settings › About, scrolled to Developer, in each look: the window's own
-    drawing, cut to Settings' column."""
+    """Settings › Agents & Developer (in a build before that page, About), in
+    each look: the window's own drawing, cut to Settings' column."""
     sv.cmd({"do": "resize", "width": 1100, "height": 1500, "steps": 1}); time.sleep(1)
-    sv.cmd({"do": "ui", "show": "search://settings/about"}); time.sleep(1.5)
+    sv.cmd({"do": "ui", "show": f"search://settings/{'about' if BEFORE else 'developer'}"}); time.sleep(1.5)
     for look in ("light", "dark"):
         sv.cmd({"do": "ui", "look": look}); time.sleep(1.2)
         path = f"{PICTURES}/{name}-{look}.png"

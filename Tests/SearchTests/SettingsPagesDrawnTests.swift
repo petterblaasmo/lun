@@ -68,7 +68,7 @@ final class SettingsPagesDrawnTests: XCTestCase {
         let prefs = Shared.prefs
         let was = (prefs.usesSpaces, prefs.glass, prefs.defaultSidebar, prefs.sideHides)
         defer { (prefs.usesSpaces, prefs.glass, prefs.defaultSidebar, prefs.sideHides) = was }
-        for page in [SettingsPanel.Page.general, .appearance, .tabs, .browsing, .privacy, .about] {
+        for page in [SettingsPanel.Page.general, .appearance, .tabs, .browsing, .privacy, .developer, .about] {
             for dark in [false, true] {
                 let rep = try await draw(page, dark: dark)
                 XCTAssertGreaterThan(rep.size.width, 0, page.rawValue)

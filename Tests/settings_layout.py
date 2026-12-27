@@ -105,7 +105,7 @@ def case_reachable(t):
     t.ok("…in Browsing › Video", any(i["page"] == "browsing" and i["groupTitle"] == "Video" for i in found))
     shown = [i for i in items if not i["findOnly"]]
     t.ok("at most ninety-one rows in the sections", 65 <= len(shown) <= 91, len(shown))
-    t.ok("eight sections, Themes part of Appearance", len(every["pages"]) == 8 and "themes" not in every["pages"], every["pages"])
+    t.ok("nine sections, Themes part of Appearance", len(every["pages"]) == 9 and "themes" not in every["pages"], every["pages"])
     sv.cmd({"do": "ui", "show": "search://settings/themes"}); time.sleep(0.6)
     t.ok("search://settings/themes opens Appearance", settings()["settingsPage"] == "appearance", settings()["settingsPage"])
     sv.cmd({"do": "ui", "show": "search://settings/passwords"}); time.sleep(0.6)
@@ -116,6 +116,10 @@ def case_reachable(t):
          settings()["settingsPage"])
     sv.cmd({"do": "ui", "show": "search://settings/downloads"}); time.sleep(0.6)
     t.ok("search://settings/downloads opens General", settings()["settingsPage"] == "general")
+    # Agents left General and Developer left About: both pages still open.
+    for name, page in {"agents": "developer", "about": "about", "developer": "developer", "general": "general"}.items():
+        sv.cmd({"do": "ui", "show": f"search://settings/{name}"}); time.sleep(0.6)
+        t.ok(f"search://settings/{name} opens {page}", settings()["settingsPage"] == page, settings()["settingsPage"])
 
 
 def case_defaults(t):

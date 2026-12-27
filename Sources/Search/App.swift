@@ -375,7 +375,7 @@ struct SearchApp: App {
                             .disabled(browser.active.map { BeforeAfter.shared.can($0) } != true)
                     }
                     // Only with a developer tools package installed (Settings ›
-                    // About › Developer, see DevToolsPackages.swift).
+                    // Agents & Developer, see DevToolsPackages.swift).
                     if let package = DevToolsPackages.shared.primary, DevToolsPackages.shared.usable(package.offer.id) {
                         Divider()
                         ForEach(package.offer.menu, id: \.self) { item in

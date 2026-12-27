@@ -9,7 +9,7 @@ import WebKit
 // not an agent was connected when it happened.
 //
 // While "Let coding agents use Lun" is on, or while the site is in
-// Developer Mode (DevMode, on by itself for these unless Settings › About ›
+// Developer Mode (DevMode, on by itself for these unless Settings › Agents &
 // Developer says otherwise), for your own dev environment's status line
 // and problems. Only ever a site on this Mac: localhost and its
 // subdomains, the loopback addresses and .test (DevMode.isLocal), never

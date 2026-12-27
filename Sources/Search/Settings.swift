@@ -62,13 +62,15 @@ struct SettingsPanel: View {
     /// asked for. Shut again each time Settings opens.
     @State private var showsIcons = false
 
-    /// Eight entries in the rail, where there were eleven: Themes is part
+    /// Nine entries in the rail, where there were eleven: Themes is part
     /// of Appearance, Spaces & Pins of Tabs, Passwords of Privacy, and the
     /// mouse's rows went to Browsing, which leaves Keyboard & Mouse as the
-    /// list of shortcuts it mostly was. The raw values are the ones kept
-    /// in addresses and in the settings file, so they stay as they were.
+    /// list of shortcuts it mostly was. Coding agents, from General, and
+    /// Developer, from the foot of About, share the ninth. The raw values
+    /// are the ones kept in addresses and in the settings file, so they
+    /// stay as they were.
     enum Page: String, CaseIterable, Identifiable {
-        case general, appearance, tabs, browsing, privacy, extensions, keyboard, about
+        case general, appearance, tabs, browsing, privacy, extensions, developer, keyboard, about
         var id: String { rawValue }
         var title: String {
             switch self {
@@ -78,6 +80,9 @@ struct SettingsPanel: View {
             case .browsing: return "Browsing"
             case .privacy: return "Privacy & Passwords"
             case .extensions: return "Extensions"
+            // Agents by name, and first: they are for people who write no
+            // code too, who would pass by a page called Developer.
+            case .developer: return "Agents & Developer"
             case .keyboard: return "Shortcuts"
             case .about: return "About"
             }
@@ -90,6 +95,7 @@ struct SettingsPanel: View {
             case .browsing: return "globe"
             case .privacy: return "hand.raised"
             case .extensions: return "puzzlepiece.extension"
+            case .developer: return "cursorarrow.rays"
             case .keyboard: return "keyboard"
             case .about: return "info.circle"
             }
@@ -104,6 +110,7 @@ struct SettingsPanel: View {
             case "passwords": return .privacy
             case "shortcuts": return .keyboard
             case "mouse": return .browsing
+            case "agents": return .developer
             default: return Page(rawValue: name.lowercased())
             }
         }
@@ -121,7 +128,7 @@ struct SettingsPanel: View {
         /// The rail's three blocks: the browser, your data and tools, About.
         static var blocks: [[Page]] {
             [[.general, .appearance, .tabs, .browsing],
-             [.privacy, .extensions, .keyboard],
+             [.privacy, .extensions, .developer, .keyboard],
              [.about]]
         }
     }
@@ -486,14 +493,12 @@ struct SettingsPanel: View {
 
     /// A page's rows: its choices and actions, group by group, every one of
     /// them. Nothing is behind a line that opens the rest: what Lun decides
-    /// has no row (RetiredSettings). Developer's are a card of their own at
-    /// the bottom of About.
+    /// has no row (RetiredSettings).
     @ViewBuilder
     private func groups(of page: SettingsPanel.Page) -> some View {
         // A group whose every row is left out (SettingsIndex.offered) has
         // no heading either.
-        let every = SettingsIndex.groups(of: page).filter { !SettingsIndex.items(in: $0.id, prefs).isEmpty }
-        let groups = every.filter { $0.id != SettingsIndex.developer }
+        let groups = SettingsIndex.groups(of: page).filter { !SettingsIndex.items(in: $0.id, prefs).isEmpty }
         // The space's colour, first on its page in a card with no heading.
         let first = groups.flatMap { SettingsIndex.items(in: $0.id).filter { $0.id == SettingsPanel.spaceColour } }.filter(shown)
         if !first.isEmpty {
@@ -501,12 +506,6 @@ struct SettingsPanel: View {
         }
         blocks(groups)
         trailing(page)
-        let developer = SettingsIndex.items(in: SettingsIndex.developer).filter(shown)
-        if let group = every.first(where: { $0.id == SettingsIndex.developer }), !developer.isEmpty {
-            GroupBlock(title: group.title, icon: group.icon) {
-                Card { rows(developer, searched: false) }
-            }
-        }
     }
 
     /// What a page has after its rows: the proxy,

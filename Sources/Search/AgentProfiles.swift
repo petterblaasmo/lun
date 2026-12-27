@@ -95,7 +95,7 @@ final class AgentProfiles: ObservableObject {
         } else {
             guard profiles.count < Self.most else {
                 throw AgentRefusal(code: "too_many", message: "Lun keeps \(Self.most) profiles at most",
-                                   hint: "Ask the person to delete one in Settings › General › Coding agents.")
+                                   hint: "Ask the person to delete one in Settings › Agents & Developer › Coding agents.")
             }
             profile = Profile(id: UUID(), name: name, created: Date(), used: Date(), usedBy: client)
             profiles.append(profile)

@@ -12,7 +12,8 @@ final class SettingsKeepsScrollTests: XCTestCase {
     private var browsers: [Browser] = []
     private var windows: [NSWindow] = []
     private let width: CGFloat = 960
-    private let height: CGFloat = 560
+    /// Low enough for General, seven rows, to have somewhere to scroll.
+    private let height: CGFloat = 460
 
     override class func setUp() {
         TestWorld.enter()

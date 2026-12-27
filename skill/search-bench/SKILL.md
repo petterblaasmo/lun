@@ -44,7 +44,7 @@ One process per world. Quit a process only after its executable path is this rep
 
 `./fresh.sh` with no argument deletes that world's folder, settings suite, and WebKit store, then opens it. The suite delete clears the `bench` switch, so a wipe has to be followed by the defaults write, a quit of the process it just opened, and `./fresh.sh again`. Wipe only when they asked for a clean browser.
 
-If `./bench tabs` (no flag) is not listening, ask them to turn on **Settings › General › Let a script drive Search**. Do not write defaults for the installed app.
+If `./bench tabs` (no flag) is not listening, ask them to turn on **Settings › Agents & Developer › Let a script drive Lun**. Do not write defaults for the installed app.
 
 `./fresh.sh` builds `build/Lun.app` when that bundle is missing. It opens a world
 whose `bench` switch is on, hidden, since a test run that comes to the front trips the

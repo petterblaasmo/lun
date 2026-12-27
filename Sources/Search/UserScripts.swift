@@ -7,7 +7,7 @@ import WebKit
 // Your own page scripts: .js files in ~/Library/Application Support/Lun/Scripts/
 // with a standard // ==UserScript== header declaring where they run (@match).
 //
-// Off by default (Settings › About › Developer › Run your own page scripts).
+// Off by default (Settings › Agents & Developer › Run your own page scripts).
 // Off, Lun reads nothing from the folder and injects nothing. On, each
 // script runs only on http/https pages matching its @match rules (and not its
 // @exclude / @exclude-match rules), never in private tabs or an agent's
@@ -399,7 +399,7 @@ final class UserScripts: ObservableObject {
         let reason: String
     }
 
-    /// Settings › About › Developer › Run your own page scripts. Off by default.
+    /// Settings › Agents & Developer › Run your own page scripts. Off by default.
     var on = false {
         didSet {
             guard on != oldValue else { return }
@@ -542,7 +542,7 @@ final class UserScripts: ObservableObject {
     }
 }
 
-/// Under Settings › About › Developer › Run your own page scripts, while it
+/// Under Settings › Agents & Developer › Run your own page scripts, while it
 /// is on: the folder, and what was read from it.
 struct UserScriptsList: View {
     @ObservedObject private var scripts = UserScripts.shared

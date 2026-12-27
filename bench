@@ -160,8 +160,8 @@
                                        window's full screen as the chrome sees it, the window staying put),
                                        gpc on|off, clickids on|off (test run: Settings › Privacy's switches)
 
-Needs Settings › General › "Let a script drive Search" switched on in the
-running app. IDs are the first characters of a tab's id, as `tabs` prints
+Needs Settings › Agents & Developer › "Let a script drive Lun" switched on in
+the running app. IDs are the first characters of a tab's id, as `tabs` prints
 them. With --test, talks to a SEARCH_PROBE run instead of the real one;
 with --world NAME, to a SEARCH_PROBE=NAME run, the world "Lun (NAME)".
 """
@@ -186,8 +186,8 @@ def ask(path, request):
         try:
             s.connect(path)
         except (FileNotFoundError, ConnectionRefusedError):
-            sys.exit("Search isn't listening — is it open, with Settings › General › "
-                     "“Let a script drive Search” on?")
+            sys.exit("Search isn't listening — is it open, with Settings › Agents & Developer › "
+                     "“Let a script drive Lun” on?")
         s.sendall((json.dumps(request) + "\n").encode())
         chunks = []
         while True:
