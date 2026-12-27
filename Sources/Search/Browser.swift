@@ -334,8 +334,6 @@ final class Browser: NSObject, ObservableObject {
         if overlay != .tabField, editingTab != nil { cancelTabEdit() }
         return true
     }
-    /// Help › Search for iPhone… (see IPhoneAsk.swift).
-    @Published var iphoneAsking = false
 
     // MARK: - bookmarks
 
@@ -6791,11 +6789,10 @@ final class Browser: NSObject, ObservableObject {
         typed = tab.isBlank ? tab.draft : ""
     }
 
-    /// ⌘W closes what is in front: a peek, then a card over the page (What's
-    /// New), then the tabs picked in the column, or else the tab. Settings,
-    /// History and the rest are tabs of their own, as in Chrome, and ⌘W on
-    /// one closes it. Escape puts things away in the same order, so the two
-    /// keys agree on what is in front.
+    /// ⌘W closes what is in front: a peek, then the tabs picked in the
+    /// column, or else the tab. Settings, History and the rest are tabs of
+    /// their own, as in Chrome, and ⌘W on one closes it. Escape puts things
+    /// away in the same order, so the two keys agree on what is in front.
     func closeFront() {
         // The floating new tab is the thing in front: ⌘W takes it away and
         // leaves the page under it.
@@ -6814,7 +6811,6 @@ final class Browser: NSObject, ObservableObject {
             guard prefs.closesTabUnderField else { return }
         }
         if peekInFront { closePeek() }
-        else if closePanel() { return }
         else if !pickedTabs.isEmpty { closePickedTabs() }
         else if let tab = active { closeTab(tab) }
     }
@@ -6921,16 +6917,6 @@ final class Browser: NSObject, ObservableObject {
     /// ⇧⌘W: the whole window, its tabs with it, as the red button closes it.
     func closeWindow() {
         window?.performClose(nil)
-    }
-
-    /// The panel over the page put away, if one is up — for ⌘W and Escape
-    /// both. Whether there was one.
-    func closePanel() -> Bool {
-        // Settings, History and the rest are tabs now (InternalPages.swift):
-        // ⌘W closes them as it closes any tab, and Escape leaves them be.
-        if iphoneAsking { iphoneAsking = false }
-        else { return false }
-        return true
     }
 
     /// ⌘W, or the cross on the tab. Closing the last one leaves a blank tab

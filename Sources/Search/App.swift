@@ -18,8 +18,6 @@ struct SearchApp: App {
     @ObservedObject private var icloud = ICloudSync.shared
     /// Only for History's Put-Away Groups (PutAwayGroups.swift).
     @ObservedObject private var putAway = PutAwayGroups.shared
-    /// Only for Help › Search for iPhone…, for now (IPhoneAsk.swift).
-    @ObservedObject private var iphoneAsk = IPhoneAskWatch.shared
     /// Links from other apps, and the Dock icon.
     @NSApplicationDelegateAdaptor(Links.self) private var links
 
@@ -639,7 +637,7 @@ struct SearchApp: App {
                 Button("Passwords…") { browser.managing = true }
                     .shortcut("app.passwords")
             }
-            QuitAndHelp(browser: browser, iphoneAsk: iphoneAsk.open)
+            QuitAndHelp(browser: browser)
         }
     }
 }
@@ -651,8 +649,6 @@ private struct QuitAndHelp: Commands {
     /// The window in front's browser. Not observed, as the other menu
     /// toggles' isn't: the menu would be built again on every change of it.
     let browser: Browser
-    /// Whether Help offers Search for iPhone… (IPhoneAsk.swift).
-    let iphoneAsk: Bool
 
     var body: some Commands {
         CommandGroup(replacing: .appTermination) {
@@ -671,10 +667,6 @@ private struct QuitAndHelp: Commands {
         }
         CommandGroup(replacing: .help) {
             Button("Send Feedback…") { Links.writeFeedback() }
-            // For now, until the iPhone beta opens (IPhoneAsk.swift).
-            if iphoneAsk {
-                Button(IPhoneAsk.menuTitle) { Browsers.frontBrowser.iphoneAsking = true }
-            }
         }
     }
 }
@@ -1456,8 +1448,6 @@ struct ContentView: View {
                         .ignoresSafeArea()
                 }
                 HomeGrid(browser: browser)
-                // The iPhone beta, a line under the field for now (IPhoneAsk.swift).
-                IPhoneAskNewTab(browser: browser)
                 Omnibox(browser: browser, over: !(browser.active?.isBlank ?? true))
             }
             .padding(.leading, sideOnRight ? 0 : column)
@@ -1475,15 +1465,6 @@ struct ContentView: View {
         if browser.welcoming {
             WelcomePanel(browser: browser, prefs: browser.prefs)
                 .ignoresSafeArea()
-        }
-        // Help › Search for iPhone… (see IPhoneAsk.swift).
-        if browser.iphoneAsking {
-            sheet {
-                IPhoneAskCard(close: { browser.iphoneAsking = false }, open: { url in
-                    browser.iphoneAsking = false
-                    _ = browser.open(url, foreground: true)
-                })
-            } close: { browser.iphoneAsking = false }
         }
         // A Boost file opened (BoostShare.swift).
         if let file = browser.receiving {
@@ -1760,7 +1741,6 @@ struct ContentView: View {
             }
             .onChange(of: browser.activeID) { _, _ in handBack() }
             .animation(Motion.settle, value: browser.welcoming)
-            .animation(Motion.settle, value: browser.iphoneAsking)
             .animation(Motion.settle, value: browser.boosting)
         .onAppear {
             watchKeys()
@@ -2572,8 +2552,6 @@ struct ContentView: View {
                 withAnimation(Motion.glide) { browser.makingSpace = false }
                 return true
             }
-            // The same panels in the same order as ⌘W (Browser.closeFront).
-            if browser.closePanel() { return true }
             if browser.suggestionShown != nil {
                 browser.dropChoice()
                 return true
