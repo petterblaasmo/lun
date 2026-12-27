@@ -88,6 +88,7 @@ struct SearchApp: App {
 
     var body: some Scene {
         let _ = Bench.count("app")
+        let _ = front.menusDrawn()
         // Where you left it, at the size you left it. SwiftUI saves a
         // window's frame under its id and puts it back before the window
         // first shows; set by hand once the window was up, it showed at the
