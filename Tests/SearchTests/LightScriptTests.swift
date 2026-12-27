@@ -274,6 +274,8 @@ final class LightScriptTests: XCTestCase {
         defer { tab.close() }
         _ = tab.web
         tab.arm(hiding: "", to: url)
-        return controller.userScripts
+        // One by one: the list WebKit hands out is its own, still, and is
+        // emptied as the tab closes.
+        return controller.userScripts.map { $0 }
     }
 }
