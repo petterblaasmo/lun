@@ -13344,6 +13344,9 @@ extension Browser: WKNavigationDelegate, WKUIDelegate {
         // small window stop here: the rest is for a tab in the row.
         if let tab = popupTab(for: webView) {
             duskLook(tab)
+            // Its tab wears the peek's icon (PeekBadge), of a site never
+            // been to as well.
+            if peekPage(of: webView) != nil { Favicons.shared.fetch(for: tab) }
             // The find bar still open over a page that has just come in: look
             // for the same words on it.
             if tab.id == tabInFront?.id, finding, findSpec == nil,
