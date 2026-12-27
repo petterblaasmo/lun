@@ -220,19 +220,26 @@ final class SessionCookiesTests: XCTestCase {
     /// A gate on a clock of the test's own, and the timers it set.
     @MainActor
     private final class Clock {
+        private struct Timer {
+            let at: Date
+            let run: @MainActor () -> Void
+        }
+
         var now = Date(timeIntervalSince1970: 1_000)
-        private var timers: [(at: Date, run: @MainActor () -> Void)] = []
+        private var timers: [Timer] = []
         private(set) var timersSet = 0
         lazy var gate = CookieGate(now: { self.now }, after: { delay, run in
             self.timersSet += 1
-            self.timers.append((self.now.addingTimeInterval(delay), run))
+            self.timers.append(Timer(at: self.now.addingTimeInterval(delay), run: run))
         })
 
         func pass(_ seconds: TimeInterval) {
             now += seconds
-            let due = timers.filter { $0.at <= now }
-            timers.removeAll { $0.at <= now }
-            due.forEach { $0.run() }
+            let set = timers
+            timers = []
+            for timer in set {
+                if timer.at > now { timers.append(timer) } else { timer.run() }
+            }
         }
     }
 
