@@ -221,6 +221,11 @@ struct ICloudLedger: Codable, Equatable {
         var to: Date
     }
 
+    /// This Mac has read or written a record in Lun's zone, so the zone has
+    /// been there. Gone now, somebody deleted it, and this Mac may not make
+    /// it again (ICloudSync.begin).
+    var knowsZone: Bool { !fields.isEmpty }
+
     var deviceKey: String { "device." + device }
     var historyKey: String { "history." + device }
 
@@ -626,7 +631,8 @@ protocol ICloudEngine: AnyObject {
     func eraseZone() async throws
     func account() async -> ICloudSync.Account
     /// Whether Lun's zone may be made by this Mac. True makes it, if it
-    /// isn't there; false takes back one still waiting to be made.
+    /// isn't there; false takes back one still waiting to be made, in the
+    /// state kept from an earlier run.
     func makesZone(_ may: Bool)
     func close()
 }
@@ -1035,7 +1041,9 @@ final class ICloudSync: ObservableObject {
 
     private func begin() {
         engine = makeEngine(self, ledger.state)
-        if ledger.state == nil { engine?.makesZone(true) }
+        // A Mac that hasn't joined settles it when it has (`join`), once it
+        // has seen whether there is one.
+        if ledger.joined || ledger.knowsZone { engine?.makesZone(!ledger.knowsZone) }
         // What the last run offered and never saw taken (a quit came first).
         if let unsent = ledger.unsent, !unsent.isEmpty { engine?.save(unsent.sorted()) }
         let poke: (Notification) -> Void = { [weak self] _ in self?.schedule() }
@@ -1206,6 +1214,9 @@ final class ICloudSync: ObservableObject {
             return
         }
         guard self.engine === engine else { return }
+        // Nothing of Lun's in this iCloud: this is the first device, and
+        // makes the zone.
+        engine.makesZone(!ledger.knowsZone)
         // What came, merged with what is here: spaces first, so pins have
         // their space.
         copyFirst()
@@ -2232,8 +2243,17 @@ final class CloudKitEngine: ICloudEngine, CKSyncEngineDelegate, @unchecked Senda
     }
 
     func makesZone(_ may: Bool) {
+        // Never two waiting; and by its id, as a zone read back from the
+        // state may not equal one made here.
+        let waiting = engine.state.pendingDatabaseChanges.filter {
+            guard case .saveZone(let zone) = $0 else { return false }
+            return zone.zoneID == CloudKitEngine.zoneID
+        }
         if may {
+            guard waiting.isEmpty else { return }
             engine.state.add(pendingDatabaseChanges: [.saveZone(CKRecordZone(zoneID: CloudKitEngine.zoneID))])
+        } else {
+            engine.state.remove(pendingDatabaseChanges: waiting)
         }
     }
 
