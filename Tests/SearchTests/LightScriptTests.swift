@@ -101,8 +101,8 @@ final class LightScriptTests: XCTestCase {
     }
 
     /// Every script a tab gives its pages, with all there is to switch on
-    /// switched on, at each kind of address that has one of its own, is within
-    /// its budget.
+    /// switched on, at each kind of address that has one of its own, is at one
+    /// byte a letter and within its budget.
     func testWhatATabGivesItsPagesIsLight() throws {
         let on = (FormRelay.contacts, FormRelay.cards, AutoScroll.on, VideoKeys.on, HoveredLink.on, MeetPiP.on,
                   FormRelay.passkeysOffered, Shield.shared.enabled, Autoconsent.on)
@@ -134,6 +134,7 @@ final class LightScriptTests: XCTestCase {
         for source in given {
             let name = names[source] ?? "the script that starts \"\(source.trimmingCharacters(in: .whitespacesAndNewlines).prefix(120))\""
             seen.insert(name)
+            XCTAssertNil(Self.wide(source), "\(name) has a letter outside Latin-1, which doubles it in memory: write it as \\u…")
             let budget = Self.budgets[name] ?? Self.rest
             XCTAssertLessThanOrEqual(source.unicodeScalars.count, budget, "\(name) is over its \(budget) bytes, and every page carries it")
             XCTAssertFalse(source.split(separator: "\n").contains { $0.hasPrefix("//") || $0.hasPrefix(" ") }, "\(name) went in whole")
@@ -141,9 +142,14 @@ final class LightScriptTests: XCTestCase {
         XCTAssertTrue(Set(Self.budgets.keys).isSubset(of: seen), "a budget for a script no page gets")
     }
 
+    /// The first line with a letter that takes two bytes, if there is one.
+    static func wide(_ source: String) -> String? {
+        source.split(separator: "\n").first { $0.unicodeScalars.contains { $0.value > 0xFF } }.map { String($0.prefix(200)) }
+    }
+
     /// All of them together, as a page gets them with the settings as they
-    /// come: 115,000 letters when this was written, 173,000 before the
-    /// comments went.
+    /// come: 115 KB when this was written, 321 KB with their comments and
+    /// the dashes in them.
     func testAPageAsLunComesIsGivenLittle() throws {
         let was = (Shield.shared.enabled, Autoconsent.on)
         defer { (Shield.shared.enabled, Autoconsent.on) = was }

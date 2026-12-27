@@ -483,7 +483,7 @@ enum Veiling {
         return Math.round(r.width) + '×' + Math.round(r.height) + ' · ' + band + ' ' + side;
       }
 
-      function clip(text, n) { return text.length > n ? text.slice(0, n) + '…' : text; }
+      function clip(text, n) { return text.length > n ? text.slice(0, n) + '\\u2026' : text; }
 
       // A class worth hanging a rule on: a word, not a build artefact.
       function steady(c) {
@@ -777,7 +777,7 @@ enum Veiling {
             if (n < 2) throw 'nothing else here looks like it';
             window.webkit.messageHandlers.officeVeil.postMessage({
               selector: family(el),
-              label: 'All like “' + name(el) + '” (' + n + ')',
+              label: 'All like \\u201c' + name(el) + '\\u201d (' + n + ')',
               note: shape(el)
             });
             target = null;
