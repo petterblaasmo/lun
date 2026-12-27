@@ -767,6 +767,10 @@ final class SessionCookies: NSObject, WKHTTPCookieStoreObserver {
             let cookies = SignInCopy.cookies(of: await source.httpCookieStore.allCookies())
             // A site cleared there meanwhile isn't brought here.
             guard generation[from, default: 0] == clean, clearing[from] == nil else { return finish(.failed) }
+            // Nor anything into a space signed out of or deleted while the
+            // cookies were read, or given up on by then: `restore` below only
+            // knows of a forget that comes after it has begun.
+            guard wanted() else { return finish(.stopped) }
             // As at a launch: nothing over what a page has set here since.
             await withCheckedContinuation { (set: CheckedContinuation<Void, Never>) in
                 self.restore(to, cookies) { set.resume() }
