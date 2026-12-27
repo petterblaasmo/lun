@@ -100,6 +100,14 @@ final class FetchEntry: ObservableObject, Identifiable, ComingIn {
     var askedAfterRefusal = false
     /// Given another name once, its own having been taken on the way.
     var tookAnotherName = false
+    /// Asked for by a page or from its menu: the one that may be asked about
+    /// first, when its file is here already (SameDownload.swift).
+    var byHand = false
+    /// It may be asked about, so it hasn't been thrown at the button yet.
+    var waitsToFly = false
+    /// Asked for again while it comes in: lit, so you find it in the list.
+    @Published private(set) var lit = false
+    private var dimming: Task<Void, Never>?
     /// The question where to save it is up; and when it was answered. A
     /// server may hang up meanwhile (see Browser.asksAgain, #1749).
     var asking = false
@@ -130,6 +138,17 @@ final class FetchEntry: ObservableObject, Identifiable, ComingIn {
         state = .downloading
         self.operationID = UUID()
         watchForStall()
+    }
+
+    /// For as long as it takes to find the row, once the list is open.
+    static let litFor: TimeInterval = 2
+    func light() {
+        lit = true
+        dimming?.cancel()
+        dimming = Task { [weak self] in
+            try? await Task.sleep(for: .seconds(Self.litFor))
+            if !Task.isCancelled { self?.lit = false }
+        }
     }
 
     /// Starts the count again from now; each byte that comes in calls it.
@@ -569,7 +588,7 @@ final class Fetches: ObservableObject {
             entry.lostPartialFile()
             return nil
         }
-        let (webView, helper) = Self.view(for: entry, store: store)
+        let (webView, helper) = Self.view(on: entry.webView, store: store)
         let token = entry.preparingToStart()
         return StartOperation(entry: entry, webView: webView, helper: helper, request: entry.request, resumeData: data, operationID: token)
     }
@@ -579,7 +598,7 @@ final class Fetches: ObservableObject {
     func beginRetry(_ entry: FetchEntry, destination: () -> URL) -> StartOperation? {
         guard entry.canRetry, let request = entry.request, let store = entry.store else { return nil }
         entry.discardOwnedPartialFile()
-        let (webView, helper) = Self.view(for: entry, store: store)
+        let (webView, helper) = Self.view(on: entry.webView, store: store)
         let token = entry.preparingToStart(destination: destination())
         entry.resumeData = nil
         entry.resetProgress()
@@ -589,8 +608,8 @@ final class Fetches: ObservableObject {
     /// The page's view while its tab is open; once it has closed, a view of
     /// the attempt's own on the same store, so the same cookies go with it
     /// and no others. It shows no page and runs no extension.
-    private static func view(for entry: FetchEntry, store: WKWebsiteDataStore) -> (WKWebView, Bool) {
-        if let page = entry.webView, page.configuration.websiteDataStore === store { return (page, false) }
+    static func view(on page: WKWebView?, store: WKWebsiteDataStore) -> (WKWebView, Bool) {
+        if let page, page.configuration.websiteDataStore === store { return (page, false) }
         Store.network()
         let configuration = WKWebViewConfiguration()
         configuration.websiteDataStore = store

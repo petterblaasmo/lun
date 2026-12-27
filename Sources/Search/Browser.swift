@@ -12585,7 +12585,7 @@ extension Browser: WKNavigationDelegate, WKUIDelegate {
             if !AgentControl.shared.keep(download, in: tab) { refuseAgentDownload(download) }
             return
         }
-        keep(download, from: webView)
+        keep(download, from: webView, byHand: true)
         if !LittleWindow.becameFile(webView, download) { dropEmpty(webView) }
     }
 
@@ -12598,7 +12598,7 @@ extension Browser: WKNavigationDelegate, WKUIDelegate {
             if !AgentControl.shared.keep(download, in: tab) { refuseAgentDownload(download) }
             return
         }
-        keep(download, from: webView)
+        keep(download, from: webView, byHand: true)
         if !LittleWindow.becameFile(webView, download) { dropEmpty(webView) }
     }
 
@@ -12615,7 +12615,7 @@ extension Browser: WKNavigationDelegate, WKUIDelegate {
     /// the public framework; unanswered, the file was fetched and went nowhere.
     @objc(_webView:contextMenuDidCreateDownload:)
     func webView(_ webView: WKWebView, contextMenuDidCreateDownload download: WKDownload) {
-        keep(download, from: webView)
+        keep(download, from: webView, byHand: true)
     }
 
     /// A tab that has shown nothing, and whose first page turned out to be a
@@ -12644,12 +12644,16 @@ extension Browser: WKNavigationDelegate, WKUIDelegate {
 
     /// Every download this window has going, heard from until it ends — and
     /// counted, so a tab still sending one to disk is never put to sleep.
+    /// `byHand`: a page asked for it, or you did in its menu, and not an
+    /// extension, or Lun again: a file on its way or here already isn't
+    /// fetched twice without a word (SameDownload.swift).
     func keep(
         _ download: WKDownload,
         from suppliedWebView: WKWebView? = nil,
         continuing entry: FetchEntry? = nil,
         operationID: UUID? = nil,
-        helper: WKWebView? = nil
+        helper: WKWebView? = nil,
+        byHand: Bool = false
     ) {
         let webView = suppliedWebView ?? download.webView
         // Find privacy before publishing the entry. A private transfer is
@@ -12659,6 +12663,12 @@ extension Browser: WKNavigationDelegate, WKUIDelegate {
         let isPrivate = entry.map { !$0.listed } ?? webView.map {
             !$0.configuration.websiteDataStore.isPersistent || anyTab(for: $0)?.shy == true
         } ?? false
+        // Not a page a coding agent is working in, nor a small window that
+        // opened for this very file and waits for it.
+        let mayAsk = byHand && !isPrivate && webView.map {
+            popupTab(for: $0)?.agentWorking != true && LittleWindow.empty($0) == nil
+        } == true
+        if mayAsk, let webView, showComingIn(insteadOf: download, from: webView) { return }
         download.delegate = self
         if !downloading.contains(where: { $0 === download }) { downloading.append(download) }
         if isPrivate { unlisted.insert(ObjectIdentifier(download)) }
@@ -12676,7 +12686,11 @@ extension Browser: WKNavigationDelegate, WKUIDelegate {
             download.cancel { _ in }
             return
         }
-        if entry == nil { launchFlight(for: download) }
+        if let made = fetches.entry(for: download) {
+            made.byHand = mayAsk
+            made.waitsToFly = mayAsk && SameDownload.isListed(made.request, in: loot.kept)
+        }
+        if entry == nil, fetches.entry(for: download)?.waitsToFly != true { launchFlight(for: download) }
         // A true resume may continue the preserved target without asking its
         // delegate for a destination again. Publish Finder progress as soon
         // as the resumed WKDownload is attached; `going` coalesces a later
@@ -13523,6 +13537,17 @@ extension Browser: WKDownloadDelegate {
         suggestedFilename: String,
         completionHandler: @escaping (URL?) -> Void
     ) {
+        // Here already: let go before the question, not held until it is
+        // answered, which a server may not wait for.
+        if let ask = asksBeforeAgain(download, response, named: suggestedFilename) {
+            (fetches.destinationCancelled(download)?.owner ?? self).relinquish(download)
+            completionHandler(nil)
+            return ask()
+        }
+        if let entry = fetches.entry(for: download), entry.waitsToFly {
+            entry.waitsToFly = false
+            launchFlight(for: download)
+        }
         let asked = Browser.takeName(&namedDownloads, asked: download.originalRequest?.url, answered: response.url)
         let chosen = fetches.destination(for: download)
         let name = DownloadNames.clean(asked ?? suggestedFilename)

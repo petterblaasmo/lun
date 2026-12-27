@@ -21,6 +21,9 @@ final class LocalDownloadServer {
         /// Not before this path has been asked for too: two answered in the
         /// same moment.
         var with: String?
+        /// Half of it is sent, and the rest once this is signalled: one that
+        /// is still coming in for as long as a test needs it to.
+        var gate: DispatchSemaphore?
     }
 
     private let socket: Int32
@@ -183,7 +186,10 @@ final class LocalDownloadServer {
                 + "Connection: close\r\n\r\n"
             let sent = told.saysLength ? body
                 : Data("\(String(body.count, radix: 16))\r\n".utf8) + body + Data("\r\n0\r\n\r\n".utf8)
-            if sendAll(client, Data(headers.utf8)), sendAll(client, sent) {
+            let half = told.gate == nil ? 0 : sent.count / 2
+            guard sendAll(client, Data(headers.utf8)), sendAll(client, sent.prefix(half)) else { return }
+            told.gate?.wait()
+            if sendAll(client, sent.dropFirst(half)) {
                 requestsLock.lock()
                 completedPaths.append(request.path)
                 requestsLock.unlock()

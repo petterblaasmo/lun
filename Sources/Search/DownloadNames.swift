@@ -177,7 +177,7 @@ enum DownloadNames {
         func isSame(as other: Place) -> Bool { key(path) == key(other.path) }
     }
 
-    private static func parts(_ name: String) -> (stem: String, ext: String) {
+    static func parts(_ name: String) -> (stem: String, ext: String) {
         ((name as NSString).deletingPathExtension, (name as NSString).pathExtension)
     }
 }

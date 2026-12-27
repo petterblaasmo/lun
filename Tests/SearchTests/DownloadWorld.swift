@@ -34,6 +34,7 @@ final class DownloadWorld {
     func close() async {
         for entry in browser.fetches.entries { browser.cancelDownload(entry) }
         try? await wait { self.browser.fetches.entries.isEmpty && self.browser.downloading.isEmpty }
+        browser.downloadsHanging = false
         fixture.stop()
         browser.parked = [:]
         browser.closeAll()
@@ -67,6 +68,21 @@ final class DownloadWorld {
             }
         }
         return browser.fetches.entry(for: download)
+    }
+
+    /// A link on the page, clicked: asked for by hand, as far as Lun knows.
+    func click(_ path: String, in tab: Search.Tab) async throws {
+        try await run("""
+        const link = document.createElement('a')
+        link.href = '\(path)'
+        document.body.append(link)
+        link.click()
+        link.remove()
+        """, in: tab)
+    }
+
+    func run(_ script: String, in tab: Search.Tab) async throws {
+        _ = try await tab.web.callAsyncJavaScript(script, arguments: [:], in: nil, contentWorld: .page)
     }
 
     /// Nothing coming in, and nothing of it waiting to be asked for again.

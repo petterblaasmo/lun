@@ -201,6 +201,8 @@ struct QuestionCard: View {
     @FocusState private var focus: Int?
 
     static let width: CGFloat = 360
+    /// With a third button: at 360 the longest of them lost its last word.
+    static let wide: CGFloat = 400
 
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
@@ -258,7 +260,7 @@ struct QuestionCard: View {
             }
         }
         .padding(18)
-        .frame(width: Self.width)
+        .frame(width: question.other == nil ? Self.width : Self.wide)
         .elevated(.float, in: RoundedRectangle(cornerRadius: Radius.panel, style: .continuous))
         .padding(QuestionSheet.shadowRoom)
         .onAppear {

@@ -108,6 +108,9 @@ final class QuestionDrawnTests: XCTestCase {
                                    check: "Start signed out, with its own cookies")),
             ("sign-in", Question("staging.example asks you to sign in", detail: "“Fjord staging”", confirm: "Sign In",
                                  fields: [.init(placeholder: "Name"), .init(placeholder: "Password", secret: true)])),
+            ("download-again", SameDownload.question(about: Keep(name: "fjordkart-2026.pdf", from: "kart.example",
+                                                                 path: "/made-up/Downloads/fjordkart-2026.pdf",
+                                                                 date: Date(timeIntervalSinceNow: -90_000)))),
             ("page-alert", Question("kart.example", detail: "Your changes are saved.", confirm: "OK", cancel: nil)),
         ]
         for dark in [false, true] {
