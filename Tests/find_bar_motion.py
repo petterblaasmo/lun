@@ -52,6 +52,10 @@ class Page(BaseHTTPRequestHandler):
 
 
 def run(acts, span=0.9, **more):
+    """⌘F is pressed twice. The page has it first and WebKit hands it back
+    unused, but never in a window that is hidden: there the first is taken to
+    be the page's, and the second is Lun's (PressAgain)."""
+    acts = [a for act in acts for a in ([act, [act[0] + 1, act[1]]] if act[1] == "find" else [act])]
     return sv.cmd({"do": "slideframes", "acts": acts, "span": span, **more})["frames"]
 
 
