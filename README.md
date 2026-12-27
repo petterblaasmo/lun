@@ -171,7 +171,17 @@ A build of your own is signed ad hoc, so passkeys and iCloud sync stay off.
 | History, bookmarks, tabs | `~/Library/Application Support/Lun/` |
 | Cookies and site data | WebKit's store for the app |
 
-Lun has no server of its own: no account and no telemetry. Sync with iCloud is off until you turn it on, and then keeps tabs, pins, spaces and bookmarks in your own iCloud, where nobody else can read them. By itself it only checks this repository's releases for a newer Lun, and the Chrome Web Store for newer versions of the extensions you installed.
+Lun has no server of its own: no account and no telemetry. Sync with iCloud is off until you turn it on. Then tabs, pins, spaces, bookmarks, a few settings and the last 500 places in this Mac's history go to your own iCloud. Nobody who makes Lun can read them there, and with Advanced Data Protection on for your Apple Account, neither can Apple.
+
+The main things Lun asks for by itself:
+
+| What | From | When |
+|---|---|---|
+| A newer Lun | GitHub, this repository's releases | When Lun opens, every 15 minutes while it is open, and when you come back to it or the Mac wakes, if it has been a few minutes |
+| The changelog | lunbrowser.com | When Lun opens after an update, until the changelog has your version. Then it opens once, in a tab |
+| Newer versions of your extensions | The Chrome Web Store | About once a day, once you have one from there |
+
+There is a little more, such as sites' icons, Handoff and live folders. The [privacy page](https://lunbrowser.com/privacy) has the whole list, which of them you can turn off, and what WebKit and macOS do underneath, such as the check for fraudulent sites.
 
 ## Contributing
 
