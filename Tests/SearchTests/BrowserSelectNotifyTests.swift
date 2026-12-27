@@ -106,6 +106,8 @@ final class BrowserSelectNotifyTests: XCTestCase {
         prefs.splitView = split
         prefs.addressLine = false
         let browser = Browser(record: WindowRecord())
+        // Up in a world never used before, and nothing comes over it.
+        browser.welcoming = false
         browsers.append(browser)
         for word in ["one", "two", "three"] {
             if browser.tabs.last?.isBlank != true { browser.newTab() }

@@ -127,7 +127,9 @@ final class Front: ObservableObject {
 }
 
 /// What greys the menus' items about the tab in front, as far as a page
-/// changes it.
+/// changes it. Not a small window's page: that window takes the keys of the
+/// items about it itself (LittleWindow.commands), and greys them
+/// (LittleWindow.greying).
 private struct PageInMenus: Equatable {
     var back = false, forward = false, asleep = false
     /// Lun's own page in it, such as Settings: Find and the developer tools.
