@@ -2471,10 +2471,16 @@ struct TabMenu: View {
         splitLines
         Divider()
         copyMenu
-        // The Mac's own share picker, AirDrop in it (Sharing.swift).
+        // The Mac's own share picker, AirDrop in it (Sharing.swift). Its
+        // own line for it takes no key, so on the tab in front this is
+        // File › Share….
         if let link = tab.shareLink {
-            ShareLink(item: link) { Text("Share…") }
-                .shortcut(key("file.share"))
+            if let id = key("file.share") {
+                Button("Share…") { browser.share(in: browser.window) }
+                    .shortcut(id)
+            } else {
+                ShareLink(item: link) { Text("Share…") }
+            }
         } else {
             Button("Share…") {}.disabled(true)
         }
