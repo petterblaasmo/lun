@@ -2359,7 +2359,9 @@ final class Bench {
             // (above it: negative), as the folded tabs' watch sees it, and
             // moved there: the watch's own monitor hears the move. Without
             // them, the Mac's own again. The window is to be staged first
-            // (layershot), so that it is there to be under it.
+            // (layershot), so that it is there to be under it. "menu": as if
+            // one came up under the pointer (true) or was put away (false):
+            // a real one would be on the screen, waiting for a hand.
             guard Store.testing, NSApp.isHidden, let window = browser.window else { answer(["error": "edgepointer is for hidden test runs"]); return }
             BenchSeams.pointer = (request["x"] as? Double).flatMap { x in (request["down"] as? Double).map { down in
                 NSPoint(x: window.frame.minX + x, y: window.frame.maxY - down)
@@ -2369,6 +2371,9 @@ final class Bench {
                                              timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber,
                                              context: nil, eventNumber: 0, clickCount: 0, pressure: 0) {
                 NSApp.postEvent(move, atStart: false)
+            }
+            if let menu = request["menu"] as? Bool {
+                NotificationCenter.default.post(name: menu ? NSMenu.didBeginTrackingNotification : NSMenu.didEndTrackingNotification, object: NSMenu())
             }
             DispatchQueue.main.asyncAfter(deadline: .now() + (request["wait"] as? Double ?? 0.3)) {
                 answer(["folded": browser.folded, "peeking": browser.peeking])
