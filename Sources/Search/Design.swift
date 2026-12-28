@@ -63,8 +63,9 @@ enum Palette {
     /// words: deep in a light window, light in a dark one.
     static let danger = Color(nsColor: NS.danger)
     /// Round a field that refused what was typed: the address field, the
-    /// launcher, Find with nothing found.
-    static let dangerRing = Color.red.opacity(0.35)
+    /// launcher, Find with nothing found. The Mac's red all but whole: a
+    /// line a point wide wants 3:1 on the field, and at 35% had half that.
+    static let dangerRing = Color.red.opacity(0.85)
     /// Ink a step back, between ink and muted: a title at rest that goes
     /// to ink under the pointer or once it is picked (the update's and the
     /// agent's pill, a live folder's item, a page a long swipe offers), and

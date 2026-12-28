@@ -61,6 +61,21 @@ final class ReadableGreysTests: XCTestCase {
         }
     }
 
+    /// The ring round a field that refused what was typed is a line, not
+    /// words: 3:1 on the field it is round.
+    func testTheRefusalsRingIsSeenOnItsField() {
+        let ring = NSColor(Palette.dangerRing)
+        for dark in [false, true] {
+            // Find's and the launcher's, and in a dark window the address
+            // field's, which wears the space's hint.
+            assertReads(ring, on: ("a panel", paint(Palette.NS.raised, dark: dark)), dark: dark, least: 3)
+            guard dark else { continue }
+            for ground in hinted(Palette.NS.raised, "the address field", dark: dark) {
+                assertReads(ring, on: ground, dark: dark, least: 3)
+            }
+        }
+    }
+
     // MARK: Reading Mode
 
     /// A caption and the line that says which site it is, on the reading
