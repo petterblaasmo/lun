@@ -20,6 +20,8 @@ final class KeepAsFolderTests: XCTestCase {
     override func tearDown() async throws {
         for browser in browsers {
             for tab in browser.tabs where tab.pin != nil { browser.unpin(tab) }
+            // The folders stay without their pins: not for the next test.
+            PinFolders.set(browser.spaceID, [], from: nil)
             browser.closeAll()
         }
         browsers.removeAll()
@@ -61,9 +63,12 @@ final class KeepAsFolderTests: XCTestCase {
     private func page(_ name: String, in browser: Browser) -> Tab {
         let tab = Tab(configuration: Web.configuration(space: browser.spaceID))
         browser.prepare(tab)
-        tab.restore(url: URL(string: "about:blank#\(name)")!, title: name)
+        tab.restore(url: URL(string: Self.address(name))!, title: name)
         return tab
     }
+
+    /// A page as a website's: a row's about:blank isn't saved (Browser.kept).
+    private static func address(_ name: String) -> String { "https://page.test/\(name)" }
 
     /// Open, as a group a tab goes into is: folded once they are all made.
     private func group(_ name: String, _ tabs: [Tab], in parent: UUID? = nil, colour: Int = 0,
@@ -122,7 +127,7 @@ final class KeepAsFolderTests: XCTestCase {
 
         XCTAssertEqual(rows(browser), ["Work/", "  1", "  2", "  3"])
         XCTAssertEqual(browser.listedPins.map(\.id), [t[1], t[2], t[3]].map(\.id), "the same tabs, not new ones")
-        XCTAssertEqual(browser.listedPins.map { $0.home?.absoluteString }, (1...3).map { "about:blank#\($0)" })
+        XCTAssertEqual(browser.listedPins.map { $0.home?.absoluteString }, (1...3).map { Self.address("\($0)") })
         XCTAssertEqual(browser.pinFolders.map(\.collapsed), [false], "open, as the group was")
         XCTAssertTrue(browser.tabGroups.isEmpty)
         XCTAssertNil(browser.editingPinFolder, "it has its name")
@@ -197,7 +202,7 @@ final class KeepAsFolderTests: XCTestCase {
     func testAnAgentsTabIsInNoGroup() {
         let (browser, t) = setUpRow(3)
         let agents = Tab(bench: true)
-        agents.restore(url: URL(string: "about:blank#agents")!, title: "agents")
+        agents.restore(url: URL(string: Self.address("agents"))!, title: "agents")
         browser.showRow(t + [agents], active: t[0].id)
         let work = group("Work", [t[1]], of: browser)
         browser.move(agents, toGroup: work)

@@ -7,7 +7,9 @@ import XCTest
 @MainActor
 final class FirstWeekTests: XCTestCase {
     private var store: UserDefaults!
-    private var suite = ""
+    /// One for the whole class, emptied before each test: every name keeps a
+    /// place in macOS's settings service.
+    private let suite = "first-week"
     /// The clock the week runs by, moved on by hand.
     private var clock = Date(timeIntervalSinceReferenceDate: 800_000_000)
     private var calendar = Calendar(identifier: .gregorian)
@@ -19,8 +21,8 @@ final class FirstWeekTests: XCTestCase {
 
     override func setUp() async throws {
         try await super.setUp()
-        suite = "first-week-\(UUID().uuidString)"
         store = try XCTUnwrap(UserDefaults(suiteName: suite))
+        store.removePersistentDomain(forName: suite)
         calendar.timeZone = try XCTUnwrap(TimeZone(identifier: "Europe/Oslo"))
         // Ten in the morning, so an hour more is still the same day.
         clock = try XCTUnwrap(calendar.date(from: DateComponents(year: 2026, month: 12, day: 28, hour: 10)))

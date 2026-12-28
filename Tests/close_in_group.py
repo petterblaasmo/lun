@@ -38,7 +38,8 @@ def go(id): sv.sp("select", id=id); time.sleep(0.8)
 
 def main():
     try:
-        sv.setup(**{"tabs.groups": True, "sidebar": True, "splitView": True}); sv.launch()
+        # Back to the tab looked at before, as everyone's Lun does (RetiredSettings).
+        sv.setup(**{"tabs.groups": True, "sidebar": True, "splitView": True, "tabs.closeGoesBack": True}); sv.launch()
         c = sv.page("c")
         a, b, d = (sv.page(n) for n in ("a", "b", "d"))
         go(c)
