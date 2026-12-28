@@ -3109,7 +3109,7 @@ private struct ImportProgress: View {
     private var bar: some View {
         GeometryReader { geo in
             ZStack(alignment: .leading) {
-                Capsule().fill(Palette.hairline)
+                Capsule().fill(Palette.undone)
                 if let fraction {
                     Capsule().fill(Palette.soft).frame(width: geo.size.width * fraction)
                 }

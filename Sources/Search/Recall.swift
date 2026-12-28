@@ -897,7 +897,7 @@ struct DownloadsPanel: View {
 
             var body: some View {
                 Capsule()
-                    .fill(Palette.hairline)
+                    .fill(Palette.undone)
                     .overlay(alignment: .leading) {
                         GeometryReader { room in
                             Capsule()
@@ -930,10 +930,10 @@ struct DownloadsPanel: View {
                         if let fraction = entry.fraction {
                             // Grey, as the ring in the chrome is.
                             Capsule()
-                                .fill(Palette.hairline)
+                                .fill(Palette.undone)
                                 .overlay(alignment: .leading) {
                                     Capsule()
-                                        .fill(Palette.ink.opacity(0.6))
+                                        .fill(Palette.done)
                                         .frame(width: 68 * min(1, max(0, fraction)))
                                 }
                                 .frame(width: 68, height: 3)

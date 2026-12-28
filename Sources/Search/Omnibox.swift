@@ -1163,7 +1163,7 @@ struct AddressField: NSViewRepresentable {
             // which over this pale field is the loudest thing in the
             // window. A tenth of the ink says "selected" quietly enough.
             editor.selectedTextAttributes = [
-                .backgroundColor: NSColor(Palette.ink.opacity(0.12)),
+                .backgroundColor: Palette.NS.selection,
                 .foregroundColor: Palette.NS.ink,
             ]
             // A draft come back to its blank tab is carried on, not typed
@@ -1214,7 +1214,7 @@ struct AddressField: NSViewRepresentable {
         func select(from start: Int, in field: NSTextField) {
             guard let editor = field.currentEditor() as? NSTextView else { return }
             editor.selectedTextAttributes = [
-                .backgroundColor: NSColor(Palette.ink.opacity(0.12)),
+                .backgroundColor: Palette.NS.selection,
                 .foregroundColor: Palette.NS.ink,
             ]
             let length = field.stringValue.count

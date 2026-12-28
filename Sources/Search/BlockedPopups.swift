@@ -167,7 +167,7 @@ struct PopupSign: View {
                     .foregroundStyle(hovering || showing || shown ? Palette.ink : colour.opacity(0.75))
                     .bumps(on: tab.blockedPopups.last?.id)
                     .frame(width: 17, height: 15)
-                    .background(Palette.ink.opacity(hovering || showing || shown ? 0.07 : 0),
+                    .background(Palette.touched.opacity(hovering || showing || shown ? 1 : 0),
                                 in: RoundedRectangle(cornerRadius: 4, style: .continuous))
                     .contentShape(Rectangle())
             }

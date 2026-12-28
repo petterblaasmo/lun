@@ -672,7 +672,7 @@ private struct LauncherField: NSViewRepresentable {
             window.makeFirstResponder(field)
             guard let editor = field.currentEditor() as? NSTextView else { return }
             editor.selectedTextAttributes = [
-                .backgroundColor: NSColor(Palette.ink.opacity(0.12)),
+                .backgroundColor: Palette.NS.selection,
                 .foregroundColor: Palette.NS.ink,
             ]
             editor.selectAll(nil)

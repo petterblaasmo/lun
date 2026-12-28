@@ -323,7 +323,7 @@ private struct HistoryList: View {
                 .background(
                     // The card's corner less the gap to it (16 − 5).
                     RoundedRectangle(cornerRadius: Radius.card, style: .continuous)
-                        .fill(Palette.ink.opacity(index == pull.picked ? 0.10 : 0))
+                        .fill(Palette.picked.opacity(index == pull.picked ? 1 : 0))
                 )
             }
         }

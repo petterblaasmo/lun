@@ -335,13 +335,13 @@ private struct SplitDropPreview: View {
 
     private func half(title: String, proposed: Bool) -> some View {
         ZStack {
-            Rectangle().fill(proposed ? Palette.ink.opacity(0.06) : Palette.ground.opacity(0.42))
+            Rectangle().fill(proposed ? Palette.placeFill : Palette.ground.opacity(0.42))
             RoundedRectangle(cornerRadius: 10, style: .continuous)
-                .strokeBorder(proposed ? Palette.ink.opacity(0.3) : Palette.ink.opacity(0.12), lineWidth: 1)
+                .strokeBorder(proposed ? Palette.place : Palette.placeRest, lineWidth: 1)
                 .padding(6)
             Text(title.isEmpty ? "New Tab" : title)
                 .font(.system(size: 13, weight: proposed ? .medium : .regular))
-                .foregroundStyle(Palette.ink.opacity(proposed ? 0.78 : 0.48))
+                .foregroundStyle(proposed ? Palette.placeName : Palette.placeNameRest)
                 .lineLimit(1)
                 .padding(.horizontal, 20)
         }

@@ -467,7 +467,7 @@ struct IconGroupBracket: View {
         // The bracket down the tiles' leading edge, from the heading to the
         // last of them: thin, the hairline's grey a little darker.
         Capsule()
-            .fill(Palette.ink.opacity(0.18))
+            .fill(Palette.bracket)
             .frame(width: 2)
             .opacity(folded ? 0 : 1)
             .allowsHitTesting(false)

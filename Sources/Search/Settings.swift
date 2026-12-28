@@ -2062,7 +2062,7 @@ struct Switch: View {
 
         var body: some View {
             Capsule()
-                .fill(on ? Palette.ink.opacity(hovering ? 0.86 : 1) : (hovering ? Palette.muted.opacity(0.55) : Palette.faint))
+                .fill(on ? Palette.ink.opacity(hovering ? 0.86 : 1) : (hovering ? Palette.track : Palette.faint))
                 .frame(width: 32, height: 18)
                 .overlay(alignment: on ? .trailing : .leading) {
                     Capsule()

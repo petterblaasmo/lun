@@ -79,7 +79,7 @@ private struct CaptureMark: View {
                 .font(.system(size: 9))
                 .foregroundStyle(live ? tint : hovering ? Palette.ink : colour.opacity(0.7))
                 .frame(width: Metrics.tabGlyph, height: Metrics.tabGlyph)
-                .background(Palette.ink.opacity(hovering ? 0.07 : 0), in: RoundedRectangle(cornerRadius: 4, style: .continuous))
+                .background(Palette.touched.opacity(hovering ? 1 : 0), in: RoundedRectangle(cornerRadius: 4, style: .continuous))
                 .contentShape(Rectangle())
         }
         .buttonStyle(.plain)

@@ -2108,7 +2108,7 @@ struct TabAddressField: NSViewRepresentable {
             field.window?.makeFirstResponder(field)
             guard let editor = field.currentEditor() as? NSTextView else { return }
             editor.selectedTextAttributes = [
-                .backgroundColor: NSColor(Palette.ink.opacity(0.11)),
+                .backgroundColor: Palette.NS.selectionInTab,
                 .foregroundColor: Palette.NS.ink,
             ]
             editor.selectAll(nil)
@@ -3144,7 +3144,7 @@ struct PinField: NSViewRepresentable {
             field.window?.makeFirstResponder(field)
             guard let editor = field.currentEditor() as? NSTextView else { return }
             editor.selectedTextAttributes = [
-                .backgroundColor: NSColor(Palette.ink.opacity(0.12)),
+                .backgroundColor: Palette.NS.selection,
                 .foregroundColor: Palette.NS.ink,
             ]
             // The guessed letter arrives selected, so one keystroke replaces it
