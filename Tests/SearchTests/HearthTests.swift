@@ -360,6 +360,8 @@ final class HearthTests: XCTestCase {
         let glow = try XCTUnwrap(hearth(on: stage))
         XCTAssertEqual(glow.bounds.size, PeekPanel.rest(in: room.size).size)
         XCTAssertEqual(glow.tint, browser.washSpace.tint)
+        // Put there this very turn, it may not have been laid out yet.
+        glow.layoutSubtreeIfNeeded()
         XCTAssertNotNil(try light(glow).animation(forKey: "breath"))
         let before = host.layouts
         try await Task.sleep(for: .seconds(2))
