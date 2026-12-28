@@ -30,6 +30,9 @@ final class ExtensionPopup: NSObject, WKUIDelegate, WKNavigationDelegate, NSPopo
     private var page: PopupPage?
     private var measuring: Timer?
     private(set) var extensionID: String?
+    /// You opened it, from its button or a key, not the extension itself
+    /// (action.openPopup): while it is up, you are using that extension.
+    private(set) var byHand = false
     /// The extension's own button, when the popup hangs from it.
     private weak var button: NSView?
     /// The popup a click on its own button just closed: the popover can go
@@ -88,7 +91,12 @@ final class ExtensionPopup: NSObject, WKUIDelegate, WKNavigationDelegate, NSPopo
         // the popover already stands at the size this popup had last time;
         // then shown. It has to be in the window meanwhile: WebKit suspends
         // a page that is in none.
-        let web = WKWebView(frame: NSRect(x: 0, y: 0, width: 25, height: 25), configuration: configuration)
+        //
+        // A popup can choose its layout just once, from the height it starts
+        // with: Bitwarden's is a cramped one under 600 points. So it starts
+        // with all a popup can have, in the least width, by which preferred
+        // still tells a width of its own from one that only fills.
+        let web = WKWebView(frame: NSRect(x: 0, y: 0, width: 25, height: Room.full), configuration: configuration)
         web.uiDelegate = self
         web.navigationDelegate = self
         // White behind the page, as Chrome paints a popup: many leave their
@@ -114,13 +122,14 @@ final class ExtensionPopup: NSObject, WKUIDelegate, WKNavigationDelegate, NSPopo
         self.web = web
         self.popover = popover
         extensionID = context.uniqueIdentifier
+        byHand = Extensions.clicked[owner.scoped(context.uniqueIdentifier)].map { Date().timeIntervalSince($0) < 1 } ?? false
         button = anchor != nil && owner.isOwnButton(anchor, for: context.uniqueIdentifier) ? anchor : nil
         let targetBrowser = browser ?? anchor?.window.flatMap(Browsers.browser(for:))
         let page = PopupPage(web: web, browser: targetBrowser)
         self.page = page
         owner.controller.didOpenTab(page)
 
-        shown = false
+        (shown, sizing, again) = (false, false, false)
         placement = anchor.map(ExtensionPopup.describe) ?? ["from": "window"]
         if let anchor, anchor.window != nil {
             // Above or under the button, its arrow kept clear of the
@@ -155,8 +164,8 @@ final class ExtensionPopup: NSObject, WKUIDelegate, WKNavigationDelegate, NSPopo
         }
         DispatchQueue.main.asyncAfter(deadline: .now() + 5) { [weak self, weak popover] in
             guard let self, let popover, popover === self.popover else { return }
-            self.measure(force: true)
             self.reveal()
+            self.measure(force: true)
         }
     }
 
@@ -195,7 +204,7 @@ final class ExtensionPopup: NSObject, WKUIDelegate, WKNavigationDelegate, NSPopo
     static var lastSize: [String: NSSize] {
         get {
             let kept = Store.settings.dictionary(forKey: "extensionPopupSizes") as? [String: [Double]] ?? [:]
-            return kept.compactMapValues { $0.count == 2 ? bounded(NSSize(width: $0[0], height: $0[1])) : nil }
+            return kept.compactMapValues { $0.count == 2 ? bounded(NSSize(width: $0[0], height: $0[1])) : nil }.filter { !isEmpty($0.value) }
         }
         set {
             Store.settings.set(newValue.mapValues { [Double($0.width), Double($0.height)] }, forKey: "extensionPopupSizes")
@@ -210,6 +219,12 @@ final class ExtensionPopup: NSObject, WKUIDelegate, WKNavigationDelegate, NSPopo
         guard size.width.isFinite, size.height.isFinite else { return nil }
         return NSSize(width: min(800, max(25, size.width.rounded(.up))), height: min(600, max(25, size.height.rounded(.up))))
     }
+
+    /// The size of a page with nothing in it yet: no width of its own, or
+    /// only a margin's, whatever its height (`min-height: 100vh` alone is as
+    /// tall as the view), or no height at all. No popup anyone can read is
+    /// either, so it is not one to show, or to start the next opening from.
+    static func isEmpty(_ size: NSSize) -> Bool { size.width < 50 || size.height <= 25 }
 
     /// Forgotten with its extension.
     static func forget(_ id: String) { lastSize[id] = nil }
@@ -299,11 +314,11 @@ final class ExtensionPopup: NSObject, WKUIDelegate, WKNavigationDelegate, NSPopo
 
     /// The size Chrome would give the popup (Blink's auto-size, between
     /// 25 × 25 and 800 × 600), worked out in the page while its view is
-    /// still the 25-point square: the width the page names for itself if it
-    /// names one, else its narrowest (min-content — what is positioned off
-    /// to the side doesn't count), else, for a page with next to no width
-    /// of its own, what its content spans; then, laid out at that width,
-    /// the height it names or spans. Nothing of it is left on the page.
+    /// still narrow: the width the page names for itself if it names one,
+    /// else its narrowest (min-content — what is positioned off to the side
+    /// doesn't count), else, for a page with next to no width of its own,
+    /// what its content spans; then, laid out at that width, the height it
+    /// names or spans. Nothing of it is left on the page.
     ///
     /// A scroll bar counts only when the page asks for one (overflow:
     /// scroll), or when it is taller than the popup can be and will scroll.
@@ -324,6 +339,14 @@ final class ExtensionPopup: NSObject, WKUIDelegate, WKNavigationDelegate, NSPopo
       const bar = innerWidth - v.clientWidth, barAcross = innerHeight - v.clientHeight;
       const across = view.overflowX === "scroll" ? barAcross : 0;
       let gutter = view.overflowY === "scroll" ? bar : 0;
+      // A least height that is a part of the view's: said in %, or grown and
+      // shrunk with the view since it was last measured (100vh reads as px).
+      const least = parseFloat(root.minHeight) || 0;
+      if (m.room && m.room !== innerHeight && least !== m.least)
+        m.follows = Math.abs(least * m.room - m.least * innerHeight) < m.room;
+      m.room = innerHeight;
+      m.least = least;
+      const follows = m.follows || root.minHeight.includes("%");
       const box = d.getBoundingClientRect();
       // A width the page sets for itself shows as one the view doesn't
       // have, excluding its scrollbar; one equal to the view is either
@@ -358,18 +381,21 @@ final class ExtensionPopup: NSObject, WKUIDelegate, WKNavigationDelegate, NSPopo
         width = Math.min(800, Math.max(25, Math.ceil(w + gutter)));
         d.style.setProperty("width", (width - gutter) + "px", "important");
         // The height it names for itself, if it names one: one that is
-        // not what its content spans. Equal to the view, it either fills
-        // the view (100%; WebKit fills an extension page's view anyway) or
-        // is the height it named last time, remembered. Its content's
-        // height alone is never remembered: the popup, grown to it, kept
-        // it when the content got shorter.
+        // not what its content spans. Equal to the view inside its scroll
+        // bar, it either fills the view (100%; WebKit fills an extension
+        // page's view anyway) or is the height it named last time,
+        // remembered. Its content's height alone is never remembered: the
+        // popup, grown to it, kept it when the content got shorter.
+        const tall = v.clientHeight;
         let h = d.getBoundingClientRect().height;
         d.style.setProperty("height", "auto", "important");
-        d.style.setProperty("min-height", "0", "important");
+        // The least height the page asks for is kept, but for a part of the
+        // view's (% or vh), which only fills the room given.
+        if (follows) d.style.setProperty("min-height", "0", "important");
         const content = d.getBoundingClientRect().height;
         if (Math.abs(h - content) <= 1) { m.h = 0; h = content; }
-        else if (Math.abs(h - innerHeight) > 1) m.h = h;
-        else h = m.h && Math.abs(m.h - innerHeight) <= 1 ? m.h : content;
+        else if (Math.abs(h - tall) > 1) m.h = h;
+        else h = m.h && Math.abs(m.h - tall) <= 1 ? m.h : content;
         // What hangs out of the body below it (a list positioned under a
         // body of fixed height) counts too, as in Chrome's measure; not
         // what a box that scrolls or clips keeps inside it.
@@ -381,6 +407,8 @@ final class ExtensionPopup: NSObject, WKUIDelegate, WKNavigationDelegate, NSPopo
       // takes its room across.
       if (gutter !== bar && h + across > 600) { gutter = bar; h = lay(); }
       back();
+      // Before it is held to a popup's, for firstSize.
+      m.reach = h + across;
       return [width, Math.min(600, Math.max(25, Math.ceil(h + across)))];
     }
     """
@@ -426,36 +454,123 @@ final class ExtensionPopup: NSObject, WKUIDelegate, WKNavigationDelegate, NSPopo
           w.seen = w.n;
           const size = (\(preferred))();
           w.mo.takeRecords();
-          return size;
+          return size && [...size, window.__searchSizing.reach, innerHeight];
         })()
         """
     }
 
-    /// Measured, while unseen as the 25-point square and then as it is
-    /// shown; the popover takes the size found. Unseen, a page with
-    /// nothing in it yet (both ways the least a popup can be: its script
-    /// hasn't built it) is left unseen, the popover standing at its last
-    /// size, rather than shown as a strip that then widens.
+    /// The heights an unseen popup is measured at: all a popup can have, a
+    /// little more (a height within a point of the view's is taken for the
+    /// view's), and the least.
+    enum Room {
+        static let full: CGFloat = 600
+        static let over: CGFloat = 602
+        static let least: CGFloat = 25
+    }
+
+    /// What a page came to: its size as a popup, how far it reaches down,
+    /// and the height of the view it was laid out in.
+    struct Measured {
+        let size: NSSize
+        let reach: Double
+        let room: Double
+
+        init?(_ said: Any?) {
+            guard let said = said as? [Double], said.count == 4 else { return nil }
+            size = NSSize(width: said[0], height: said[1])
+            reach = said[2]
+            room = said[3]
+        }
+    }
+
+    /// The page as it is now, or nil when nothing changed since it was last
+    /// measured (see watch).
+    static func measured(_ web: WKWebView, force: Bool) async -> Measured? {
+        await withCheckedContinuation { done in
+            web.evaluateJavaScript(watch(force: force), in: nil, in: world) { result in
+                done.resume(returning: Measured(try? result.get()))
+            }
+        }
+    }
+
+    /// The size of a popup not shown yet, measured in the page's own view.
+    ///
+    /// It starts at full height, which a page may only be filling: a body
+    /// of `min-height: 100vh`, a footer or a cover fixed to the view's foot.
+    /// Such a popup came out 600 tall round a few lines. So it is measured
+    /// again with the view a little taller. A page that stays as it was has a
+    /// height of its own; one that follows is given the least room, as
+    /// Chrome starts every popup, and is as tall as its content makes it.
+    /// `unseen` is asked before each step: shown meanwhile, it is left alone.
+    static func firstSize(of web: WKWebView, force: Bool, unseen: () -> Bool) async -> NSSize? {
+        func lay(_ width: CGFloat, _ room: CGFloat) async -> Measured? {
+            guard unseen() else { return nil }
+            web.setFrameSize(NSSize(width: width, height: room))
+            // The page has the new room by the time it is asked, unless it
+            // was still taking the last.
+            for _ in 0..<10 {
+                guard unseen(), let now = await measured(web, force: true) else { return nil }
+                if abs(now.room - room) < 1 { return now }
+                try? await Task.sleep(for: .milliseconds(16))
+            }
+            return nil
+        }
+        let start = NSSize(width: 25, height: Room.full), fresh = web.frame.size == start
+        guard var last = await (fresh ? measured(web, force: force) : lay(start.width, start.height)) else { return nil }
+        if isEmpty(last.size) { return last.size }
+        var room = Room.full
+        // Still being built, it changes for other reasons than the room:
+        // looked at a few times, and followed once it is shown (see follow).
+        for _ in 0..<4 {
+            room = room == Room.full ? Room.over : Room.full
+            guard let now = await lay(last.size.width, room) else { return nil }
+            let moved = abs(now.reach - last.reach)
+            last = now
+            if moved < 0.1 { break }
+            // More than it was given is something else than the room.
+            guard moved <= 3 else { continue }
+            guard let least = await lay(now.size.width, Room.least) else { return nil }
+            // Nothing but the room it is given: it gets all of it.
+            return isEmpty(least.size) ? now.size : least.size
+        }
+        return last.size
+    }
+
+    /// An unseen popup is being measured, which takes a few steps
+    /// (firstSize); and whether it was to be measured regardless meanwhile.
+    private var sizing = false, again = false
+
+    /// Measured, while unseen and then as it is shown; the popover takes the
+    /// size found. Unseen, a page with nothing in it yet (its script hasn't
+    /// built it) is left unseen, the popover standing at its last size,
+    /// rather than shown as a strip that then widens.
     private func measure(force: Bool = false) {
         guard let web else { return }
-        web.evaluateJavaScript(Self.watch(force: force), in: nil, in: Self.world) { [weak self] result in
-            MainActor.assumeIsolated {
-                guard let self, web === self.web, let popover = self.popover,
-                      case .success(let value) = result, let pair = value as? [Double], pair.count == 2 else { return }
-                let wanted = NSSize(width: pair[0], height: pair[1])
+        guard shown else {
+            guard !sizing else { again = again || force; return }
+            sizing = true
+            Task { [weak self] in
+                let wanted = await Self.firstSize(of: web, force: force) { self?.web === web && self?.shown == false }
+                guard let self, web === self.web else { return }
+                sizing = false
+                defer { if !shown, again { again = false; measure(force: true) } }
+                guard !shown, let wanted else { return }
                 // Still empty when measured regardless, a second after it
                 // loaded or later: shown at the size it stands at, not shrunk
                 // to the 25-point square. NordPass's popup is empty until its
                 // worker answers: it came up at its old size, then as a
                 // speck that looked like no popup at all, kept for every
                 // opening after (idea 1179).
-                if !self.shown, max(wanted.width, wanted.height) <= 25 {
-                    if force { self.reveal() }
-                    return
-                }
-                let now = popover.contentSize
-                if !self.shown || abs(wanted.width - now.width) > 1 || abs(wanted.height - now.height) > 1 { self.apply(wanted) }
+                if !Self.isEmpty(wanted) { apply(wanted) } else if force { reveal() }
             }
+            return
+        }
+        Task { [weak self] in
+            // Shown, it keeps its size until there is something in it again.
+            guard let wanted = await Self.measured(web, force: force)?.size, let self, web === self.web,
+                  let now = popover?.contentSize, !Self.isEmpty(wanted),
+                  abs(wanted.width - now.width) > 1 || abs(wanted.height - now.height) > 1 else { return }
+            apply(wanted)
         }
     }
 
@@ -469,8 +584,8 @@ final class ExtensionPopup: NSObject, WKUIDelegate, WKNavigationDelegate, NSPopo
             popover.contentViewController?.view.setFrameSize(size)
             if shown { web?.frame = NSRect(origin: .zero, size: size) }
         }
-        // The 25-point square is an empty page's, never one to start from.
-        if let id = extensionID, ExtensionPopup.lastSize[id] != size, max(size.width, size.height) > 25 { ExtensionPopup.lastSize[id] = size }
+        // An empty page's size is never one to start from.
+        if let id = extensionID, ExtensionPopup.lastSize[id] != size, !ExtensionPopup.isEmpty(size) { ExtensionPopup.lastSize[id] = size }
         reveal()
     }
 

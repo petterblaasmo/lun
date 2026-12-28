@@ -29,7 +29,7 @@ function recoveryFixture(content, generation = 0) {
       return Promise.resolve({ value: false });
     }
   });
-  const subscribe = expected => new Promise((resolve, reject) => state.subscriptions.push({ expected, resolve, reject }));
+  const subscribe = (expected, gone = false) => new Promise((resolve, reject) => state.subscriptions.push({ expected, gone, resolve, reject }));
   const root = {
     chrome: { runtime }, location: { protocol: content ? 'https:' : 'webkit-extension:',
       href: content ? 'https://example.test/' : 'webkit-extension://fixture/page.html',
@@ -39,7 +39,7 @@ function recoveryFixture(content, generation = 0) {
     clearTimeout: () => {}, addEventListener: (name, callback) => { (state.handlers[name] ||= []).push(callback); },
     Date: class extends Date { static now() { return state.now; } },
     console, __SEARCH_EVENTS__: [], __SEARCH_SCRIPTS__: [], __SEARCH_VERBOSE__: false,
-    webkit: { messageHandlers: { searchWorkerRecovery: { postMessage: message => message.cancel ? (state.cancellations++, Promise.resolve()) : subscribe(message.generation) } } }
+    webkit: { messageHandlers: { searchWorkerRecovery: { postMessage: message => message.cancel ? (state.cancellations++, Promise.resolve()) : subscribe(message.generation, message.gone) } } }
   };
   root.window = root; root.top = root;
   state.root = root; state.runtime = runtime; state.makePort = runtime.connect; state.initialGeneration = generation;

@@ -13548,7 +13548,7 @@ extension Browser: WKDownloadDelegate {
            let id = Extensions.of(profileID).askedDownloads.removeValue(forKey: asked) {
             Extensions.of(profileID).ownDownloads[id, default: []].insert(file.path)
         }
-        saved(file, from: source, keepsAddress: entry?.addressForgotten != true)
+        saved(file, from: source, keepsAddress: entry?.addressForgotten != true, number: entry?.number)
     }
 
     /// The download button in the bar WebKit draws over a PDF. WebKit has the
@@ -13737,9 +13737,9 @@ extension Browser: WKDownloadDelegate {
     /// Where Spotlight and Get Info read a file's "Where from".
     nonisolated static let whereFrom = "com.apple.metadata:kMDItemWhereFroms"
 
-    private func saved(_ file: URL, from source: URL?, keepsAddress: Bool = true) {
+    private func saved(_ file: URL, from source: URL?, keepsAddress: Bool = true, number: Int? = nil) {
         loot.add(Keep(name: file.lastPathComponent, from: source?.host() ?? "", path: file.path, date: Date(),
-                      address: keepsAddress ? Keep.address(of: source) : nil))
+                      address: keepsAddress ? Keep.address(of: source) : nil, number: number))
         announce("Saved \(file.lastPathComponent)", file: file)
     }
 
@@ -13758,12 +13758,14 @@ extension Browser: WKDownloadDelegate {
         if let entry, listed, entry.asking, entry.canRetry { return }
         if let entry, listed, Browser.asksAgain(entry, error) {
             entry.answered = nil
+            entry.goesOn = true
             DispatchQueue.main.async { self.retryDownload(entry, after: download) }
             return
         }
         LittleWindow.fileEnded(download, saved: nil)
         if let entry, Browser.movesAfterRefusal(entry, error) {
             entry.askedAfterRefusal = true
+            entry.goesOn = true
             DispatchQueue.main.async { [weak self] in self?.moveAfterRefusal(entry) }
             return
         }
@@ -13827,6 +13829,7 @@ extension Browser: WKDownloadDelegate {
             let waiting = Browser.waitingAfterRefusal ?? []
             Browser.waitingAfterRefusal = nil
             guard let picked else {
+                for (_, failed) in waiting + [(self, entry)] { failed.goesOn = false }
                 announce("Download failed")
                 return
             }
