@@ -2576,6 +2576,9 @@ struct ContentView: View {
             }
             // The same panels in the same order as ⌘W (Browser.closeFront).
             if browser.closePanel() { return true }
+            // Pages chosen in History, while its list has the keys: let go of
+            // here, or in full screen the press would count towards leaving.
+            if (event.window?.firstResponder as? HistoryKeys.Catch)?.letGo() == true { return true }
             if browser.suggestionShown != nil {
                 browser.dropChoice()
                 return true

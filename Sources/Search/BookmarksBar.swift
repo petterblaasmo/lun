@@ -489,7 +489,7 @@ struct BookmarkActions: View {
     }
 
     /// The entries as SwiftUI's context menu draws them.
-    private struct Lines: View {
+    struct Lines: View {
         let entries: [Entry]
 
         var body: some View {
