@@ -13,13 +13,16 @@ is an error and opens nothing; the first Lun stays hidden and behind the
 whole time, with no window on screen.
 """
 import hashlib
+import json
 import os
 import subprocess
 import sys
 import time
+import uuid
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+import probe_settings  # noqa: E402
 import split_view as sv  # noqa: E402
 
 sv.use("profile-link")
@@ -27,6 +30,17 @@ EXE = sv.APP + "/Contents/MacOS/Lun"
 # A folder named with --user-data-dir has settings of its own, named after
 # it (Store.settingsSuite).
 DATA_SUITE = "com.lunbrowser.lun.data." + hashlib.sha256(sv.SUPPORT.encode()).hexdigest()
+
+
+def extension_suites():
+    """The settings its profiles' extensions have: in such a folder, by each
+    profile's id mixed with the folder's path (Store.webKitID)."""
+    try:
+        ids = [p["id"].lower() for p in json.load(open(f"{sv.SUPPORT}/profiles.json"))]
+    except (OSError, ValueError):
+        return []
+    mixed = [hashlib.sha256(f"{sv.SUPPORT}|{id}".encode()).digest()[:16] for id in ids]
+    return [f"com.lunbrowser.lun.extensions.{sv.W}.{str(uuid.UUID(bytes=x, version=5)).upper()}" for x in mixed]
 
 
 def windows():
@@ -128,8 +142,9 @@ def main():
         time.sleep(1)
         t.ok("every second Lun has gone", sv.running() - before == {pid}, sv.running() - before)
     finally:
+        extensions = extension_suites()
         sv.finish()
-        subprocess.run(["defaults", "delete", DATA_SUITE], capture_output=True)
+        probe_settings.forget(DATA_SUITE, *extensions)
     t.done()
     sys.exit(1 if t.failed else 0)
 

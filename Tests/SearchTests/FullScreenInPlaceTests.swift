@@ -330,10 +330,7 @@ final class FullScreenInPlaceTests: XCTestCase {
         XCTAssertNil(SettingsIndex.item("fullscreen.inPlace"))
         XCTAssertTrue(RetiredSettings.fixed.contains { $0.key == "fullscreen.inPlace" && $0.value as? Bool == true })
 
-        let name = "inplace-\(UUID().uuidString)"
-        let store = try XCTUnwrap(UserDefaults(suiteName: name))
-        defer { store.removePersistentDomain(forName: name) }
-        XCTAssertFalse(store.bool(forKey: "fullscreen.inPlace"), "off unless turned on")
+        XCTAssertFalse(MemoryDefaults().bool(forKey: "fullscreen.inPlace"), "off unless turned on")
 
         let prefs = Shared.prefs
         XCTAssertFalse(prefs.fullScreenInPlace)

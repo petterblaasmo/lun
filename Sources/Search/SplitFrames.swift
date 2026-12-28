@@ -1,3 +1,4 @@
+#if BENCH
 import AppKit
 import QuartzCore
 
@@ -80,3 +81,4 @@ enum SplitFrames {
         }
     }
 }
+#endif

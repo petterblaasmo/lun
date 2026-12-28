@@ -12,9 +12,7 @@ final class DevModeTests: XCTestCase {
     }
 
     private func mode(local: Bool = true) -> (DevMode, UserDefaults) {
-        let suite = "devmode.tests.\(UUID().uuidString)"
-        let store = UserDefaults(suiteName: suite)!
-        addTeardownBlock { store.removePersistentDomain(forName: suite) }
+        let store = MemoryDefaults()
         let mode = DevMode(store: store)
         mode.localOverride = local
         return (mode, store)

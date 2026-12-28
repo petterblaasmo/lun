@@ -28,12 +28,7 @@ final class ExtensionOptionalGrantsTests: XCTestCase {
         return folder
     }
 
-    private func defaults() -> UserDefaults {
-        let name = "optional-grants-\(UUID())"
-        let defaults = UserDefaults(suiteName: name)!
-        addTeardownBlock { defaults.removePersistentDomain(forName: name) }
-        return defaults
-    }
+    private func defaults() -> UserDefaults { MemoryDefaults() }
 
     private func context(_ ext: WKWebExtension, id: String = "optionalgrantsfixture") -> WKWebExtensionContext {
         let context = WKWebExtensionContext(for: ext)

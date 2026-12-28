@@ -87,7 +87,7 @@ final class ToolbarTests: XCTestCase {
     }
 
     func testInTheColumnUnlessAskedFor() {
-        let store = UserDefaults(suiteName: "toolbar-\(UUID().uuidString)")!
+        let store = MemoryDefaults()
         XCTAssertNil(store.string(forKey: "address.place").flatMap(AddressPlace.init))
         XCTAssertEqual(AddressPlace(rawValue: "page"), .page)
         XCTAssertNil(AddressPlace(rawValue: "nonsense"), "an unknown value falls back to the column")

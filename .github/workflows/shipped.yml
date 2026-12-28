@@ -1,0 +1,52 @@
+name: Shipped shape
+
+# Lun as the people who download it have it: built for release, without the
+# bench (`#if BENCH`, build.sh), opened hidden and used through its own agent
+# helper (Tests/ship_smoke.py). ci.yml and the other probes build the app with
+# the bench in it, so code that only compiles that way, or only works that
+# way, would first be found out by a release.
+#
+# Every night on main, and by hand on any branch. On a pull request only when
+# it changes what holds the shape together: the names a release has of the
+# bench, the build script, the probe or this file.
+#
+# One Mac of the five GitHub gives this account (ci.yml), for about half an
+# hour: a release build has nothing to start from. Asked for in the evening,
+# hours apart from ci.yml's 03:41, however late GitHub starts either.
+on:
+  schedule:
+    - cron: "53 20 * * *"
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - "Sources/Search/BenchShared.swift"
+      - "Tests/ship_smoke.py"
+      - "build.sh"
+      - ".github/workflows/shipped.yml"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: shipped-${{ github.event_name }}-${{ github.ref }}
+  # A newer push replaces the run on the older one; a night's run is left.
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  smoke:
+    name: Built and opened as shipped
+    runs-on: macos-26
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build it as a release, under the dev build's identifier
+        run: |
+          if ! SEARCH_BENCH=0 ./build.sh > build.log 2>&1; then
+            grep -E "error:" build.log | sort -u | head -50
+            tail -40 build.log
+            exit 1
+          fi
+          tail -1 build.log
+      - name: Open it and use it
+        # Awake: a Mac whose display sleeps draws nothing.
+        run: caffeinate -dimsu python3 Tests/ship_smoke.py

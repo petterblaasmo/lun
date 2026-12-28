@@ -18,21 +18,9 @@ final class ICloudStaleBookmarksTests: XCTestCase {
         super.setUp()
     }
 
-    private var suites: [String] = []
-
-    override func tearDown() {
-        for suite in suites { UserDefaults.standard.removePersistentDomain(forName: suite) }
-        suites = []
-        super.tearDown()
-    }
-
     // MARK: - stand-ins
 
-    private func settings() -> UserDefaults {
-        let suite = "icloud-tests-\(UUID().uuidString)"
-        suites.append(suite)
-        return UserDefaults(suiteName: suite)!
-    }
+    private func settings() -> UserDefaults { MemoryDefaults() }
 
     private func temporary(_ ending: String = "") -> URL {
         let url = FileManager.default.temporaryDirectory.appendingPathComponent("icloud-\(UUID().uuidString)\(ending)")

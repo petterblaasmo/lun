@@ -51,9 +51,11 @@ With the Xcode the release's notes name, at `/Applications/Xcode.app`. Another v
 ```sh
 git clone https://github.com/petterblaasmo/lun && cd lun
 git checkout v0.6.15
-./build.sh
+SEARCH_BENCH=0 ./build.sh
 python3 scripts/compare_builds.py /Applications/Lun.app build/Lun.app
 ```
+
+`SEARCH_BENCH=0` leaves out what only Lun's own tests use, which a dev build otherwise has and a release never does.
 
 `compare_builds.py` compares every section of the three executables, what they load, the addresses the system fills in, and every other file. It says what differs and why, and that the two are the same code only when nothing else does. The two are never the same files. Yours is not signed by Lun's maker, has a build number of its own, and is a dev build: a yellow icon, a name and an identifier of its own, and no claim on links.
 

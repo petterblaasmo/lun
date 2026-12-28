@@ -36,7 +36,7 @@ enum ProfileExtensionsMove {
         let others = Profiles.shared.list.map(\.id).filter { $0 != Profile.personalID }
         var failed = false
         run(profiles: others, from: Extensions.folder, settings: settings,
-            root: Extensions.root, defaults: { UserDefaults(suiteName: Extensions.suite($0)) },
+            root: Extensions.root, defaults: { Store.suite(Extensions.suite($0)) },
             failed: { _ in failed = true })
         // A profile whose copy failed is tried again next launch, rather
         // than left with no extensions for good.

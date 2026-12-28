@@ -124,5 +124,5 @@ try:
     hidden("top")
     hidden("end")
 finally:
-    sv.quit()
-t.done(); sv.finish()
+    sv.finish()
+t.done()

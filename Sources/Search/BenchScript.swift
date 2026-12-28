@@ -1,3 +1,4 @@
+#if BENCH
 import AppKit
 
 /// The bench's `applescript`, test runs only: AppleScript's side of
@@ -53,3 +54,4 @@ enum BenchScript {
         four.utf8.reduce(0) { $0 << 8 | FourCharCode($1) }
     }
 }
+#endif

@@ -55,7 +55,7 @@ final class RecordingPillTests: XCTestCase {
 
     func testWhereItWasLeftIsKept() throws {
         let name = "pill-\(UUID().uuidString)"
-        let store = try XCTUnwrap(UserDefaults(suiteName: name))
+        let store = MemoryDefaults.named(name)
         defer { store.removePersistentDomain(forName: name) }
         XCTAssertNil(PillPlace.left(in: store))
         PillPlace.leave(CGRect(x: 100, y: 500, width: 300, height: 38), in: store)
@@ -72,7 +72,7 @@ final class RecordingPillTests: XCTestCase {
 
     func testDraggedItFollowsThePointerAndRemembers() throws {
         let name = "pill-\(UUID().uuidString)"
-        let store = try XCTUnwrap(UserDefaults(suiteName: name))
+        let store = MemoryDefaults.named(name)
         defer { store.removePersistentDomain(forName: name) }
         let window = NSWindow(contentRect: CGRect(x: 570, y: 104, width: 300, height: 38), styleMask: .borderless, backing: .buffered, defer: true)
         window.isReleasedWhenClosed = false

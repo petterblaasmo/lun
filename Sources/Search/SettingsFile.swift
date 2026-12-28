@@ -132,10 +132,10 @@ enum SettingsFile {
     /// Prefs.swift writes is in `lines`, here, or retired (SettingsFileTests),
     /// so a setting added later is a choice made for it too.
     static let leftOut: Set<String> = [
-        // Scripting the browser, and agents driving it: each needs its mark
-        // in the keychain as well, given in Settings on this Mac, and a file
-        // must never be the way they are turned on, nor the way to say that
-        // agents may ask again.
+        // Agents driving the browser: that needs its mark in the keychain as
+        // well, given in Settings on this Mac, and a file must never be the
+        // way it is turned on, nor the way to say that agents may ask again.
+        // And the line a test world's script writes for itself (Bench).
         "bench", "agents", Preferences.agentsOffKey,
         // Notes the app keeps, not choices: the welcome walked through, what
         // a launch settled once, the kind of build passkeys were last set

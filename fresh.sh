@@ -51,8 +51,8 @@ fi
 # A world the bench is going to drive opens hidden. A test run that comes to
 # the front trips the probe's own guard, which hides the app and then refuses
 # every command for the rest of that run, as it should: a run that showed a
-# window is one to throw away. A world with the switch off is opened to be
-# looked at, so it opens as before.
+# window is one to throw away. A world whose settings don't say `bench` is
+# opened to be looked at, so it opens as before.
 HIDDEN=""
 if [ "$(defaults read "$SUITE" bench 2>/dev/null || true)" = 1 ]; then
   HIDDEN="-g -j"

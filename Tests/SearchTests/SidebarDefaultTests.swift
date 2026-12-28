@@ -4,17 +4,9 @@ import XCTest
 /// Tabs down the side for a new Search, and no move for anybody already
 /// using one (SidebarDefault in Prefs.swift).
 final class SidebarDefaultTests: XCTestCase {
-    private var suite = ""
     private var store: UserDefaults!
 
-    override func setUpWithError() throws {
-        suite = "SidebarDefaultTests.\(UUID().uuidString)"
-        store = try XCTUnwrap(UserDefaults(suiteName: suite))
-    }
-
-    override func tearDown() {
-        store.removePersistentDomain(forName: suite)
-    }
+    override func setUp() { store = MemoryDefaults() }
 
     /// What Preferences.init reads after settling.
     private func launch(testing: Bool = false, ranBefore: Bool = false) -> Bool {
@@ -41,7 +33,7 @@ final class SidebarDefaultTests: XCTestCase {
 
     func testExistingInstallWithNoLineKeepsTabsAcrossTheTop() {
         for trace in SidebarDefault.traces {
-            store.removePersistentDomain(forName: suite)
+            store = MemoryDefaults()
             store.set(true, forKey: trace)
             XCTAssertFalse(launch(), trace)
             XCTAssertEqual(store.object(forKey: "sidebar") as? Bool, false, trace)
@@ -59,7 +51,7 @@ final class SidebarDefaultTests: XCTestCase {
         store.set(true, forKey: "welcomed")
         store.set(true, forKey: "sidebar")
         XCTAssertTrue(launch(ranBefore: true))
-        store.removePersistentDomain(forName: suite)
+        store = MemoryDefaults()
         store.set(true, forKey: "welcomed")
         store.set(false, forKey: "sidebar")
         XCTAssertFalse(launch(ranBefore: true))
@@ -69,7 +61,7 @@ final class SidebarDefaultTests: XCTestCase {
         store.set("side", forKey: "manner")
         XCTAssertTrue(launch(ranBefore: true))
         XCTAssertNil(store.object(forKey: "sidebar"))
-        store.removePersistentDomain(forName: suite)
+        store = MemoryDefaults()
         store.set("strip", forKey: "manner")
         XCTAssertFalse(launch(ranBefore: true))
         XCTAssertNil(store.object(forKey: "sidebar"))
@@ -84,7 +76,7 @@ final class SidebarDefaultTests: XCTestCase {
     }
 
     func testRanBeforeLooksForTheSessionFiles() throws {
-        let folder = FileManager.default.temporaryDirectory.appendingPathComponent(suite, isDirectory: true)
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent("SidebarDefaultTests.\(UUID().uuidString)", isDirectory: true)
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
         defer { try? FileManager.default.removeItem(at: folder) }
         XCTAssertFalse(SidebarDefault.ranBefore(in: folder))

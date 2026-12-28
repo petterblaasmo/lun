@@ -1,3 +1,4 @@
+#if BENCH
 import AppKit
 import ObjectiveC
 
@@ -108,3 +109,4 @@ enum BenchSeams {
         if target === window { target = nil }
     }
 }
+#endif

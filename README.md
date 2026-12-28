@@ -160,7 +160,7 @@ macOS 14 or later, and Xcode with Swift 6.
 | `SEARCH_FEATURE=name ./build.sh` | The same, named Lun-name instead of for the branch |
 | `./fresh.sh` | Opens the app in a test world, apart from your own data |
 | `swift test` | Unit tests |
-| `./bench` | Drives a running app from the shell |
+| `./bench --test` | Drives a test run of a dev build from the shell |
 | `./release.sh --try` | The release files, unnotarised, nothing uploaded |
 
 A build of your own is signed ad hoc, so passkeys and iCloud sync stay off.

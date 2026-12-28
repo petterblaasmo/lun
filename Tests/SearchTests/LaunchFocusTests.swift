@@ -58,6 +58,9 @@ final class LaunchFocusTests: XCTestCase {
             window.contentView = nil
             window.close()
         }
+        // The window's first drawing takes GitHub's Macs seconds, and the
+        // field asks for the keys once it is in it.
+        await eventually("the field to take the keys") { window.firstResponder is NSTextView }
         try await Task.sleep(for: .milliseconds(400))
         XCTAssertTrue(window.firstResponder is NSTextView, "first responder: \(String(describing: window.firstResponder))")
     }

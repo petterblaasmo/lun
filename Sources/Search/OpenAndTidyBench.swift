@@ -1,3 +1,4 @@
+#if BENCH
 import AppKit
 
 /// The bench's `openandtidy`, test runs only (Tests/open_and_tidy.py): what
@@ -90,3 +91,4 @@ enum OpenAndTidyBench {
         }
     }
 }
+#endif

@@ -13,17 +13,14 @@ final class ApplePasswordsOfferTests: XCTestCase {
         super.setUp()
     }
 
-    private var suite = ""
     private var store: UserDefaults!
 
     override func setUp() {
         _ = NSApplication.shared
-        suite = "bld-ai-offer-store-\(getpid())"
-        store = UserDefaults(suiteName: suite)
+        store = MemoryDefaults()
     }
 
     override func tearDown() {
-        store.removePersistentDomain(forName: suite)
         ApplePasswordsOffer.benchAsks = false
         ApplePasswordsOffer.benchHelper = nil
     }

@@ -81,7 +81,7 @@ final class UpdateNoticeTests: XCTestCase {
         // Always on in Lun: no row for it, and its key is put aside.
         XCTAssertNil(SettingsIndex.items.first { $0.id == "updates.notice" })
         XCTAssertTrue(RetiredSettings.keys.contains(UpdateNotice.key))
-        let fresh = UserDefaults(suiteName: "update-notice-\(getpid())")!
+        let fresh = MemoryDefaults()
         XCTAssertNil(fresh.object(forKey: UpdateNotice.key))
         XCTAssertTrue(fresh.object(forKey: UpdateNotice.key) as? Bool ?? true, "on unless switched off")
     }
@@ -269,10 +269,7 @@ final class UpdateNoticeTests: XCTestCase {
     }
 
     private func picture(_ host: NSView, _ name: String?) async throws -> Picture {
-        try await Task.sleep(for: .milliseconds(450))
-        host.layoutSubtreeIfNeeded()
-        let rep = try XCTUnwrap(host.bitmapImageRepForCachingDisplay(in: host.bounds))
-        host.cacheDisplay(in: host.bounds, to: rep)
+        let rep = try await stillPicture(of: host)
         if let name, let folder = ProcessInfo.processInfo.environment["SEARCH_RENDER_DIR"] {
             try? rep.representation(using: .png, properties: [:])?
                 .write(to: URL(fileURLWithPath: folder).appendingPathComponent("\(name).png"))
@@ -283,18 +280,6 @@ final class UpdateNoticeTests: XCTestCase {
     /// Pixels that differ between two pictures, within rows (points from the
     /// top) when given.
     private func differs(_ a: Picture, _ b: Picture, rows: Range<Int>? = nil) -> Int {
-        guard a.rep.pixelsWide == b.rep.pixelsWide, a.rep.pixelsHigh == b.rep.pixelsHigh else { return Int.max }
-        let scale = Int(a.rep.pixelsWide) / max(1, Int(a.rep.size.width))
-        let ys = rows.map { max(0, $0.lowerBound * scale)..<min(a.rep.pixelsHigh, $0.upperBound * scale) } ?? 0..<a.rep.pixelsHigh
-        var count = 0
-        for y in stride(from: ys.lowerBound, to: ys.upperBound, by: 1) {
-            for x in 0..<a.rep.pixelsWide {
-                guard let p = a.rep.colorAt(x: x, y: y)?.usingColorSpace(.deviceRGB),
-                      let q = b.rep.colorAt(x: x, y: y)?.usingColorSpace(.deviceRGB) else { continue }
-                if abs(p.redComponent - q.redComponent) + abs(p.greenComponent - q.greenComponent)
-                    + abs(p.blueComponent - q.blueComponent) > 0.06 { count += 1 }
-            }
-        }
-        return count
+        a.rep.pixels(apartFrom: b.rep, by: 0.06, rows: rows)
     }
 }

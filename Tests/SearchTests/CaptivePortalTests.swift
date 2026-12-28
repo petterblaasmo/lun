@@ -141,10 +141,7 @@ final class CaptivePortalTests: XCTestCase {
     /// A space with a proxy of its own sees the network its own way: its
     /// pages' look isn't answered by one that went another.
     func testASpaceWithItsOwnProxyLooksForItself() async throws {
-        let suite = "SearchCaptiveTests.\(UUID())"
-        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
-        defer { defaults.removePersistentDomain(forName: suite) }
-        let proxy = BrowserProxy(defaults: defaults, password: "", keep: { _ in }, forget: {},
+        let proxy = BrowserProxy(defaults: MemoryDefaults(), password: "", keep: { _ in }, forget: {},
                                  keepRoute: { _, _ in }, forgetRoute: { _ in }, readRoute: { _ in "" })
         let work = SpaceProxy.key(space: UUID()), plain = SpaceProxy.key(space: UUID())
         try proxy.setRoute(.custom(ProxySettingsValue(mode: .socks5, host: "127.0.0.1", port: "1080")), for: work)

@@ -267,7 +267,7 @@ final class AgentLabLookTests: XCTestCase {
     private func picture(_ root: LabView, _ web: WKWebView) async throws -> NSBitmapImageRep {
         root.layoutSubtreeIfNeeded()
         root.display()
-        try await Task.sleep(for: .milliseconds(400))
+        try await waitToLookRight(.milliseconds(400), keptIn: "LUN_PICTURES")
         // The marks drawn last, over the page as on screen: SwiftUI's own
         // picture of them, which keeps what is clear clear.
         root.marks.isHidden = true

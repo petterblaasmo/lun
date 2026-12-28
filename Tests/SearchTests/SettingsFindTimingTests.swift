@@ -11,24 +11,33 @@ final class SettingsFindTimingTests: XCTestCase {
     func testEveryKeyIsFast() {
         let keys = typing.flatMap { word in (1...word.count).map { String(word.prefix($0)) } }
         _ = SettingsIndex.find("warm")
+        _ = naive("warm")
+        // Building every row's words again took ~4 ms a key, and finding
+        // them in the ones worked out once a tenth of that, on any Mac.
+        let share = timesTheWork(under: 0.25, of: { for typed in keys { _ = naive(typed) } }) {
+            for typed in keys { _ = SettingsIndex.find(typed) }
+        }
+        XCTAssertLessThan(share, 0.25, "of the work of building the words again")
+        guard onAPersonsMac else { return }
         let start = CFAbsoluteTimeGetCurrent()
         for _ in 0..<5 { for typed in keys { _ = SettingsIndex.find(typed) } }
         let each = (CFAbsoluteTimeGetCurrent() - start) * 1000 / Double(keys.count * 5)
-        // Building every row's words again took ~4 ms a key; a frame is 8–16.
-        XCTAssertLessThan(each, 1, "ms per key")
+        XCTAssertLessThan(each, 1, "ms per key: a frame is 8–16")
+    }
+
+    /// The rows found with each one's words worked out at every key.
+    private func naive(_ typed: String) -> Set<String> {
+        let words = typed.lowercased().split(whereSeparator: \.isWhitespace).map(String.init)
+        return Set(SettingsIndex.items.filter { item in
+            let hay = ([item.title, item.detail, item.more ?? "", SettingsIndex.group(item.group)?.title ?? "",
+                        item.page.title] + item.words + item.keys).joined(separator: " ").lowercased()
+            return words.allSatisfy { hay.contains($0) }
+        }.map(\.id))
     }
 
     func testFindsWhatItFound() {
         // The words worked out once match the row's words as they were
         // worked out at every key.
-        func naive(_ typed: String) -> Set<String> {
-            let words = typed.lowercased().split(whereSeparator: \.isWhitespace).map(String.init)
-            return Set(SettingsIndex.items.filter { item in
-                let hay = ([item.title, item.detail, item.more ?? "", SettingsIndex.group(item.group)?.title ?? "",
-                            item.page.title] + item.words + item.keys).joined(separator: " ").lowercased()
-                return words.allSatisfy { hay.contains($0) }
-            }.map(\.id))
-        }
         for typed in typing + ["da", "ta", "dark mode", "sp"] {
             XCTAssertEqual(Set(SettingsIndex.find(typed).map(\.id)), naive(typed), typed)
         }

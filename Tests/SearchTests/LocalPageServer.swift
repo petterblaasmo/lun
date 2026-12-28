@@ -10,7 +10,9 @@ final class LocalPageServer {
         var type: String
         var body: String
         var withoutLength = false
-        var slowly = false
+        /// Nothing comes after this many bytes of the body, and the
+        /// connection stays open until whoever asked hangs up.
+        var stallsAt: Int?
         /// Given to the first ask alone; after it, a 404 page: an address
         /// that has expired, or the answer to a form.
         var once = false
@@ -36,6 +38,7 @@ final class LocalPageServer {
     private let socket: Int32
     private let source: DispatchSourceRead
     private let lock = NSLock()
+    private var hungUpOn: Set<String> = []
     private var asked: [String] = []
     private var heads: [String: String] = [:]
     private var sentBodies: [String: Int] = [:]
@@ -123,6 +126,13 @@ final class LocalPageServer {
         return sentBodies[path] ?? 0
     }
 
+    /// Whether whoever asked for a page that stalls has hung up on it.
+    func hungUp(_ path: String) -> Bool {
+        lock.lock()
+        defer { lock.unlock() }
+        return hungUpOn.contains(path)
+    }
+
     func stop() {
         lock.lock()
         let first = !stopped
@@ -201,21 +211,32 @@ final class LocalPageServer {
             Thread.sleep(forTimeInterval: page.holds)
             return
         }
-        if !page.slowly {
+        guard let part = page.stallsAt else {
             _ = send(client, body)
             return
         }
-        for start in stride(from: 0, to: body.count, by: 16 * 1024) {
-            let end = min(start + 16 * 1024, body.count)
-            guard send(client, body.subdata(in: start..<end)) else { return }
+        // Hung up on in the middle of it, or after all of it.
+        guard !send(client, body.prefix(part), of: path) || hangsUp(client) else { return }
+        lock.lock()
+        hungUpOn.insert(path)
+        lock.unlock()
+    }
+
+    /// Waits for the other end to hang up; false once the server stops.
+    private func hangsUp(_ client: Int32) -> Bool {
+        var byte: UInt8 = 0
+        while true {
+            let count = recv(client, &byte, 1, 0)
+            if count == 0 || (count < 0 && ![EAGAIN, EINTR].contains(errno)) { return true }
             lock.lock()
-            sentBodies[path] = end
+            let over = stopped
             lock.unlock()
-            usleep(1000)
+            if over { return false }
         }
     }
 
-    private func send(_ client: Int32, _ data: Data) -> Bool {
+    /// `path`: the page whose body this is, to be counted.
+    private func send(_ client: Int32, _ data: Data, of path: String? = nil) -> Bool {
         data.withUnsafeBytes { raw in
             guard let base = raw.baseAddress else { return true }
             var sent = 0
@@ -223,6 +244,10 @@ final class LocalPageServer {
                 let count = Darwin.send(client, base.advanced(by: sent), raw.count - sent, 0)
                 guard count > 0 else { return false }
                 sent += count
+                guard let path else { continue }
+                lock.lock()
+                sentBodies[path] = sent
+                lock.unlock()
             }
             return true
         }

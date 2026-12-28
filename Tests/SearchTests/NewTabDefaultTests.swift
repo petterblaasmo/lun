@@ -4,17 +4,9 @@ import XCTest
 /// ⌘T raises the floating field for a new Lun, and goes on opening a tab
 /// for anybody already using one (NewTabDefault in Prefs.swift).
 final class NewTabDefaultTests: XCTestCase {
-    private var suite = ""
     private var store: UserDefaults!
 
-    override func setUpWithError() throws {
-        suite = "NewTabDefaultTests.\(UUID().uuidString)"
-        store = try XCTUnwrap(UserDefaults(suiteName: suite))
-    }
-
-    override func tearDown() {
-        store.removePersistentDomain(forName: suite)
-    }
+    override func setUp() { store = MemoryDefaults() }
 
     /// What Preferences.init reads after settling.
     private func launch(testing: Bool = false, ranBefore: Bool = false) -> Bool {
@@ -38,7 +30,7 @@ final class NewTabDefaultTests: XCTestCase {
 
     func testExistingInstallWithNoLineKeepsATabOfItsOwn() {
         for trace in SidebarDefault.traces {
-            store.removePersistentDomain(forName: suite)
+            store = MemoryDefaults()
             store.set(true, forKey: trace)
             XCTAssertFalse(launch(), trace)
             XCTAssertEqual(store.object(forKey: "newtab.floating") as? Bool, false, trace)
@@ -56,7 +48,7 @@ final class NewTabDefaultTests: XCTestCase {
         store.set(true, forKey: "welcomed")
         store.set(true, forKey: "newtab.floating")
         XCTAssertTrue(launch(ranBefore: true))
-        store.removePersistentDomain(forName: suite)
+        store = MemoryDefaults()
         store.set(true, forKey: "welcomed")
         store.set(false, forKey: "newtab.floating")
         XCTAssertFalse(launch(ranBefore: true))

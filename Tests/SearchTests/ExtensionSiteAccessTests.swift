@@ -6,12 +6,7 @@ import XCTest
 /// Settings › Extensions › Runs on (#698): what is kept, how a host and its
 /// subdomains are matched, and what WebKit then injects where.
 final class SiteAccessStorageTests: XCTestCase {
-    private func defaults() -> UserDefaults {
-        let name = "site-access-\(UUID())"
-        let made = UserDefaults(suiteName: name)!
-        addTeardownBlock { made.removePersistentDomain(forName: name) }
-        return made
-    }
+    private func defaults() -> UserDefaults { MemoryDefaults() }
 
     func testNothingKeptReadsAsEverySite() {
         let kept = defaults()

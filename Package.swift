@@ -67,7 +67,10 @@ let package = Package(
             // Same reasoning as the canvas app next door: the whole interface is
             // main-thread by nature, and Swift 6's strict isolation buys nothing
             // here but ceremony.
-            swiftSettings: [.swiftLanguageMode(.v5)]
+            // BENCH: the tests' way into the app (Bench.swift), which a
+            // release is built without. A dev build made as a release is
+            // gets it from build.sh.
+            swiftSettings: [.swiftLanguageMode(.v5), .define("BENCH", .when(configuration: .debug))]
         ),
         // The agent's side of AgentControl: an MCP server over stdio that
         // speaks to the Lun that's open. Foundation only.

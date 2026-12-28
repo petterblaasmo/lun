@@ -380,6 +380,9 @@ struct HostRest: Equatable {
 /// One host program and the framing Chrome uses to talk to it.
 @available(macOS 15.4, *)
 final class HostPipe: @unchecked Sendable {
+    /// The two waits below. Set only by tests, which would otherwise sit them out.
+    nonisolated(unsafe) static var graces = (exit: exitGrace, kill: killGrace)
+
     /// How long a host that has exited may leave its output open (a child
     /// of its own still holding it) before the connection ends anyway. Not
     /// for a connected host whose group still runs: that one handed over,
@@ -593,7 +596,7 @@ final class HostPipe: @unchecked Sendable {
             if now {
                 self.finish()
             } else if !handedOver {
-                DispatchQueue.global().asyncAfter(deadline: .now() + Self.exitGrace) { self.finish(); self.end() }
+                DispatchQueue.global().asyncAfter(deadline: .now() + Self.graces.exit) { self.finish(); self.end() }
             }
         }
         // The host's start, should it be gone (and reaped) before it can be
@@ -1039,7 +1042,7 @@ final class HostPipe: @unchecked Sendable {
             if !strays.isEmpty {
                 ExtensionNative.log.notice("Host \(self.name, privacy: .public) left \(strays.count, privacy: .public) process(es) outside its group holding its connection: stopped with it")
                 Self.signal(strays, SIGTERM)
-                DispatchQueue.global().asyncAfter(deadline: .now() + Self.killGrace) { Self.signal(strays, SIGKILL) }
+                DispatchQueue.global().asyncAfter(deadline: .now() + Self.graces.kill) { Self.signal(strays, SIGKILL) }
             }
             self.stopReading()
             self.closeInput()
@@ -1047,7 +1050,7 @@ final class HostPipe: @unchecked Sendable {
         // The host and its group, even once the host itself has exited:
         // what it left in the group goes with it (see signal).
         signal(SIGTERM)
-        DispatchQueue.global().asyncAfter(deadline: .now() + Self.killGrace) {
+        DispatchQueue.global().asyncAfter(deadline: .now() + Self.graces.kill) {
             self.signal(SIGKILL)
             Self.runningLock.lock()
             Self.running[ObjectIdentifier(self)] = nil
