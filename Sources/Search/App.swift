@@ -1357,6 +1357,8 @@ struct ContentView: View {
             // A step it holds in a tab of yours in front, before it
             // submits (AgentAsk).
             AgentSubmitQuestion(browser: browser)
+            // Its plan for your tabs, before any of them moves (AgentArrange).
+            AgentArrangeQuestion(browser: browser)
             if let ask = browser.asking, ask.screen, !browser.asksInLittle {
                 ScreenQuestion(browser: browser, ask: ask)
                     .transition(.bar(.bottom))
@@ -1822,6 +1824,10 @@ struct ContentView: View {
                 } else if browser.announcedPopup != nil {
                     // A tab refused as a pop-under: the line opens it.
                     TextLink("Open", size: 13) { browser.openAnnouncedPopup() }
+                } else if let last = browser.announcedUndo, browser.canUndo(last) {
+                    // An agent's plan carried out: the line takes it back.
+                    // The link alone: a press on the line isn't a wish to.
+                    TextLink("Undo", size: 13) { browser.undoAnnounced() }
                 }
             }
                 .font(.system(size: 13))
@@ -2943,7 +2949,10 @@ struct ContentView: View {
             // The same for a move of tabs into a folder or a group, or out
             // of one, and for tabs put side by side or a divider let go
             // (Browser.lastMove): all of them back in one step.
-            guard browser.prefs.undoReopensTab, let window, event.window === window else { return false }
+            // An agent's plan you said yes to is taken back whatever that
+            // setting says.
+            guard browser.prefs.undoReopensTab || (browser.canUndoMove && Browser.lastMove?.kind == .arrange),
+                  let window, event.window === window else { return false }
             if browser.canUndoMove {
                 browser.undoMove()
             } else if browser.canUndoClose {

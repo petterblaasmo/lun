@@ -3664,6 +3664,9 @@ final class Browser: NSObject, ObservableObject {
     /// The window a "Pop-up blocked" line is about, and the tab that asked:
     /// clicked, the line opens it as the tab's sign would (PopUnders.swift).
     @Published private(set) var announcedPopup: (tab: Tab.ID, popup: BlockedPopup)?
+    /// The plan of a coding agent's a line says was carried out: Undo on the
+    /// line takes it back (AgentArrange).
+    @Published private(set) var announcedUndo: MoveUndo?
     /// "Always open notion.so in Work?", after a tab was moved there (see
     /// SpaceRoutes.offer).
     @Published var ruleOffer: RuleOffer?
@@ -3760,8 +3763,9 @@ final class Browser: NSObject, ObservableObject {
     }
 
     func announce(_ text: String, file: URL? = nil, tab: Tab.ID? = nil,
-                  popup: (tab: Tab.ID, popup: BlockedPopup)? = nil) {
+                  popup: (tab: Tab.ID, popup: BlockedPopup)? = nil, undo: MoveUndo? = nil) {
         announcement = text
+        announcedUndo = undo
         announcedFile = file
         announcedTab = tab
         announcedPopup = popup
@@ -3770,7 +3774,9 @@ final class Browser: NSObject, ObservableObject {
         hush = work
         // A line that can be clicked stays long enough to reach: a file's
         // longest, as its name is read first.
-        let stay: TimeInterval = file != nil ? 4 : tab != nil || popup != nil ? 3 : 1.7
+        // Longer still for one that undoes what you just said yes to: the row
+        // it changed is looked over first.
+        let stay: TimeInterval = undo != nil ? 8 : file != nil ? 4 : tab != nil || popup != nil ? 3 : 1.7
         DispatchQueue.main.asyncAfter(deadline: .now() + stay, execute: work)
     }
 
@@ -3779,6 +3785,16 @@ final class Browser: NSObject, ObservableObject {
         announcedFile = nil
         announcedTab = nil
         announcedPopup = nil
+        announcedUndo = nil
+    }
+
+    /// Undo on the line that says a plan was carried out (AgentArrange):
+    /// what ⌘Z does, also once something else has been clicked.
+    func undoAnnounced() {
+        guard let last = announcedUndo else { return }
+        hush?.cancel()
+        unsay()
+        undo(last)
     }
 
     /// A line no longer true, taken down if it is still up.
@@ -7420,7 +7436,9 @@ final class Browser: NSObject, ObservableObject {
     /// session's tabs do, but for the one you were on, which comes back in
     /// front; the empty tab Clear left there goes, if nothing has been
     /// typed into it. Closed from somewhere else, a pin say, you stay there.
-    private func reopen(batch: UUID) {
+    /// The tabs made, by the ones they were.
+    @discardableResult
+    func reopen(batch: UUID) -> [Tab.ID: Tab] {
         let members = ghosts.filter { $0.batch == batch }
         ghosts.removeAll { $0.batch == batch }
         var back: [Tab.ID: Tab] = [:]
@@ -7465,6 +7483,7 @@ final class Browser: NSObject, ObservableObject {
         // made after it, undone first, leaves the Clear's still to undo.
         if lastClear?.batch == batch { lastClear = nil }
         rememberSession()
+        return back
     }
 
     /// One tab or bulk close, from the History menu.
@@ -8319,7 +8338,7 @@ final class Browser: NSObject, ObservableObject {
     /// Before a tab closes: its group, if this is its last tab, and each
     /// group around that one left holding nothing, remembered for ⇧⌘T at
     /// their places (closedGroups).
-    private func rememberGroupsEmptied(by page: Tab) {
+    func rememberGroupsEmptied(by page: Tab) {
         var current = group(of: page)
         while let id = current, let at = tabGroups.firstIndex(where: { $0.id == id }) {
             let inside = Set(GroupTree.subtree(of: id, in: tabGroups))
@@ -8503,7 +8522,7 @@ final class Browser: NSObject, ObservableObject {
     /// groups' order, then the tabs in none. The one place that order is
     /// made, run after every change to the row (see `tabs`) and to a group.
     /// Nothing while groups are off: the row stays as you left it.
-    private func arrangeGroupedTabs(_ on: Bool? = nil) {
+    func arrangeGroupedTabs(_ on: Bool? = nil) {
         guard on ?? prefs.usesTabGroups else { return }
         let representatives = displayedTabs
         let pins = representatives.filter { $0.pin != nil }
@@ -8579,7 +8598,7 @@ final class Browser: NSObject, ObservableObject {
 
     /// A group lasts as long as its tabs, or a group inside it has some:
     /// the last one gone, it goes too, and so may the group around it.
-    private func removeEmptyGroup(_ id: UUID?) {
+    func removeEmptyGroup(_ id: UUID?) {
         guard let id, tabGroups.contains(where: { $0.id == id }) else { return }
         let inside = Set(GroupTree.subtree(of: id, in: tabGroups))
         guard !tabs.contains(where: { $0.groupID.map(inside.contains) == true }) else { return }

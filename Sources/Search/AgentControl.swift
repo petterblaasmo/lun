@@ -714,7 +714,7 @@ final class AgentSession: ObservableObject, Identifiable {
     fileprivate var pace = AgentPace()
 
     /// p1 → the tab it names. Its own tabs, and yours once listed.
-    fileprivate var pages: [String: Tab.ID] = [:]
+    fileprivate(set) var pages: [String: Tab.ID] = [:]
     /// The tabs it opened, and the ones those opened.
     @Published fileprivate(set) var own: Set<Tab.ID> = [] {
         didSet {
@@ -1273,6 +1273,7 @@ final class AgentControl: ObservableObject {
         }
         guard session.working, session.current == n else { return }
         AgentAsk.shared.withdraw(session: session.id)
+        AgentArrange.shared.withdraw(session: session.id)
         AgentPicks.shared.abandon(session.id)
         session.cancel?()
     }
@@ -1437,6 +1438,7 @@ final class AgentControl: ObservableObject {
         work(on: nil, session)
         AgentAsk.shared.forget(session.own)
         AgentAsk.shared.forget(session: session.id)
+        AgentArrange.shared.forget(session: session.id)
         AgentMarks.shared.forget(session.own)
         // Nothing it asked is waiting any more. Done says nothing: its chat
         // does (AgentNeeds).
@@ -2050,7 +2052,7 @@ final class AgentControl: ObservableObject {
         guard let session else {
             return ["running": running, "connected": false, "pillDrawn": false, "marked": marked, "pages": pages,
                     "sessions": 0, "heights": heights,
-                    "done": AgentDone.shared.state, "ask": AgentAsk.shared.state,
+                    "done": AgentDone.shared.state, "ask": AgentAsk.shared.state, "arrange": AgentArrange.shared.state,
                     "needs": AgentNeeds.shared.state,
                     "active": Browsers.all.first?.active.map { Bench.short($0) } ?? "",
                     "visible": Browsers.all.first.map { browser in browser.visibleTabIDs.map { String($0.uuidString.prefix(8)).lowercased() }.sorted() } ?? []]
@@ -2082,7 +2084,7 @@ final class AgentControl: ObservableObject {
                 "lined": (session.browser?.tabs ?? []).filter { lined.contains($0.id) }.map { Bench.short($0) },
                 "listed": session.ownPages.map { ["id": Bench.short($0), "asYou": $0.asYou] },
                 "yours": session.yourTabs.map { Bench.short($0) },
-                "done": AgentDone.shared.state, "ask": AgentAsk.shared.state, "marks": AgentMarks.shared.state,
+                "done": AgentDone.shared.state, "ask": AgentAsk.shared.state, "arrange": AgentArrange.shared.state, "marks": AgentMarks.shared.state,
                 "needs": AgentNeeds.shared.state,
                 "active": session.browser?.active.map { Bench.short($0) } ?? "",
                 "visible": session.browser.map { browser in browser.visibleTabIDs.map { String($0.uuidString.prefix(8)).lowercased() }.sorted() } ?? [],
@@ -2307,6 +2309,8 @@ final class AgentControl: ObservableObject {
                         "client": session.client])
             case "tabs":
                 tabs(session, browser, answer)
+            case "arrange":
+                try AgentArrange.shared.ask(request, session, browser, answer)
             case "context":
                 guard session.consent.usesDevServers else {
                     throw AgentRefusal(code: "not_yours", message: "You weren't let use the person's dev servers",
@@ -2929,11 +2933,16 @@ final class AgentControl: ObservableObject {
             !theirs(tab, session)
                 && AgentRules.refusal(for: tab, own: session.own.contains(tab.id), consent: session.consent, use: .read) == nil
         }
-        answer(["tabs": shown.map { tab -> [String: Any] in
+        let listed = shown.map { tab -> [String: Any] in
             var out = describe(tab, session)
             out["mine"] = session.own.contains(tab.id)
             return out
-        }])
+        }
+        // What a plan for them needs (arrange_tabs): yours alone, and only
+        // for one let see them.
+        AgentArrange.shared.places(shown, session, browser) { places in
+            answer(["tabs": zip(shown, listed).map { tab, out in out.merging(places[tab.id] ?? [:]) { mine, _ in mine } }])
+        }
     }
 
     private func read(_ request: [String: Any], _ session: AgentSession, _ browser: Browser, _ answer: @escaping ([String: Any]) -> Void) throws {

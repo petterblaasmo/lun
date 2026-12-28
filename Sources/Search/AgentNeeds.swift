@@ -2,10 +2,10 @@ import AppKit
 
 // When an agent needs you, one way to say so (#1171): its question waiting
 // for Allow, a page it asks you to take over (show_tab with ask or
-// take_over: a sign-in, a CAPTCHA), or a step it holds until you say
-// Submit (AgentAsk). Each is a need, kept here until it is resolved: the
-// question answered, the page handed back or hidden, the step answered, the
-// tab closed or the agent gone.
+// take_over: a sign-in, a CAPTCHA), a step it holds until you say
+// Submit (AgentAsk), or its plan for your tabs (AgentArrange). Each is a need, kept here until it is resolved: the
+// question answered, the page handed back or hidden, the step or the plan
+// answered, the tab closed or the agent gone.
 //
 // While one is open, Lun's Dock icon counts them, and, if you aren't
 // looking at the window it waits in, a Mac notification says it: one per
@@ -31,6 +31,8 @@ struct AgentNeed: Equatable, Identifiable {
         case page
         /// A step that submits, held until you say Submit (AgentAsk).
         case submit
+        /// Its plan for your tabs, waiting for Arrange (AgentArrange).
+        case arrange
     }
 
     let session: UUID
@@ -52,6 +54,7 @@ struct AgentNeed: Equatable, Identifiable {
         case .consent: return "\(name) wants to use Lun"
         case .page: return "\(name) needs you"
         case .submit: return "\(name) asks before submitting"
+        case .arrange: return "\(name) asks to arrange your tabs"
         }
     }
 }
@@ -199,6 +202,7 @@ final class AgentNeeds: ObservableObject {
         } else if let key = info[needKey] as? String,
                   let need = shared.all.first(where: { $0.id == key }),
                   let browser = shared.window(of: need)?.0 {
+            if need.kind == .arrange { AgentArrange.shared.bring(need.session) }
             front(browser)
         }
     }
