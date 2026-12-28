@@ -227,7 +227,7 @@ final class HistoryLinksTests: XCTestCase {
                               styleMask: .borderless, backing: .buffered, defer: false)
         window.isReleasedWhenClosed = false
         window.contentView = NSHostingView(rootView: HistoryPanel(browser: browser).environment(\.asTab, true)
-            .environment(\.asksSitesForIcons, false).frame(width: 900, height: 600))
+            .environment(\.siteIconAsking, nil).frame(width: 900, height: 600))
         window.orderFrontRegardless()
         defer {
             window.contentView = nil
