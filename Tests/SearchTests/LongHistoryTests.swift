@@ -528,6 +528,22 @@ final class LongHistoryTests: XCTestCase {
         XCTAssertEqual(left(stem).map(\.lastPathComponent), [], "one never opened in this run")
     }
 
+    /// Cleared with another browser's history still on its way in: what is
+    /// left of that doesn't land after it.
+    func testAClearWhileAnImportComesInIsAClear() async throws {
+        let history = history()
+        let places = (0..<2_000).map { History.Place(url: page($0), title: "Brought \($0)", count: 2, last: ago(Double($0) / 100)) }
+        let bringing = Task { await history.take(places) }
+        while history.everything().isEmpty { await Task.yield() }
+        XCTAssertLessThan(history.everything().count, 2_000, "in the middle of it, or this shows nothing")
+        history.forget()
+        await bringing.value
+        XCTAssertEqual(history.everything().count, 0)
+        let left = await every(history)
+        XCTAssertEqual(left.count, 0)
+        history.retire()
+    }
+
     /// Cleared before it was even read: nothing is laid in again from the
     /// file it was cleared out of, and no dated copy of that is kept.
     func testAClearRightAfterLaunchReachesEveryFile() async throws {

@@ -216,6 +216,8 @@ final class History: ObservableObject {
     /// When the long history last had all of `visits` laid in: at launch, and
     /// once a day after it, which is also when pages older than a year go.
     private var laidIn = Date()
+    /// How many times something was forgotten.
+    private var clears = 0
     /// A write waiting out `save`'s pause.
     private var pausing = false
     /// Visits counted at most: far more than anyone makes, and room to add.
@@ -593,10 +595,13 @@ final class History: ObservableObject {
             return (all, all.prefix(History.slack) + rest.prefix(History.cap - History.slack).map(\.place))
         }.value
         hand(.bring(all))
+        let before = clears
         for (at, place) in best.enumerated() {
             hold(place.url, title: place.title, count: place.count, last: place.last)
-            // The window goes on meanwhile.
+            // The window goes on meanwhile, and in it a clear can come: the
+            // rest was handed over before it, and goes with it.
             if at % 100 == 99 { await Task.yield() }
+            if clears != before { break }
         }
         settle()
         // Said to have come once it is in the file: 100,000 take a few seconds.
@@ -664,6 +669,7 @@ final class History: ObservableObject {
         pageText = [:]
         weights = [:]
         visitedHosts = []
+        clears += 1
         hand(.clear, within: 0)
         save()
         NotificationCenter.default.post(name: History.cleared, object: self, userInfo: ["since": Date.distantPast])
@@ -707,6 +713,7 @@ final class History: ObservableObject {
     /// Out of the places here, each with its icon, which is a trace of the
     /// visit too.
     private func drop(_ keys: Set<String>) {
+        clears += 1
         let going = keys.compactMap { visits[$0] }
         guard !going.isEmpty else { return }
         for visit in going {
