@@ -103,7 +103,7 @@ final class HeldListsTests: XCTestCase {
             let archive = Archive(file: "archive-\(profile).json")
             return (archive.tabs.count, { archive.add(URL(string: "https://new.example/")!, title: "New") })
         },
-        List(name: "downloads.json", file: #"[{"name":"one.pdf","from":"one.example","path":"\/tmp\/one.pdf","date":700000000},{"name":"two.pdf","from":"two.example","path":"\/tmp\/two.pdf","date":700000000,"address":"https:\/\/two.example\/two.pdf"}]"#) {
+        List(name: "downloads.json", file: #"[{"name":"one.pdf","from":"one.example","path":"\/tmp\/one.pdf","date":700000000,"number":1},{"name":"two.pdf","from":"two.example","path":"\/tmp\/two.pdf","date":700000000,"address":"https:\/\/two.example\/two.pdf","number":2}]"#) {
             let loot = Loot()
             return (loot.kept.count, { loot.add(Keep(name: "new.pdf", from: "new.example", path: "/tmp/new.pdf", date: Date())) })
         },
