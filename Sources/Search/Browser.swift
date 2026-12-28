@@ -6179,7 +6179,9 @@ final class Browser: NSObject, ObservableObject {
     }
 
     /// ⌃⌘← and ⌃⌘→: the page next to it on that side, none past the ends.
-    /// Of two, the page on that side.
+    /// Of two, the page on that side. ⌃⌘↑ and ⌃⌘↓ the same in a split whose
+    /// pages lie one above the other, where the arrows to the sides go on
+    /// working: up is left there, as in the column.
     func focusPane(onLeft: Bool) {
         guard let pair = activeSplit, let id = activeID, let at = pair.tabs.firstIndex(of: id) else { return }
         let next = min(max(0, at + (onLeft ? -1 : 1)), pair.tabs.count - 1)

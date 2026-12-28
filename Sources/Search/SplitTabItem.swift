@@ -342,7 +342,7 @@ struct SplitTabHalf: View {
                 if interactive && stacked { closeButton }
                 else if interactive && hovering && browser.editingTab == nil {
                     closeButton
-                        .help(first ? "Close the left page" : last ? "Close the right page" : "Close this page")
+                        .help(closing)
                         .transition(.opacity)
                 }
             }
@@ -394,6 +394,17 @@ struct SplitTabHalf: View {
         } else if nav.loading && !(stacked && hovering) {
             Ring(size: 10)
                 .padding(.trailing, 3)
+        }
+    }
+
+    /// Which page the cross at the end of this half closes.
+    private var closing: String {
+        guard first || last else { return "Close this page" }
+        let edge = browser.split(for: tab)?.axis.edges[first ? 0 : 1] ?? (first ? .left : .right)
+        return switch edge {
+        case .left, .right: "Close the \(edge.rawValue) page"
+        case .top: "Close the upper page"
+        case .bottom: "Close the lower page"
         }
     }
 

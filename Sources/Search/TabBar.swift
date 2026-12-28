@@ -2680,6 +2680,10 @@ struct TabMenu: View {
                     browser.focusPane(tab)
                     browser.swapSplit()
                 }
+                Button("Rotate Split") {
+                    browser.focusPane(tab)
+                    browser.rotateSplit()
+                }
                 if pair.tabs.count > 2 {
                     // This page alone out of it; the others stay together.
                     Button("Remove from Split View") { browser.leaveSplit(tab) }
