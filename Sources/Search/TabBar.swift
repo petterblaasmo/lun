@@ -1,3 +1,4 @@
+import Combine
 import SwiftUI
 
 /// The only chrome there is. Titles, one of them in a grey pill, and the pill
@@ -203,6 +204,7 @@ struct TabBar: View {
                                 .scrollClipDisabled(carrying && !row.overflowing)
                                 .frame(width: row.run)
                                 .onGeometryChange(for: CGFloat.self, of: { $0.size.width }) { TabBar.runShown = $0 }
+                                .onGeometryChange(for: CGRect.self, of: { $0.frame(in: .named("strip")) }) { [looseFrames] in looseFrames.run = $0 }
                                 // Only as tall as the tabs: a scroll view is
                                 // AppKit's, over the strip that moves the
                                 // window, and as tall as the bar it took every
@@ -336,6 +338,11 @@ struct TabBar: View {
                 .padding(.leading, lights)
                 .padding(.trailing, 12)
                 .coordinateSpace(name: "strip")
+                .onGeometryChange(for: CGPoint.self, of: { $0.frame(in: .global).origin }) { [looseFrames] in looseFrames.origin = $0 }
+                .overlay(alignment: .topLeading) { StripLandingLine(place: landingLine) }
+                .overlay(alignment: .topLeading) {
+                    SpringLight(browser: browser) { place in springSpots().first { $0.place == place }?.rect }
+                }
 
                 // Above the tabs is title bar too. The run's scroll view is
                 // AppKit's and reaches up into the title bar however short
@@ -352,9 +359,9 @@ struct TabBar: View {
         .frame(height: layout.strip)
         .onAppear { SpaceSwipe.shared.start(for: browser) }
         // A link dragged onto the row opens there.
-        .onDrop(of: [.url, .text], isTargeted: $landing) { providers in
-            browser.take(providers)
-        }
+        .onDrop(of: TabsDrop.types, delegate: TabsDrop(browser: browser, landing: $landing, place: groupPlace,
+                                                       spot: { point in springSpots().first { $0.rect.contains(point) }?.place },
+                                                       group: groupLevel))
         .background {
             ZStack {
                 landing ? Palette.hover : Color.clear
@@ -531,7 +538,7 @@ struct TabBar: View {
                 .modifier(Carried(index: index, steps: steps, vertical: false,
                                   space: "strip", onDropTab: { source, point in drop(source, at: point) },
                                   groupDestination: { source, point in destination(source, at: point) },
-                                  loose: group == nil && browser.prefs.usesTabGroups && tab.pin == nil ? looseFrames : nil,
+                                  loose: group == nil ? looseFrames : nil,
                                   outside: { lifted in browser.dragOut(tab, at: TabDrag.shared.pointer(in: browser), tearing: lifted) },
                                   browser: browser, tab: tab,
                                   showPlace: places ? { showStripPlace(tab, run: run, from: index, to: $0, steps: steps) } : nil,
@@ -539,7 +546,8 @@ struct TabBar: View {
                                       carrying = now
                                       // Called off: the others back where they were.
                                       if !now, stripPlace != nil { withAnimation(Motion.settle) { stripPlace = nil } }
-                                  }) {
+                                  },
+                                  home: home) {
                     // In the same move as the run, on the same spring: each tab
                     // given its new place as it gives up the shift that showed
                     // it, and none moves.
@@ -571,6 +579,7 @@ struct TabBar: View {
             each: each, room: room, height: height, group: group, band: band, last: last,
             // In the pair's order, not the row's: that is how they are drawn.
             pages: paired.map { $0.tabs.compactMap { id in browser.tabs.first { $0.id == id } }.map(ObjectIdentifier.init) } ?? [],
+            splitName: paired?.name,
             focused: browser.markedID.flatMap { ids.contains($0) ? $0 : nil },
             pinned: tab.pin != nil, splitView: browser.prefs.splitView, inPair: pair != nil,
             grouping: browser.prefs.usesTabGroups,
@@ -610,7 +619,7 @@ struct TabBar: View {
     /// Each place in a run: a pin's width, a pair's or a tab's, and the gap.
     private func steps(_ run: [Tab], each: CGFloat) -> [CGFloat] {
         let pairs = browser.prefs.splitView
-            ? Dictionary(browser.splits.filter { $0.left != $0.right }.map { ($0.left, $0.tabs.count) }, uniquingKeysWith: { first, _ in first })
+            ? Dictionary(browser.splits.filter { $0.left != $0.right }.map { ($0.left, $0.lines) }, uniquingKeysWith: { first, _ in first })
             : [:]
         return run.map { tab in
             (tab.pin != nil ? Metrics.pinWidth : pairs[tab.id].map { splitItemWidth(base: each, pages: $0) } ?? each) + Metrics.tabGap
@@ -632,13 +641,13 @@ struct TabBar: View {
         let pages = pair.map { pair in pair.tabs.compactMap { id in tabs.first { $0.id == id } } } ?? []
         if let pair, pages.count >= 2 {
             let editingPair = pages.contains { browser.editingTab == $0.id }
-            let pairedWidth = splitItemWidth(base: width, pages: pages.count)
+            let pairedWidth = splitItemWidth(base: width, pages: pair.lines)
             let displayedWidth = interactive && editingPair ? min(340, room) : pairedWidth
             SplitTabItem(browser: browser, prefs: browser.prefs, pages: pages,
                          width: displayedWidth, height: height,
                          live: activeID.map { pair.contains($0) } ?? false,
                          focusedID: activeID,
-                         interactive: interactive)
+                         interactive: interactive, name: pair.name)
         } else {
             TabPill(browser: browser, prefs: browser.prefs, tab: tab,
                     live: tab.id == activeID, width: width, room: room,
@@ -670,6 +679,72 @@ struct TabBar: View {
         } else if let out = leaving(tab, at: point) {
             browser.move(tab, outOfGroupBefore: out.before)
         }
+    }
+
+    /// What a group takes along the row, its name to its last tab.
+    private func groupRun(_ group: UUID) -> CGRect {
+        groupFrames.values.filter { $0.group == group }.reduce(CGRect.null) { $0.union($1.rect) }
+    }
+
+    /// Where a group carried by its name goes, let go at `point` of the row
+    /// and not on a name: by how far along the groups it is, as down the
+    /// column (SideBar.groupPlace).
+    private func groupPlace(_ group: UUID, at point: CGPoint) -> GroupPlace? {
+        let spans = browser.shownTabGroups.compactMap { shown -> (group: UUID, run: ClosedRange<CGFloat>)? in
+            let run = groupRun(shown.id)
+            return run.isNull ? nil : (shown.id, run.minX...run.maxX)
+        }
+        return GroupTree.landing(of: group, at: point.x, spans: spans, in: browser.tabGroups)
+    }
+
+    /// The group whose name or tabs `point` of the row is over.
+    private func groupLevel(_ point: CGPoint) -> UUID? {
+        browser.shownTabGroups.first { shown in
+            let run = groupRun(shown.id)
+            return !run.isNull && (run.minX...run.maxX).contains(point.x)
+        }?.id
+    }
+
+    /// Every tab and group in sight along the row, and where: what a drag
+    /// held over it opens, as down the column (SideBar.springSpots).
+    private func springSpots() -> [(place: SpringPlace, rect: CGRect)] {
+        let tabs = browser.displayedTabs.flatMap { tab -> [(place: SpringPlace, rect: CGRect)] in
+            guard let rect = drawnAt(tab.id, group: browser.group(of: tab)) else { return [] }
+            return browser.standing(tab.id, at: rect, stacked: false).map { (.tab($0.id), $0.rect) }
+        }
+        let groups = browser.shownTabGroups.compactMap { group in
+            groupFrames[group.id].map { (place: SpringPlace.group(group.id), rect: $0.rect) }
+        }
+        return (tabs + groups).compactMap { spot in
+            let shown = spot.rect.intersection(looseFrames.run)
+            return shown.isEmpty ? nil : (spot.place, shown)
+        }
+    }
+
+    /// Where along the row the line for it stands, in the gap beside a
+    /// group; nil where that has scrolled out of sight.
+    private func landingLine(_ line: GroupLanding.Line) -> CGPoint? {
+        let run = groupRun(line.group)
+        let x = line.below ? run.maxX + Metrics.tabGap / 2 : run.minX - Metrics.tabGap / 2
+        let seen = x >= looseFrames.run.minX - Metrics.tabGap && x <= looseFrames.run.maxX + Metrics.tabGap
+        return seen ? CGPoint(x: x, y: run.midY) : nil
+    }
+
+    /// Where an item of the row is drawn along it: a group's tab, or one in
+    /// none, as all are with groups off.
+    private func drawnAt(_ id: Tab.ID, group: UUID?) -> CGRect? {
+        browser.prefs.usesTabGroups && group != nil ? groupFrames[id]?.rect : looseFrames.rects[id]
+    }
+
+    /// Where a tab, or one page of a pair, rests on the screen (Carried.home):
+    /// nil where it has scrolled out of the row, or left it.
+    private func home(_ tab: Tab) -> CGRect? {
+        let key = browser.split(for: tab)?.left ?? tab.id
+        guard browser.tabs.contains(where: { $0.id == tab.id }),
+              let item = drawnAt(key, group: browser.group(of: tab)),
+              let rect = browser.standing(key, at: item, stacked: false).first(where: { $0.id == tab.id })?.rect,
+              looseFrames.run.minX <= rect.midX, rect.midX <= looseFrames.run.maxX else { return nil }
+        return browser.onScreen(rect.offsetBy(dx: looseFrames.origin.x, dy: looseFrames.origin.y))
     }
 
     private func leaving(_ tab: Tab, at point: CGPoint) -> LooseDrop? {
@@ -770,7 +845,7 @@ struct TabBar: View {
             + headingWidth + CGFloat(max(0, shown - 1)) * Metrics.tabGap
             + (pinLine ? PinLine.space : 0) + bandAir
         if let id = browser.editingTab, let tab = browser.tabs.first(where: { $0.id == id }) {
-            let splitWidth = browser.prefs.splitView ? browser.split(for: tab).map { splitItemWidth(base: each, pages: $0.tabs.count) } : nil
+            let splitWidth = browser.prefs.splitView ? browser.split(for: tab).map { splitItemWidth(base: each, pages: $0.lines) } : nil
             let oldWidth = splitWidth ?? (tab.pin != nil ? Metrics.pinWidth : each)
             total += min(340, strip - lights - leading - 12) - oldWidth
         }
@@ -838,7 +913,10 @@ struct TabBar: View {
 
     /// A split's item across the top: of two, half again as wide as a tab
     /// and a little more; each page past two adds about two thirds of one.
+    /// Under its name (one line of it, TabSplit.lines) as wide as a tab,
+    /// with room for its icons.
     private func splitItemWidth(base: CGFloat, pages: Int = 2) -> CGFloat {
+        guard pages > 1 else { return max(base, 96) }
         let more = CGFloat(max(0, pages - 2))
         return min(210 + 90 * more, max(136 + 60 * more, base * (1.55 + 0.65 * more)))
     }
@@ -848,7 +926,7 @@ struct TabBar: View {
         let ids = Set(tabs.map(\.id))
         return splits.reduce(CGFloat.zero) { total, pair in
             guard pair.left != pair.right, ids.contains(pair.left) else { return total }
-            return total + splitItemWidth(base: base, pages: pair.tabs.count) - base
+            return total + splitItemWidth(base: base, pages: pair.lines) - base
         }
     }
 }
@@ -1114,6 +1192,7 @@ struct StripKey: Equatable {
     let band: TabGroup?
     let last: Bool
     let pages: [ObjectIdentifier]
+    let splitName: String?
     /// The page marked as the one on screen when it is this one, or either
     /// half of this pair: going from one half to the other changes it too.
     let focused: Tab.ID?
@@ -1301,6 +1380,7 @@ private struct TabPill: View, Equatable {
             }
         }
         .frame(height: stands ? TabBar.band : nil)
+        .background { browser.warmth(on: tab.id) }
         .background { ground.animation(Motion.quick, value: live).animation(Motion.quick, value: rowCarrying) }
         .overlay {
             if selected {
@@ -1632,7 +1712,8 @@ struct Carried: ViewModifier {
     var onDropTab: ((Tab, CGPoint) -> Void)? = nil
     var groupDestination: ((Tab, CGPoint) -> GroupDropTarget?)? = nil
     /// Given to a tab in no group: where it is drawn is kept there, for a
-    /// tab carried out of a group to land beside it (#1009).
+    /// tab carried out of a group to land beside it (#1009), and for one
+    /// carried off the row to come back (home).
     var loose: LooseFrames? = nil
     /// Let go outside the window, or lifted off the row (true: out of the
     /// row across the top, or out to the side of the column) and let go
@@ -1678,6 +1759,10 @@ struct Carried: ViewModifier {
     /// tab of a group showed nothing until it was let go, and the rows all
     /// moved at once.
     var staysIn: ((CGPoint) -> Bool)? = nil
+    /// Where a tab of the row (one of a pair, by itself) rests on the
+    /// screen, for the card it is carried as off the row (TabLift): made as
+    /// large, held where it was taken, and gone back to. Nil out of sight.
+    var home: ((Tab) -> CGRect?)? = nil
     let move: (Int) -> Void
 
     @State private var held = false
@@ -1688,8 +1773,11 @@ struct Carried: ViewModifier {
     @State private var reordered = false
     /// The place last shown by showPlace, taken when it is let go.
     @State private var shown: Int?
-    /// Off the row, with the hand: faint here, and carried by TabLift.
+    /// Off the row, with the hand: gone from here (away), and carried by TabLift.
     @State private var lifted = false
+    /// Let go off the row and on its way back (TabLift.goHome): its place
+    /// is kept empty until it is there.
+    @State private var homing = false
     /// Where it was drawn in `space` when it was picked up, read once by the
     /// held item alone, so the others measure nothing as the row scrolls.
     @State private var origin: CGFloat?
@@ -1714,13 +1802,15 @@ struct Carried: ViewModifier {
             .transaction { if held { $0.animation = nil } }
             .zIndex(held ? 1 : 0)
             .carriedShadow(held)
-            .opacity(held && (faded || lifted || joining) ? 0.4 : 1)
+            .opacity(homing || held && lifted ? away : held && (faded || joining) ? 0.4 : 1)
+            .animation(nil, value: homing)
             .gesture(
                 DragGesture(minimumDistance: 5, coordinateSpace: .named(space))
                     .updating($carrying) { _, carrying, _ in carrying = true }
                     .onChanged { value in
                         if !held {
                             guard !escaped else { return }
+                            if homing { TabLift.shared.put(flying: true) }
                             held = true
                             from = index
                             start = Carried.leading(of: index, in: steps)
@@ -1741,7 +1831,7 @@ struct Carried: ViewModifier {
                         }
                         // After the update, which works out the half of a
                         // pair that was picked up.
-                        lift(at: value.location)
+                        lift(at: value.location, after: value.translation)
                         // Told every move, whatever comes of it below: what
                         // it lay across a moment ago is let go of as soon as
                         // it is elsewhere.
@@ -1785,10 +1875,11 @@ struct Carried: ViewModifier {
                     }
                     .onEnded { value in
                         escaped = false
-                        TabLift.shared.put()
                         // Already put down (see callOff): a press that
                         // came after can't be where it was let go.
-                        guard CarryGuard.close(ticket) else { return }
+                        guard CarryGuard.close(ticket) else { return TabLift.shared.put() }
+                        // Let go off the row, and nothing took it.
+                        var stays = false
                         // ⌥ held as it is let go: wherever the drop below
                         // moves it, a copy goes there instead.
                         let copy = tab.flatMap { tab in browser?.dragCopy(of: tab) }
@@ -1807,8 +1898,8 @@ struct Carried: ViewModifier {
                             if !cancelled { takeShown() }
                             if land?(cancelled ? nil : value.location) != true {
                                 switch finished.drop {
-                                case .stage(let target, let onLeft):
-                                    browser.pair(source, with: target, onLeft: onLeft)
+                                case .stage(let target, let edge):
+                                    browser.pair(source, with: target, at: edge)
                                 case .onto(let target):
                                     // The split stands where the tab it was
                                     // let go on is, the carried one after it
@@ -1822,18 +1913,24 @@ struct Carried: ViewModifier {
                                         browser.dropTabIntoStrip(source, before: target)
                                     }
                                 case .outside:
-                                    if !browser.dragOut(source, at: finished.point, tearing: lifted), !placed {
+                                    stays = !browser.dragOut(source, at: finished.point, tearing: lifted)
+                                    if stays, !placed {
                                         if let onDropTab { onDropTab(source, value.location) }
                                         else if source.id == tab.id { onDrop?(value.location) }
                                     }
                                 case .cancelled:
+                                    stays = true
                                     if reordered { move(from) }
                                 }
                             }
-                        } else if takeShown(), land?(value.location) != true, outside?(lifted) != true, !shownPlace {
-                            if let onDropTab, let tab { onDropTab(tab, value.location) }
-                            else { onDrop?(value.location) }
+                        } else if takeShown(), land?(value.location) != true {
+                            stays = outside?(lifted) != true
+                            if stays, !shownPlace {
+                                if let onDropTab, let tab { onDropTab(tab, value.location) }
+                                else { onDrop?(value.location) }
+                            }
                         }
+                        if stays { goHome() } else { TabLift.shared.leave() }
                         withAnimation(Motion.settle) {
                             held = false
                             travel = 0
@@ -1852,7 +1949,7 @@ struct Carried: ViewModifier {
             }
             // Its row gone with the button still down, by closing it or by
             // the drop itself: nothing here will hear the rest of the drag.
-            .onDisappear { if lifted { TabLift.shared.put() } }
+            .onDisappear { if lifted || homing { TabLift.shared.put(flying: homing) } }
             .onReceive(TabJoin.shared.$shown) { shown in
                 guard row != nil, held || joining else { return }
                 let mine = tab.map { TabDrag.shared.source(of: $0) ?? $0 }?.id
@@ -1863,7 +1960,7 @@ struct Carried: ViewModifier {
                 guard id == tab?.id, held else { return }
                 CarryGuard.close(ticket)
                 escaped = true
-                TabLift.shared.put()
+                goHome()
                 if let tab { TabDrag.shared.callOff(tab) }
                 _ = land?(nil)
                 if reordered { move(from) }
@@ -2017,7 +2114,7 @@ struct Carried: ViewModifier {
     /// or out of the window, where letting go takes the tab away: it goes on
     /// with the pointer in a window of its own. A pin can't leave, so nothing
     /// says it could.
-    private func lift(at location: CGPoint) {
+    private func lift(at location: CGPoint, after translation: CGSize) {
         guard let browser, let tab else { return }
         let carried = TabDrag.shared.source(of: tab) ?? tab
         guard carried.pin == nil else { return }
@@ -2029,10 +2126,28 @@ struct Carried: ViewModifier {
             : location.y < -slack || location.y > browser.layout.strip + slack)
         if off != lifted { lifted = off }
         if off {
-            TabLift.shared.carry(carried, browser: browser, at: point)
+            TabLift.shared.carry(carried, browser: browser, at: point, across: !vertical) {
+                LiftCard(row: home?(carried), taken: CGPoint(x: point.x - translation.width, y: point.y + translation.height))
+            }
         } else {
             TabLift.shared.put()
         }
+    }
+
+    /// Let go off the row where nothing takes it, or called off: the card
+    /// goes back to the row's place, kept empty until it is there. On the
+    /// row, there is no card and nothing to wait for.
+    private func goHome() {
+        guard TabLift.shared.carrying else { return }
+        homing = true
+        TabLift.shared.goHome({ home?($0) }) { homing = false }
+    }
+
+    /// How much of the row shows while its tab is carried off it, or on its
+    /// way back: of a pair, the page that stayed is still there. Faint, it
+    /// lay over the row it was level with, a second copy beside the card.
+    private var away: Double {
+        tab.flatMap { browser?.split(for: $0) } == nil ? 0 : 0.4
     }
 
     /// The drag taken away without onEnded (see CarryGuard): put down where
@@ -2042,7 +2157,7 @@ struct Carried: ViewModifier {
         CarryGuard.close(ticket)
         escaped = false
         guard held else { return }
-        TabLift.shared.put()
+        goHome()
         if let browser, let tab, browser.prefs.splitView { TabDrag.shared.callOff(tab) }
         _ = land?(nil)
         shown = nil
@@ -2108,12 +2223,15 @@ extension EnvironmentValues {
 enum CarryGuard {
     private static var carries: [UUID: () -> Void] = [:]
     private static var monitor: Any?
+    /// A carry begins (FrontPill, which makes way for it).
+    static let opened = PassthroughSubject<Void, Never>()
 
-    /// Carries under way, for the tests.
+    /// Carries under way.
     static var count: Int { carries.count }
 
     static func open(_ id: UUID, end: @escaping () -> Void) {
         carries[id] = end
+        opened.send()
         guard monitor == nil else { return }
         monitor = NSEvent.addLocalMonitorForEvents(matching: .leftMouseDown) { event in
             MainActor.assumeIsolated { CarryGuard.endAll() }
@@ -2182,6 +2300,7 @@ struct TabAddressField: NSViewRepresentable {
         field.cell?.isScrollable = true
         field.lineBreakMode = .byClipping
         field.stringValue = browser.tabDraft
+        if browser.renamingSplit { field.placeholderString = "Name of the split" }
         context.coordinator.tab = browser.editingTab
         context.coordinator.watch(field)
         // The site card stands under whichever field the address is in, and
@@ -2587,8 +2706,11 @@ struct TabMenu: View {
         Button("Duplicate") { browser.duplicate(tab) }
             .shortcut(key("tabs.duplicate"))
             .disabled(!tab.isWeb)
-        Button("Rename") { browser.beginTabRename(tab) }
-            .shortcut(key("tabs.rename"))
+        // Under its split's name, no row shows the page's own.
+        if browser.split(for: tab)?.name == nil {
+            Button("Rename") { browser.beginTabRename(tab) }
+                .shortcut(key("tabs.rename"))
+        }
         Divider()
         if tab.pin == nil { pinLines } else { pinnedLines }
         Divider()
@@ -2794,6 +2916,11 @@ struct TabMenu: View {
                         browser.swapSplit()
                     }
                     .shortcut(key("tabs.swapSplit"))
+                    Button("Rotate Split") {
+                        browser.focusPane(tab)
+                        browser.rotateSplit()
+                    }
+                    .shortcut(key("tabs.rotateSplit"))
                     // The divider's line, here too: the divider is three points
                     // wide, and not everyone thinks to click it.
                     Toggle("Scroll Together", isOn: Binding(
@@ -2806,6 +2933,9 @@ struct TabMenu: View {
                     if pair.tabs.count > 2 {
                         // This page alone out of it; the others stay together.
                         Button("Remove from Split View") { browser.leaveSplit(tab, inRow: true) }
+                    }
+                    if pair.name != nil || browser.pinnedPair(of: tab) != nil {
+                        Button("Rename Split…") { browser.beginSplitRename(tab) }
                     }
                     // The key that makes a split takes it apart (splitKey).
                     Button("Separate Split Tabs") { browser.detachSplit(tab) }

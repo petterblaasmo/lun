@@ -176,6 +176,10 @@ struct ICloudLedger: Codable, Equatable {
     /// Optional, so a ledger without it still reads, and an older build
     /// reading this one passes it over.
     var folders: Bool?
+    /// Kept by a build that knows a pinned split's name (PinDef.pairName)
+    /// and the way it lies (PinDef.stacked), for the same reason: see
+    /// ICloudSync.catchUpNames.
+    var pairNames: Bool?
     /// Which Mac kept this ledger: ThisMac.fingerprint, a hash, never the
     /// hardware UUID itself, and never sent anywhere. Optional, so a ledger
     /// from before it still reads.
@@ -346,7 +350,7 @@ enum ICloudMerge {
     /// along untouched (SYNC.md, "Fields a device doesn't know ride along").
     /// ICloudSyncTests checks these against the types themselves.
     static let known: [Shape: Set<String>] = [
-        .pins: ["id", "letter", "home", "title", "name", "listed", "folder", "pair"],
+        .pins: ["id", "letter", "home", "title", "name", "listed", "folder", "pair", "stacked", "pairName"],
         .folders: ["id", "name", "parent", "feed", "pinsAbove"],
         .bookmarks: ["id", "title", "url", "children"],
         .spaces: ["id", "name", "colour", "icon", "sharesSignIns", "downloads", "profile", "gradient", "strength", "dial", "ownColour", "grain",
@@ -614,6 +618,19 @@ enum ICloudMerge {
             def.listed = mine.listed
             def.folder = mine.folder
             return def
+        }
+    }
+
+    /// `pins`, a split with no name of its own under the one the record has
+    /// for the same pins, and one above the other where it lies so there
+    /// (ICloudSync.catchUpNames).
+    static func splitNames(_ pins: [PinDef], from record: [PinDef]) -> [PinDef] {
+        pins.map { pin in
+            guard pin.pair != nil, let known = record.first(where: { $0.id == pin.id && $0.pair != nil }) else { return pin }
+            var pin = pin
+            pin.pairName = pin.pairName ?? known.pairName
+            pin.stacked = pin.stacked ?? known.stacked
+            return pin
         }
     }
 
@@ -1336,6 +1353,22 @@ final class ICloudSync: ObservableObject {
         save()
     }
 
+    /// A Lun from before a pinned split could have a name, or lie one above
+    /// the other, kept what another Mac made of it in the record, as fields
+    /// it doesn't know, and nowhere else. Taken from there before anything
+    /// goes up, or this Mac's pins, with neither in them, would take it away
+    /// on every Mac. Once.
+    private func catchUpNames() {
+        guard ledger.joined, ledger.pairNames != true else { return }
+        for space in local.spaces() {
+            guard let record = ledger.values["pins." + space.id.uuidString].flatMap({ ICloudMerge.decode([PinDef].self, $0) }) else { continue }
+            let mine = local.pins(space.id), named = ICloudMerge.splitNames(mine, from: record)
+            if named != mine { local.adopt(pins: named, space: space.id) }
+        }
+        ledger.pairNames = true
+        save()
+    }
+
     // MARK: what changes here
 
     /// Everything this Mac has, offered: only what differs goes up, and
@@ -1345,6 +1378,7 @@ final class ICloudSync: ObservableObject {
     func publish(joining: Bool = false) -> [String] {
         guard engine != nil, ledger.joined else { return [] }
         catchUp()
+        catchUpNames()
         let now = Date()
         var due: [String] = []
         // The tabs, stamped only when the list itself changed: the stamp in

@@ -1000,6 +1000,12 @@ enum Motion {
         reduced ? nil : .easeOut(duration: 0.14)
     }
 
+    /// Lit under the pointer in the column (View.hoverGround): at once as
+    /// it comes, over `quick` as it goes.
+    static func hover(_ on: Bool) -> Animation? {
+        on ? nil : quick
+    }
+
     // MARK: the rest of the vocabulary
     //
     // quick, settle and glide move things. The rest are for what they
@@ -1163,8 +1169,7 @@ enum Motion {
     }
 
     /// The curve AppKit runs a kind on. A spring has no bezier; the one the
-    /// two springs get was fitted by eye to glide for the Split View's
-    /// panes (PaneStage), and reads the same.
+    /// two springs get was fitted by eye to glide, and reads the same.
     static func timing(_ kind: Kind) -> CAMediaTimingFunction {
         switch kind {
         case .quick, .dissolve, .reveal: return CAMediaTimingFunction(name: .easeOut)
@@ -1300,6 +1305,14 @@ enum Motion {
         return eased
     }
 
+    /// ⌘S's spring (docking) the same way, for the Split View's pages making
+    /// room for one more and taking it back (PaneStage.slide): one slide, at
+    /// the column's own pace. The window server runs it, so it needs no
+    /// shorter curve on a Mac short of power, as ⌘S has none.
+    static func docking(keyPath: String) -> CASpringAnimation {
+        spring((response: dockResponse, damping: 1), keyPath: keyPath)
+    }
+
     /// SwiftUI's spring of these numbers as Core Animation takes one.
     private static func spring(_ numbers: (response: Double, damping: Double), keyPath: String) -> CASpringAnimation {
         let spring = CASpringAnimation(keyPath: keyPath)
@@ -1402,10 +1415,11 @@ enum Motion {
         reduced ? 0 : 0.15
     }
 
-    /// The Split View's pages moving to their new places, on timing(.glide):
-    /// the curve was fitted to glide's spring at this length.
+    /// When the Split View's pages are as good as in their places on
+    /// docking's spring, 95% of the way: a page that made room gives way to
+    /// its new layout then, while it still moves, not once it has stopped.
     static var panes: TimeInterval {
-        reduced ? 0 : 0.32
+        reduced ? 0 : 0.2
     }
 
     /// A window's frame following what it holds (the downloads card as its
@@ -1491,6 +1505,14 @@ enum Motion {
         let seconds = light ? 0.16 : 0.3
         return (reduced ? 1 : 1.35, seconds * 0.4, seconds * 0.6)
     }
+
+    /// "It went here": the row, heading or space button something landed in
+    /// behind the page (Warmth), washed in the space's colour once — how
+    /// strong, and how long up and away again. A fade with nothing moving,
+    /// so Reduce Motion keeps it.
+    static let warm: (peak: Double, up: Double, down: Double) = (0.16, 0.1, 0.7)
+    /// All of it.
+    static var warmth: TimeInterval { warm.up + warm.down }
 
     /// A new download's file gliding from the click into the downloads
     /// button, with Settings › Appearance › Motion › Animate downloads: how long,
@@ -1870,13 +1892,21 @@ struct Gives: ButtonStyle {
         let to: CGFloat
         let dims: Bool
         @Environment(\.isEnabled) private var enabled
+        @Environment(\.carried) private var carried
 
         var body: some View {
             configuration.label
                 .opacity(enabled || !dims ? 1 : 0.4)
-                .modifier(Give(pressed: configuration.isPressed, to: to))
+                .modifier(Give(pressed: configuration.isPressed && !carried, to: to))
         }
     }
+}
+
+extension EnvironmentValues {
+    /// Picked up and carried along by the hand (a space's button, an
+    /// extension's): its press lets go as the drag starts, as a tab's does
+    /// (Pressing), so what is in hand is its own size.
+    @Entry var carried = false
 }
 
 extension View {
@@ -1885,6 +1915,15 @@ extension View {
     func hovers(_ hovering: Binding<Bool>) -> some View {
         onHover { hovering.wrappedValue = $0 }
             .animation(Motion.quick, value: hovering.wrappedValue)
+    }
+
+    /// The one rule for hover in the column: what stands among its tabs and
+    /// at its foot (New Tab, the headings, the doors, the spaces) lights the
+    /// moment the pointer is on it, as a tab does, and goes dark softly.
+    /// Eased both ways, they lagged behind the tabs in one move down the
+    /// column. The tabs' own rows go dark at once too (Search #803).
+    func hoverGround(_ hovering: Bool) -> some View {
+        animation(Motion.hover(hovering), value: hovering)
     }
 
     /// A symbol bumped once when `value` changes, "something just arrived

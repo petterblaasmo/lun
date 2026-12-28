@@ -22,6 +22,14 @@ enum SiteCardPanel {
     private static var resign: Any?
 
     static var isShown: Bool { panel != nil }
+    /// The middle of what the card hangs from, on the screen.
+    private static var hung: NSPoint?
+    /// Where the card that is up in `window` hangs from, on the screen: the
+    /// folded tabs stay out while it is one of theirs (Fold.holding).
+    static func from(in window: NSWindow?) -> NSPoint? {
+        guard let panel, let window, panel.parent === window else { return nil }
+        return hung
+    }
     /// The tab the card that is up is about.
     private(set) static weak var shownTab: Tab?
 
@@ -271,7 +279,9 @@ enum SiteCardPanel {
         panel.hasShadow = true
         panel.becomesKeyOnlyIfNeeded = true
         panel.hidesOnDeactivate = true
-        let (origin, above) = placement(size, under: window.convertToScreen(field.convert(field.bounds, to: nil)), on: window.screen, trailing: trailing)
+        let under = window.convertToScreen(field.convert(field.bounds, to: nil))
+        hung = NSPoint(x: under.midX, y: under.midY)
+        let (origin, above) = placement(size, under: under, on: window.screen, trailing: trailing)
         panel.setFrameOrigin(origin)
         window.addChildWindow(panel, ordered: .above)
         // Its size follows the card, keeping the edge nearest the address
@@ -549,6 +559,7 @@ struct SiteCard: View {
                     PopUpFace(shows: now, hovering: hovering)
                 }
                 .menuStyle(.button)
+                // Plain: its menu comes up on the press itself, with nothing to give.
                 .buttonStyle(.plain)
                 .menuIndicator(.hidden)
                 .fixedSize()

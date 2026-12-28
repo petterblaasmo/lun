@@ -238,7 +238,8 @@ final class PageColourTests: XCTestCase {
         stage.layoutSubtreeIfNeeded()
         for slot in made {
             slot.layoutSubtreeIfNeeded()
-            XCTAssertEqual(slot.layer?.maskedCorners.rawValue, 15, "round all round, as it was, card \(card)")
+            // The card's word stands on its own, for the second page too.
+            XCTAssertEqual(slot.layer?.maskedCorners.rawValue, card ? 3 : 15, "as the card has it, card \(card)")
         }
     }
 

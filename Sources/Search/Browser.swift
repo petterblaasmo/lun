@@ -612,6 +612,9 @@ final class Browser: NSObject, ObservableObject {
     /// Its own object, watched by the window's stage alone: the rest of
     /// the window has nothing to do when it starts or ends.
     let foldHold = FoldHold()
+    /// What just landed out of sight or behind the page, for its place to
+    /// glow once (Landings.swift).
+    let landings = Landings()
     var holdTicket = 0
     /// ⌘S folding the column away on glass: the column keeps the glass it
     /// sat on until it has gone (see Browser.columnGlass, idea 1317).
@@ -3534,6 +3537,8 @@ final class Browser: NSObject, ObservableObject {
     /// Set while that field is being used to name the tab rather than to go
     /// somewhere: the same field, the same keys, a different thing at the end.
     @Published private(set) var renamingTab = false
+    /// And while it names the tab's split (beginSplitRename).
+    private(set) var renamingSplit = false
     /// What the field in the tab offers as you type, as ⌘L's does (#534),
     /// and the row the arrow keys are on.
     @Published private(set) var tabOffers: [Suggestion] = []
@@ -3577,6 +3582,7 @@ final class Browser: NSObject, ObservableObject {
         // One overlay at a time (see `sole`).
         guard sole(.tabField) else { return }
         renamingTab = false
+        renamingSplit = false
         tabDraft = Address.editable(url)
         tabOriginal = tabDraft
         tabFinished = nil
@@ -3629,6 +3635,8 @@ final class Browser: NSObject, ObservableObject {
     /// Rename. The name the tab is wearing arrives selected, so typing
     /// replaces it; emptying the field gives the page its own title back.
     func beginTabRename(_ tab: Tab) {
+        // Its row shows the split's name, not its own.
+        if split(for: tab)?.name != nil { return beginSplitRename(tab) }
         // A pinned square or the column of icons has no title to type
         // over: the field never came, and the edit stayed open, unseen,
         // until Escape (#1354). The name is asked for in a small sheet, as
@@ -3648,9 +3656,39 @@ final class Browser: NSObject, ObservableObject {
         }
         guard sole(.tabField) else { return }
         renamingTab = true
+        renamingSplit = false
         tabDraft = tab.label
         tabOriginal = tab.label
         editingTab = tab.id
+    }
+
+    /// Pinned split › Rename Split…: the name its row wears in place of its
+    /// pages' titles, in the field Rename has, on the split's first line.
+    /// Emptied, the titles are back.
+    func beginSplitRename(_ tab: Tab) {
+        guard let pair = split(for: tab), let first = tabs.first(where: { $0.id == pair.left }) else { return }
+        guard renamesInPlace(first) else {
+            cancelTabEdit()
+            Ask.name("Rename Split", detail: "Without a name, it shows its pages' titles.",
+                     placeholder: "Name", initial: pair.name ?? "", confirm: "Rename", empty: true) { [weak self] typed in
+                self?.rename(split: pair.id, to: typed)
+            }
+            return
+        }
+        guard sole(.tabField) else { return }
+        renamingSplit = true
+        renamingTab = true
+        tabDraft = pair.name ?? ""
+        tabOriginal = tabDraft
+        editingTab = first.id
+    }
+
+    /// Kept at once, for its pins in the other windows and on other Macs.
+    func rename(split id: TabSplit.ID, to typed: String) {
+        guard let at = splits.firstIndex(where: { $0.id == id }) else { return }
+        let name = typed.trimmingCharacters(in: .whitespacesAndNewlines)
+        splits[at].name = name.isEmpty ? nil : name
+        writeSession(now: true)
     }
 
     /// Whether the tab is drawn with its title, where Rename can be typed:
@@ -3670,6 +3708,12 @@ final class Browser: NSObject, ObservableObject {
         if renamingTab {
             guard address == nil else { return }
             let typed = tabDraft.trimmingCharacters(in: .whitespacesAndNewlines)
+            if renamingSplit {
+                let pair = split(for: tab)?.id
+                cancelTabEdit()
+                if let pair { rename(split: pair, to: typed) }
+                return
+            }
             // A tab with no name of its own, its page's title left as it
             // was: still no name, so it goes on following its page (#1354 —
             // an edit ended before anything was typed kept the title it was
@@ -3713,6 +3757,7 @@ final class Browser: NSObject, ObservableObject {
     func cancelTabEdit() {
         editingTab = nil
         renamingTab = false
+        renamingSplit = false
         tabDraft = ""
         tabOffers = []
         tabPicked = nil
@@ -4021,10 +4066,10 @@ final class Browser: NSObject, ObservableObject {
         let space: UUID?
         /// When it was closed, to weigh against a window closed since.
         var at = Date()
-        /// The other page of the pair it was in, and whether it was on that
-        /// page's left: ⇧⌘T puts it back beside it, while that page is alone.
+        /// The other page of the pair it was in, and the edge of that page
+        /// it was at: ⇧⌘T puts it back beside it, while that page is alone.
         var partner: Tab.ID? = nil
-        var onLeft = false
+        var edge = TabSplit.Edge.right
         /// The tab it was, so a pair closed together finds its other half
         /// again when both come back (see reopen(batch:)).
         var was: Tab.ID? = nil
@@ -5159,16 +5204,17 @@ final class Browser: NSObject, ObservableObject {
             if tab.pinID == nil { tab.pinID = UUID() }
             Browser.settlePinTitle(tab)
             let pair = pinnedPair(of: tab)
-            // A pair every space shows carries its shape (see PinDef.size).
-            let shape = tab.everywhere ? pair : nil
+            // A pair every space shows carries its shares too (see PinDef.size).
+            let shared = tab.everywhere ? pair : nil
             return PinDef(id: tab.pinID ?? UUID(), letter: letter,
                           home: (tab.home ?? tab.pending ?? tab.address)?.absoluteString ?? "",
                           title: tab.pinTitle ?? tab.title, name: tab.name, listed: tab.listed ? true : nil,
                           folder: tab.listed && !tab.everywhere ? tab.pinFolder : nil,
                           pair: pair?.id,
-                          size: shape.flatMap { pair in pair.tabs.firstIndex(of: tab.id).map { pair.sizes[$0] } },
-                          stacked: shape?.axis == .vertical ? true : nil,
-                          titled: tab.pinTitle == nil ? nil : true)
+                          size: shared.flatMap { pair in pair.tabs.firstIndex(of: tab.id).map { pair.sizes[$0] } },
+                          stacked: pair?.axis == .vertical ? true : nil,
+                          titled: tab.pinTitle == nil ? nil : true,
+                          pairName: pair?.name)
         }
     }
 
@@ -5207,20 +5253,25 @@ final class Browser: NSObject, ObservableObject {
         return made
     }
 
-    /// A pair every space shows, in the shape its pins carry (see
-    /// PinDef.size): as it was in the space it was shared from, and resized
-    /// in one space, so in the others. Any other pair as it is.
+    /// A pinned pair under the name its pins carry (PinDef.pairName), and
+    /// side by side or one above the other as they say (PinDef.stacked):
+    /// given, changed or taken away in another window or on another Mac. And
+    /// one every space shows, with the shares they carry (see PinDef.size):
+    /// as it was in the space it was shared from, and resized in one space,
+    /// so in the others. Any other pair as it is.
     static func shaped(_ pair: TabSplit, in row: [Tab], by defs: [PinDef]) -> TabSplit {
         // By the pins, not the pair's id: a split read back from a session
         // is given a new one.
         let members = pair.tabs.compactMap { id in
             row.first { $0.id == id }?.pinID.flatMap { pin in defs.first { $0.id == pin } }
         }
-        let sizes = members.compactMap(\.size)
-        guard members.count == pair.tabs.count, sizes.count == members.count,
+        guard members.count == pair.tabs.count,
               let first = members.first?.pair, members.allSatisfy({ $0.pair == first }) else { return pair }
         var out = pair
+        out.name = PinDef.splitName(members)
         out.axis = members.contains { $0.stacked == true } ? .vertical : .horizontal
+        let sizes = members.compactMap(\.size)
+        guard sizes.count == members.count else { return out }
         out.sizes = TabSplit.clamp(sizes)
         return out
     }
@@ -5278,8 +5329,9 @@ final class Browser: NSObject, ObservableObject {
     /// Another window changed a space's pins: this window's row there follows.
     func pinsChanged(in space: UUID) {
         guard !isPopup, !isPrivate, !retired else { return }
-        // A pair every space shows takes the shape it has there now.
-        let sharedDefs = prefs.showsSharedPins ? Pins.shared(profileID) : []
+        // A pinned pair takes the name it has there now and the way it lies,
+        // and one every space shows its shares.
+        let defs = Pins.defs(space) + (prefs.showsSharedPins ? Pins.shared(profileID) : [])
         if space == spaceID {
             // Drawn again even when only a pin's letter or name changed.
             objectWillChange.send()
@@ -5292,7 +5344,7 @@ final class Browser: NSObject, ObservableObject {
             splits.removeAll { pair in
                 !pair.tabs.allSatisfy { id in tabs.contains { $0.id == id } }
             }
-            let shaped = splits.map { Browser.shaped($0, in: tabs, by: sharedDefs) }
+            let shaped = splits.map { Browser.shaped($0, in: tabs, by: defs) }
             if shaped != splits { splits = shaped }
             splits += pinnedPairs(in: tabs, space: space, besides: splits)
             writeRow(spaceID, session(tabs, active: activeID, groups: tabGroups, splits: splits), now: false)
@@ -5301,7 +5353,7 @@ final class Browser: NSObject, ObservableObject {
             row.splits.removeAll { pair in
                 !pair.tabs.allSatisfy { id in row.tabs.contains { $0.id == id } }
             }
-            row.splits = row.splits.map { Browser.shaped($0, in: row.tabs, by: sharedDefs) }
+            row.splits = row.splits.map { Browser.shaped($0, in: row.tabs, by: defs) }
             row.splits += pinnedPairs(in: row.tabs, space: space, besides: row.splits)
             if let active = row.active, !row.tabs.contains(where: { $0.id == active }) {
                 row.active = row.tabs.first { $0.pin == nil }?.id ?? row.tabs.first?.id
@@ -6012,7 +6064,7 @@ final class Browser: NSObject, ObservableObject {
                 ? pair.sizes : TabSplit.clamp(written.map { pair.sizes[$0] })
             return Session.Split(tabs: places, axis: pair.axis, sizes: sizes,
                                  focused: pair.focused.flatMap { indices[$0] },
-                                 together: pair.scrollsTogether ? true : nil)
+                                 together: pair.scrollsTogether ? true : nil, name: pair.name)
         }
         return .init(tabs: entries, active: active, groups: keptGroups, splits: savedSplits)
     }
@@ -6081,6 +6133,23 @@ final class Browser: NSObject, ObservableObject {
         return there.contains(tab.id) || !there.isFull
     }
 
+    /// The edges of `target`'s page `tab` may be let go at. Any of them on a
+    /// page alone, or on the other page of its own pair, which turns it. A
+    /// split of more lies one way, all its pages in a row or a column, and
+    /// takes another along it only: at the other two edges, as in the
+    /// middle, letting go splits nothing (TabDrag). Above or below only
+    /// where the window has room for them so.
+    func edges(for tab: Tab, beside target: Tab) -> Set<TabSplit.Edge> {
+        guard canJoin(tab, beside: target) else { return [] }
+        if let there = split(for: target), there.others(than: tab.id).count > 1 { return Set(there.axis.edges) }
+        return hasRoom(for: 2, lying: .vertical) ? Set(TabSplit.Edge.allCases) : Set(TabSplit.Axis.horizontal.edges)
+    }
+
+    /// Whether this window's pages have room for `count` of them that way.
+    private func hasRoom(for count: Int, lying axis: TabSplit.Axis) -> Bool {
+        window.flatMap { PaneStage.stages.object(forKey: $0) }?.fits(count, lying: axis) ?? true
+    }
+
     /// Zen's rule for pins: a pin never goes into a pair — it keeps its
     /// place among the pins, in every window (Pins.swift) — but its page
     /// does, as a tab of its own beside the other page. Anything else is
@@ -6101,21 +6170,38 @@ final class Browser: NSObject, ObservableObject {
         return tab
     }
 
-    /// `dragged` beside `target`, on its left or right. With `target`
-    /// already in a split that has room, `dragged` joins it there and the
-    /// pages are made even; alone, the two make a pair. `joining` false
-    /// takes `target` out of its split first, for a pair of exactly these
-    /// two (see pairPickedTabs). `dragged` leaves any split it was in. One
-    /// step for ⌘Z (see undoableMove).
+    /// `dragged` beside `target`, at that edge of its page. With `target`
+    /// already in a split that has room, `dragged` joins it there, before
+    /// `target` or after it the way that split lies, and the pages are made
+    /// even; alone, the two make a pair. `joining` false takes `target` out
+    /// of its split first, for a pair of exactly these two (see
+    /// pairPickedTabs). `dragged` leaves any split it was in. One step for
+    /// ⌘Z (see undoableMove).
+    func pair(_ dragged: Tab, with target: Tab, at edge: TabSplit.Edge, joining: Bool = true) {
+        undoableMove(.split) { join(dragged, with: target, at: edge, joining: joining) }
+    }
+
+    /// On its left or its right; in a split one above the other, above it
+    /// or below.
     func pair(_ dragged: Tab, with target: Tab, onLeft: Bool, joining: Bool = true) {
-        undoableMove(.split) { join(dragged, with: target, onLeft: onLeft, joining: joining) }
+        let axis = joining ? split(for: target)?.axis ?? .horizontal : .horizontal
+        pair(dragged, with: target, at: axis.edges[onLeft ? 0 : 1], joining: joining)
     }
 
     /// `pair`, with nothing for ⌘Z: also a closed tab back in its split,
     /// which is an undo itself.
-    private func join(_ dragged: Tab, with target: Tab, onLeft: Bool, joining: Bool = true) {
+    private func join(_ dragged: Tab, with target: Tab, at edge: TabSplit.Edge, joining: Bool = true) {
         guard joining ? canJoin(dragged, beside: target) : canSplit(dragged, with: target) else { return }
         if floating == dragged.id || floating == target.id { land() }
+        // One page of a pair at another edge of the other: the same split,
+        // the other way round or turned, with its name and its pins.
+        if joining, let at = splits.firstIndex(where: { $0.contains(target.id) }), splits[at].others(than: dragged.id) == [target.id] {
+            if splits[at].isBefore(dragged.id, target.id) != edge.before { reverseSplit(at) }
+            splits[at].axis = edge.axis
+            splits[at].sizes = TabSplit.even(2)
+            focusPane(dragged)
+            return keepShape(of: dragged)
+        }
         // Two unshared pins paired together stay pins, as one pinned split
         // (always rows, since a square has room for one page). A pin paired
         // with anything else sends its page into the pair as a tab of its
@@ -6134,17 +6220,15 @@ final class Browser: NSObject, ObservableObject {
         dragged.groupID = target.groupID
         var row = tabs.filter { $0.id != dragged.id }
         guard let index = row.firstIndex(where: { $0.id == target.id }) else { return }
-        row.insert(dragged, at: onLeft ? index : index + 1)
+        row.insert(dragged, at: edge.before ? index : index + 1)
         let members: [Tab.ID]
         if let at = splits.firstIndex(where: { $0.contains(target.id) }) {
-            splits[at].insert(dragged.id, beside: target.id, before: onLeft)
+            splits[at].insert(dragged.id, beside: target.id, before: edge.before)
             splits[at].focused = dragged.id
             members = splits[at].tabs
         } else {
-            let left = onLeft ? dragged : target
-            let right = onLeft ? target : dragged
-            splits.append(TabSplit(tabs: [left.id, right.id], focused: dragged.id))
-            members = [left.id, right.id]
+            members = edge.before ? [dragged.id, target.id] : [target.id, dragged.id]
+            splits.append(TabSplit(tabs: members, axis: edge.axis, focused: dragged.id))
         }
         tabs = row
         removeEmptyGroup(oldGroup)
@@ -6326,7 +6410,9 @@ final class Browser: NSObject, ObservableObject {
     }
 
     /// ⌃⌘← and ⌃⌘→: the page next to it on that side, none past the ends.
-    /// Of two, the page on that side.
+    /// Of two, the page on that side. ⌃⌘↑ and ⌃⌘↓ the same in a split whose
+    /// pages lie one above the other, where the arrows to the sides go on
+    /// working: up is left there, as in the column.
     func focusPane(onLeft: Bool) {
         guard let pair = activeSplit, let id = activeID, let at = pair.tabs.firstIndex(of: id) else { return }
         let next = min(max(0, at + (onLeft ? -1 : 1)), pair.tabs.count - 1)
@@ -6464,6 +6550,12 @@ final class Browser: NSObject, ObservableObject {
     /// Of three or four, the order turned round.
     func swapSplit() {
         guard let pair = activeSplit, let index = splits.firstIndex(where: { $0.id == pair.id }) else { return }
+        reverseSplit(index)
+        rememberSession()
+    }
+
+    private func reverseSplit(_ index: Int) {
+        let pair = splits[index]
         let members = pair.tabs.compactMap { id in tabs.first { $0.id == id } }
         guard members.count == pair.tabs.count, let start = tabs.firstIndex(where: { $0.id == pair.left }) else { return }
         splits[index].tabs.reverse()
@@ -6471,11 +6563,29 @@ final class Browser: NSObject, ObservableObject {
         var row = tabs.filter { !pair.contains($0.id) }
         row.insert(contentsOf: members.reversed(), at: min(start, row.count))
         tabs = row
-        rememberSession()
     }
 
-    /// A page one place left or right in its split, its share going with
-    /// it (SplitControls.swift). Of a pair, the same as Swap Pages; of three
+    /// The divider's menu › Rotate: side by side to one above the other, and
+    /// back, the pages in the order they had, each with its share. Only
+    /// where the window has room for them that way: turned without it, all
+    /// but one would be gone.
+    func rotateSplit() {
+        guard let pair = activeSplit, let index = splits.firstIndex(where: { $0.id == pair.id }) else { return }
+        guard hasRoom(for: pair.tabs.count, lying: pair.axis.turned) else { return announce("Not enough room to rotate") }
+        splits[index].axis = pair.axis.turned
+        if let tab = active { keepShape(of: tab) }
+    }
+
+    /// The way `tab`'s split lies, changed: a pinned one's at once, as its
+    /// name is, for its pins say it in the other windows and on other Macs
+    /// (PinDef.stacked), and would say what it was until the session is next
+    /// written.
+    private func keepShape(of tab: Tab) {
+        if pinnedPair(of: tab) != nil { writeSession(now: true) } else { rememberSession() }
+    }
+
+    /// A page one place left or right in its split (or up or down), its share
+    /// going with it (SplitControls.swift). Of a pair, the same as Swap Pages; of three
     /// or four, only it and its neighbour change places. The column follows,
     /// as it does a swap.
     func moveInSplit(_ tab: Tab, by step: Int) {
@@ -7339,7 +7449,7 @@ final class Browser: NSObject, ObservableObject {
             }
             let fresh = Tab(configuration: Web.configuration(space: spaceID))
             prepare(fresh)
-            remember(tab, at: index, partner: partner?.id, onLeft: pair?.isBefore(tab.id, partner?.id) ?? false)
+            remember(tab, at: index, partner: partner?.id, edge: pair?.edge(of: tab.id, beside: partner?.id))
             tab.close()
             tabs[index] = fresh
             activeID = fresh.id
@@ -7360,7 +7470,7 @@ final class Browser: NSObject, ObservableObject {
             return
         }
 
-        remember(tab, at: index, partner: partner?.id, onLeft: pair?.isBefore(tab.id, partner?.id) ?? false)
+        remember(tab, at: index, partner: partner?.id, edge: pair?.edge(of: tab.id, beside: partner?.id))
         tab.close()
         tabs.remove(at: index)
         removeEmptyGroup(tab.groupID)
@@ -7598,32 +7708,49 @@ final class Browser: NSObject, ObservableObject {
     }
 
     /// A link let go of over the tabs becomes a tab among them, `unless` it
-    /// is this one.
-    func take(_ providers: [NSItemProvider], unless own: String? = nil) -> Bool {
+    /// is this one; at the end of `group`, let go in one.
+    func take(_ providers: [NSItemProvider], unless own: String? = nil, inGroup group: UUID? = nil) -> Bool {
         var took = false
+        func opened(_ url: URL) {
+            let tab = open(url, foreground: true)
+            if let group { move(tab, toGroup: group) }
+        }
         for provider in providers {
             if provider.canLoadObject(ofClass: URL.self) {
                 took = true
                 _ = provider.loadObject(ofClass: URL.self) { url, _ in
-                    // A page decides what a link dragged out of it carries: never
-                    // script, nor an extension's page, which would open with
-                    // that extension's own powers.
-                    guard let url, url.absoluteString != own,
-                          !["javascript", "chrome-extension", "webkit-extension"].contains(url.scheme?.lowercased() ?? "")
-                    else { return }
-                    DispatchQueue.main.async { self.open(url, foreground: true) }
+                    // Words load as a URL too: a group's heading let go here
+                    // opened "search-group:…" as a tab (see opens).
+                    guard let url, url.absoluteString != own, Self.opens(url) else { return }
+                    DispatchQueue.main.async { opened(url) }
                 }
             } else if provider.canLoadObject(ofClass: String.self) {
                 took = true
                 _ = provider.loadObject(ofClass: String.self) { text, _ in
-                    guard let text, let url = Address.url(from: text),
-                          !["javascript", "chrome-extension", "webkit-extension"].contains(url.scheme?.lowercased() ?? "")
-                    else { return }
-                    DispatchQueue.main.async { self.open(url, foreground: true) }
+                    guard let text, !Self.ownDrag(text), let url = Address.url(from: text), Self.opens(url) else { return }
+                    DispatchQueue.main.async { opened(url) }
                 }
             }
         }
         return took
+    }
+
+    /// A link let go over the tabs that may open: never script, nor an
+    /// extension's page, which would open with that extension's own powers
+    /// (a page decides what a link dragged out of it carries), nor what
+    /// Lun's own rows carry (ownDrag).
+    nonisolated static func opens(_ url: URL) -> Bool {
+        !["javascript", "chrome-extension", "webkit-extension"].contains(url.scheme?.lowercased() ?? "")
+            && !ownDrag(url.absoluteString)
+    }
+
+    /// What Lun's own rows put on the pasteboard as they are dragged, to be
+    /// sorted among their own: a bare id (a bookmark, a tile, a space), or
+    /// one after a word and a colon (a group's heading, "search-group:").
+    nonisolated static func ownDrag(_ text: String) -> Bool {
+        let id = text.split(separator: ":", maxSplits: 1).last.map(String.init) ?? text
+        guard UUID(uuidString: id) != nil else { return false }
+        return id == text || text.dropLast(id.count + 1).allSatisfy { $0.isLetter || $0 == "-" }
     }
 
     /// ⌘⇧T. Back into the row at the place it left.
@@ -7705,10 +7832,11 @@ final class Browser: NSObject, ObservableObject {
                     // Three or four closed together: into the split the
                     // pages after it already made again.
                     var grown = splits[at]
-                    if grown.insert(tab.id, beside: partner.id, before: ghost.onLeft),
+                    if grown.insert(tab.id, beside: partner.id, before: ghost.edge.before),
                        Browser.holds(grown, in: tabs) { splits[at] = grown }
                 } else {
-                    let pair = TabSplit(tabs: ghost.onLeft ? [tab.id, partner.id] : [partner.id, tab.id], focused: tab.id)
+                    let pair = TabSplit(tabs: ghost.edge.before ? [tab.id, partner.id] : [partner.id, tab.id],
+                                        axis: ghost.edge.axis, focused: tab.id)
                     if Browser.holds(pair, in: tabs) { splits.append(pair) }
                 }
             }
@@ -7771,7 +7899,7 @@ final class Browser: NSObject, ObservableObject {
         // revived from its bare address, Back gone.
         if let id = ghost.partner, let partner = tabs.first(where: { $0.id == id }),
            canJoin(tab, beside: partner) {
-            join(tab, with: partner, onLeft: ghost.onLeft)
+            join(tab, with: partner, at: ghost.edge)
         }
         _ = tab.wake()
     }
@@ -7805,7 +7933,7 @@ final class Browser: NSObject, ObservableObject {
         return (id, back)
     }
 
-    private func remember(_ tab: Tab, at index: Int, partner: Tab.ID? = nil, onLeft: Bool = false) {
+    private func remember(_ tab: Tab, at index: Int, partner: Tab.ID? = nil, edge: TabSplit.Edge? = nil) {
         // Closed with others, whichever command closes them, a group left
         // with nothing goes too: remembered as its last tab leaves, an empty
         // one as well, at its place among the groups still here.
@@ -7815,7 +7943,7 @@ final class Browser: NSObject, ObservableObject {
         // than the tab closed before it.
         guard !tab.shy, let url = tab.address ?? tab.page?.url else { return }
         ghosts.append(Ghost(url: url, title: tab.title, index: index, groupID: tab.groupID,
-                            space: Spaces.owner(of: tab.store), partner: partner, onLeft: onLeft, was: tab.id, batch: batching?.id,
+                            space: Spaces.owner(of: tab.store), partner: partner, edge: edge ?? .right, was: tab.id, batch: batching?.id,
                             kind: batching?.kind ?? .clear, muted: tab.mutedByHand,
                             keepsake: tab.keepsake.map(Keepsake.init), name: tab.name, left: tab.errand.left))
         // ⌘Z's to undo, while it stays the last thing done. The row is read
@@ -8186,6 +8314,7 @@ final class Browser: NSObject, ObservableObject {
         row.tabs.insert(tab, at: place)
         if row.active == nil { row.active = tab.id }
         parked[id] = row
+        landings.land(on: id)
 
         guard !quietly else { return true }
         writeSession(now: true)
@@ -8336,6 +8465,13 @@ final class Browser: NSObject, ObservableObject {
     /// profile, and private as this one is or isn't.
     var movesTo: [Browser] {
         Browsers.all.filter { $0 !== self && $0.isOpen && !$0.isPopup && $0.profileID == profileID && $0.isPrivate == isPrivate }
+    }
+
+    /// A rect of this window's content, y going down from its top, on the
+    /// screen.
+    func onScreen(_ rect: CGRect) -> CGRect? {
+        guard let frame = window?.frame else { return nil }
+        return CGRect(x: frame.minX + rect.minX, y: frame.maxY - rect.maxY, width: rect.width, height: rect.height)
     }
 
     /// Out of this window, with a little slack: a tab let go there leaves it.
@@ -9518,7 +9654,8 @@ final class Browser: NSObject, ObservableObject {
             editing = false
             typed = ""
         } else {
-            open(url, foreground: !behind, from: active, mayWait: behind)
+            let tab = open(url, foreground: !behind, from: active, mayWait: behind)
+            if behind { landed(tab) }
         }
     }
 
@@ -9527,7 +9664,7 @@ final class Browser: NSObject, ObservableObject {
     /// middle-click on a folder of the bookmarks bar (idea 959).
     func openAll(_ folder: Bookmark) {
         for url in (folder.children ?? []).compactMap({ $0.url.flatMap(URL.init(string:)) }) {
-            open(url, foreground: false, atEnd: true, from: active, mayWait: true)
+            landed(open(url, foreground: false, atEnd: true, from: active, mayWait: true))
         }
     }
 
@@ -9544,7 +9681,8 @@ final class Browser: NSObject, ObservableObject {
             bookmarksOpen = false
         }
         if inNewTab {
-            open(url, foreground: foreground, from: active, mayWait: true)
+            let tab = open(url, foreground: foreground, from: active, mayWait: true)
+            if !foreground { landed(tab) }
         } else {
             openBookmark(url)
         }
@@ -9742,7 +9880,7 @@ final class Browser: NSObject, ObservableObject {
         // A pair in it is a pair in the copy, with every page copied.
         for pair in splits where pair.tabs.allSatisfy({ made[$0] != nil }) {
             let copy = TabSplit(tabs: pair.tabs.compactMap { made[$0] }, axis: pair.axis, sizes: pair.sizes,
-                                focused: pair.focused.flatMap { made[$0] }, scrollsTogether: pair.scrollsTogether)
+                                focused: pair.focused.flatMap { made[$0] }, scrollsTogether: pair.scrollsTogether, name: pair.name)
             if Browser.holds(copy, in: tabs) { splits.append(copy) }
         }
         if let copy = copies[id] {
@@ -10044,15 +10182,13 @@ final class Browser: NSObject, ObservableObject {
                   !members.contains(where: { taken.contains($0.id) }) else { continue }
             let pair = TabSplit(tabs: members.map(\.id), axis: saved.axis, sizes: saved.sizes,
                                 focused: saved.focused.flatMap { bySavedIndex[$0]?.id },
-                                scrollsTogether: saved.together ?? false)
+                                scrollsTogether: saved.together ?? false, name: saved.name)
             guard Browser.holds(pair, in: row) else { continue }
             restoredSplits.append(pair)
             taken.formUnion(pair.tabs)
         }
-        if prefs.showsSharedPins {
-            let shared = Pins.shared(profileID)
-            restoredSplits = restoredSplits.map { Browser.shaped($0, in: row, by: shared) }
-        }
+        let defs = Pins.defs(space) + (prefs.showsSharedPins ? Pins.shared(profileID) : [])
+        restoredSplits = restoredSplits.map { Browser.shaped($0, in: row, by: defs) }
         restoredSplits += pinnedPairs(in: row, space: space, besides: restoredSplits)
         let active = said.flatMap { id in row.contains { $0.id == id } ? id : nil }
         return Parked(tabs: row, active: active, splits: restoredSplits)
@@ -10148,8 +10284,10 @@ final class Browser: NSObject, ObservableObject {
     /// Open Link in New Tab — while the tabs are folded away: with no row
     /// to see it land in, nothing showed the click had done anything, so a
     /// line says so. With the tabs in sight the new tab is the sign, and a
-    /// tab that went beside its page as a pair is on screen already.
+    /// tab that went beside its page as a pair is on screen already. Its
+    /// row glows either way (landed).
     func sayOpenedBehind(_ tab: Tab) {
+        landed(tab)
         guard folded, !peeking, tabs.contains(where: { $0.id == tab.id }), !visibleTabIDs.contains(tab.id) else { return }
         announce(Browser.openedBehind, tab: tab.id)
     }

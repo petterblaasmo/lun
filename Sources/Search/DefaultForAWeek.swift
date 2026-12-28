@@ -341,6 +341,7 @@ struct DefaultWeekPill: View {
                 NoticePillFace(symbol: "calendar", title: DefaultForAWeek.title, lit: hovering)
             }
             .menuStyle(.button)
+            // Plain: its menu comes up on the press itself, with nothing to give.
             .buttonStyle(.plain)
             .menuIndicator(.hidden)
             .fixedSize()

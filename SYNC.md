@@ -124,6 +124,13 @@ SharedSettings { engine: String?, custom: String?, suggest: String?, look: Strin
   windows give a split new ids, so a record keeps the one it has while the
   same pins are in it. The iPhone keeps it untouched and shows each as a pin
   of its own.
+- `PinDef.stacked` (optional, from the Mac): `true` on every pin of a split
+  whose pages lie one above the other, the first pin's on top. Left out,
+  they are side by side.
+- `PinDef.pairName` (optional, from the Mac): that split's own name, the
+  same on every pin of it; without it the split has none. It counts only
+  when all the pins sharing a `pair` carry the same one: a device that
+  doesn't know it keeps it on a pin it takes out of its split.
 - A pin's `title` is the one it was pinned with; a device doesn't rewrite it
   from the page's current title. `titled` (optional, from the Mac) says it is
   the pin's own; without it the Mac takes the title once more from the page
@@ -270,7 +277,8 @@ hold rows and other folders. Which folder a pin is in is the pin's own
   - Of a pin, each of these is a change of its own: its page (`home` with
     `title`; another `home` beats a new title for the old one), its
     `letter`, its `name`, where it is (`listed` with `folder`), its split
-    (which pins share its `pair`, never the id alone). Of a folder: its
+    (which pins share its `pair`, never the id alone, with the split's
+    `size`, `stacked` and `pairName`). Of a folder: its
     `name`, its `parent`, its `feed`, its `pinsAbove`. One changed on both
     sides is the newer list's. The order is the newer list's, unless only the
     other side moved things about; the other side's new ones come after the

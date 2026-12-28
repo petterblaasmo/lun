@@ -1677,8 +1677,8 @@ struct SpaceDot: View {
             )
             .contentShape(Rectangle())
         }
-        .buttonStyle(.plain)
-        .hovers($hovering)
+        .buttonStyle(Gives(to: 0.88))
+        .onHover { hovering = $0 }
         .animation(Motion.quick, value: space.look)
         .help("\(browser.space.name) — \(KeyCombo.spacesOnCommand ? "⌘1–⌘9" : "⌃1–⌃9"), or two fingers \(browser.sidebar ? "sideways" : "up or down") over the tabs, to switch")
         .onChange(of: key) { _, now in
@@ -1711,7 +1711,7 @@ struct SpaceDot: View {
                     .transition(.row(from: browser.sidebar ? .bottomLeading : .leading))
             }
         }
-        .animation(Motion.quick, value: hovering)
+        .hoverGround(hovering)
         .animation(Motion.quick, value: named)
     }
 
@@ -1774,9 +1774,9 @@ struct SpaceName: View {
             .background(hovering ? greys.pinLive : greys.tile, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
             .contentShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
         }
-        .buttonStyle(.plain)
+        .buttonStyle(Gives(to: 0.98))
         .onHover { hovering = $0 }
-        .animation(Motion.quick, value: hovering)
+        .hoverGround(hovering)
         .help("\(browser.space.name) — \(KeyCombo.spacesOnCommand ? "⌘1–⌘9" : "⌃1–⌃9"), or two fingers up or down over the tabs, to switch")
         .accessibilityLabel("Space: \(space.name)")
     }
@@ -1879,11 +1879,13 @@ struct SpaceButtons: View {
                     let aside = own ? carry?.offset(of: index - first) ?? 0 : 0
                     let held = carry?.id == space.id
                     SpaceButton(browser: browser, space: space, index: index, own: own,
-                                ends: blend.ends, current: space.id == chosen, squeezes: squeezes)
+                                ends: blend.ends, current: space.id == chosen,
+                                landed: own ? browser.landings.beat(on: space.id) : nil, squeezes: squeezes)
                         .offset(x: vertical ? 0 : aside, y: vertical ? aside : 0)
                         // Under the hand exactly; the others slide.
                         .transaction { if held, carry?.onRow == true { $0.animation = nil } }
                         .zIndex(held ? 1 : 0)
+                        .environment(\.carried, held)
                         // Before the button's own press: once the pointer
                         // has moved, letting go is not a click on it.
                         // Another profile's spaces are moved in its window.
@@ -2137,13 +2139,13 @@ struct NewSpaceButton: View {
                 )
                 .contentShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
         }
-        .buttonStyle(.plain)
+        .buttonStyle(Gives(to: 0.88))
         .onGeometryChange(for: CGRect.self, of: { $0.frame(in: .global) }) {
             if Store.testing { SpaceButtons.drawnNew = $0 }
         }
         .onDisappear { if Store.testing { SpaceButtons.drawnNew = nil } }
         .onHover { hovering = $0 }
-        .animation(Motion.quick, value: hovering)
+        .hoverGround(hovering)
         .help("New\u{2026}")
         .accessibilityLabel("New")
         .accessibilityHint("A space, a folder or a tab")
@@ -2165,6 +2167,8 @@ private struct SpaceButton: View {
     /// its tip and VoiceOver go by, so none of them changes under the
     /// fingers before the space does.
     let current: Bool
+    /// A tab just sent to it (Landings).
+    var landed: Int?
     var squeezes = false
     @State private var hovering = false
 
@@ -2181,6 +2185,11 @@ private struct SpaceButton: View {
             SpaceMark(toward: browser.swipeToward, slide: browser.librarySlide, space: space.id, ends: ends,
                       chosen: current, symbol: space.symbol, tint: space.tint, hovering: hovering)
                 .frame(minWidth: squeezes ? 20 : 26, idealWidth: 26, maxWidth: 26, minHeight: 26, maxHeight: 26)
+                .background {
+                    if let landed {
+                        Warmth(landings: browser.landings, place: space.id, beat: landed, tint: space.tint, corner: 8).id(landed)
+                    }
+                }
                 .background(
                     RoundedRectangle(cornerRadius: 8, style: .continuous)
                         .fill(hovering || dropping ? greys.hover : .clear)
@@ -2188,7 +2197,7 @@ private struct SpaceButton: View {
                 .overlay { if dropping { RoundedRectangle(cornerRadius: 8, style: .continuous).strokeBorder(Palette.drop, lineWidth: 1) } }
                 .contentShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
         }
-        .buttonStyle(.plain)
+        .buttonStyle(Gives(to: 0.88))
         // Where it is, for a tab carried down the column to be let go on
         // it. Only this window's own spaces take one.
         .onGeometryChange(for: CGRect?.self, of: { [takes = drop != nil && own] in takes ? $0.frame(in: .global) : nil }) { [drop, id = space.id] rect in
@@ -2214,7 +2223,7 @@ private struct SpaceButton: View {
             }
         }
         .onHover { hovering = $0 }
-        .animation(Motion.quick, value: hovering)
+        .hoverGround(hovering)
         .animation(Motion.quick, value: dropping)
         // Its name and its key as it stands: ⌃N, ⌘N with ⌘1–⌘9 on spaces,
         // or one of yours. The one you're in says its click opens the menu.
