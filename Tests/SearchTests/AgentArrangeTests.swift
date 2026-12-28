@@ -274,6 +274,25 @@ final class AgentArrangeTests: XCTestCase {
         XCTAssertTrue(archive.tabs.isEmpty, "cleared since: nothing comes back into it")
     }
 
+    /// A plan is drawn whole, or ends halfway down a line: a card cut between
+    /// two lines looks like all of it.
+    func testALongPlanShowsThatThereIsMore() {
+        let short: [CGFloat] = [22, 22, 22, 10, 22, 22, 20]
+        XCTAssertEqual(AgentArrangeCard.height(short), short.reduce(14, +))
+        for count in 16...40 {
+            let lines = Array(repeating: [CGFloat](arrayLiteral: 22, 22, 10), count: count).flatMap { $0 }
+            let tall = AgentArrangeCard.height(lines)
+            XCTAssertLessThanOrEqual(tall, AgentArrangeCard.tallest)
+            XCTAssertGreaterThan(tall, AgentArrangeCard.tallest - 45)
+            var top: CGFloat = 7
+            let cut = lines.contains { line in
+                defer { top += line }
+                return line == 22 && top + 11 == tall
+            }
+            XCTAssertTrue(cut, "\(count): \(tall)")
+        }
+    }
+
     // MARK: -
 
     /// The row as you see it: where each is, its group and its name.

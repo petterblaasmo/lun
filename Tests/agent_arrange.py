@@ -308,15 +308,30 @@ def main():
         out, err = a.tool("arrange_tabs", **plan)
         t.ok("the same plan again hears what you said", not err and out.get("arranged") and out["archived"] == [page["trail"]] and asked() == [], out)
 
-        # Called off, and an agent gone.
-        n = call(a, {"archive": [page["trail"]]})
-        ac.until(asked)
+        # Called off, and an agent gone. The tab brought back is a new one.
+        out, err = a.tool("arrange_tabs", archive=[page["trail"]])
+        t.ok("a tab brought back has a new handle, and the old one says so", err and ac.code(out) == "nothing_to_arrange", out)
+
+        def pages():
+            listed, _ = a.tool("list_tabs")
+            return {x["url"].rsplit("/", 1)[1]: x["page"] for x in listed["tabs"] if "127.0.0.1" in x["url"]}
+        page = pages()
+        # Longer than the card: it scrolls, and is cut where that shows.
+        names = {"ferry": "Ferry times", "house": "The house", "trail": "Island walks", "rota": "Shifts", "invoice": "Invoice 1043",
+                 "bread": "Sourdough", "budget": "Budget"}
+        n = call(a, {"groups": [{"name": "Trip to Skarvholmen", "colour": "blue", "tabs": [page["ferry"], page["house"], page["trail"]]},
+                                {"name": "Tallgrass", "tabs": [page["rota"], page["invoice"]]},
+                                {"name": "Kitchen", "colour": "orange", "tabs": [page["bread"]]}],
+                     "rename": [{"page": page[x], "name": name} for x, name in names.items()],
+                     "archive": [page["old"]]})
+        t.ok("a long plan is put to you", ac.until(asked) and len(asked()[0]["rename"]) == len(names), asked())
+        time.sleep(0.5)
+        picture("arrange-long")
         a.p.stdin.write(json.dumps({"jsonrpc": "2.0", "method": "notifications/cancelled", "params": {"requestId": n}}) + "\n")
         a.p.stdin.flush()
         t.ok("called off by its client: you aren't asked any more", ac.until(lambda: not asked()) and ac.agents()["needs"]["badge"] == "", asked())
-        listed, _ = a.tool("list_tabs")
-        n = call(a, {"archive": [page["trail"]]})
-        ac.until(asked)
+        call(a, {"archive": [page["trail"]]})
+        t.ok("and once more", ac.until(asked), asked())
         a.close()
         t.ok("its agent gone: the question goes too", ac.until(lambda: not asked()) and seen(look()) == before, look())
     finally:

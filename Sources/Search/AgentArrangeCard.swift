@@ -37,7 +37,9 @@ struct AgentArrangeCard: View {
 
     static let width: CGFloat = 400
     /// A longer plan scrolls in the card.
-    static let tallest: CGFloat = 316
+    static let tallest: CGFloat = 400
+    /// Above the plan's first line and below its last.
+    private static let rim: CGFloat = 7
 
     /// One line of the plan. Every one keeps to a single line of text, so
     /// how tall the plan is is known without laying it out.
@@ -83,7 +85,7 @@ struct AgentArrangeCard: View {
         if !work.archive.isEmpty {
             out.append(.heading("Into Archived Tabs"))
             out += work.archive.compactMap(tab).map { PlanLine.tab($0, stays: stays($0) ?? browser.notArchived($0)) }
-            out.append(.note("You find them in History › Archived Tabs"))
+            out.append(.note("You find \(work.archive.count == 1 ? "it" : "them") in History › Archived Tabs"))
             out.append(.gap)
         }
         return Array(out.dropLast())
@@ -100,7 +102,7 @@ struct AgentArrangeCard: View {
                         .foregroundStyle(Palette.ink)
                         .fixedSize(horizontal: false, vertical: true)
                 }
-                Text("\(question.short). ⌘Z puts it all back.")
+                Text(question.short)
                     .font(.system(size: 12))
                     .foregroundStyle(Palette.muted)
                     .fixedSize(horizontal: false, vertical: true)
@@ -114,6 +116,10 @@ struct AgentArrangeCard: View {
                     .fixedSize(horizontal: false, vertical: true)
             }
             HStack(spacing: 8) {
+                Text("⌘Z puts it all back")
+                    .font(.system(size: 12))
+                    .foregroundStyle(Palette.muted)
+                    .lineLimit(1)
                 Spacer(minLength: 0)
                 Pill("Don’t Arrange", large: true) { arrange.deny(question) }
                 Pill("Arrange", filled: true, large: true) { arrange.allow(question) }
@@ -132,9 +138,25 @@ struct AgentArrangeCard: View {
         .accessibilityLabel(question.title)
     }
 
+    /// How tall the plan is drawn, from how tall its lines are. A longer one
+    /// ends halfway down a line, which says that there is more below.
+    static func height(_ lines: [CGFloat]) -> CGFloat {
+        let whole = lines.reduce(2 * rim, +)
+        guard whole > tallest else { return whole }
+        var top = rim, cut = tallest
+        for line in lines {
+            let half = top + line / 2
+            guard half <= tallest else { break }
+            // A gap cut in two says nothing.
+            if line > 10 { cut = half }
+            top += line
+        }
+        return cut
+    }
+
     private var plan: some View {
         let lines = self.lines
-        let tall = lines.reduce(14) { $0 + $1.height }
+        let tall = Self.height(lines.map(\.height))
         return ScrollView {
             LazyVStack(alignment: .leading, spacing: 0) {
                 ForEach(Array(lines.enumerated()), id: \.offset) { _, line in
@@ -142,10 +164,10 @@ struct AgentArrangeCard: View {
                 }
             }
             .padding(.horizontal, 10)
-            .padding(.vertical, 7)
+            .padding(.vertical, Self.rim)
         }
         // A short window takes from it before the buttons.
-        .frame(minHeight: min(tall, 80), maxHeight: min(tall, Self.tallest))
+        .frame(minHeight: min(tall, 80), maxHeight: tall)
         .scrollBounceBehavior(.basedOnSize)
         .font(.system(size: 12))
         .background(RoundedRectangle(cornerRadius: Radius.row, style: .continuous).fill(Palette.fill))
