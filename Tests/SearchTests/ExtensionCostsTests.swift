@@ -300,3 +300,26 @@ final class ExtensionPauseTests: XCTestCase {
         XCTAssertEqual(ExtensionCosts.about(12_300), "about 12,000")
     }
 }
+
+/// An app that isn't there is looked for once a second, however often an
+/// extension asks (ExtensionNative.Misses).
+@available(macOS 15.4, *)
+final class ExtensionMissesTests: XCTestCase {
+    func testAMissIsRememberedForASecond() {
+        let misses = ExtensionNative.Misses()
+        XCTAssertNil(misses.why("a/host", at: 10))
+        misses.add("a/host", "not found", at: 10)
+        XCTAssertEqual(misses.why("a/host", at: 10.9), "not found")
+        XCTAssertNil(misses.why("b/host", at: 10.9), "Another extension may be let in")
+        XCTAssertNil(misses.why("a/host", at: 11), "Set up meanwhile, it is found")
+    }
+
+    func testNamesWithoutEndAreNotKeptWithoutEnd() {
+        let misses = ExtensionNative.Misses()
+        for n in 0..<ExtensionNative.Misses.most { misses.add("a/\(n)", "no", at: 1) }
+        XCTAssertNotNil(misses.why("a/0", at: 1))
+        misses.add("a/one more", "no", at: 1)
+        XCTAssertNil(misses.why("a/0", at: 1))
+        XCTAssertNotNil(misses.why("a/one more", at: 1))
+    }
+}
