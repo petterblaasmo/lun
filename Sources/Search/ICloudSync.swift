@@ -517,7 +517,7 @@ enum ICloudMerge {
             ids.insert(space.id, at: after.map { $0 + 1 } ?? 0)
         }
         let met = ids.compactMap(kept)
-        return met.isEmpty ? ids.compactMap { mine[$0] ?? their[$0] } : met
+        return met.isEmpty ? (base ?? []).compactMap { mine[$0.id] ?? their[$0.id] } : met
     }
 
     /// Whether a list of spaces from another device was lost rather than

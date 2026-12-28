@@ -331,6 +331,24 @@
     ]
   },
   {
+    "name": "One deleted on each side, which would leave none: both stay",
+    "base": [
+      { "id": "A0000000-0000-0000-0000-000000000000", "name": "Work", "colour": 0 },
+      { "id": "B0000000-0000-0000-0000-000000000000", "name": "Home", "colour": 0 }
+    ],
+    "ours": [
+      { "id": "B0000000-0000-0000-0000-000000000000", "name": "Home", "colour": 0 }
+    ],
+    "theirs": [
+      { "id": "A0000000-0000-0000-0000-000000000000", "name": "Work", "colour": 0 }
+    ],
+    "theirsNewer": true,
+    "merged": [
+      { "id": "A0000000-0000-0000-0000-000000000000", "name": "Work", "colour": 0 },
+      { "id": "B0000000-0000-0000-0000-000000000000", "name": "Home", "colour": 0 }
+    ]
+  },
+  {
     "name": "What was deleted here stays deleted, against a lost list too",
     "base": [
       { "id": "00000000-0000-0000-0000-000000000001", "name": "Personal", "colour": 0 },

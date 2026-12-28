@@ -396,8 +396,8 @@ final class ICloudNetsTests: XCTestCase {
     /// The rule by itself: with one left on either side, a deletion stands.
     func testOnlyAnEmptyListBringsSpacesBack() {
         let work = space("Work"), play = space("Play", 2), base = [Space.first(), work, play]
-        func met(_ theirs: [Space], _ ours: [Space]) -> Set<String> {
-            Set(ICloudMerge.merge(spaces: theirs, ours: ours, base: base, theirsNewer: true).map(\.name))
+        func met(_ theirs: [Space], _ ours: [Space]) -> [String] {
+            ICloudMerge.merge(spaces: theirs, ours: ours, base: base, theirsNewer: true).map(\.name)
         }
         XCTAssertEqual(met([Space.first(), work], [play]), ["Personal", "Work", "Play"])
         XCTAssertEqual(met([Space.first(), work], [work, play]), ["Work"])

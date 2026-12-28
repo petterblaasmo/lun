@@ -186,6 +186,86 @@
     ]
   },
   {
+    "name": "A split under another id here is no change: unpinned there, it goes",
+    "base": [
+      { "id": "A0000000-0000-0000-0000-000000000000", "letter": "A", "home": "https://atlas.example/", "title": "Atlas", "listed": true, "pair": "D1000000-0000-0000-0000-000000000000" },
+      { "id": "B0000000-0000-0000-0000-000000000000", "letter": "B", "home": "https://bistro.example/", "title": "Bistro", "listed": true, "pair": "D1000000-0000-0000-0000-000000000000" },
+      { "id": "C0000000-0000-0000-0000-000000000000", "letter": "C", "home": "https://cinema.example/", "title": "Cinema" }
+    ],
+    "ours": [
+      { "id": "A0000000-0000-0000-0000-000000000000", "letter": "A", "home": "https://atlas.example/", "title": "Atlas", "listed": true, "pair": "D2000000-0000-0000-0000-000000000000" },
+      { "id": "B0000000-0000-0000-0000-000000000000", "letter": "B", "home": "https://bistro.example/", "title": "Bistro", "listed": true, "pair": "D2000000-0000-0000-0000-000000000000" },
+      { "id": "C0000000-0000-0000-0000-000000000000", "letter": "C", "home": "https://cinema.example/", "title": "Cinema" }
+    ],
+    "theirs": [
+      { "id": "C0000000-0000-0000-0000-000000000000", "letter": "C", "home": "https://cinema.example/", "title": "Cinema" }
+    ],
+    "theirsNewer": false,
+    "merged": [
+      { "id": "C0000000-0000-0000-0000-000000000000", "letter": "C", "home": "https://cinema.example/", "title": "Cinema" }
+    ]
+  },
+  {
+    "name": "A split under another id there is no change: unpinned here, it stays gone",
+    "base": [
+      { "id": "A0000000-0000-0000-0000-000000000000", "letter": "A", "home": "https://atlas.example/", "title": "Atlas", "listed": true, "pair": "D1000000-0000-0000-0000-000000000000" },
+      { "id": "B0000000-0000-0000-0000-000000000000", "letter": "B", "home": "https://bistro.example/", "title": "Bistro", "listed": true, "pair": "D1000000-0000-0000-0000-000000000000" },
+      { "id": "C0000000-0000-0000-0000-000000000000", "letter": "C", "home": "https://cinema.example/", "title": "Cinema" }
+    ],
+    "ours": [
+      { "id": "C0000000-0000-0000-0000-000000000000", "letter": "C", "home": "https://cinema.example/", "title": "Cinema" }
+    ],
+    "theirs": [
+      { "id": "A0000000-0000-0000-0000-000000000000", "letter": "A", "home": "https://atlas.example/", "title": "Atlas", "listed": true, "pair": "D2000000-0000-0000-0000-000000000000" },
+      { "id": "B0000000-0000-0000-0000-000000000000", "letter": "B", "home": "https://bistro.example/", "title": "Bistro", "listed": true, "pair": "D2000000-0000-0000-0000-000000000000" },
+      { "id": "C0000000-0000-0000-0000-000000000000", "letter": "C", "home": "https://cinema.example/", "title": "Cinema" }
+    ],
+    "theirsNewer": true,
+    "merged": [
+      { "id": "C0000000-0000-0000-0000-000000000000", "letter": "C", "home": "https://cinema.example/", "title": "Cinema" }
+    ]
+  },
+  {
+    "name": "A split under an id of each side's: the record's stays, whatever is newer",
+    "base": [
+      { "id": "A0000000-0000-0000-0000-000000000000", "letter": "A", "home": "https://atlas.example/", "title": "Atlas", "listed": true, "pair": "D1000000-0000-0000-0000-000000000000" },
+      { "id": "B0000000-0000-0000-0000-000000000000", "letter": "B", "home": "https://bistro.example/", "title": "Bistro", "listed": true, "pair": "D1000000-0000-0000-0000-000000000000" }
+    ],
+    "ours": [
+      { "id": "A0000000-0000-0000-0000-000000000000", "letter": "A", "home": "https://atlas.example/", "title": "Atlas", "listed": true, "pair": "D2000000-0000-0000-0000-000000000000", "name": "Map" },
+      { "id": "B0000000-0000-0000-0000-000000000000", "letter": "B", "home": "https://bistro.example/", "title": "Bistro", "listed": true, "pair": "D2000000-0000-0000-0000-000000000000" }
+    ],
+    "theirs": [
+      { "id": "A0000000-0000-0000-0000-000000000000", "letter": "A", "home": "https://atlas.example/", "title": "Atlas", "listed": true, "pair": "D1000000-0000-0000-0000-000000000000" },
+      { "id": "B0000000-0000-0000-0000-000000000000", "letter": "B", "home": "https://bistro.example/", "title": "Bistro", "listed": true, "pair": "D1000000-0000-0000-0000-000000000000" }
+    ],
+    "theirsNewer": false,
+    "merged": [
+      { "id": "A0000000-0000-0000-0000-000000000000", "letter": "A", "home": "https://atlas.example/", "title": "Atlas", "listed": true, "pair": "D1000000-0000-0000-0000-000000000000", "name": "Map" },
+      { "id": "B0000000-0000-0000-0000-000000000000", "letter": "B", "home": "https://bistro.example/", "title": "Bistro", "listed": true, "pair": "D1000000-0000-0000-0000-000000000000" }
+    ]
+  },
+  {
+    "name": "Taken out of a split there, the split under another id here: out",
+    "base": [
+      { "id": "A0000000-0000-0000-0000-000000000000", "letter": "A", "home": "https://atlas.example/", "title": "Atlas", "listed": true, "pair": "D1000000-0000-0000-0000-000000000000" },
+      { "id": "B0000000-0000-0000-0000-000000000000", "letter": "B", "home": "https://bistro.example/", "title": "Bistro", "listed": true, "pair": "D1000000-0000-0000-0000-000000000000" }
+    ],
+    "ours": [
+      { "id": "A0000000-0000-0000-0000-000000000000", "letter": "A", "home": "https://atlas.example/", "title": "Atlas", "listed": true, "pair": "D2000000-0000-0000-0000-000000000000" },
+      { "id": "B0000000-0000-0000-0000-000000000000", "letter": "B", "home": "https://bistro.example/", "title": "Bistro", "listed": true, "pair": "D2000000-0000-0000-0000-000000000000" }
+    ],
+    "theirs": [
+      { "id": "A0000000-0000-0000-0000-000000000000", "letter": "A", "home": "https://atlas.example/", "title": "Atlas", "listed": true },
+      { "id": "B0000000-0000-0000-0000-000000000000", "letter": "B", "home": "https://bistro.example/", "title": "Bistro", "listed": true }
+    ],
+    "theirsNewer": false,
+    "merged": [
+      { "id": "A0000000-0000-0000-0000-000000000000", "letter": "A", "home": "https://atlas.example/", "title": "Atlas", "listed": true },
+      { "id": "B0000000-0000-0000-0000-000000000000", "letter": "B", "home": "https://bistro.example/", "title": "Bistro", "listed": true }
+    ]
+  },
+  {
     "name": "Renamed on both sides, theirs newer: theirs",
     "base": [
       { "id": "A0000000-0000-0000-0000-000000000000", "letter": "A", "home": "https://atlas.example/", "title": "Atlas" }
