@@ -123,6 +123,28 @@ final class ReduceAnimationsTests: XCTestCase {
         XCTAssertEqual(Motion.lineFades, 0)
     }
 
+    /// The column fades where it stands under Reduce Motion alone: no switch
+    /// has a say in it, and nothing of it is there with Reduce Motion off or
+    /// under Reduce animations.
+    func testTheColumnFadesUnderReduceMotion() {
+        XCTAssertFalse(Motion.fadesColumn)
+        XCTAssertNil(Motion.columnFade)
+        XCTAssertEqual(Motion.columnAway, 0.2)
+        Motion.testReduceMotion = true
+        XCTAssertTrue(Motion.fadesColumn)
+        XCTAssertNotNil(Motion.columnFade)
+        // Over the page until the fade is done, so the page under it hears
+        // nothing of the pointer, and the glass it stands on stays.
+        XCTAssertEqual(Motion.columnAway, Motion.fade)
+        // It never slides.
+        XCTAssertNil(Motion.folding(out: true))
+        XCTAssertNil(Motion.docking(out: true))
+        Motion.instant = true
+        XCTAssertFalse(Motion.fadesColumn)
+        XCTAssertNil(Motion.columnFade)
+        XCTAssertEqual(Motion.columnAway, 0)
+    }
+
     /// The ring in a loading tab turns whatever is asked, since a ring
     /// standing still says the page has stopped; the light over a peeked
     /// page and the glow under the field hold still.

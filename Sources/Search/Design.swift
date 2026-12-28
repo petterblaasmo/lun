@@ -1018,7 +1018,7 @@ enum Motion {
         reduced ? nil : .easeOut(duration: 0.22)
     }
 
-    /// The column fading in place where it doesn't slide (fadesColumn).
+    /// The column fading in place under Reduce Motion (fadesColumn).
     static var columnFade: Animation? {
         fadesColumn ? .easeInOut(duration: fade) : nil
     }
@@ -1154,8 +1154,8 @@ enum Motion {
     /// is still over the page: the spring's response (Motion.fold) runs a
     /// little past it.
     static var columnAway: TimeInterval {
-        if reduced { return 0 }
         if fadesColumn { return fade }
+        if reduced { return 0 }
         return slide(out: false) ?? 0.2
     }
 
@@ -1207,14 +1207,13 @@ enum Motion {
     /// (Preferences.sideMakesRoom).
     nonisolated static let makesRoomKey = "sidebar.makesRoom"
 
-    /// Slide the column in and out with the Mac's Reduce Motion on: the
-    /// column fades in place where it would slide, as Apple's own sidebars
-    /// do under Reduce Motion, rather than doing nothing at all, which read
-    /// as a switch that does nothing. Search's own Reduce animations still
-    /// means at once (see `instant`).
+    /// With the Mac's Reduce Motion on, the column fades in place where it
+    /// would slide, as Apple's own sidebars do under Reduce Motion: gone in
+    /// one frame while everything else faded, it was hard to see where it
+    /// went. Search's own Reduce animations still means at once (see
+    /// `instant`).
     static var fadesColumn: Bool {
-        !instant && slide(out: true) != nil
-            && (testReduceMotion ?? NSWorkspace.shared.accessibilityDisplayShouldReduceMotion)
+        !instant && reduced
     }
 
     /// That fade's length.
