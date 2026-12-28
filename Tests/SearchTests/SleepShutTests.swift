@@ -95,6 +95,27 @@ final class SleepShutTests: XCTestCase {
         XCTAssertEqual(asleep, [1, 2, 3, 4])
     }
 
+    /// One whose sessionStorage can't be kept (KeptSession) stays awake, and
+    /// the line goes on to the next.
+    func testAPageWhoseStorageCannotBeKeptLetsTheRestSleep() async throws {
+        guard #available(macOS 26, *) else { throw XCTSkip("WebKit hands sessionStorage over from macOS 26") }
+        defer { KeptSession.fetchInTest = nil }
+        // The first asked is the one left longest, twice.
+        var asked = 0
+        KeptSession.fetchInTest = { answer in
+            asked += 1
+            if asked <= 2 { answer(nil, CocoaError(.coderInvalidValue)) } else { answer(Data(), nil) }
+        }
+        let began = Date()
+        shut()
+        try await until("the others to sleep") { asleep == [0, 1, 2, 3] }
+        try await until("the line to end") { !browser.sleepLineMoves }
+        XCTAssertLessThan(Date().timeIntervalSince(began), 8)
+        XCTAssertEqual(asked, 6)
+        XCTAssertNotNil(pages[4].built)
+        XCTAssertTrue(pages[4].holdsUnkept)
+    }
+
     func testAPageThatNeverAnswersHoldsUpTheRestForAMomentOnly() async throws {
         let stuck = pages[4]
         _ = try await stuck.web.evaluateJavaScript("setTimeout(() => { for (;;); }, 0); 1")

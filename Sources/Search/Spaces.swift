@@ -402,6 +402,10 @@ enum Spaces {
     /// it go: a space's own, or a profile's (see Profiles.delete).
     /// `store`: nil for one never opened this run, removed by its id alone.
     @MainActor static func eraseStore(_ store: WKWebsiteDataStore?, id: UUID) {
+        // A website kept since the side panel closed may be signed in there:
+        // it would hold the store, and could write to it again. Here for a
+        // space deleted on another Mac too, with no window showing it.
+        SidePanelPages.shared.forgetKept()
         // Its saved session cookies, by id: the store may never have been opened.
         SessionCookies.forget(identifier: Store.webKitID(id))
         if let store {

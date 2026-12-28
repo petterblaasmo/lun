@@ -204,6 +204,9 @@ enum ExtensionNative {
                         guard !port.isDisconnected else { timer.invalidate(); return }
                         port.sendMessage(["__searchNative": "alive"], completionHandler: nil)
                     }
+                    // Some slack lets macOS wake for this and others at once:
+                    // still far inside the two minutes.
+                    beating?.tolerance = 2.5
                 }
                 return
             }

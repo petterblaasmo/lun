@@ -2527,6 +2527,7 @@ final class Browser: NSObject, ObservableObject {
     /// in every space. Clearing it signs you out of everything, which is
     /// the point.
     func clearSites(then done: @escaping () -> Void = {}) {
+        SidePanelPages.shared.forgetKept()
         let types = WKWebsiteDataStore.allWebsiteDataTypes()
         let cleared = DispatchGroup()
         // This profile's: another profile is another browser.
@@ -2539,6 +2540,8 @@ final class Browser: NSObject, ObservableObject {
                 cleared.leave()
             }
         }
+        // Pictures of pages as you were signed in to them.
+        KeptPicture.clear()
         cleared.notify(queue: .main, execute: done)
         announce("Signed out of everything")
     }
@@ -2562,6 +2565,8 @@ final class Browser: NSObject, ObservableObject {
             cleared.enter()
             store.removeData(ofTypes: types, modifiedSince: .distantPast) { cleared.leave() }
         }
+        // Sleeping tabs' pictures are only for drawing pages, too.
+        KeptPicture.clear()
         cleared.notify(queue: .main, execute: done)
         announce("Cache cleared")
     }
@@ -2570,15 +2575,22 @@ final class Browser: NSObject, ObservableObject {
     /// a sign-in gone wrong or a site stuck in a bad state needs a fresh
     /// start without signing out of every other site, as Clear Browsing
     /// Data does. Only the store the tab loads from, as another space keeps
-    /// a sign-in of its own. The page then loads again, from nothing.
+    /// a sign-in of its own. The page then loads again, from nothing: asked
+    /// first, before anything is cleared, when it has unsaved form entries.
     func clearSiteData(of tab: Tab) {
         guard let url = tab.pageAddress, let host = url.host() else { return }
         let store = tab.store
         let site = SiteCard.site(url)
-        Task { @MainActor [weak self, weak tab] in
-            await Self.clearSite(host, in: store)
-            tab?.reload()
-            self?.say("Cookies and data cleared for \(site)", of: tab)
+        askUnsaved(
+            reloading: tab, "Clear Site Data?",
+            detail: "This page has unsaved form entries. It will reload without \(site)’s cookies and data, so the entries may be lost.",
+            confirm: "Clear"
+        ) { [weak self, weak tab] in
+            Task { @MainActor in
+                await Self.clearSite(host, in: store)
+                tab?.reload()
+                self?.say("Cookies and data cleared for \(site)", of: tab)
+            }
         }
     }
 
@@ -2607,6 +2619,7 @@ final class Browser: NSObject, ObservableObject {
     /// Every kind of data WebKit keeps for the host's site, gone from the
     /// store. WebKit files it by site (example.com), not by host.
     static func clearSite(_ host: String, in store: WKWebsiteDataStore) async {
+        SidePanelPages.shared.forgetKept(on: [host], in: store)
         let types = WKWebsiteDataStore.allWebsiteDataTypes()
         let records = await store.dataRecords(ofTypes: types)
         let hits = records.filter { siteOwns($0.displayName, host: host) }
@@ -2656,6 +2669,10 @@ final class Browser: NSObject, ObservableObject {
         Favicons.shared.forgetAll()
         SiteSearch.forget()
         Shared.forgetDownloadAddresses()
+        // Sleeping tabs' pictures show where you have been, and so does the
+        // website kept since the side panel closed.
+        KeptPicture.clear()
+        SidePanelPages.shared.forgetKept()
         announce("History cleared")
     }
 
@@ -2671,6 +2688,9 @@ final class Browser: NSObject, ObservableObject {
         }
         forgetClosed(with: space, since: since)
         Shared.forgetDownloadAddresses(since: since)
+        // All of them, though some may be older: a tab wakes as well without.
+        KeptPicture.clear()
+        SidePanelPages.shared.forgetKept()
         announce("History cleared")
     }
 
@@ -3911,6 +3931,9 @@ final class Browser: NSObject, ObservableObject {
     private var lastClear: (batch: UUID, blank: Tab.ID?)?
 
     private var bag = Set<AnyCancellable>()
+    /// How many things the window itself listens to: the same however many
+    /// tabs have come and gone (see listen(to:)).
+    var listeningCount: Int { bag.count }
     /// The minute-by-minute look for tabs to put to sleep, and the ear for
     /// macOS saying memory is short. See Sleep.swift.
     var dozing: Timer?
@@ -4698,8 +4721,8 @@ final class Browser: NSObject, ObservableObject {
                 guard let self else { return }
                 Shield.shared.enabled = on
                 // The website in the side panel too, which is no tab (#1686).
-                let panel = SidePanelPages.shared.site(in: self)?.configuration.userContentController
-                Shield.shared.apply(to: tabs.compactMap { $0.built?.configuration.userContentController } + [panel].compactMap { $0 })
+                let panel = SidePanelPages.shared.sites(in: self).map { $0.configuration.userContentController }
+                Shield.shared.apply(to: tabs.compactMap { $0.built?.configuration.userContentController } + panel)
                 announce(on ? "Ads and trackers blocked" : "Blocking off — reload to see the difference")
             }
             .store(in: &bag)
@@ -5707,7 +5730,7 @@ final class Browser: NSObject, ObservableObject {
         if floating != nil { land(covering: false) }
         if pictured != nil { unpicture() }
         if peekTab != nil { closePeek() }
-        closeSidePanel()
+        closeSidePanel(keeping: false)
         SidePanelPages.shared.forget(in: self)
         for tab in tabs + parkedTabs { tab.close() }
         parked = [:]
@@ -6592,7 +6615,7 @@ final class Browser: NSObject, ObservableObject {
 
     /// A new tab with words typed in it: the field's for the one in front
     /// (not ⌘K's), its draft for the others.
-    private func holdsWords(_ tab: Tab) -> Bool {
+    func holdsWords(_ tab: Tab) -> Bool {
         guard tab.id == activeID else { return !tab.draft.isEmpty }
         return !summoning && !typed.trimmingCharacters(in: .whitespaces).isEmpty
     }
@@ -7607,7 +7630,7 @@ final class Browser: NSObject, ObservableObject {
             return
         }
         let from = spaceID
-        tab.unsaved { [weak self, weak tab] unsaved in
+        tab.unsaved(onPage: true) { [weak self, weak tab] unsaved in
             guard let self, let tab, self.spaceID == from,
                   self.tabs.contains(where: { $0.id == tab.id }),
                   let destination = self.spaces.first(where: { $0.id == id })
@@ -7802,7 +7825,7 @@ final class Browser: NSObject, ObservableObject {
         var unsaved = false
         var waiting = reopening.count
         for tab in reopening {
-            tab.unsaved { typed in
+            tab.unsaved(onPage: true) { typed in
                 if typed { unsaved = true }
                 waiting -= 1
                 guard waiting == 0 else { return }
@@ -8132,6 +8155,8 @@ final class Browser: NSObject, ObservableObject {
     func receive(_ tab: Tab) {
         prepare(tab)
         if !tab.shy { tab.rehome(in: spaceID) }
+        // Playing as it came: this window heard nothing start.
+        if tab.noisy || tab.stilled { heard(tab, noisy: tab.noisy, stilled: tab.stilled) }
         let blanks = tabs.filter { $0.isBlank && !$0.bench && split(for: $0) == nil }
         tabs.insert(tab, at: placeForNew())
         select(tab, floatPrevious: false)
@@ -10398,7 +10423,17 @@ final class Browser: NSObject, ObservableObject {
         }
     }
 
+    /// What this window kept by a tab's id, gone as the tab leaves it: closed
+    /// (Tab.close), or another window's now (prepare). It is not heard here
+    /// again to put any of it right.
+    func dropTraces(of tab: Tab) {
+        rowKeys[tab.id] = nil
+        // Only when it is there: the window is drawn again for a change.
+        if sounding.contains(tab.id) { sounding.removeAll { $0 == tab.id } }
+    }
+
     func prepare(_ tab: Tab) {
+        if let before = tab.delegate as? Browser, before !== self { before.dropTraces(of: tab) }
         tab.delegate = self
         armSwipeClose(tab)
         // With two pages up, the keys going to the other one — Tab walked
@@ -10543,6 +10578,18 @@ final class Browser: NSObject, ObservableObject {
             zoomShown = percent
             announce("\(percent)%")
         }
+        listen(to: tab)
+    }
+
+    /// What this window listens to in a tab, kept with the tab and not with
+    /// the window. In the window's own set, every tab closed over a week of
+    /// use left its five behind, and a tab moved to another window went on
+    /// being heard by the first. A tab prepared again is listened to once,
+    /// and one taken from another window is heard here before that window
+    /// lets go of it: its listeners are the ones these take the place of.
+    func listen(to tab: Tab) {
+        var listeners = Set<AnyCancellable>()
+        defer { tab.listeners = listeners }
 
         // What plays, and what the player paused, for the player at the foot
         // of the sidebar (Player.swift).
@@ -10552,7 +10599,7 @@ final class Browser: NSObject, ObservableObject {
                 guard let self, let tab else { return }
                 heard(tab, noisy: noisy, stilled: stilled)
             }
-            .store(in: &bag)
+            .store(in: &listeners)
 
         // A page's title lands a beat after the page itself, and a history
         // entry that only ever holds an address is half a memory.
@@ -10560,19 +10607,19 @@ final class Browser: NSObject, ObservableObject {
         tab.$address
             .dropFirst()
             .sink { [weak self] _ in self?.rememberSession() }
-            .store(in: &bag)
+            .store(in: &listeners)
 
         tab.$muted
             .dropFirst()
             .sink { [weak self] _ in self?.rememberSession() }
-            .store(in: &bag)
+            .store(in: &listeners)
 
         // Named or grouped here: so in the other windows, with Same tabs in
         // every window on (Twins.swift). Nothing otherwise.
         tab.$name.dropFirst().map { _ in () }
             .merge(with: tab.$groupID.dropFirst().map { _ in () })
             .sink { [weak self] in self?.twinsSoon() }
-            .store(in: &bag)
+            .store(in: &listeners)
 
         tab.$title
             .dropFirst()
@@ -10582,7 +10629,7 @@ final class Browser: NSObject, ObservableObject {
                 guard let tab, !tab.shy, tab.translator == nil, let url = tab.address else { return }
                 self?.history(of: tab).retitle(url, title)
             }
-            .store(in: &bag)
+            .store(in: &listeners)
     }
 
     /// Put the cursor back in the field, from wherever asked.
@@ -13300,6 +13347,33 @@ extension Browser: WKNavigationDelegate, WKUIDelegate {
         // "it didn't load until I reloaded" can then be traced to why. The
         // kind of failure only, never the site.
         Browser.loadLog.info("A page didn't load: \(nsError.domain, privacy: .public) \(code, privacy: .public), \(provisional ? "before it arrived" : "while it arrived", privacy: .public)")
+        // A page that arrived and lost its connection before the last of it
+        // came: WebKit has shown and run what did come. With something on it,
+        // it stays, and is as finished as it will get: its icon, its place in
+        // History. Covered, a YouTube page went on playing under "No
+        // connection." until a reload (several videos opened in new tabs at
+        // once). Only a blank one says what happened in its place.
+        if !provisional, let tab, let web = tab.built {
+            let document = tab.documentGeneration
+            web.evaluateInSearch(CutShort.script) { [weak self, weak tab] answer in
+                // Another page may have come meanwhile, or this one failed
+                // some other way.
+                guard let self, let tab, tab.built === web, tab.documentGeneration == document, tab.failure == nil else { return }
+                if CutShort.keepsPage(answer) {
+                    self.webView(web, didFinish: nil)
+                } else {
+                    self.sayFailed(tab, nsError, provisional: false)
+                }
+            }
+            return
+        }
+        sayFailed(tab, nsError, provisional: provisional)
+    }
+
+    /// What went wrong, said in place of the page, and what is tried about
+    /// it by itself.
+    private func sayFailed(_ tab: Tab?, _ nsError: NSError, provisional: Bool) {
+        let code = nsError.code
         // A page that never arrived: the tab says where it was going, as
         // WebKit's error has it (idea 1080), before the failure goes up.
         if provisional { tab?.failed(at: nsError.userInfo[NSURLErrorFailingURLErrorKey] as? URL) }

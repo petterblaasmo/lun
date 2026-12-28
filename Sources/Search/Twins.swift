@@ -453,7 +453,9 @@ extension Browser {
             best = (twin, live)
         }
         guard let twin = best?.tab, let url = twin.address, let state = twin.keepsake else { return }
-        tab.restore(url: url, title: twin.title, name: tab.name, state: state)
+        // Its sessionStorage only within the same sign-ins (Tab.rehome).
+        tab.restore(url: url, title: twin.title, name: tab.name, state: state,
+                    session: twin.store === tab.store ? twin.sleepingSession : nil, place: twin.sleepingPlace)
     }
 
     /// When a tab every window lists was last left, in any window: a tab

@@ -389,7 +389,7 @@ final class TabSwitcher: ObservableObject {
     /// with: a pin put down (or a tab brought back) draws its mark, not the
     /// page it showed before (#1050).
     func preview(for tab: Tab) -> NSImage? {
-        guard !tab.asleep || tab.keptPicture != nil else { return nil }
+        guard !tab.asleep || tab.hasKeptPicture else { return nil }
         return preview(for: tab.id, address: tab.address)
     }
 
