@@ -6,7 +6,9 @@ import Foundation
 protocol ObservableObject {}
 
 final class ChangePublisher {
-    func send() {}
+    /// How many changes were announced, for the runner to wait on a load.
+    nonisolated(unsafe) static var sent = 0
+    func send() { ChangePublisher.sent += 1 }
 }
 
 extension ObservableObject {
@@ -34,7 +36,7 @@ enum Store {
         return URL(fileURLWithPath: path, isDirectory: true)
     }()
 
-    private(set) static var folder = testRoot
+    nonisolated(unsafe) private(set) static var folder = testRoot
 
     static func use(_ name: String) {
         folder = testRoot.appendingPathComponent(name, isDirectory: true)
@@ -69,6 +71,8 @@ enum Disk {
     static func remove(_ file: URL) {
         try? FileManager.default.removeItem(at: file)
     }
+
+    static func drain() {}
 }
 
 /// Address.swift names Search's own pages' scheme (see InternalPages.swift).
@@ -80,6 +84,6 @@ enum Passkeys { static let publicSuffix: ((CFString) -> Bool)? = nil }
 
 @MainActor
 final class Extensions {
-    static let shared = Extensions()
+    static let front = Extensions()
     let newTabPage: URL? = nil
 }
