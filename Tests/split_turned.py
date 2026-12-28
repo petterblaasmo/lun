@@ -62,8 +62,13 @@ def stacked():
     return found
 
 
+def titles(lines, above=""):
+    """Every line of a menu, one in a submenu as "Split View › Rotate Split"."""
+    return [t for line in lines for t in [above + line["title"], *titles(line.get("lines", []), above + line["title"] + " › ")]]
+
+
 def offering(title):
-    return next((y for y in range(30, 600, 3) if title in menu(60, y)["items"]), None)
+    return next((y for y in range(30, 600, 3) if title in titles(menu(60, y, deep=True)["lines"])), None)
 
 
 try:
@@ -111,9 +116,9 @@ try:
     now, f = pair(), sv.frames(state())
     t.ok("Rotate: side by side, in their order and shares",
          now["axis"] == "horizontal" and now["tabs"] == before["tabs"] and near(now["sizes"], [0.6, 0.4]) and f[a]["y"] == f[b]["y"] and f[b]["x"] > f[a]["x"], (now, f))
-    y = offering("Rotate Split")
+    y = offering("Split View › Rotate Split")
     t.ok("the tabs' menu has it", y is not None)
-    if y is not None: menu(60, y, pick="Rotate Split"); time.sleep(0.8)
+    if y is not None: menu(60, y, pick="Split View › Rotate Split"); time.sleep(0.8)
     t.ok("…and it turns them back", pair()["axis"] == "vertical" and stands(a, b), pair())
 
     # The lowest window there is has no room for three one above the other:
