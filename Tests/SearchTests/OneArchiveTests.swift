@@ -191,7 +191,9 @@ final class OneArchiveTests: XCTestCase {
         XCTAssertEqual(browser.tabs.map(\.id), [many[0].id])
         XCTAssertEqual(archive.tabs.count, 200)
         XCTAssertEqual(told, 1)
-        XCTAssertEqual(archive.tabs.first?.url, url("p200"), "the last one closed is on top")
+        // Closed from the bottom up, as every close of several is, so that one
+        // ⇧⌘T puts them back in order: here they read down as the row did.
+        XCTAssertEqual(archive.tabs.map(\.url), (1...200).map { url("p\($0)") })
 
         let few = pages(["a", "b", "c", "d"], in: browser)
         told = 0
