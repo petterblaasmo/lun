@@ -242,17 +242,20 @@ final class Extensions: NSObject, ObservableObject {
         return made
     }
     /// Where each extension's button is on screen, for its popup to hang from,
-    /// by window.
-    var anchors: [ObjectIdentifier: [String: WeakView]] = [:]
+    /// by window. All the copies there are, the newest last: a change of
+    /// layout has the old one's and the new one's at once, and one of them
+    /// may be drawn where nobody sees it.
+    var anchors: [ObjectIdentifier: [String: [WeakView]]] = [:]
 
     func registerAnchor(_ view: NSView, for id: String, in browser: Browser) {
         let key = ObjectIdentifier(browser)
-        anchors[key, default: [:]][id] = WeakView(view)
+        anchors[key, default: [:]][id, default: []].removeAll { $0.view == nil }
+        anchors[key, default: [:]][id, default: []].append(WeakView(view))
     }
 
     func isOwnButton(_ view: NSView?, for id: String) -> Bool {
         guard let view else { return false }
-        return anchors.values.contains { $0[id]?.view === view }
+        return anchors.values.contains { $0[id]?.contains { $0.view === view } == true }
     }
 
     static var folder: URL { Store.folder.appendingPathComponent("Extensions", isDirectory: true) }
@@ -3148,19 +3151,21 @@ final class Extensions: NSObject, ObservableObject {
     func anchor(for id: String, in targetBrowser: Browser? = nil) -> NSView? {
         let target = targetBrowser ?? browser
         if let key = target.map(ObjectIdentifier.init), let windowAnchors = anchors[key] {
-            let own = windowAnchors[id]?.view
-            if let own, Extensions.inSight(own) { return own }
-            if let puzzle = windowAnchors[Extensions.menuAnchor]?.view, Extensions.inSight(puzzle) {
-                return puzzle
-            }
+            if let own = Extensions.inSight(windowAnchors[id]) { return own }
+            if let puzzle = Extensions.inSight(windowAnchors[Extensions.menuAnchor]) { return puzzle }
         }
         for (_, map) in anchors {
-            if let own = map[id]?.view, Extensions.inSight(own) { return own }
+            if let own = Extensions.inSight(map[id]) { return own }
         }
         for (_, map) in anchors {
-            if let puzzle = map[Extensions.menuAnchor]?.view, Extensions.inSight(puzzle) { return puzzle }
+            if let puzzle = Extensions.inSight(map[Extensions.menuAnchor]) { return puzzle }
         }
         return nil
+    }
+
+    /// The newest of a button's copies that is in sight.
+    private static func inSight(_ copies: [WeakView]?) -> NSView? {
+        copies?.reversed().lazy.compactMap(\.view).first(where: { inSight($0) })
     }
 
     /// In a window, not hidden, and within the window's content rather
