@@ -1,0 +1,148 @@
+import WebKit
+
+// The whole of a page that scrolls inside a box, for Export as PDF…, the
+// agents' pdf and Capture's Whole Page.
+//
+// createPDF takes the document's own length. A web app, a bank's statement
+// or a mail reader keeps the document one window tall and scrolls a box
+// inside it instead, so what came out was the part on screen. When the
+// document doesn't scroll and a box in it does, that box and what is round
+// it are let out to their full height for the moment WebKit draws, and put
+// back as they were, scrolled where they were. A page that scrolls itself is
+// drawn as before, untouched.
+//
+// From upstream Search c89bba20 (idea 1762). Its box was the one with the
+// most left to scroll, which in a mail reader is the list of mails, not the
+// mail being read. Here it is the one that fills the most of the window,
+// and the others go along where they are no longer than it is.
+//
+// In Lun's own world (Web.world): the page can see its styles change for
+// that moment, never the script or what it keeps to put them back.
+
+@MainActor
+enum PDFUnclip {
+    /// Lets the page's scrolling box out: false if there was none, and the
+    /// page is as it was.
+    static let unclip = """
+    const root = document.scrollingElement || document.documentElement;
+    if (!document.body || window.__lunPDFKept) return false;
+    // What is above an element as it is drawn: out of a shadow root, and
+    // through the slot that shows it.
+    const above = (el) => el.assignedSlot || el.parentElement
+        || (el.parentNode instanceof ShadowRoot ? el.parentNode.host : null);
+    // The boxes in sight, found from points spread over the window, so that
+    // one behind a dialog, or in a view that is hidden, is not among them.
+    const boxes = new Map(), seen = new Set(), steps = 8;
+    for (let row = 0; row < steps; row++) for (let column = 0; column < steps; column++) {
+        const x = innerWidth * (column + 0.5) / steps, y = innerHeight * (row + 0.5) / steps;
+        let el = document.elementFromPoint(x, y);
+        while (el && el.shadowRoot) {
+            const inner = el.shadowRoot.elementFromPoint(x, y);
+            if (!inner || inner === el) break;
+            el = inner;
+        }
+        for (; el && el !== root && el !== document.body && !seen.has(el); el = above(el)) {
+            seen.add(el);
+            const over = el.scrollHeight - el.clientHeight;
+            if (over <= 2 || el.clientHeight < innerHeight / 4 || el.clientWidth < innerWidth / 5) continue;
+            if (el instanceof HTMLTextAreaElement || el instanceof HTMLSelectElement) continue;
+            if (/auto|scroll|overlay/.test(getComputedStyle(el).overflowY)) boxes.set(el, over);
+        }
+    }
+    let main = null;
+    const share = (el) => el.clientWidth * el.clientHeight;
+    for (const el of boxes.keys()) if (!main || share(el) > share(main)) main = el;
+    // A document that scrolls a little is still an app when its box has more
+    // to show; one with more of its own is a page, whatever scrolls in it.
+    if (!main || root.scrollHeight - innerHeight > Math.min(innerHeight / 4, boxes.get(main))) return false;
+
+    const kept = window.__lunPDFKept = new Map();
+    const letOut = (box) => {
+        // As long as all it holds: its own height would leave out what is
+        // laid over it by hand (position: absolute), as long lists often are.
+        const look = getComputedStyle(box), n = (name) => parseFloat(look[name]) || 0;
+        const whole = box.scrollHeight + (look.boxSizing === 'border-box'
+            ? box.offsetHeight - box.clientHeight : -n('paddingTop') - n('paddingBottom'));
+        for (let el = box; el; el = above(el)) {
+            if (kept.has(el)) break;
+            const position = getComputedStyle(el).position;
+            kept.set(el, { style: el.getAttribute('style'), top: el.scrollTop, left: el.scrollLeft });
+            const set = (name, value) => el.style.setProperty(name, value, 'important');
+            set('transition', 'none');
+            set('overflow', 'visible');
+            set('height', 'auto');
+            set('max-height', 'none');
+            set('contain', 'none');
+            if (position === 'fixed' || position === 'absolute') set('bottom', 'auto');
+            // What is fixed doesn't count in the document's length.
+            if (position === 'fixed') set('position', 'absolute');
+        }
+        box.style.setProperty('min-height', whole + 'px', 'important');
+        box.style.setProperty('flex-shrink', '0', 'important');
+    };
+    const longest = main.scrollHeight;
+    letOut(main);
+    for (const el of boxes.keys()) if (el !== main && el.scrollHeight <= longest) letOut(el);
+    return true;
+    """
+
+    /// Puts back every style `unclip` changed, and where each was scrolled to.
+    static let restore = """
+    const kept = window.__lunPDFKept;
+    delete window.__lunPDFKept;
+    if (!kept) return 0;
+    for (const [el, was] of kept) {
+        if (was.style === null) el.removeAttribute('style'); else el.setAttribute('style', was.style);
+    }
+    for (const [el, was] of kept) {
+        if (el.scrollTop !== was.top || el.scrollLeft !== was.left) el.scrollTo({ top: was.top, left: was.left, behavior: 'instant' });
+    }
+    return kept.size;
+    """
+
+    /// The page as a PDF, all of it.
+    static func pdf(of web: WKWebView, then give: @escaping @MainActor (Result<Data, Error>) -> Void) {
+        // The page as it stands, held over the page while its box is out:
+        // on screen it would be seen to jump to its top and back.
+        let cover = cover(web)
+        web.callInSearch(unclip, arguments: [:]) { out in
+            if out as? Bool == false {
+                cover?.removeFromSuperview()
+                return web.createPDF(configuration: WKPDFConfiguration()) { give($0) }
+            }
+            // No answer is a script that broke off: put back all the same.
+            web.createPDF(configuration: WKPDFConfiguration()) { result in
+                web.callInSearch(restore, arguments: [:]) { _ in
+                    give(result)
+                    guard let cover else { return }
+                    drawn(web) { cover.removeFromSuperview() }
+                }
+            }
+        }
+    }
+
+    private static func cover(_ web: WKWebView) -> NSView? {
+        guard web.window != nil, !web.isHiddenOrHasHiddenAncestor, let page = web.layer,
+              let ghost = PageGhost.make(of: page, drawn: web.bounds.size, laid: web.bounds.width) else { return nil }
+        web.addSubview(ghost)
+        ghost.lie(over: web, stretch: 1, width: web.bounds.width)
+        return ghost
+    }
+
+    /// Once what the page has now is on its way to the screen, or half a
+    /// second on: a page whose process died never says.
+    private static func drawn(_ web: WKWebView, _ then: @escaping @MainActor () -> Void) {
+        var done = false
+        let once = { @MainActor in if !done { done = true; then() } }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) { once() }
+        let ask = NSSelectorFromString("_doAfterNextPresentationUpdate:")
+        guard web.responds(to: ask), let imp = web.method(for: ask) else { return once() }
+        typealias After = @convention(c) (AnyObject, Selector, @escaping @convention(block) () -> Void) -> Void
+        unsafeBitCast(imp, to: After.self)(web, ask) {
+            MainActor.assumeIsolated {
+                Web.keepPastCallback(web)
+                once()
+            }
+        }
+    }
+}

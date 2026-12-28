@@ -565,7 +565,7 @@ extension Browser {
         // The whole page: as a PDF, which has all of it, drawn at the
         // screen's scale. takeSnapshot leaves white what is off screen.
         if choice.kind == .page {
-            web.createPDF(configuration: WKPDFConfiguration()) { result in
+            PDFUnclip.pdf(of: web) { result in
                 MainActor.assumeIsolated {
                     switch result {
                     case .success(let pdf):

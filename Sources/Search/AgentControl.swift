@@ -2565,7 +2565,7 @@ final class AgentControl: ObservableObject {
                 }
                 // A PDF open in the tab is given as it came, every page, as
                 // Export as PDF… saves it (#1414).
-                guard tab.showsPDF else { return tab.web.createPDF(configuration: WKPDFConfiguration()) { give($0) } }
+                guard tab.showsPDF else { return PDFUnclip.pdf(of: tab.web) { give($0) } }
                 if let missing = Browser.missing(ofPDFIn: tab) {
                     throw AgentRefusal(code: "no_pdf", message: missing)
                 }

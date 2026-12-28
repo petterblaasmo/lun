@@ -9568,7 +9568,7 @@ final class Browser: NSObject, ObservableObject {
             return
         }
         guard !tab.showsPDF else { return exportShownPDF(tab, to: file, finished: finished) }
-        tab.web.createPDF(configuration: WKPDFConfiguration()) { [weak self] result in
+        PDFUnclip.pdf(of: tab.web) { [weak self] result in
             guard let self else { finished?(false); return }
             keep(result, at: file, failed: "Couldn't export page", finished: finished)
         }
