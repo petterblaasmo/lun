@@ -460,6 +460,15 @@ struct SiteCard: View {
                 }
             }
             VStack(spacing: 0) {
+                // Always there for a web page, article or not: finding out
+                // takes a look at the whole page, so it is done once asked
+                // for, and a page with nothing to read says so then.
+                if Self.reads(tab) {
+                    Row(Self.reading(tab), keys: ShortcutStore.shared.key(for: "view.reader")?.display ?? "") {
+                        after { browser.toggleReader(tab) }
+                    }
+                    .help("The article alone, with your own text size and colours")
+                }
                 Row("Copy Address", keys: ShortcutStore.shared.key(for: "tabs.copyAddress")?.display ?? "") { after { browser.copyAddress() } }
                 Row("Print…", keys: ShortcutStore.shared.key(for: "file.print")?.display ?? "") { after { browser.printPage() } }
                 if origin != nil {
@@ -581,6 +590,16 @@ struct SiteCard: View {
             Blocker(host: host) { tab.reload() }
         }
     }
+
+    /// Whether the card has the Reading Mode row: a page that came as a web
+    /// page, from the web or from a file. A PDF is laid out as it is.
+    static func reads(_ tab: Tab) -> Bool {
+        guard tab.isWeb, !tab.showingPDF else { return false }
+        return ["http", "https", "file"].contains(tab.pageAddress?.scheme?.lowercased())
+    }
+
+    /// What that row says: the words change with what a press will do.
+    static func reading(_ tab: Tab) -> String { tab.reader ? "Leave Reading Mode" : "Reading Mode" }
 
     /// The site the blocker line is about, when the card has that line.
     static func blockerHost(_ tab: Tab, _ browser: Browser) -> String? {
