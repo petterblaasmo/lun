@@ -84,7 +84,19 @@ final class HistoryStage {
         return NSPoint(x: x, y: Self.size.height - 40 - heading - Metrics.pageRow * (CGFloat(n) + 0.5))
     }
 
+    /// The app on an event of no button: a middle button's from an earlier
+    /// test is the one MiddleClick judges by until another is taken off the
+    /// queue, and what is given straight to a window never is.
+    private func forgetLastEvent() throws {
+        NSApp.postEvent(try XCTUnwrap(NSEvent.otherEvent(
+            with: .applicationDefined, location: .zero, modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime,
+            windowNumber: 0, context: nil, subtype: 0, data1: 0, data2: 0
+        )), atStart: true)
+        _ = NSApp.nextEvent(matching: .applicationDefined, until: .distantPast, inMode: .default, dequeue: true)
+    }
+
     func click(_ point: NSPoint, _ held: NSEvent.ModifierFlags = []) async throws {
+        try forgetLastEvent()
         for type in [NSEvent.EventType.leftMouseDown, .leftMouseUp] {
             let event = try XCTUnwrap(NSEvent.mouseEvent(
                 with: type, location: point, modifierFlags: held, timestamp: ProcessInfo.processInfo.systemUptime,
@@ -107,6 +119,7 @@ final class HistoryStage {
         NSApp.postEvent(try XCTUnwrap(NSEvent(cgEvent: made)), atStart: true)
         _ = NSApp.nextEvent(matching: .any, until: .distantPast, inMode: .default, dequeue: true)
         let taker = try XCTUnwrap(window.contentView?.hitTest(point) as? MiddleClick.Catch, "the row takes the middle button")
+        try forgetLastEvent()
         taker.act()
         try await Task.sleep(for: .milliseconds(60))
     }
