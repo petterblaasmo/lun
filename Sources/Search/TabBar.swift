@@ -704,7 +704,7 @@ struct TabBar: View {
     /// Where each tab of a row drawn for the bench was laid out (RecordsItem).
     static var drawnItems: [UUID: CGRect] = [:]
     /// The tab in front's pill as last drawn, in the window. Test runs only.
-    static var liveItems: [UUID: CGRect] = [:]
+    static let liveItems = LivePlaces()
     /// Each title of a row drawn for the bench (RecordsTitle), by its tab's
     /// id and which line: "title" or "rest", the address said at rest.
     static var drawnTitles: [String: DrawnTitle] = [:]
@@ -1524,9 +1524,7 @@ private struct TabPill: View, Equatable {
             // "live"), as the column's rows record theirs. Test runs only.
             .background {
                 if Store.testing {
-                    Color.clear
-                        .onGeometryChange(for: CGRect.self, of: { $0.frame(in: .global) }) { TabBar.liveItems[tab.id] = $0 }
-                        .onDisappear { TabBar.liveItems[tab.id] = nil }
+                    LivePlace(tab: tab.id, places: TabBar.liveItems)
                 }
             }
             .modifier(LiveTurn(tab: pinned ? nil : tab.id))

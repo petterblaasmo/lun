@@ -1086,7 +1086,7 @@ struct SideBar: View {
     /// What the column last measured, for the bench (`columnscroll`). Test runs only.
     @MainActor static var measured: [String: CGFloat] = [:]
     /// The tab in front's row as last drawn, in the window. Test runs only.
-    @MainActor static var liveRows: [UUID: CGRect] = [:]
+    @MainActor static let liveRows = LivePlaces()
     /// The New tab row as last drawn, in the window. Test runs only.
     @MainActor static var newTabRow: CGRect?
     /// What the scrolled rows last drew of their plan (loose). Test runs only.
@@ -3337,6 +3337,51 @@ struct LiveTurn: ViewModifier {
     }
 }
 
+/// Where the tabs in front are drawn, for the bench and the tests: by tab,
+/// from the view that came last. A tab drawn anew, as it is pinned, comes
+/// before its old view goes, and the old one took the new one's place out of
+/// the list with it. Test runs only.
+@MainActor
+final class LivePlaces {
+    private var owner: [UUID: UUID] = [:]
+    private var frames: [UUID: CGRect] = [:]
+
+    subscript(tab: UUID) -> CGRect? { owner[tab].flatMap { frames[$0] } }
+
+    func appeared(_ tab: UUID, view: UUID) { owner[tab] = view }
+
+    func seen(_ tab: UUID, view: UUID, frame: CGRect) {
+        // Measured before it said it appeared: it is the one.
+        if owner[tab] == nil { owner[tab] = view }
+        frames[view] = frame
+    }
+
+    /// Its frame is kept: a view only put away for a moment comes back
+    /// where it was, and isn't measured again.
+    func gone(_ tab: UUID, view: UUID) {
+        if owner[tab] == view { owner[tab] = nil }
+    }
+}
+
+/// Behind a live ground: where it is, kept in `places`.
+struct LivePlace: View {
+    let tab: UUID
+    let places: LivePlaces
+    @State private var me = UUID()
+
+    var body: some View {
+        Color.clear
+            .onAppear { places.appeared(tab, view: me) }
+            .onGeometryChange(for: CGRect.self, of: { $0.frame(in: .global) }) { places.seen(tab, view: me, frame: $0) }
+            .onDisappear { places.gone(tab, view: me) }
+            // Another space's tab come into this place (Browser.rowKey).
+            .onChange(of: tab) { was, now in
+                places.gone(was, view: me)
+                places.appeared(now, view: me)
+            }
+    }
+}
+
 extension EnvironmentValues {
     /// Drawn in the map of every space's rows beside the column
     /// (SideBar.pages), out of sight until a space comes in: not the
@@ -3916,9 +3961,7 @@ private struct SideRow: View, Equatable {
             // it, it hid a ground with nothing in it from every test.
             .background {
                 if Store.testing && interactive {
-                    Color.clear
-                        .onGeometryChange(for: CGRect.self, of: { $0.frame(in: .global) }) { SideBar.liveRows[tab.id] = $0 }
-                        .onDisappear { SideBar.liveRows[tab.id] = nil }
+                    LivePlace(tab: tab.id, places: SideBar.liveRows)
                 }
             }
             .modifier(LiveTurn(tab: tab.id))
