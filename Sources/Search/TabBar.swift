@@ -1203,12 +1203,6 @@ private struct TabPill: View, Equatable {
                 .padding(.horizontal, 7)
                 .padding(.vertical, 6)
                 .frame(width: span)
-                // Its page plays sound, or was muted: the icons-only tile's
-                // speaker, in the same corner, a press muting it (idea 1328).
-                .overlay(alignment: .bottomTrailing) {
-                    if CornerSpeaker.shows(for: tab), !lettering { CornerSpeaker(tab: tab) }
-                }
-                .animation(Motion.quick, value: CornerSpeaker.shows(for: tab))
             } else {
                 loose
             }
@@ -1258,6 +1252,8 @@ private struct TabPill: View, Equatable {
         })
         .modifier(ModifiedTabClick { if !editing { browser.extendTabSelection(to: tab, modifiers: $0) } })
         .modifier(OptionClick { if !editing { browser.optionClick(tab) } })
+        // The square is 28 high in the middle of a card's band.
+        .cornerSpeaker(tab, shown: pinned && !lettering, lift: stands ? (TabBar.band - 28) / 2 : 0)
         .overlay { MiddleClick(tap: true, act: close) }
         .onHover { hovering = $0 }
         .contextMenu { TabMenu(browser: browser, tab: tab, close: close) }

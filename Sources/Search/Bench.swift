@@ -582,10 +582,19 @@ final class Bench {
         case "mute":
             // The tab's speaker turned off, as its button would: for probes,
             // whose media must never be heard. Only on a SEARCH_PROBE run.
+            // "act": "press", the speaker pressed whatever it does; "site",
+            // the site card's Sound with "on"; "look", nothing.
             guard Store.testing else { answer(["error": "mute only works on a --test run"]); return }
-            guard let tab = find(request, in: browser) else { answer(missing(request)); return }
-            if !tab.muted { tab.toggleMute() }
-            answer(["muted": tab.muted])
+            guard let tab = page(request, in: browser) else { answer(missing(request)); return }
+            switch request["act"] as? String {
+            case "press": tab.toggleMute()
+            case "site": if let site = MutedSites.offered(for: tab) { MutedSites.mute(site, request["on"] as? Bool == false) }
+            case "look": break
+            default: if !tab.muted { tab.toggleMute() }
+            }
+            // "view": what WebKit has been told, whatever the tab says.
+            answer(["muted": tab.muted, "hand": tab.mutedByHand, "site": tab.sound.site ?? "", "says": tab.sound.says,
+                    "sites": MutedSites.all.sorted(), "view": tab.built.flatMap(Muter.state(of:)).map { $0 & 1 == 1 } ?? false])
 
         case "sleep":
             // Now rather than after half an hour, but past every other check
@@ -1310,24 +1319,32 @@ final class Bench {
         case "player":
             // What plays in another tab, at the foot of the sidebar
             // (Player.swift): the tab it is for, and whether it was paused
-            // from there. With "act", what its buttons do first — still,
-            // play or away — or "go", a click on it, which takes the window
-            // over: a test run only, as select is.
+            // from there, and what each row shows of what its page plays.
+            // With "act", what its buttons do first — still, play, away,
+            // next or previous — or "go", a click on it, which takes the
+            // window over: a test run only, as select is.
             if let act = request["act"] as? String {
                 guard Store.testing else { answer(["error": "player's act only works on a --test run"]); return }
                 guard let tab = browser.player else { answer(["error": "nothing plays out of sight"]); return }
                 switch act {
                 case "still": tab.still()
                 case "play": tab.playAgain()
-                case "away": tab.handPause()
+                case "away": tab.track.putAway()
+                case "next": tab.track.press(.nexttrack)
+                case "previous": tab.track.press(.previoustrack)
                 case "go": browser.goToPlayer(tab)
-                default: answer(["error": "act is still, play, away or go"]); return
+                default: answer(["error": "act is still, play, away, next, previous or go"]); return
                 }
             }
             let tab = browser.player
+            if let on = request["hover"] as? Bool, let tab { PlayerRow.hovers[tab.id]?(on) }
             answer(["tab": tab.map { Bench.short($0) } ?? "", "tabs": browser.players.map { Bench.short($0) },
                     "stilled": tab?.stilled ?? false,
-                    "noisy": tab?.noisy ?? false, "sounding": browser.sounding.count])
+                    "noisy": tab?.noisy ?? false, "sounding": browser.sounding.count,
+                    "rows": browser.players.map(\.track).map { track in
+                        ["title": track.now.title, "artist": track.now.artist, "cover": track.art.map(Bench.colour) ?? "",
+                         "takes": track.now.takes.map(\.rawValue).sorted()] as [String: Any]
+                    }])
 
         case "eval":
             // "little": true, in the newest small window's page.
@@ -5255,6 +5272,12 @@ final class Bench {
                 BenchSeams.visible = on
                 NotificationCenter.default.post(name: NSWindow.didChangeOcclusionStateNotification, object: window)
             }
+            // "drawn": the page in front drawn as if seen, so that it can be
+            // scrolled past its video. "scrolls": its site chosen for that on
+            // the site card, or let go (ScrolledPast); what it said since the
+            // launch is in "past". Only a video dressed up for it goes out.
+            if request["drawn"] as? Bool == true, let web = browser.active?.built { Web.occlusionDetection(web, enabled: false) }
+            if let on = request["scrolls"] as? Bool, let host = browser.active?.pageAddress?.host() { ScrolledPast.set(on, for: host) }
             // "reopen": the Dock icon clicked, AppKit saying whether any
             // window of the app is shown (its value: the floating video's,
             // a download's): whether a browser window is brought. Only asked:
@@ -5289,6 +5312,7 @@ final class Bench {
                         "escapes": BenchSeams.escapes, "toggles": BenchSeams.toggles,
                         "showing": browser.floater.showing, "floating": browser.floating?.uuidString ?? "",
                         "playing": browser.active?.playingVideo ?? false,
+                        "past": ScrolledPast.said, "pictured": browser.pictured?.uuidString ?? "", "scrolledOut": browser.scrolledOut,
                         "reopens": reopens.map { $0 as Any } ?? NSNull(), "minimized": window.isMiniaturized,
                         // Every window the app has, as AppKit's Dock click,
                         // ⌘` and the Window menu judge them.

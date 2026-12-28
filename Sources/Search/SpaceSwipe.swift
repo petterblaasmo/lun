@@ -616,7 +616,11 @@ final class SpaceSwipe {
     }
 
     /// How fast the fingers were carrying the rows over their last moves.
-    private func fingerSpeed() -> CGFloat {
+    private func fingerSpeed() -> CGFloat { SpaceSwipe.speed(over: trail) }
+
+    /// How fast what is under the fingers went along `trail`, its last
+    /// places. The floating video's flick reads it the same way (Float.swift).
+    static func speed(over trail: [(at: CFTimeInterval, x: CGFloat)]) -> CGFloat {
         guard let first = trail.first, let last = trail.last, last.at - first.at > 0.008 else { return 0 }
         return (last.x - first.x) / CGFloat(last.at - first.at)
     }

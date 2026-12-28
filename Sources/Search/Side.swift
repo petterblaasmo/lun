@@ -3440,7 +3440,7 @@ private struct PinSquare: View, Equatable {
         if inMap {
             // Another space's, ready for a swipe: only its picture (see
             // SideRow's body).
-            face.transition(.row(from: .center))
+            face.cornerSpeaker(tab, shown: !lettering).transition(.row(from: .center))
         } else {
             controls(face)
         }
@@ -3510,12 +3510,6 @@ private struct PinSquare: View, Equatable {
             }
         }
         .animation(Motion.quick, value: peek?.id)
-        // Its page plays sound, or was muted: the icons-only tile's speaker,
-        // in the same corner, a press muting it (idea 1328).
-        .overlay(alignment: .bottomTrailing) {
-            if CornerSpeaker.shows(for: tab), !lettering { CornerSpeaker(tab: tab) }
-        }
-        .animation(Motion.quick, value: CornerSpeaker.shows(for: tab))
     }
 
     private func controls(_ content: some View) -> some View {
@@ -3537,6 +3531,7 @@ private struct PinSquare: View, Equatable {
         })
         .modifier(ModifiedTabClick { browser.extendTabSelection(to: tab, modifiers: $0) })
         .modifier(OptionClick { if !lettering { browser.optionClick(tab) } })
+        .cornerSpeaker(tab, shown: !lettering)
         // Put down, like ⌘W: close() is what knows a pin isn't removed.
         .overlay { MiddleClick(tap: true) { browser.close(tab) } }
         .onHover { on in hovering = on }
@@ -4072,8 +4067,8 @@ struct Speaker: View {
         // tab's row is the row's own press, and the cross's.
         .buttonStyle(Gives(to: 0.85, dims: false))
         .onHover { hovering = $0 }
-        .accessibilityLabel(tab.muted ? "Unmute Tab" : "Mute Tab")
-        .help(tab.muted ? "Unmute Tab" : "Mute Tab")
+        .accessibilityLabel(tab.sound.says)
+        .help(tab.sound.says)
         .animation(Motion.quick, value: hovering)
     }
 }

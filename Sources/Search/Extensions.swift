@@ -377,6 +377,7 @@ final class Extensions: NSObject, ObservableObject {
         recovery.attach(views.userContentController)
         ExtensionCapture.mockDevices(views.preferences)
         Web.backspaceStays(views.preferences)
+        SoundBuffer.keepShort(views.preferences)
         configuration.webViewConfiguration = views
         controller = WKWebExtensionController(configuration: configuration)
         controllerMade = Date()
