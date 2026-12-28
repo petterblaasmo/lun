@@ -13,7 +13,9 @@ final class BookmarkKeyTests: XCTestCase {
     private let commandD = KeyCombo("d"), shiftB = KeyCombo("b", shift: true)
     /// A key Lun has nothing on.
     private let free = KeyCombo("y", option: true)
-    private var suite = ""
+    /// One for the whole class, emptied before each test: every name keeps a
+    /// place in macOS's settings service.
+    private let suite = "BookmarkKeyTests"
     private var before: UserDefaults!
 
     override class func setUp() {
@@ -22,8 +24,8 @@ final class BookmarkKeyTests: XCTestCase {
     }
 
     override func setUp() async throws {
-        suite = "BookmarkKeyTests.\(UUID().uuidString)"
         before = try XCTUnwrap(UserDefaults(suiteName: suite))
+        before.removePersistentDomain(forName: suite)
         ShortcutStore.shared.resetAll()
     }
 
