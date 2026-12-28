@@ -476,6 +476,9 @@ final class SidePanelPages: NSObject {
     /// The page up in this window's panel, for SidePanelView and the bench.
     func web(in browser: Browser) -> WKWebView? { pages[ObjectIdentifier(browser)]?.web }
 
+    /// Every page in a panel: in front, parked, or kept since it closed.
+    var webs: [WKWebView] { (Array(pages.values) + parked.values.joined().map(\.page) + kept.values.map(\.page)).map(\.web) }
+
     /// The websites up in a panel, or kept since it closed, in every window:
     /// they follow Pages at 120 Hz as tabs do (FrameRate). An extension's own
     /// page is made from the extension's configuration and isn't among them.

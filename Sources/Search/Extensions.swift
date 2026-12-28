@@ -45,6 +45,10 @@ struct Installed: Codable, Identifiable, Equatable {
     /// description of it): its version. Shown in Settings › Extensions until
     /// it is taken in, so one held can't go unseen (idea 1147).
     var heldUpdate: String? = nil
+    /// Switched off by Lun, as it was stuck in a loop: how many times a
+    /// second it asked Lun for something (ExtensionCosts). Kept, so its row
+    /// still says why after a relaunch, until it is switched on again.
+    var paused: Int? = nil
 
     /// Whether Reload may copy from `source` under this id: a link put on
     /// the way since would bring in another folder, which has another id.
@@ -117,6 +121,8 @@ final class Extensions: NSObject, ObservableObject {
     let profile: UUID
     let defaults: UserDefaults
     let recovery = ExtensionWorkerRecovery()
+    /// What each one costs, and the brake on one stuck in a loop.
+    let costs = ExtensionCosts()
     // A group change should only wake workers that can see that group.
     lazy var groupWatch = GroupWatch(
         read: { [weak self] in
@@ -188,7 +194,10 @@ final class Extensions: NSObject, ObservableObject {
         if let front = Browsers.front, !Self.separate || front.profileID == profile { return front }
         return browsers.first { !$0.isPrivate } ?? browsers.first
     }
-    private var adapters: [Tab.ID: ExtensionTab] = [:]
+    private var adapters: [Tab.ID: ExtensionTab] = [:] {
+        // A tab's adapter came, went or was replaced: lists of them are old.
+        didSet { for kept in shown.values { kept.adapters = nil } }
+    }
     /// Each window's row as WebKit last heard it, by browser.
     private var orders: [ObjectIdentifier: [Tab.ID]] = [:]
     private var watching: [Tab.ID: [AnyCancellable]] = [:]
@@ -381,6 +390,10 @@ final class Extensions: NSObject, ObservableObject {
         controllerMade = Date()
         super.init()
         controller.delegate = self
+        costs.owner = self
+        recovery.started = { [weak self] in self?.costs.started($0) }
+        recovery.opened = { [weak self] in self?.costs.asked($0, from: $1) }
+        recovery.injected = { [weak self] in self?.costs.injected($0, $1, into: $2) }
         installed = InstalledList.read(list)
         // An extension that held the proxy when Lun quit holds it again
         // from the first page, as in Chrome (ExtensionProxy.swift); its
@@ -552,6 +565,57 @@ final class Extensions: NSObject, ObservableObject {
         seen(tab) && (!tab.shy || context.hasAccessToPrivateData)
     }
 
+    /// A window's row looked up once for as long as the turn of the run loop
+    /// lasts. For every port an extension opens and every message it sends,
+    /// WebKit asks which tab that was, and goes through all of them each
+    /// time, each asked for its window and its place: with 200 tabs, most of
+    /// what a connection cost Lun (#1785).
+    ///
+    /// It is never out of date, whatever changes in the same turn. `row` is
+    /// the browser's own array, held here: a change to the row can then only
+    /// make another array, and every read looks whether it is still this one
+    /// (`same`). A row with a private tab is worked out each time, as who
+    /// may see that one differs, and so is one with a page over it.
+    @MainActor private final class Shown {
+        let row: [Tab]
+        private(set) lazy var places = Dictionary(row.enumerated().map { ($1.id, $0) }, uniquingKeysWith: { first, _ in first })
+        /// No private tab in it: the same to every extension.
+        private(set) lazy var open = !row.contains(where: \.shy)
+        var adapters: [any WKWebExtensionTab]?
+        init(_ row: [Tab]) { self.row = row }
+    }
+    private var shown: [ObjectIdentifier: Shown] = [:]
+
+    private func shown(in browser: Browser) -> Shown {
+        let key = ObjectIdentifier(browser), row = browser.tabs
+        if let kept = shown[key], Self.same(kept.row, row) { return kept }
+        let made = Shown(row)
+        // Let go when the turn is over: it would keep a closed tab alive.
+        if shown.isEmpty { DispatchQueue.main.async { [weak self] in MainActor.assumeIsolated { self?.shown = [:] } } }
+        shown[key] = made
+        return made
+    }
+
+    /// Whether two rows are one array, without looking at a tab: not merely
+    /// equal, but the same storage, which can't have changed while held.
+    nonisolated static func same(_ one: [Tab], _ other: [Tab]) -> Bool {
+        one.count == other.count && one.withUnsafeBufferPointer { a in
+            other.withUnsafeBufferPointer { b in a.baseAddress == b.baseAddress }
+        }
+    }
+
+    /// The same tabs, as WebKit takes them.
+    func visibleAdapters(of browser: Browser, for context: WKWebExtensionContext) -> [any WKWebExtensionTab] {
+        let kept = shown(in: browser)
+        guard kept.open, broughtForward(in: browser) == nil else {
+            return visibleTabs(of: browser, for: context).map(adapter(for:))
+        }
+        if let adapters = kept.adapters { return adapters }
+        let made: [any WKWebExtensionTab] = kept.row.map(adapter(for:))
+        kept.adapters = made
+        return made
+    }
+
     /// A window's tabs as this extension sees them, after them the page over
     /// them, if one is (see settle). WebKit's indices and the shim's places
     /// both count in this list.
@@ -565,7 +629,8 @@ final class Extensions: NSObject, ObservableObject {
 
     /// Only those in its row.
     func rowTabs(of browser: Browser, for context: WKWebExtensionContext) -> [Tab] {
-        browser.tabs.filter { seen($0, for: context) }
+        let kept = shown(in: browser)
+        return kept.open ? kept.row : kept.row.filter { seen($0, for: context) }
     }
 
     /// The first window's: what a bare tab index means.
@@ -620,7 +685,7 @@ final class Extensions: NSObject, ObservableObject {
             }
             return batch?.homes?[tab.id]
         }
-        return browsers.first { $0.tabs.contains { $0.id == tab.id } }
+        return browsers.first { shown(in: $0).places[tab.id] != nil }
     }
 
     /// While follow() tells WebKit of a whole row at once, what WebKit asks
@@ -637,6 +702,8 @@ final class Extensions: NSObject, ObservableObject {
     /// The tab's place among those an extension sees in its window.
     func visibleIndex(of tab: Tab, in browser: Browser, for context: WKWebExtensionContext) -> Int {
         guard batch != nil else {
+            let kept = shown(in: browser)
+            if kept.open, let place = kept.places[tab.id] { return place }
             return visibleTabs(of: browser, for: context).firstIndex { $0.id == tab.id } ?? NSNotFound
         }
         let window = ObjectIdentifier(browser), name = context.uniqueIdentifier
@@ -1102,6 +1169,7 @@ final class Extensions: NSObject, ObservableObject {
         // Loaded by someone (launch, switched on, Reload): its fresh starts
         // are counted from nothing again.
         restarts[item.id] = nil
+        costs.loaded(item.id)
         if let forgetting = forgetting[item.id] { await forgetting.value }
         // The shim this build of Search carries, in place of whatever the
         // build that installed it carried — away from the main thread: the
@@ -1810,6 +1878,32 @@ final class Extensions: NSObject, ObservableObject {
         return object
     }
 
+    /// How many errors a context holds, without reading them.
+    nonisolated static func errorCount(of context: WKWebExtensionContext) -> Int {
+        (context.value(forKey: "errors") as? NSArray)?.count ?? 0
+    }
+
+    /// Whether a worker that failed to start is among the latest errors.
+    /// WebKit keeps every error for as long as the extension is loaded, and
+    /// one in a loop has it note thousands a second (#1785): the last ones
+    /// are looked at, never the whole list, latest first.
+    nonisolated static func startFailed(in value: Any?, last: Int = 2000) -> Bool {
+        guard let array = value as? NSArray else { return false }
+        for index in stride(from: array.count - 1, through: max(0, array.count - last), by: -1) {
+            let item = array.object(at: index) as AnyObject
+            guard item.responds(to: NSSelectorFromString("domain")),
+                  (item.value(forKey: "code") as? NSNumber)?.intValue == WKWebExtensionContext.Error.backgroundContentFailedToLoad.rawValue,
+                  item.value(forKey: "domain") as? String == WKWebExtensionContext.errorDomain else { continue }
+            return true
+        }
+        return false
+    }
+
+    /// Extensions whose errors are about to be looked at: once a second at
+    /// most, however many WebKit notes meanwhile. Read again at each one,
+    /// a loop's hundreds of thousands took the main thread and gigabytes.
+    private var lookingAtErrors: Set<String> = []
+
     /// WebKit records a worker that failed to start as an error on its
     /// context, and then doesn't try again: the extension would be dead
     /// until someone noticed. It is taken up afresh as soon as that shows.
@@ -1822,32 +1916,39 @@ final class Extensions: NSObject, ObservableObject {
         if let old = errorWatchers[id] { NotificationCenter.default.removeObserver(old) }
         errorWatchers[id] = NotificationCenter.default.addObserver(forName: WKWebExtensionContext.errorsDidUpdateNotification, object: context, queue: .main) { [weak self, weak context] _ in
             MainActor.assumeIsolated {
-                guard let self, let context, self.contexts[id] === context else { return }
-                let failed = Extensions.errors(of: context).contains {
-                    $0.domain == WKWebExtensionContext.errorDomain && $0.code == WKWebExtensionContext.Error.backgroundContentFailedToLoad.rawValue
-                }
-                guard failed else { return }
-                // WebKit's own start failed. Lun asks for one more start a
-                // moment later; only if that fails too — two failed starts
-                // in a row — is the extension taken up afresh. WebKit can
-                // also succeed on a later try by itself, and every later
-                // update of the list still holds the old error, so that is
-                // asked at most every half minute. One that came up when it
-                // was asked and fails again within that is asked about when
-                // the half minute is over, once: dropped, nothing else might
-                // ask again.
-                let since = Date().timeIntervalSince(self.checkedAt[id] ?? .distantPast)
-                var wait = 2.0
-                if since < 30 {
-                    guard self.cameUp.remove(id) != nil else { return }
-                    wait = max(wait, 30 - since)
-                }
-                self.checkedAt[id] = Date()
-                DispatchQueue.main.asyncAfter(deadline: .now() + wait) { [weak self] in
-                    guard let self, self.contexts[id] === context else { return }
-                    self.check(id, context, because: "its worker failed to start")
+                guard let self, let context, self.contexts[id] === context,
+                      self.lookingAtErrors.insert(id).inserted else { return }
+                DispatchQueue.main.asyncAfter(deadline: .now() + 1) { [weak self, weak context] in
+                    guard let self else { return }
+                    self.lookingAtErrors.remove(id)
+                    guard let context, self.contexts[id] === context else { return }
+                    self.lookAtErrors(id, context)
                 }
             }
+        }
+    }
+
+    private func lookAtErrors(_ id: String, _ context: WKWebExtensionContext) {
+        guard Extensions.startFailed(in: context.value(forKey: "errors")) else { return }
+        // WebKit's own start failed. Lun asks for one more start a
+        // moment later; only if that fails too — two failed starts
+        // in a row — is the extension taken up afresh. WebKit can
+        // also succeed on a later try by itself, and every later
+        // update of the list still holds the old error, so that is
+        // asked at most every half minute. One that came up when it
+        // was asked and fails again within that is asked about when
+        // the half minute is over, once: dropped, nothing else might
+        // ask again.
+        let since = Date().timeIntervalSince(checkedAt[id] ?? .distantPast)
+        var wait = 1.0
+        if since < 30 {
+            guard cameUp.remove(id) != nil else { return }
+            wait = max(wait, 30 - since)
+        }
+        checkedAt[id] = Date()
+        DispatchQueue.main.asyncAfter(deadline: .now() + wait) { [weak self, weak context] in
+            guard let self, let context, self.contexts[id] === context else { return }
+            self.check(id, context, because: "its worker failed to start")
         }
     }
 
@@ -2149,6 +2250,7 @@ final class Extensions: NSObject, ObservableObject {
         guard let index = installed.firstIndex(where: { $0.id == id }) else { return }
         guard installed[index].enabled != on else { return }
         installed[index].enabled = on
+        installed[index].paused = nil
         save()
         if on {
             let item = installed[index]
@@ -2158,6 +2260,29 @@ final class Extensions: NSObject, ObservableObject {
             ExtensionCapture.forget(id, in: self)
         }
         BrowserProxy.shared.extensionsChanged(self)
+    }
+
+    /// Switched off by Lun: it was stuck in a loop, and a restart didn't
+    /// help (ExtensionLedger). Its data, settings, sites, private tabs and
+    /// what it may record stay as they are, and the switch it has always had
+    /// brings it back; its row says why it is off, and the window says it
+    /// once.
+    ///
+    /// Not one the pages go through: without the extension that set the
+    /// proxy they would load straight from the Mac, a VPN's too, with
+    /// nobody having chosen that. Its row says so instead.
+    func pause(_ id: String, asking pace: Int) {
+        guard let index = installed.firstIndex(where: { $0.id == id }), installed[index].enabled else { return }
+        if profile == Profile.personalID, BrowserProxy.shared.extensionInControl == id {
+            standsDown(id, "It’s stuck in a loop, asking Lun for something \(ExtensionCosts.about(pace)) times a second, which slows Lun down. Your pages go through its proxy, so Lun left it on. Switch it off and on to try again.")
+            return
+        }
+        installed[index].enabled = false
+        installed[index].paused = pace
+        save()
+        unload(id)
+        BrowserProxy.shared.extensionsChanged(self)
+        browser?.announce("\(installed[index].name) was paused: it was stuck in a loop", stay: 6)
     }
 
     func openOptions(_ id: String) {
@@ -3286,6 +3411,20 @@ extension Extensions: WKWebExtensionControllerDelegate {
     /// have, answered by this app. To anything else — a Chrome native
     /// messaging host installed on this Mac, spoken to the way Chrome would.
     func webExtensionController(_ controller: WKWebExtensionController, sendMessage message: Any, toApplicationWithIdentifier applicationIdentifier: String?, for extensionContext: WKWebExtensionContext) async throws -> Any? {
+        let id = extensionContext.uniqueIdentifier
+        // Letting go of a port is no new ask: opening it was one.
+        if (message as? [String: Any])?["api"] as? String != "background.unobserve" { costs.asked(id) }
+        do {
+            let reply = try await answer(message, to: applicationIdentifier, for: extensionContext)
+            await costs.holdBack(id)
+            return reply
+        } catch {
+            await costs.holdBack(id)
+            throw error
+        }
+    }
+
+    private func answer(_ message: Any, to applicationIdentifier: String?, for extensionContext: WKWebExtensionContext) async throws -> Any? {
         if applicationIdentifier == nil || applicationIdentifier == ExtensionShims.application {
             return try await ExtensionShims.answer(message, from: extensionContext, owner: self)
         }
@@ -3301,15 +3440,27 @@ extension Extensions: WKWebExtensionControllerDelegate {
         } catch {
             // An extension asking an app that isn't there, over and over —
             // a retry loop — is answered slowly once it has asked a dozen
-            // times in a second, so it can't swamp the browser.
+            // times in a second, so it can't swamp the browser. No more than
+            // that dozen is kept: a loop that waits for no answer has asked
+            // thousands of times by then, and going through them all at each
+            // one took Lun half a minute.
             let key = id + "→" + host, now = Date()
-            failures[key] = (failures[key] ?? []).filter { now.timeIntervalSince($0) < 1 } + [now]
+            failures[key] = (failures[key] ?? []).suffix(12).filter { now.timeIntervalSince($0) < 1 } + [now]
             if (failures[key]?.count ?? 0) > 12 { try? await Task.sleep(for: .seconds(1)) }
             throw error
         }
     }
 
     func webExtensionController(_ controller: WKWebExtensionController, connectUsing port: WKWebExtension.MessagePort, for extensionContext: WKWebExtensionContext) async throws {
+        let id = extensionContext.uniqueIdentifier
+        costs.asked(id)
+        do { try connect(port, for: extensionContext) } catch {
+            await costs.holdBack(id)
+            throw error
+        }
+    }
+
+    private func connect(_ port: WKWebExtension.MessagePort, for extensionContext: WKWebExtensionContext) throws {
         let id = extensionContext.uniqueIdentifier
         let ports = nativePorts[id] ?? NSHashTable<WKWebExtension.MessagePort>.weakObjects()
         ports.add(port)
@@ -3571,7 +3722,7 @@ final class ExtensionWindow: NSObject, WKWebExtensionWindow {
 
     func tabs(for context: WKWebExtensionContext) -> [any WKWebExtensionTab] {
         guard let browser else { return littlePage(for: context).map { [$0] } ?? [] }
-        return owner.visibleTabs(of: browser, for: context).map(owner.adapter(for:))
+        return owner.visibleAdapters(of: browser, for: context)
     }
 
     func activeTab(for context: WKWebExtensionContext) -> (any WKWebExtensionTab)? {

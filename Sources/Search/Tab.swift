@@ -258,7 +258,7 @@ enum Web {
     /// stuck with it, and load again as they are next shown
     /// (Browser.pageProcessEnded).
     @MainActor static func endIfHung(_ web: WKWebView) -> Bool {
-        let ask = "_webProcessIsResponsive", end = NSSelectorFromString("_killWebContentProcessAndResetState")
+        let ask = "_webProcessIsResponsive"
         guard web.responds(to: end), !closed(web) else { return false }
         let answering: Bool
         if let told = answersInTest {
@@ -271,6 +271,14 @@ enum Web {
         web.perform(end)
         return true
     }
+    private static let end = NSSelectorFromString("_killWebContentProcessAndResetState")
+
+    /// Has WebKit take the page's process for ended, and say so, as after a
+    /// crash: for one ended behind its back (ExtensionCosts).
+    @MainActor static func ended(_ web: WKWebView) {
+        if web.responds(to: end), !closed(web) { web.perform(end) }
+    }
+
     /// What WebKit's timer would say, for the unit tests.
     @MainActor static var answersInTest: ((WKWebView) -> Bool)?
 
