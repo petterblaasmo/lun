@@ -239,9 +239,9 @@ def picked(article, app, docs, rtl):
     many = next((m for m in menus if "Copy Addresses" in m), [])
     t.ok("several picked: Copy Pages as Markdown, under Copy Addresses", "Copy Addresses" in many and many[many.index("Copy Addresses") + 1] == "Copy Pages as Markdown", many)
     sv.sp("select", id=docs)
-    menus = [sv.cmd({"do": "columnmenu", "x": 60, "y": y})["items"] for y in range(40, 400, 6)]
-    one = next((m for m in menus if "Copy as Markdown Link" in m), [])
-    t.ok("one tab: Copy Page as Markdown, after Copy as Markdown Link", "Copy as Markdown Link" in one and one[one.index("Copy as Markdown Link") + 1] == "Copy Page as Markdown", one)
+    menus = [sv.cmd({"do": "columnmenu", "x": 60, "y": y, "deep": True})["lines"] for y in range(40, 400, 6)]
+    one = next(([sub["title"] for sub in line["lines"]] for m in menus for line in m if line["title"] == "Copy"), [])
+    t.ok("one tab: Copy › Page as Markdown, after Markdown Link", one[-2:] == ["Markdown Link", "Page as Markdown"], one)
 
     # Reading mode has put the article in the page's place.
     sv.sp("select", id=article); sv.ev(article, "getSelection().removeAllRanges(); 1"); before = tail(copy())

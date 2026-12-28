@@ -96,7 +96,7 @@ final class RemovePinTests: XCTestCase {
         XCTAssertEqual(browser.tabs.map(\.id), [q.id, loose.id])
         XCTAssertEqual(browser.activeID, loose.id, "still on the tab you were on")
         XCTAssertTrue(browser.canUndoClose)
-        XCTAssertEqual(browser.announcement, "Pin removed")
+        XCTAssertEqual(browser.announcement, "Pin removed · ⌘Z")
     }
 
     func testUndoPutsThePinBackAsItWas() throws {

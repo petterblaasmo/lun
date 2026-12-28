@@ -126,9 +126,10 @@ def main():
         c = settle(lambda c: not c["scrolls"])
         t.ok("few rows: the column doesn't scroll", not c["scrolls"], c)
 
-        # Roomier rows, from the start.
+        # Roomier rows, as with a larger text size set for the Mac.
         sv.quit()
-        sv.setup(**{"tabs.groups": True, "sidebar": True, "sidebar.roomy": True}); sv.launch()
+        sv.setup(**{"tabs.groups": True, "sidebar": True}); sv.launch()
+        sv.cmd({"do": "ui", "textSize": "XL"})
         sv.cmd({"do": "resize", "width": 1000, "height": 560, "steps": 1})
         ids, loose = fill()
         check("roomier", loose, ids[20])

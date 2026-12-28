@@ -66,7 +66,11 @@ final class SwipeToNewSpaceTests: XCTestCase {
         var taps = 0
         let tap = swipe.tap
         swipe.tap = { taps += 1 }
+        // What the hand is told besides: the card taken back.
+        var told: [Touch] = []
+        Touch.listener = { told.append($0) }
         defer {
+            Touch.listener = nil
             swipe.tap = tap
             browser.cancelSpaceCreation()
             browser.makingSpace = false
@@ -105,11 +109,15 @@ final class SwipeToNewSpaceTests: XCTestCase {
         swipe.moved(along: 40)
         XCTAssertLessThan(pull.progress, 1, "turned back: the ring unwinds")
         XCTAssertEqual(taps, 1)
+        XCTAssertEqual(told, [.unlatch], "and the hand is told that too")
         swipe.moved(along: -40)
         XCTAssertEqual(taps, 2)
         swipe.ended()
         XCTAssertTrue(browser.makingSpace, "let go closed: the card")
         XCTAssertEqual(pull.progress, 0)
+        XCTAssertEqual(told, [.unlatch], "the disc going as the fingers lift takes nothing back")
+        tap()
+        XCTAssertEqual(told, [.unlatch, .latch], "the tap itself, but for this test's: letting go brings the card")
     }
 
     /// Carried to the card, the rows end a page to the left and are drawn

@@ -271,7 +271,7 @@ final class FirstPins: ObservableObject {
     /// A site Lun knows by name, else its address: never a page's title,
     /// which in a mailbox is whose it is.
     static func name(_ host: String) -> String {
-        History.known.first { $0.0 == host }?.1 ?? parts[host] ?? host
+        KnownSites.name(of: host) ?? parts[host] ?? host
     }
 
     /// Parts of a bigger site that go by a name of their own, and are pinned

@@ -168,8 +168,6 @@ def main():
         press("Continue"); time.sleep(0.8)
         t.ok("and nothing pinned twice", len(sv.sp("state")["pins"]) == 4)
         press("Continue"); time.sleep(0.8); press("Not now"); time.sleep(0.8)
-        # A fifth page, for news by email, only where that is offered (OptIn).
-        if sv.cmd({"do": "icloud"})["welcoming"]: press("Start Browsing"); time.sleep(1.2)
         shot("after-in-the-column")
         sv.quit()
 

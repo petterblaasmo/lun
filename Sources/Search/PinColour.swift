@@ -29,13 +29,15 @@ enum PinColour {
     /// with nothing drawn in it: those get the grey edge.
     static func rim(for icon: NSImage?) -> Rim? {
         guard let icon, !icon.isTemplate else { return nil }
-        if let kept = rims.object(forKey: icon) { return kept.rim }
+        // Held to the grey edge, which Increase Contrast moves.
+        let more = Contrast.more
+        if let kept = rims.object(forKey: icon), kept.more == more { return kept.rim }
         let rim = measure(icon).flatMap { made in
             image(made.colours, dark: false).flatMap { light in
                 image(made.colours, dark: true).map { Rim(light: light, dark: $0) }
             }
         }
-        rims.setObject(Box(rim), forKey: icon)
+        rims.setObject(Box(rim, more: more), forKey: icon)
         return rim
     }
 
@@ -44,7 +46,8 @@ enum PinColour {
 
     private final class Box {
         let rim: Rim?
-        init(_ rim: Rim?) { self.rim = rim }
+        let more: Bool
+        init(_ rim: Rim?, more: Bool) { self.rim = rim; self.more = more }
     }
 
     /// Let go with the icon: a site that swaps its icon gets a new one.
@@ -182,11 +185,18 @@ enum PinColour {
     /// so the edge reads on the solid square however pale or black the
     /// icon's own rim. A white tile's edge is the grey one.
     static func faint(dark: Bool) -> Double {
-        dark ? faintDark : faintLight
+        let faint = Contrast.more ? faintMore : faintPlain
+        return dark ? faint.dark : faint.light
     }
 
-    private static let faintLight = lightness(of: Palette.NS.faint, dark: false)
-    private static let faintDark = lightness(of: Palette.NS.faint, dark: true)
+    /// Each worked out the first time it is asked for, and so under its own
+    /// setting: `faint` asks for the one that holds.
+    private static let faintPlain = bothFaints()
+    private static let faintMore = bothFaints()
+
+    private static func bothFaints() -> (light: Double, dark: Double) {
+        (lightness(of: Palette.NS.faint, dark: false), lightness(of: Palette.NS.faint, dark: true))
+    }
 
     private static func lightness(of colour: NSColor, dark: Bool) -> Double {
         var found = OKLab(L: dark ? 0.44 : 0.87, a: 0, b: 0)
@@ -225,11 +235,14 @@ enum PinColour {
 /// or the grey one.
 struct PinRim: View {
     @Environment(\.colorScheme) private var scheme
+    /// The rim is a picture: read so that a change of it draws this again.
+    @Environment(\.colorSchemeContrast) private var contrast
     let icon: NSImage?
     let radius: CGFloat
 
     var body: some View {
         let shape = RoundedRectangle(cornerRadius: radius, style: .continuous)
+        let _ = contrast
         if let rim = PinColour.rim(for: icon) {
             Image(decorative: scheme == .dark ? rim.dark : rim.light, scale: 1)
                 .resizable()

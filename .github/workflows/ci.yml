@@ -34,16 +34,15 @@ name: CI
 # the branch below it; every class runs once it targets main (retargeted.yml
 # starts that when the branch below merges).
 #
-# A change that only touches text (Markdown, pictures, the issue templates),
-# the old site, or the hidden probes (Tests/*.py, run by hand, not here)
-# runs nothing.
+# A change that only touches text (Markdown, pictures, the issue templates)
+# or the hidden probes (Tests/*.py, run by hand, not here) runs nothing.
 on:
   pull_request:
     types: [opened, synchronize, reopened, ready_for_review]
-    paths-ignore: ["**/*.md", "docs/**", "site/**", "Tests/*.py", ".github/ISSUE_TEMPLATE/**", "LICENSE"]
+    paths-ignore: ["**/*.md", "docs/**", "Tests/*.py", ".github/ISSUE_TEMPLATE/**", "LICENSE"]
   push:
     branches: [main]
-    paths-ignore: ["**/*.md", "docs/**", "site/**", "Tests/*.py", ".github/ISSUE_TEMPLATE/**", "LICENSE"]
+    paths-ignore: ["**/*.md", "docs/**", "Tests/*.py", ".github/ISSUE_TEMPLATE/**", "LICENSE"]
   schedule:
     - cron: "41 3 * * *"
   workflow_dispatch:

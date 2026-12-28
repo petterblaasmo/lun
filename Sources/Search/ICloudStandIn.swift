@@ -34,6 +34,8 @@ final class ICloudFolderEngine: ICloudEngine {
         for key in keys where !due.contains(key) { due.append(key) }
     }
 
+    func unsent() -> Set<String> { Set(due) }
+
     func delete(_ keys: [String]) {
         for key in keys {
             due.removeAll { $0 == key }

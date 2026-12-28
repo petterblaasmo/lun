@@ -29,6 +29,10 @@ public protocol SearchDevToolsHost: NSObjectProtocol {
     /// A session for the package's own requests: ephemeral, through
     /// Search's proxy, with no cookies, no credentials and no cache.
     func ephemeralSession() -> URLSession
+    /// The same for what is asked on one page's behalf: through the proxy
+    /// that page's space goes through. Optional, so the version stands: a
+    /// host from before it has only the one above.
+    @objc optional func ephemeralSession(for webView: WKWebView) -> URLSession
     /// The tab's page isn't put to sleep while on.
     func keepAwake(_ on: Bool, webView: WKWebView)
     /// Opens an address in a new tab in front.
@@ -49,15 +53,14 @@ public protocol SearchDevToolsHost: NSObjectProtocol {
     func invalidate()
 
     /// How the host's own interface is moving, so a package's moves the
-    /// same. Asked each time something is about to move. Optional, so the
-    /// version stands: a host from before them says nothing, and the
-    /// package goes by the Mac's own setting.
-    ///
-    /// Nothing travels: the Mac's Reduce Motion, or Reduce animations in
-    /// the host's Settings.
+    /// same: under the Mac's Reduce Motion, nothing travels. Asked each
+    /// time something is about to move. Optional, so the version stands: a
+    /// host from before it says nothing, and the package goes by the Mac's
+    /// own setting.
     @objc optional var reducesMotion: Bool { get }
-    /// Nothing fades either: Reduce animations in the host's Settings.
-    @objc optional var stillsMotion: Bool { get }
+    /// Springs are a short ease-out: the Mac is in Low Power Mode, or too
+    /// hot to keep its pace.
+    @objc optional var lightensMotion: Bool { get }
 }
 
 /// A package, as Search sees it. Every call is on the main thread.

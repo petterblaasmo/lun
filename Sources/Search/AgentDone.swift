@@ -205,7 +205,7 @@ private struct AgentDoneFace: View {
     /// × with what it does: closes its pages, or puts it away.
     private var cross: some View {
         let pages = done.left.count
-        let tip = pages == 0 ? "Put away" : pages == 1 ? "Close its page" : "Close its \(pages) pages"
+        let tip = pages == 0 ? "Dismiss" : pages == 1 ? "Close its page" : "Close its \(pages) pages"
         return IconButton("xmark", label: tip, glyph: 8, weight: .semibold, size: 15, hit: 22, round: true,
                           wash: Palette.fill, tip: tip) { dones.close(done) }
     }
@@ -260,7 +260,7 @@ private struct AgentDoneFace: View {
         .animation(Motion.quick, value: hovering)
         .contextMenu {
             Button("What It Did") { dones.showSummary(true, for: done) }
-            Button(done.left.isEmpty ? "Put Away" : "Close Its Pages") { dones.close(done) }
+            Button(done.left.isEmpty ? "Dismiss" : "Close Its Pages") { dones.close(done) }
         }
         .accessibilityElement(children: .contain)
         .accessibilityLabel(done.line)

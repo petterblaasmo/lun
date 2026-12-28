@@ -426,10 +426,10 @@ extension Browser {
         }
         prefs.spaceRoutes = SpaceRoutes.putting(SpaceRoute(site: offer.site, space: offer.space), in: prefs.spaceRoutes)
         if prefs.sendsLinksToSpaces {
-            announce("\(offer.site) opens in \(offer.name) from now on")
+            announce("\(offer.site) opens in \(offer.name) from now on", about: "space rule")
         } else {
             prefs.sendsLinksToSpaces = true
-            announce("Send links to a space is on: \(offer.site) opens in \(offer.name)")
+            announce("Send links to a space is on: \(offer.site) opens in \(offer.name)", about: "space rule")
         }
     }
 
@@ -441,7 +441,7 @@ extension Browser {
         let here = parked.first { $0.value.tabs.contains { $0 === source } }?.key
             ?? LittleWindow.holding(source.id)?.chosenSpace ?? spaceID
         guard space.id != here, let target = SpaceRoutes.window(for: space, from: self) else { return false }
-        target.open(url, foreground: true)
+        target.open(url, foreground: true).errand.link = true
         if target !== self { Browsers.show(target) }
         return true
     }
@@ -463,7 +463,7 @@ extension Browser {
             if Spaces.known[space] == nil { LinkChooserPanel.shared.ask(url, sender: nil) }
             return true
         }
-        target.open(url, foreground: true)
+        target.open(url, foreground: true).errand.link = true
         if target !== self { Browsers.show(target) }
         return true
     }

@@ -19,7 +19,9 @@ import SwiftUI
 // a bold Restart, × under the pointer, once a build. × puts the bubble away and the quiet
 // card stays. Only ever in the column: with no column of words on screen
 // (tabs across the top, the column hidden or in icons) it waits there, and
-// never comes over a page.
+// never comes over a page. It waits for a call to be over too (Calls), the
+// quiet card in its place: a bold Restart came up in the middle of a
+// meeting, perhaps on a shared screen.
 
 enum UpdateNotice {
     static let key = "update.notice"
@@ -48,9 +50,10 @@ enum UpdateNotice {
     }
 
     /// The popup over the window: what the card would show, with its
-    /// release, while its build hasn't been answered.
-    static func popup(_ stage: Updater.Stage, on: Bool, hidden: Int, answered: Int) -> (kind: Kind, release: Updater.Release)? {
-        guard let shown = shown(stage, on: on, hidden: hidden), shown.build != answered else { return nil }
+    /// release, while its build hasn't been answered. Not on a call; its
+    /// build is still unanswered after it.
+    static func popup(_ stage: Updater.Stage, on: Bool, hidden: Int, answered: Int, onCall: Bool = false) -> (kind: Kind, release: Updater.Release)? {
+        guard !onCall, let shown = shown(stage, on: on, hidden: hidden), shown.build != answered else { return nil }
         switch stage {
         case .ready(let release), .waiting(let release): return (shown.kind, release)
         default: return nil
@@ -58,8 +61,9 @@ enum UpdateNotice {
     }
 
     @MainActor
-    static func popup(_ updater: Updater, _ prefs: Preferences) -> (kind: Kind, release: Updater.Release)? {
-        popup(updater.stage, on: prefs.showsUpdateReady, hidden: prefs.updateHiddenBuild, answered: updater.poppedBuild)
+    static func popup(_ updater: Updater, _ prefs: Preferences, _ calls: Calls) -> (kind: Kind, release: Updater.Release)? {
+        popup(updater.stage, on: prefs.showsUpdateReady, hidden: prefs.updateHiddenBuild, answered: updater.poppedBuild,
+              onCall: calls.on)
     }
 
     static func popupTitle(_ kind: Kind, version: String) -> String {
@@ -87,11 +91,19 @@ struct UpdateNoticeRow: View {
     /// Its window's, for the height of a row in its column.
     let layout: TabLayout
     @ObservedObject private var updater = Updater.shared
+    @ObservedObject private var calls = Calls.shared
 
     @State private var hovering = false
 
+    /// One on the other, so a call starting or ending fades between them in
+    /// the one row.
     var body: some View {
-        if let fresh = UpdateNotice.popup(updater, prefs) {
+        ZStack { row }
+            .animation(Motion.settle, value: calls.on)
+    }
+
+    @ViewBuilder private var row: some View {
+        if let fresh = UpdateNotice.popup(updater, prefs, calls) {
             UpdateBubble(kind: fresh.kind, release: fresh.release, row: layout.sideRow, title: prefs.sideTitle)
                 .transition(.card(from: .bottom))
         } else if let shown = UpdateNotice.shown(updater, prefs) {
@@ -144,6 +156,9 @@ struct UpdateNoticeRow: View {
                   ? "A new version of Lun is ready. Restart to use it, or it starts the next time you open Lun."
                   : "A new version of Lun is out. Install fetches it; it starts at the next launch.")
             .animation(Motion.quick, value: hovering)
+            // Gone from under the pointer as a call ends: nothing says the
+            // pointer left, and it would come back with its × out.
+            .onDisappear { hovering = false }
         }
     }
 
@@ -169,20 +184,7 @@ struct UpdateNoticePill: View {
     var body: some View {
         if let shown = UpdateNotice.shown(updater, prefs) {
             Button { UpdateNotice.act(shown.kind) } label: {
-                HStack(spacing: 4) {
-                    Image(systemName: "arrow.down.circle")
-                        .font(.system(size: 10, weight: .medium))
-                    Text(UpdateNotice.title(shown.kind))
-                        .font(.system(size: 12, weight: .medium))
-                        .lineLimit(1)
-                }
-                .foregroundStyle(hovering ? Palette.ink : Palette.soft)
-                .padding(.horizontal, 8)
-                .padding(.vertical, 3)
-                .background(Palette.ground.opacity(hovering ? 1 : 0.6), in: Capsule())
-                .overlay(Capsule().strokeBorder(Palette.hairline, lineWidth: 1))
-                .contentShape(Capsule())
-                .fixedSize()
+                NoticePillFace(symbol: "arrow.down.circle", title: UpdateNotice.title(shown.kind), lit: hovering)
             }
             .buttonStyle(.plain)
             .focusable(false)
@@ -196,6 +198,32 @@ struct UpdateNoticePill: View {
                   : "A new version of Lun is out. Click to install it.")
             .animation(Motion.quick, value: hovering)
         }
+    }
+}
+
+/// What such a pill looks like, here and for a week with Lun
+/// (DefaultWeekPill).
+struct NoticePillFace: View {
+    let symbol: String
+    let title: String
+    /// Under the pointer.
+    let lit: Bool
+
+    var body: some View {
+        HStack(spacing: 4) {
+            Image(systemName: symbol)
+                .font(.system(size: 10, weight: .medium))
+            Text(title)
+                .font(.system(size: 12, weight: .medium))
+                .lineLimit(1)
+        }
+        .foregroundStyle(lit ? Palette.ink : Palette.soft)
+        .padding(.horizontal, 8)
+        .padding(.vertical, 3)
+        .background(Palette.ground.opacity(lit ? 1 : 0.6), in: Capsule())
+        .overlay(Capsule().strokeBorder(Palette.hairline, lineWidth: 1))
+        .contentShape(Capsule())
+        .fixedSize()
     }
 }
 
@@ -341,7 +369,7 @@ private struct UpdateNoticeCross: View {
                 .font(.system(size: 8, weight: .semibold))
                 .foregroundStyle(Palette.muted)
                 .frame(width: 15, height: 15)
-                .background(Palette.ink.opacity(hovering ? 0.07 : 0), in: Circle())
+                .background(Palette.touched.opacity(hovering ? 1 : 0), in: Circle())
                 .contentShape(Circle())
         }
         .buttonStyle(.plain)

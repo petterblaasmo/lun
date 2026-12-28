@@ -1,10 +1,10 @@
 #!/usr/bin/env python3
-"""Put Group Away and Put-Away Groups (#1407), in a hidden probe.
+"""Archive Group and Archived Groups (#1407), in a hidden probe.
 
 Build first, then `python3 Tests/put_away_group.py` from a
 worktree. Two pages go into a group, one stays out. The group is put away
 as its menu puts it: it and its tabs leave the row, nothing is left for
-⇧⌘T, and the column's menu offers it under Put-Away Groups. A relaunch
+⇧⌘T, and the column's menu offers it under Archived Groups. A relaunch
 keeps it there. Picked from that menu, it comes back with its two pages,
 in their order, the first in front, and leaves the list. Nothing is put
 on screen.
@@ -47,7 +47,7 @@ def main():
 
         x, y = under_tabs()
         m = sv.cmd({"do": "columnmenu", "x": x, "y": y})
-        t.ok("the column's menu offers Put-Away Groups", "Put-Away Groups" in m["items"], m["items"])
+        t.ok("the column's menu offers Archived Groups", "Archived Groups" in m["items"], m["items"])
 
         sv.quit(); sv.launch()
         t.ok("a relaunch keeps it put away", groups()["putAway"] == ["Trip"], groups())
@@ -62,7 +62,7 @@ def main():
         t.ok("the same pages, in their order", urls == ["a", "b"], urls)
         t.ok("its first tab is in front", trip is not None and st["activeID"] == trip["tabs"][0], st["activeID"])
         m = sv.cmd({"do": "columnmenu", "x": x, "y": y})
-        t.ok("nothing left under Put-Away Groups", "Put-Away Groups" not in m["items"], m["items"])
+        t.ok("nothing left under Archived Groups", "Archived Groups" not in m["items"], m["items"])
     finally:
         t.done(); sv.finish()
     sys.exit(1 if t.failed else 0)

@@ -91,25 +91,69 @@ final class LightsInRowTests: XCTestCase {
         XCTAssertTrue(bar.isHidden, "no address")
     }
 
-    /// Reduce Motion, and the column fading rather than sliding under it:
-    /// no slide to ride on, and the buttons are in the row all the same.
+    /// Under Reduce Motion the column fades rather than slides: no slide to
+    /// ride on, and the buttons are in the row all the same.
     func testUnderReduceMotion() async throws {
-        for slides in [false, true] {
-            let (browser, window) = try await open()
-            browser.prefs.slidesColumn = slides
-            Motion.testReduceMotion = true
-            let bar = try XCTUnwrap(window.standardWindowButton(.closeButton)?.superview)
-            browser.toggleFold()
-            try await settle()
-            XCTAssertTrue(browser.folded)
-            XCTAssertFalse(bar.isHidden, "slides \(slides)")
-            XCTAssertEqual(bar.alphaValue, 1)
-            XCTAssertEqual(Bench.lights(of: window), Self.row, "slides \(slides)")
-            browser.toggleFold()
-            try await settle()
-            XCTAssertFalse(bar.isHidden)
-            XCTAssertEqual(Bench.lights(of: window), Self.corner, "slides \(slides)")
+        let (browser, window) = try await open()
+        Motion.testReduceMotion = true
+        let bar = try XCTUnwrap(window.standardWindowButton(.closeButton)?.superview)
+        browser.toggleFold()
+        try await settle()
+        XCTAssertTrue(browser.folded)
+        XCTAssertFalse(bar.isHidden)
+        XCTAssertEqual(bar.alphaValue, 1)
+        XCTAssertEqual(Bench.lights(of: window), Self.row)
+        browser.toggleFold()
+        try await settle()
+        XCTAssertFalse(bar.isHidden)
+        XCTAssertEqual(Bench.lights(of: window), Self.corner)
+    }
+
+    /// And with the column on the right, whose corner the row can't have
+    /// them in: they fade in at the other place, and are whole there.
+    func testUnderReduceMotionFromTheOtherSide() async throws {
+        let (browser, window) = try await open()
+        browser.prefs.sidePosition = .right
+        Motion.testReduceMotion = true
+        try await settle()
+        let bar = try XCTUnwrap(window.standardWindowButton(.closeButton)?.superview)
+        let corner = Bench.lights(of: window)
+        browser.toggleFold()
+        try await settle()
+        XCTAssertFalse(bar.isHidden)
+        XCTAssertNil(bar.layer?.animation(forKey: "fold"))
+        XCTAssertEqual(Bench.lights(of: window), Self.row)
+        browser.toggleFold()
+        try await settle()
+        XCTAssertFalse(bar.isHidden)
+        XCTAssertNil(bar.layer?.animation(forKey: "fold"))
+        XCTAssertEqual(Bench.lights(of: window), corner)
+    }
+
+    /// With no row to stay in they fade with the column, in their place,
+    /// and are gone when it is.
+    func testUnderReduceMotionTheyFadeWithTheColumn() async throws {
+        let (browser, window) = try await open()
+        browser.prefs.addressPlace = .side
+        Motion.testReduceMotion = true
+        try await settle()
+        let bar = try XCTUnwrap(window.standardWindowButton(.closeButton)?.superview)
+        browser.toggleFold()
+        XCTAssertFalse(bar.isHidden, "still there: the column hasn't begun to go")
+        var fade: CABasicAnimation?
+        for _ in 0..<200 where fade == nil {
+            fade = bar.layer?.animation(forKey: "fold") as? CABasicAnimation
+            try await Task.sleep(for: .milliseconds(5))
         }
+        XCTAssertEqual(fade?.keyPath, "opacity")
+        XCTAssertEqual(fade?.duration, Motion.fade)
+        try await settle()
+        XCTAssertTrue(bar.isHidden)
+        browser.toggleFold()
+        try await settle()
+        XCTAssertFalse(bar.isHidden)
+        XCTAssertNil(bar.layer?.animation(forKey: "fold"))
+        XCTAssertEqual(Bench.lights(of: window), Self.corner)
     }
 
     /// A window handed from one profile's browser to another's, whose column
@@ -167,10 +211,10 @@ final class LightsInRowTests: XCTestCase {
     private func keepPrefs() {
         let prefs = Shared.prefs
         let was = (prefs.defaultSidebar, prefs.addressLine, prefs.addressPlace, prefs.sidePosition, prefs.sideIcons,
-                   prefs.foldsToIcons, prefs.slidesColumn, prefs.glass, prefs.cards, prefs.sideHides)
+                   prefs.foldsToIcons, prefs.glass, prefs.cards, prefs.sideHides)
         restore = restore ?? {
             (prefs.defaultSidebar, prefs.addressLine, prefs.addressPlace, prefs.sidePosition, prefs.sideIcons,
-             prefs.foldsToIcons, prefs.slidesColumn, prefs.glass, prefs.cards, prefs.sideHides) = was
+             prefs.foldsToIcons, prefs.glass, prefs.cards, prefs.sideHides) = was
         }
     }
 
@@ -182,8 +226,8 @@ final class LightsInRowTests: XCTestCase {
         browsers.append(browser)
         let prefs = browser.prefs
         (prefs.defaultSidebar, prefs.addressLine, prefs.addressPlace, prefs.sidePosition, prefs.sideIcons,
-         prefs.foldsToIcons, prefs.slidesColumn, prefs.glass, prefs.cards, prefs.sideHides)
-            = (true, true, .page, .left, false, false, false, false, true, false)
+         prefs.foldsToIcons, prefs.glass, prefs.cards, prefs.sideHides)
+            = (true, true, .page, .left, false, false, false, true, false)
         browser.folded = false
         browser.welcoming = false
         browser.tabs.last?.restore(url: URL(string: "about:blank#one")!, title: "one")

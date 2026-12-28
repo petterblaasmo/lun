@@ -104,15 +104,20 @@ struct OtherBrowsersMenu: View {
 
     var body: some View {
         if let browsers = OtherBrowsers(url, from: tab) {
-            Menu(OtherBrowsers.title) {
-                ForEach(browsers.apps) { app in
-                    // The page there is when it is chosen: the menu bar isn't
-                    // drawn again for every page a tab goes on to.
-                    Button(app.name) { OtherBrowsers(tab?.address, from: tab)?.open(app) }
+            if browsers.apps.count == 1, let app = browsers.apps.first {
+                // Never a submenu of one thing.
+                Button("Open in \(app.name)") { open(app) }
+            } else {
+                Menu(OtherBrowsers.title) {
+                    ForEach(browsers.apps) { app in Button(app.name) { open(app) } }
                 }
             }
         }
     }
+
+    /// The page there is when it is chosen: the menu bar isn't drawn again
+    /// for every page a tab goes on to.
+    private func open(_ app: OtherBrowsers.App) { OtherBrowsers(tab?.address, from: tab)?.open(app) }
 }
 
 /// The apps macOS opens web addresses with. Asked for off the main thread
@@ -125,8 +130,11 @@ final class InstalledBrowsers: ObservableObject {
 
     @Published private(set) var apps: [OtherBrowsers.App] = []
     private var asked: TimeInterval?
+    /// A test's own, in place of what this Mac has.
+    var staged: [OtherBrowsers.App]?
 
     var current: [OtherBrowsers.App] {
+        if let staged { return staged }
         let now = ProcessInfo.processInfo.systemUptime
         if asked.map({ now - $0 > 60 }) ?? true {
             asked = now

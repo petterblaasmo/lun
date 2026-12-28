@@ -1,7 +1,7 @@
 import AppKit
 import SwiftUI
 
-/// The page area while Split View is on: the AppKit stage that holds the
+/// The page area, one page or a split's: the AppKit stage that holds the
 /// pages (see PaneStage.swift), and over each page what SwiftUI draws there —
 /// its cover, its trouble, the field, the find bar — placed from where the
 /// stage says the pages are.
@@ -16,10 +16,15 @@ struct SplitStage: View {
     var squareTop = false
     /// The rows above are in the page's colour (PaneStage.joined).
     var joined = false
+    /// A bar lies along the pages' top (StageView.barsAbove).
+    var barsAbove = false
     /// The page lent to WebKit's full screen window, as the window has it:
     /// told with the rest of the chrome, in the same pass (see
     /// ContentView.immersing), never on the stage's own.
     var immersed: Tab.ID? = nil
+    /// Told as a page starts to lean under a swipe and once it is back
+    /// (PaneStage.onLeans), for the ground the window has behind it.
+    var leans: (Bool) -> Void = { _ in }
     @ObservedObject private var drag = TabDrag.shared
     /// Where each page on screen is, as the stage last said.
     @State private var frames: [Tab.ID: CGRect] = [:]
@@ -42,10 +47,10 @@ struct SplitStage: View {
 
     /// Where a page's layers go. The stage tells a new page's frame a
     /// run-loop turn late (PaneStage.onFrames): with no frame for the page
-    /// that just came, its blank wall and field weren't drawn, and a space
-    /// landing on an empty tab with a Home theme showed the stage's flat
-    /// grey for a frame (#1301). One page in the place of one page takes
-    /// the frame it had; a pair waits for the stage.
+    /// that just came, its ground and field weren't drawn, and a space
+    /// landing on an empty tab showed the stage's flat grey for a frame
+    /// (#1301). One page in the place of one page takes the frame it had;
+    /// a pair waits for the stage.
     static func frame(for id: Tab.ID, in frames: [Tab.ID: CGRect], shown: Int) -> CGRect? {
         if let frame = frames[id] { return frame }
         guard shown == 1, frames.count == 1 else { return nil }
@@ -79,12 +84,15 @@ struct SplitStage: View {
                 }
             },
             hover: { hovered = $0 },
-            find: browser.finding ? browser : nil,
+            // Over a peek, it is in the peek's own corner (PeekPanel).
+            find: browser.finding && !browser.peekInFront ? browser : nil,
             accounts: browser.suggestionShown.map { (browser, $0) },
             pairing: browser.applePairing.map { (browser, $0) },
             corner: corner,
             joined: joined,
-            immersed: immersed
+            barsAbove: barsAbove,
+            immersed: immersed,
+            leans: leans
         )
         .overlay(alignment: .topLeading) {
             ZStack(alignment: .topLeading) {
@@ -205,6 +213,13 @@ private struct PaneLayers: View {
     var corner: CGFloat = 0
     /// The card's top square (CardClip.squareTop), for the field's cover.
     var squareTop = false
+    @Environment(\.displayScale) private var scale
+
+    /// Lun's own drawing in the page's place, over the line the stage draws
+    /// round the page (PaneStage.paint).
+    private var covered: Bool {
+        tab.page != nil || tab.isBlank || tab.floating || tab.failure != nil || (tab.elsewhere != nil && tab.asleep)
+    }
 
     private var focused: Bool { browser.activeID == tab.id }
 
@@ -234,6 +249,16 @@ private struct PaneLayers: View {
             // its trouble, the history disc — without the page, which is
             // the stage's.
             Page(tab: tab, holdsPage: false, corner: corner, browser: browser)
+                // The same line where that one is covered, or only the bits
+                // of it at the corners showed. At rest it is too faint to
+                // be missed.
+                .overlay {
+                    if covered, corner > 0 {
+                        Metrics.cardOutline(corner, squareTop: squareTop)
+                            .strokeBorder(Palette.edgeMore, lineWidth: 1 / max(1, scale))
+                            .allowsHitTesting(false)
+                    }
+                }
 
             if focused {
                 if browser.fieldShowing {
@@ -241,10 +266,9 @@ private struct PaneLayers: View {
                         .frame(maxWidth: .infinity, maxHeight: .infinity)
                         .ignoresSafeArea()
                 }
-                // The window draws its own field and, on an empty tab, the
-                // tiles under it: a second field here could take the keys.
+                // The window draws its own field on an empty tab: a second
+                // field here could take the keys.
                 if !browser.blankFieldOnWindow {
-                    if tab.isBlank { HomeGrid(browser: browser) }
                     // Over a page with the field on the window, the window's.
                     if !(browser.fieldOnWindow && !tab.isBlank) {
                         Omnibox(browser: browser, over: !tab.isBlank, fitted: true, tab: tab.id,
@@ -270,7 +294,7 @@ private struct PaneLayers: View {
         }
         // Gone to another page: what the last one asked goes unanswered no
         // longer.
-        .onChange(of: tab.committed) { _, _ in browser.dropQuestions(for: tab.id) }
+        .onChange(of: tab.committed) { _, _ in browser.dropPaneQuestions(for: tab.id) }
         .animation(Motion.settle, value: browser.paneQuestions.map(\.id))
         .overlay {
             // Over the page the link is on, focused or not.
@@ -335,13 +359,13 @@ private struct SplitDropPreview: View {
 
     private func half(title: String, proposed: Bool) -> some View {
         ZStack {
-            Rectangle().fill(proposed ? Palette.ink.opacity(0.06) : Palette.ground.opacity(0.42))
+            Rectangle().fill(proposed ? Palette.placeFill : Palette.ground.opacity(0.42))
             RoundedRectangle(cornerRadius: 10, style: .continuous)
-                .strokeBorder(proposed ? Palette.ink.opacity(0.3) : Palette.ink.opacity(0.12), lineWidth: 1)
+                .strokeBorder(proposed ? Palette.place : Palette.placeRest, lineWidth: 1)
                 .padding(6)
             Text(title.isEmpty ? "New Tab" : title)
                 .font(.system(size: 13, weight: proposed ? .medium : .regular))
-                .foregroundStyle(Palette.ink.opacity(proposed ? 0.78 : 0.48))
+                .foregroundStyle(proposed ? Palette.placeName : Palette.placeNameRest)
                 .lineLimit(1)
                 .padding(.horizontal, 20)
         }
@@ -382,14 +406,6 @@ private struct OpenTabs: View {
             .map { $0 }
     }
 
-    /// The Home grid's height and a gap, when this side shows it (HomeGrid,
-    /// drawn only on the side you're on).
-    private var below: CGFloat {
-        guard browser.activeID == blank.id else { return 0 }
-        let grid = HomeGrid.height(browser)
-        return grid > 0 ? grid + 20 : 0
-    }
-
     var body: some View {
         let list = candidates
         GeometryReader { geo in
@@ -408,9 +424,8 @@ private struct OpenTabs: View {
                 .padding(.horizontal, 12)
                 .frame(width: Omnibox.width(in: geo.size), alignment: .leading)
                 .frame(maxWidth: .infinity)
-                // Under the field (Omnibox.under), and under the Home grid
-                // when it stands there (#1381).
-                .offset(y: Omnibox.under(in: geo.size) + 15 + below)
+                // Under the field (Omnibox.under).
+                .offset(y: Omnibox.under(in: geo.size) + 15)
             }
         }
     }

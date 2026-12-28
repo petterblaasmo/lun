@@ -55,7 +55,7 @@ enum TidyTabs {
     /// A site's name, as the field and a Boost say it: "GitHub", "Example".
     /// A number or a server on this Mac goes by its address.
     static func name(of site: String) -> String {
-        if let known = History.name(of: site) { return known }
+        if let known = KnownSites.name(of: site) { return known }
         guard site.contains(where: \.isLetter), site.contains("."), !site.contains(":") else { return site }
         return Boost.siteName(Hosts.display(site))
     }

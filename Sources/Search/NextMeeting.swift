@@ -286,9 +286,10 @@ final class NextMeeting: ObservableObject {
 extension View {
     /// What hangs from a pin's icon: the next meeting on a calendar's, which
     /// the count of what is unread there gives way to; on any other pin that
-    /// count. `shown`: not while the icon is something else.
-    func pinBadge(_ count: String?, of tab: Tab, shown: Bool, icon: CGFloat, ring: Color?) -> some View {
-        modifier(PinBadge(count: shown ? count : nil, tab: tab, shown: shown, icon: icon, ring: ring))
+    /// count. `shown`: not while the icon is something else, nor
+    /// while ⌘ is held and it is the tab's number (`numbers`).
+    func pinBadge(_ count: String?, of tab: Tab, shown: Bool, icon: CGFloat, ring: Color?, under numbers: TabNumbers) -> some View {
+        modifier(PinBadge(count: shown ? count : nil, tab: tab, shown: shown, icon: icon, ring: ring, numbers: numbers))
     }
 
     /// A pin's tooltip: its name, and under it the next meeting on a
@@ -299,35 +300,36 @@ extension View {
 struct PinBadge: ViewModifier {
     @Environment(\.spaceTint) private var tint
     @ObservedObject private var says: NextMeeting.Says
+    @ObservedObject private var numbers: TabNumbers
     private let count: String?
     private let tab: Tab
-    private let loading: Bool
     private let calendar: Bool
     private let shown: Bool
     private let icon: CGFloat
     private let ring: Color?
 
-    init(count: String?, tab: Tab, shown: Bool, icon: CGFloat, ring: Color?) {
+    init(count: String?, tab: Tab, shown: Bool, icon: CGFloat, ring: Color?, numbers: TabNumbers) {
         says = NextMeeting.shared.says(tab)
         self.count = count
         self.tab = tab
-        loading = tab.loading
         calendar = NextMeeting.calendar(tab)
         self.shown = shown
         self.icon = icon
         self.ring = ring
+        self.numbers = numbers
     }
 
     func body(content: Content) -> some View {
-        let sign = shown ? says.sign : nil
+        let numbered = numbers.shown[tab.id] != nil
+        let sign = shown && !numbered ? says.sign : nil
         cut(content, for: sign)
-            .unreadBadge(sign == nil ? count : nil, icon: icon, ring: ring)
+            .unreadBadge(sign == nil && !numbered ? count : nil, icon: icon, ring: ring)
             .overlay(alignment: .topTrailing) {
                 if let sign { hung(sign, ring: .clear) }
             }
             // Its coming and going, not each minute's new number.
             .animation(Motion.quick, value: sign == nil)
-            .modifier(Looks(tab: tab, loading: loading))
+            .modifier(Looks(tab: tab, nav: tab.nav))
     }
 
     /// By its end, not its middle: a word is wider than a count, and from the
@@ -373,12 +375,12 @@ struct PinBadge: ViewModifier {
 /// Has a calendar's page read once it is there, and once it has come in.
 private struct Looks: ViewModifier {
     let tab: Tab
-    let loading: Bool
+    @ObservedObject var nav: Navigation
 
     func body(content: Content) -> some View {
         content
             .onAppear { NextMeeting.shared.look(at: tab) }
-            .onChange(of: loading) { _, loading in
+            .onChange(of: nav.loading) { _, loading in
                 if !loading { NextMeeting.shared.look(at: tab) }
             }
     }
@@ -398,20 +400,35 @@ private struct PinHelp: ViewModifier {
     }
 }
 
-/// The same on a pinned row: a quiet word at its end, where the row has its
+/// What VoiceOver says of a tab, with the next meeting after it on a
+/// calendar's pin: the word drawn there is inside the tab, which is one thing
+/// to hear (SpokenTab).
+struct MeetingSpoken: ViewModifier {
+    @ObservedObject private var says: NextMeeting.Says
+    private let words: String
+
+    init(_ tab: Tab, after words: String) {
+        says = NextMeeting.shared.says(tab)
+        self.words = words
+    }
+
+    func body(content: Content) -> some View {
+        content.accessibilityValue([words, says.sign?.spoken ?? ""].filter { !$0.isEmpty }.joined(separator: ", "))
+    }
+}
+
+/// The meeting on a pinned row: a quiet word at its end, where the row has its
 /// name already and room to say it.
 struct MeetingWord: View {
     @Environment(\.greys) private var greys
     @ObservedObject private var says: NextMeeting.Says
     private let tab: Tab
-    private let loading: Bool
     /// Whether it is the last thing in the row.
     private let last: Bool
 
     init(tab: Tab, last: Bool) {
         says = NextMeeting.shared.says(tab)
         self.tab = tab
-        loading = tab.loading
         self.last = last
     }
 
@@ -433,7 +450,7 @@ struct MeetingWord: View {
         }
         .padding(.leading, sign == nil ? -8 : 0)
         .animation(Motion.quick, value: sign == nil)
-        .modifier(Looks(tab: tab, loading: loading))
+        .modifier(Looks(tab: tab, nav: tab.nav))
     }
 }
 
