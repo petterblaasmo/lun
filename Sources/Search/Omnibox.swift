@@ -357,6 +357,7 @@ struct Omnibox: View {
 
         /// Under them: the site, or where the words are sent.
         private var subline: String? {
+            if let new = offer.newDocument { return new.service }
             if isSearch { return offer.kind == .search && !offer.title.isEmpty ? offer.title : nil }
             if offer.kind.isCommand || offer.title.isEmpty { return nil }
             return Address.withoutWWW(offer.kind == .open ? Address.editable(offer.url) : offer.key)
@@ -371,6 +372,10 @@ struct Omnibox: View {
                 } else {
                     symbol("magnifyingglass")
                 }
+            case .command(.document(let new)):
+                Mark(icon: Favicons.shared.cached(for: new.site), letter: String(new.service.prefix(1)), size: mark)
+            case .command(.links):
+                symbol("square.on.square")
             case .command:
                 symbol("command")
             case .searched:
@@ -1345,6 +1350,12 @@ private final class AddressEditor: NSTextView {
     /// out or handed to a service. Asked for `.string`, a text view writes
     /// nothing.
     static let plain = NSPasteboard.PasteboardType("NSStringPboardType")
+
+    /// Pasted or dropped: a list of links is offered as one (PastedLinks.swift).
+    override func readSelection(from board: NSPasteboard, type: NSPasteboard.PasteboardType) -> Bool {
+        PastedLinks.note(board)
+        return super.readSelection(from: board, type: type)
+    }
 
     /// Dragged out as copied, and as plain text alone: the rich text beside
     /// it would still have the spelling shown.

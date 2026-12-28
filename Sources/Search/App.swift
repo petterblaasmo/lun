@@ -185,6 +185,7 @@ struct SearchApp: App {
                 Button("Share…") { browser.share() }
                     .shortcut("file.share")
                     .disabled(browser.filed()?.shareLink == nil)
+                OtherBrowsersMenu(browser.filed())
                 Button("Save Page As…") { browser.savePage() }
                     .shortcut("file.savePage")
                     .disabled(!page)
@@ -347,6 +348,7 @@ struct SearchApp: App {
                         .shortcut("view.hidden")
                         .disabled(BoostDoor.host(for: browser.active) == nil)
                 }
+                WatchMenu(browser: browser)
                 Divider()
                 Button("Zoom In") { run("view.zoomIn") }
                     .shortcut("view.zoomIn")
@@ -532,6 +534,9 @@ struct SearchApp: App {
                     .disabled(!(little?.tab.isWeb ?? browser.canCopyAddress))
                 Button("Copy as Markdown Link") { run("tabs.copyMarkdown") }
                     .shortcut("tabs.copyMarkdown")
+                    .disabled(!(browser.filed()?.isWeb ?? false))
+                Button("Copy Page as Markdown") { run("tabs.copyPage") }
+                    .shortcut("tabs.copyPage")
                     .disabled(!(browser.filed()?.isWeb ?? false))
                 Button("Paste and Go") { run("tabs.pasteAndGo") }
                     .shortcut("tabs.pasteAndGo")

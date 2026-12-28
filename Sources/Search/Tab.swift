@@ -2040,10 +2040,9 @@ final class Tab: ObservableObject, Identifiable, HandsKeysBack {
         // Every frame: Go to a selected address (GoToSelection.swift) needs
         // the selection as the menu opens, not as its item is chosen.
         add(SelectionRelay.watch, .atDocumentStart, mainFrameOnly: false, in: Web.world)
-        // The element under a right-click of yours, for Send to Agent.
-        if Shared.prefs.agents {
-            add(AgentPicks.watch, .atDocumentStart, mainFrameOnly: true, in: Web.world)
-        }
+        // The element under a right-click of yours, for Send to Agent and
+        // Watch This….
+        add(AgentPicks.watch, .atDocumentStart, mainFrameOnly: true, in: Web.world)
         // Every frame, in Search's world: a paused video gives the media keys
         // back (see MediaKeys.swift).
         add(MediaKeys.watch, .atDocumentStart, mainFrameOnly: false, in: Web.world)
@@ -3945,6 +3944,8 @@ final class PageView: WKWebView, DraftHolder {
     required init?(coder: NSCoder) { nil }
 
     var draftFrames: [WKFrameInfo] = []
+    /// The link the last press of the mouse was on (OtherBrowsers.offer).
+    var pressedLink: (url: URL, at: Date)?
 
     /// Counted as seen in the room off every screen (PageRoom.seen), until
     /// it is in a window of its own again.
@@ -4078,6 +4079,7 @@ final class PageView: WKWebView, DraftHolder {
                       menu.items[at].isAlternate || menu.items[at].identifier?.rawValue == "SearchOpenLinkInSplitView" { at += 1 }
                 menu.insertItem(shy, at: at)
             }
+            OtherBrowsers.offer(in: menu, after: index, for: self)
             // Peek at Link, first after the new tab: what a Shift-click does,
             // for whoever doesn't know the click, and only where it would.
             // Its own item with the link's address, as the click has it,
@@ -4122,6 +4124,9 @@ final class PageView: WKWebView, DraftHolder {
             clean.representedObject = url
             menu.insertItem(clean, at: index + 1)
         }
+        HighlightLink.place(in: menu, for: self)
+        // Watch This… (PageWatch.swift).
+        PageWatches.offer(in: menu, for: self)
         addGoTo(to: menu)
         // Send to Agent and Copy for Agent (AgentPicks), above Inspect
         // Element, set apart.

@@ -1365,9 +1365,9 @@ private struct TabPill: View, Equatable {
                 .frame(width: 16, height: 16)
                 // What its page counts as waiting (UnreadBadge): a pin shows
                 // no title to say it in.
-                .unreadBadge(prefs.showsPinCounts && !lettering ? tab.unread : nil, icon: 16,
-                             ring: live ? greys.pinLive : selected ? greys.wash : hovering ? greys.tileHover : greys.tile,
-                             under: browser.tabNumbers, of: tab.id)
+                .pinBadge(prefs.showsPinCounts ? tab.unread : nil, of: tab, shown: !lettering, icon: 16,
+                          ring: live ? greys.pinLive : selected ? greys.wash : hovering ? greys.tileHover : greys.tile,
+                          under: browser.tabNumbers)
                 .padding(.horizontal, 7)
                 .padding(.vertical, 6)
                 .frame(width: span)
@@ -1429,7 +1429,7 @@ private struct TabPill: View, Equatable {
         .cornerSpeaker(tab, shown: pinned && !lettering, lift: stands ? (TabBar.band - 28) / 2 : 0)
         .overlay { MiddleClick(tap: true, act: close) }
         .onHover { hovering = $0 }
-        .help(pinned || compact ? tab.label : "")
+        .pinHelp(pinned || compact ? tab.label : "", of: tab)
         .modifier(SpokenTab(tab, in: browser, live: live, editing: editing || lettering, rest: rest,
                             unread: pinned && prefs.showsPinCounts ? tab.unread : nil,
                             peeked: peek != nil, close: close))
@@ -2629,6 +2629,8 @@ struct TabMenu: View {
         Button("Copy Addresses") { browser.copySelectedTabLinks() }
             .shortcut(keyed ? "tabs.copyAddress" : nil)
             .disabled(browser.selectedTabLinkCount == 0)
+        Button("Copy Pages as Markdown") { browser.copyPickedMarkdown() }
+            .disabled(browser.selectedTabLinkCount == 0)
         Divider()
         // Unmute when every one is muted; otherwise the ones still playing
         // are muted and the rest left as they are.
@@ -2700,6 +2702,7 @@ struct TabMenu: View {
             Text(Self.heading(tab))
             Divider()
         }
+        JoinMeeting(browser: browser, tab: tab)
         Button("Reload") { tab.reload() }
             .shortcut(key("view.reload"))
             .disabled(!tab.isWeb)
@@ -2730,6 +2733,7 @@ struct TabMenu: View {
         } else {
             Button("Share…") {}.disabled(true)
         }
+        OtherBrowsersMenu(tab)
         // The card a click on the tab you are on shows under its address.
         Button("Site Settings…") { browser.showSiteInformation(tab) }
             .disabled(!Browser.offersSiteInformation(tab))
@@ -2850,6 +2854,7 @@ struct TabMenu: View {
                 }
             }
         }
+        ShowNextMeeting(tab: tab)
         bookmarkLines
         Button("Unpin") { browser.unpin(tab) }
             .shortcut(key(rows && tab.listed ? "tabs.pinRow" : "tabs.pin"))
@@ -2964,6 +2969,9 @@ struct TabMenu: View {
                 .disabled(!tab.isWeb)
             Button("Markdown Link") { browser.copyMarkdownLink(of: tab) }
                 .shortcut(key("tabs.copyMarkdown"))
+                .disabled(!tab.isWeb)
+            Button("Page as Markdown") { browser.copyPageMarkdown(of: tab) }
+                .shortcut(key("tabs.copyPage"))
                 .disabled(!tab.isWeb)
         }
     }

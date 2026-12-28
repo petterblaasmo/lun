@@ -16,6 +16,12 @@ enum KnownSites {
         everywhere + (region.flatMap { regional[$0] } ?? [])
     }
 
+    /// What a site is called, by its host without www: any country's, also
+    /// where the field wouldn't offer it.
+    static func name(of host: String) -> String? {
+        (everywhere + regional.values.joined()).first { $0.host == host }?.title
+    }
+
     /// Hosts without their www, as History keeps the ones visited.
     static let everywhere: [Site] = [
         ("google.com", "Google"), ("mail.google.com", "Gmail"),

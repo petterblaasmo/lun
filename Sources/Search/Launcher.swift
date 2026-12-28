@@ -407,6 +407,8 @@ final class Launcher: NSObject, ObservableObject, NSWindowDelegate {
     /// raised over. The same order as Browser.submit.
     func submit(address: URL? = nil) {
         guard up, let target = target ?? Browsers.front else { return }
+        // Return goes to the row for a list of links before it opens them.
+        if address == nil, picked == nil, offers.first?.links != nil { picked = 0; pickedByTyping = true; return }
         let chosen = address == nil ? picked.flatMap { offers.indices.contains($0) ? offers[$0] : nil } : nil
 
         if let chosen, let id = chosen.tab,
@@ -417,6 +419,7 @@ final class Launcher: NSObject, ObservableObject, NSWindowDelegate {
             return
         }
 
+        if address == nil, let new = (chosen ?? offers.first)?.newDocument { return submit(address: new.url) }
         // A command is only ever on top, and there it is what Return does.
         if address == nil, case .command(let command) = (chosen ?? offers.first)?.kind {
             dismiss(keeping: false)

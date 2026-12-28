@@ -409,6 +409,9 @@ struct BookmarkActions: View {
         }
         out += [
             .button("Open in Private Window") { Browsers.newPrivateWindow(opening: url) },
+        ]
+        out += OtherBrowsers.entries(url, in: browser)
+        out += [
             .line,
             .button("Rename…") { bookmarks.askRename(node) },
             .button("Edit Address…") { bookmarks.askAddress(node) },

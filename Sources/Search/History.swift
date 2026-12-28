@@ -104,10 +104,11 @@ struct Suggestion: Identifiable, Equatable {
     }
 
     /// A command goes nowhere, but the field still needs *a* URL to carry;
-    /// `take` and `submit` read the kind first and never follow this one.
+    /// `take` and `submit` read the kind first and never follow this one,
+    /// unless it is a place after all (NewDocuments.swift).
     @MainActor
     static func command(_ command: AddressCommand) -> Suggestion {
-        Suggestion(key: command.title, title: "", url: URL(string: "about:blank")!, kind: .command(command))
+        Suggestion(key: command.title, title: "", url: command.address ?? URL(string: "about:blank")!, kind: .command(command))
     }
 }
 

@@ -276,6 +276,10 @@ final class Links: NSObject, NSApplicationDelegate {
             Launcher.shared.start()
             // Live folders fetched, and kept fresh (LiveFolders.swift).
             LiveFolders.start()
+            // The pages you asked to be told about (PageWatch.swift).
+            PageWatches.start()
+            // Its actions in Shortcuts and Spotlight (LunIntents.swift).
+            LunIntents.start()
             // Back to a page's full screen after ⌘Tab (FullScreenReturn.swift).
             FullScreenReturn.start()
             // The Mac's screenshots in Downloads, once asked for (Screenshots.swift).
