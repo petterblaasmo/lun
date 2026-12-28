@@ -123,6 +123,21 @@ final class SmallWindowCommandTests: XCTestCase {
         XCTAssertNotNil(LittleWindow.holding(small.tab.id))
     }
 
+    /// The pin behind stays where it has wandered to: the small window's
+    /// page is no pin.
+    func testBackToPinnedPageLeavesThePinBehind() throws {
+        let (row, small, window) = try beside()
+        let away = URL(string: "about:blank#away")!
+        browser.pin(row[0])
+        row[0].setAddressOptimistically(away)
+        defer { browser.unpin(row[0]) }
+        LittleWindow.menu("tabs.pinHome", in: browser, key: window)
+        XCTAssertEqual(row[0].address, away)
+        XCTAssertNotNil(LittleWindow.holding(small.tab.id))
+        LittleWindow.menu("tabs.pinHome", in: browser, key: nil)
+        XCTAssertEqual(row[0].address, row[0].home, "the browser's window in front, it goes")
+    }
+
     func testTheMenusAreTheBrowsersWithoutASmallWindowInFront() throws {
         let (row, small, _) = try beside()
         LittleWindow.menu("edit.find", in: browser, key: nil)

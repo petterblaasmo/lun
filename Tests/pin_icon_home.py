@@ -9,6 +9,8 @@ another tab; at home, or on a square, the icon has no click of its own and
 the row's click is as before. A hidden window's SwiftUI views take no
 synthetic clicks, so the click is the bench's `pin … icon`, the same call
 the icon's tap makes; where the icon is armed is read from the window.
+Tabs › Back to Pinned Page (#1790) goes there too, from a row and from a
+square, and is greyed at home and on a tab that is no pin.
 Nothing is put on a screen.
 """
 import sys
@@ -24,6 +26,8 @@ sv.use("pin-icon-home")
 def pin(id, **f): return sv.cmd({"do": "pin", "id": id, **f})
 def last(url): return (url or "").rsplit("/", 1)[-1]
 def url(id): return last(next(x for x in sv.sp("state")["tabs"] if x["id"] == id)["url"])
+def menu(**f): return sv.cmd({"do": "menus", **f})
+def offered(): return "Back to Pinned Page" not in menu()["greyed"]
 def editing(): return sv.cmd({"do": "probe"})["tabEditing"] != ""
 def wander(id, to):
     sv.cmd({"do": "go", "id": id, "url": f"{sv.BASE}/{to}"}); sv.cmd({"do": "wait", "id": id}); time.sleep(0.6)
@@ -65,6 +69,21 @@ def main():
         wander(a, "elsewhere")
         pin(a, listed=False); time.sleep(0.5)
         t.ok("a square: no row icon", pin(a, listed=False)["icon"] is None)
+
+        # Tabs › Back to Pinned Page, which can have a key of your own.
+        t.ok("the menu has it", "Back to Pinned Page" in menu()["menus"]["Tabs"])
+        t.ok("a square that wandered: offered", offered())
+        said = menu(press="Back to Pinned Page"); time.sleep(0.8)
+        t.ok("…and back at its page", said["pressed"] and url(a) == "a", (said["pressed"], url(a)))
+        t.ok("at home: greyed", not offered())
+        t.ok("…and no letter being changed", not editing())
+        wander(a, "elsewhere")
+        pin(a, listed=True); time.sleep(0.5)
+        t.ok("a row that wandered: offered", offered())
+        menu(press="Back to Pinned Page"); time.sleep(0.8)
+        t.ok("…and back at its page too", url(a) == "a", url(a))
+        sv.sp("select", id=b); time.sleep(0.5)
+        t.ok("a tab that is no pin: greyed", not offered())
     finally:
         sv.finish()
     t.done()

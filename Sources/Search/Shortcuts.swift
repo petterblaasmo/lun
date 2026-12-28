@@ -383,6 +383,11 @@ struct Command: Identifiable {
             guard let tab = browser.active else { return }
             if tab.pin != nil { browser.unpin(tab) } else if tab.isWeb { browser.pin(tab, listed: browser.layout.showsPinRows) }
         },
+        // The double-click on a pin, on a key of your own (Search #2832). A
+        // pin already at its page stays: goHome would change its letter.
+        Command("tabs.pinHome", "Back to Pinned Page", .tabs, nil) { browser in
+            if let tab = browser.active, PinDouble.wandered(tab) { browser.goHome(tab) }
+        },
         Command("tabs.rename", "Rename Tab", .tabs, nil) { browser in
             if let tab = browser.active { browser.beginTabRename(tab) }
         },

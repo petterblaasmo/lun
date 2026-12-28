@@ -4161,9 +4161,12 @@ final class Bench {
 
         case "menus":
             // Every menu of the menu bar, by title, after SwiftUI has filled
-            // it. Reads only.
+            // it, and those of its items that are greyed. "press": the title
+            // of one to choose, as the pointer would.
             guard Store.testing else { answer(["error": "menus only works on a --test run"]); return }
             var menus: [String: [String]] = [:]
+            var greyed: [String] = []
+            var pressed = false
             // Items that put a window in full screen, wherever they are,
             // with their keys and action (#1176). Read, never pressed.
             var fullScreen: [[String: Any]] = []
@@ -4171,6 +4174,11 @@ final class Bench {
                 guard let menu = item.submenu else { continue }
                 menu.delegate?.menuNeedsUpdate?(menu)
                 menus[item.title] = menu.items.filter { !$0.isSeparatorItem && !$0.isHidden }.map(\.title)
+                greyed += menu.items.filter { !$0.isSeparatorItem && !$0.isHidden && !$0.isEnabled }.map(\.title)
+                if let title = request["press"] as? String, let at = menu.items.firstIndex(where: { $0.title == title && $0.isEnabled }) {
+                    menu.performActionForItem(at: at)
+                    pressed = true
+                }
                 for entry in menu.items where entry.action == #selector(NSWindow.toggleFullScreen(_:))
                     || (entry.keyEquivalent == "f" && entry.keyEquivalentModifierMask.intersection(.deviceIndependentFlagsMask) == [.control, .command]) {
                     fullScreen.append(["menu": item.title, "title": entry.title, "key": entry.keyEquivalent,
@@ -4180,7 +4188,7 @@ final class Bench {
                                        "hidden": entry.isHidden, "enabled": entry.isEnabled])
                 }
             }
-            answer(["menus": menus, "fullScreenItems": fullScreen,
+            answer(["menus": menus, "greyed": greyed, "pressed": pressed, "fullScreenItems": fullScreen,
                     "settingsPages": SettingsPanel.Page.allCases.map(\.rawValue),
                     "settingsPage": browser.settingsPage.rawValue])
 

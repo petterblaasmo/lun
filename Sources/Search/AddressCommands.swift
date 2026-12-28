@@ -170,6 +170,7 @@ enum AddressCommand: Equatable {
         if Command.styles.contains(id), BoostDoor.host(for: browser.active) == nil { return false }
         if id == "view.sitePanel", !prefs.sitesInPanel { return false }
         if id == "tabs.pinRow", !browser.layout.showsPinRows { return false }
+        if id == "tabs.pinHome", browser.active.map(PinDouble.wandered) != true { return false }
         if id == "tabs.sleep", browser.frontSleep == nil { return false }
         if id == "tabs.addPane", !browser.canAddPane { return false }
         if id == "view.peekColumn", !browser.canPeekColumn { return false }

@@ -492,6 +492,10 @@ struct SearchApp: App {
                             .shortcut(rows && tab.listed ? "tabs.pinRow" : "tabs.pin")
                     }
                 }
+                // Not a small window's page, which is no pin, nor the tab behind it.
+                Button("Back to Pinned Page") { run("tabs.pinHome") }
+                    .shortcut("tabs.pinHome")
+                    .disabled(little != nil || browser.active.map(PinDouble.wandered) != true)
                 Button("Rename Tab") { if let tab = browser.active { browser.beginTabRename(tab) } }
                     .shortcut("tabs.rename")
                     .disabled(browser.active == nil)
