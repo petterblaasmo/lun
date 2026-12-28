@@ -426,7 +426,7 @@ final class BringBackSpaceTests: XCTestCase {
 
     /// With no room for the copy it is brought back from, a space stays, and
     /// all that is in it.
-    func testASpaceThatCantBeKeptIsNotDeleted() throws {
+    func testASpaceThatCantBeKeptIsNotDeleted() async throws {
         let (first, other) = fill(work)
         // The question before it asks what would be kept, and the pins are
         // written in the row's order with it.
@@ -440,7 +440,6 @@ final class BringBackSpaceTests: XCTestCase {
         }
         defer { for name in ["deleted", "removed"] { try? files.removeItem(at: Backups.own.folder.appendingPathComponent(name)) } }
         first.deleteSpace(work.id)
-        XCTAssertEqual(first.announcement?.contains("wasn't deleted"), true)
         XCTAssertEqual(first.spaceID, work.id)
         XCTAssertEqual(first.spaces, before.0)
         XCTAssertEqual(other.spaces, before.0)
@@ -448,6 +447,10 @@ final class BringBackSpaceTests: XCTestCase {
         XCTAssertEqual(Pins.defs(work.id).map(\.id), before.2)
         XCTAssertEqual(PinFolders.folders(work.id).map(\.id), before.3)
         XCTAssertTrue(Spaces.read().contains { $0.id == work.id })
+        // Said when what was said before it has been up long enough to read
+        // (SaidLines.least).
+        for _ in 0..<100 where first.announcement?.contains("wasn't deleted") != true { try await Task.sleep(for: .milliseconds(20)) }
+        XCTAssertEqual(first.announcement?.contains("wasn't deleted"), true)
     }
 
     /// One deleted on another Mac goes with no room for its copy too, which
