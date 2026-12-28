@@ -1777,6 +1777,8 @@ final class Bench {
                     "page": page.map { place($0.convert($0.bounds, to: opening.view)) } ?? [],
                     "folded": browser.folded])
 
+        case "intent": LunIntents.bench(request, answer)
+
         case "columnmenu":
             // A right-click at X Y of the window (from its top left) as the
             // column takes it: what the click lands on, and the menu that
