@@ -6,7 +6,7 @@ import Foundation
 /// A suite of macOS's own (`UserDefaults(suiteName:)`) leaves something
 /// behind however well a test clears it. Its emptied file comes back in
 /// ~/Library/Preferences, written by the settings service some seconds after
-/// the test is over: 25,000 of them lay there on 28 Dec 2026. And the
+/// the test is over: 20,000 of them lay there on 28 Dec 2026. And the
 /// service keeps a folder open for every suite it was ever asked for, 512 in
 /// all for every app on the Mac; past that, no app can read or save its
 /// settings. SettingsSuitesTests holds the tests to this one.

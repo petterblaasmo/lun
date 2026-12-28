@@ -68,7 +68,6 @@ def main():
         sv.setup()
         sv.launch()
         picture("user-scripts-before")
-        sv.finish()
         return 0
 
     # Off: the script is in the folder, and nothing runs.
@@ -93,10 +92,12 @@ def main():
     t.ok("Settings finds it", any("sites.scripts" in str(row) for row in found), found)
     if PICTURES:
         picture("user-scripts-after")
-    sv.finish()
     t.done()
     return 1 if t.failed else 0
 
 
 if __name__ == "__main__":
-    sys.exit(main())
+    try:
+        sys.exit(main())
+    finally:
+        sv.finish()

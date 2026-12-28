@@ -15,10 +15,13 @@ final class SettingsSuitesTests: XCTestCase {
         // 28 Dec 2026: to be MemoryDefaults() once they are in.
         "AsChromeTests.swift": (1, "#1858"),
         "BetaFeedTests.swift": (1, "#1871"),
+        "BookmarkKeyTests.swift": (1, "#1921"),
         "CaptivePortalTests.swift": (1, "#1852"),
         "DefaultForAWeekTests.swift": (1, "#1847"),
         "DownloadFlightTests.swift": (1, "#1866"),
+        "DuskOfferTests.swift": (1, "#1916"),
         "ExtensionOptionalGrantsTests.swift": (1, "#1821"),
+        "FirstWeekTests.swift": (1, "#1916"),
         "FolderSyncGoneTests.swift": (1, "#1886"),
         "RetiredSettingsTests.swift": (1, "#1912"),
     ]

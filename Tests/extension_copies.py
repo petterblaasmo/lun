@@ -29,6 +29,7 @@ ROOT = Path(__file__).resolve().parents[1]
 APP = str(ROOT / "build" / "Lun.app")
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import copy_apart  # noqa: E402
+import probe_settings  # noqa: E402
 # Never a copy of the real Lun: it would take the links meant for it.
 copy_apart.check(APP)
 W = "ext-copies"
@@ -103,7 +104,7 @@ def bench(*args):
 
 def wipe():
     shutil.rmtree(SUPPORT, ignore_errors=True)
-    subprocess.run(["defaults", "delete", SUITE], capture_output=True)
+    probe_settings.forget(SUITE)
 
 
 def dataset(tab, frame=False):
