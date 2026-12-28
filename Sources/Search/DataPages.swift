@@ -168,11 +168,13 @@ enum DataPages {
     input{position:absolute;margin:0;left:16px;top:11px;width:14px;height:14px}
     input:checked ~ pre,input:not(:checked) ~ .tree{display:none}
     .tree{--deep:0}
-    .l,summary{--in:calc(min(var(--deep),30)*2ch + 2ch);padding-left:calc(18px + var(--in));text-indent:calc(var(--in)*-1) each-line}
-    .passage{padding-left:calc(18px + min(var(--deep),30)*2ch);text-indent:0}
+    /* Far in, a line keeps room for a few words and the page scrolls sideways,
+       rather than be squeezed to a letter a row. */
+    .l,summary{--in:calc(var(--deep)*2ch + 2ch);min-width:24ch;padding-left:calc(18px + var(--in));text-indent:calc(var(--in)*-1) each-line}
+    .passage{padding-left:calc(18px + var(--deep)*2ch);text-indent:0}
     summary{display:block;list-style:none;position:relative}
     summary::-webkit-details-marker{display:none}
-    summary i{position:absolute;left:calc(min(var(--deep),30)*2ch);top:0;width:18px;height:1.6em;text-indent:0}
+    summary i{position:absolute;left:calc(var(--deep)*2ch);top:0;width:18px;height:1.6em;text-indent:0}
     summary i::before{content:"";position:absolute;left:4px;top:calc(.8em - 3px);width:5px;height:5px;
     border:solid var(--muted);border-width:0 1.5px 1.5px 0;transform:rotate(-45deg)}
     details[open]>summary>i::before{left:5px;top:calc(.8em - 5px);transform:rotate(45deg)}

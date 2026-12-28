@@ -267,6 +267,25 @@ final class DataPagesTests: XCTestCase {
         XCTAssertEqual(bare(text), Self.deep)
         let boxes = try await page.string("String(document.querySelectorAll('details').length)")
         XCTAssertEqual(boxes, "100", "past that, its text")
+        // However far in, a line has room for a few words, and its arrow is
+        // beside it: the page scrolls sideways instead.
+        let least = try await page.string("""
+        String(Math.min(...[...document.querySelectorAll('.tree .l, .tree summary')].map(l => {
+          const s = getComputedStyle(l); return Math.round(l.clientWidth - parseFloat(s.paddingLeft) - parseFloat(s.paddingRight)); })) >= 180)
+        """)
+        XCTAssertEqual(least, "true")
+        let apart = try await page.string("""
+        String(Math.round(Math.max(...[...document.querySelectorAll('.tree summary')].map(top => {
+          const words = document.createTreeWalker(top, NodeFilter.SHOW_TEXT), range = document.createRange();
+          for (let text; (text = words.nextNode());) {
+            const from = text.data.search(/\\S/);
+            if (from < 0) continue;
+            range.setStart(text, from); range.setEnd(text, from + 1);
+            return Math.abs(range.getBoundingClientRect().left - top.querySelector('i').getBoundingClientRect().right);
+          }
+        }))))
+        """)
+        XCTAssertLessThanOrEqual(try XCTUnwrap(Int(apart)), 2, "pixels between an arrow and what it folds, a hundred boxes in")
     }
 
     func testNothingToSetOut() async throws {
