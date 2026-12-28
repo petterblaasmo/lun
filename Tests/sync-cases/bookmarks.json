@@ -1,0 +1,692 @@
+[
+  {
+    "name": "Added on both sides: both stay",
+    "base": [
+      { "id": "A0000000-0000-0000-0000-000000000000", "title": "Atlas", "url": "https://atlas.example/" }
+    ],
+    "ours": [
+      { "id": "A0000000-0000-0000-0000-000000000000", "title": "Atlas", "url": "https://atlas.example/" },
+      { "id": "B0000000-0000-0000-0000-000000000000", "title": "Bistro", "url": "https://bistro.example/" }
+    ],
+    "theirs": [
+      { "id": "A0000000-0000-0000-0000-000000000000", "title": "Atlas", "url": "https://atlas.example/" },
+      { "id": "C0000000-0000-0000-0000-000000000000", "title": "Cinema", "url": "https://cinema.example/" }
+    ],
+    "theirsNewer": true,
+    "merged": [
+      { "id": "A0000000-0000-0000-0000-000000000000", "title": "Atlas", "url": "https://atlas.example/" },
+      { "id": "B0000000-0000-0000-0000-000000000000", "title": "Bistro", "url": "https://bistro.example/" },
+      { "id": "C0000000-0000-0000-0000-000000000000", "title": "Cinema", "url": "https://cinema.example/" }
+    ]
+  },
+  {
+    "name": "Deleted on the other device: it goes",
+    "base": [
+      { "id": "A0000000-0000-0000-0000-000000000000", "title": "Atlas", "url": "https://atlas.example/" },
+      { "id": "B0000000-0000-0000-0000-000000000000", "title": "Bistro", "url": "https://bistro.example/" }
+    ],
+    "ours": [
+      { "id": "A0000000-0000-0000-0000-000000000000", "title": "Atlas", "url": "https://atlas.example/" },
+      { "id": "B0000000-0000-0000-0000-000000000000", "title": "Bistro", "url": "https://bistro.example/" }
+    ],
+    "theirs": [
+      { "id": "A0000000-0000-0000-0000-000000000000", "title": "Atlas", "url": "https://atlas.example/" }
+    ],
+    "theirsNewer": true,
+    "merged": [
+      { "id": "A0000000-0000-0000-0000-000000000000", "title": "Atlas", "url": "https://atlas.example/" }
+    ]
+  },
+  {
+    "name": "Deleted here: it goes there too",
+    "base": [
+      { "id": "A0000000-0000-0000-0000-000000000000", "title": "Atlas", "url": "https://atlas.example/" },
+      { "id": "B0000000-0000-0000-0000-000000000000", "title": "Bistro", "url": "https://bistro.example/" }
+    ],
+    "ours": [
+      { "id": "A0000000-0000-0000-0000-000000000000", "title": "Atlas", "url": "https://atlas.example/" }
+    ],
+    "theirs": [
+      { "id": "A0000000-0000-0000-0000-000000000000", "title": "Atlas", "url": "https://atlas.example/" },
+      { "id": "B0000000-0000-0000-0000-000000000000", "title": "Bistro", "url": "https://bistro.example/" }
+    ],
+    "theirsNewer": true,
+    "merged": [
+      { "id": "A0000000-0000-0000-0000-000000000000", "title": "Atlas", "url": "https://atlas.example/" }
+    ]
+  },
+  {
+    "name": "Renamed here, deleted there: the change beats the deletion",
+    "base": [
+      { "id": "A0000000-0000-0000-0000-000000000000", "title": "Atlas", "url": "https://atlas.example/" },
+      { "id": "B0000000-0000-0000-0000-000000000000", "title": "Bistro", "url": "https://bistro.example/" }
+    ],
+    "ours": [
+      { "id": "A0000000-0000-0000-0000-000000000000", "title": "Atlas", "url": "https://atlas.example/" },
+      { "id": "B0000000-0000-0000-0000-000000000000", "title": "Bistro menu", "url": "https://bistro.example/" }
+    ],
+    "theirs": [
+      { "id": "A0000000-0000-0000-0000-000000000000", "title": "Atlas", "url": "https://atlas.example/" }
+    ],
+    "theirsNewer": true,
+    "merged": [
+      { "id": "A0000000-0000-0000-0000-000000000000", "title": "Atlas", "url": "https://atlas.example/" },
+      { "id": "B0000000-0000-0000-0000-000000000000", "title": "Bistro menu", "url": "https://bistro.example/" }
+    ]
+  },
+  {
+    "name": "Renamed there, deleted here: the change beats the deletion",
+    "base": [
+      { "id": "A0000000-0000-0000-0000-000000000000", "title": "Atlas", "url": "https://atlas.example/" },
+      { "id": "B0000000-0000-0000-0000-000000000000", "title": "Bistro", "url": "https://bistro.example/" }
+    ],
+    "ours": [
+      { "id": "A0000000-0000-0000-0000-000000000000", "title": "Atlas", "url": "https://atlas.example/" }
+    ],
+    "theirs": [
+      { "id": "A0000000-0000-0000-0000-000000000000", "title": "Atlas", "url": "https://atlas.example/" },
+      { "id": "B0000000-0000-0000-0000-000000000000", "title": "Bistro menu", "url": "https://bistro.example/" }
+    ],
+    "theirsNewer": false,
+    "merged": [
+      { "id": "A0000000-0000-0000-0000-000000000000", "title": "Atlas", "url": "https://atlas.example/" },
+      { "id": "B0000000-0000-0000-0000-000000000000", "title": "Bistro menu", "url": "https://bistro.example/" }
+    ]
+  },
+  {
+    "name": "Moved into a folder there, deleted here: the move beats the deletion",
+    "base": [
+      { "id": "A0000000-0000-0000-0000-000000000000", "title": "Atlas", "url": "https://atlas.example/" },
+      { "id": "F1000000-0000-0000-0000-000000000000", "title": "Work", "children": [] }
+    ],
+    "ours": [
+      { "id": "F1000000-0000-0000-0000-000000000000", "title": "Work", "children": [] }
+    ],
+    "theirs": [
+      { "id": "F1000000-0000-0000-0000-000000000000", "title": "Work", "children": [{ "id": "A0000000-0000-0000-0000-000000000000", "title": "Atlas", "url": "https://atlas.example/" }] }
+    ],
+    "theirsNewer": true,
+    "merged": [
+      { "id": "F1000000-0000-0000-0000-000000000000", "title": "Work", "children": [{ "id": "A0000000-0000-0000-0000-000000000000", "title": "Atlas", "url": "https://atlas.example/" }] }
+    ]
+  },
+  {
+    "name": "Renamed here, another address there: both",
+    "base": [
+      { "id": "A0000000-0000-0000-0000-000000000000", "title": "Atlas", "url": "https://atlas.example/" }
+    ],
+    "ours": [
+      { "id": "A0000000-0000-0000-0000-000000000000", "title": "Maps", "url": "https://atlas.example/" }
+    ],
+    "theirs": [
+      { "id": "A0000000-0000-0000-0000-000000000000", "title": "Atlas", "url": "https://atlas.example/world" }
+    ],
+    "theirsNewer": true,
+    "merged": [
+      { "id": "A0000000-0000-0000-0000-000000000000", "title": "Maps", "url": "https://atlas.example/world" }
+    ]
+  },
+  {
+    "name": "Renamed here, moved into a folder there: both",
+    "base": [
+      { "id": "A0000000-0000-0000-0000-000000000000", "title": "Atlas", "url": "https://atlas.example/" },
+      { "id": "F1000000-0000-0000-0000-000000000000", "title": "Work", "children": [] }
+    ],
+    "ours": [
+      { "id": "A0000000-0000-0000-0000-000000000000", "title": "Maps", "url": "https://atlas.example/" },
+      { "id": "F1000000-0000-0000-0000-000000000000", "title": "Work", "children": [] }
+    ],
+    "theirs": [
+      { "id": "F1000000-0000-0000-0000-000000000000", "title": "Work", "children": [{ "id": "A0000000-0000-0000-0000-000000000000", "title": "Atlas", "url": "https://atlas.example/" }] }
+    ],
+    "theirsNewer": true,
+    "merged": [
+      { "id": "F1000000-0000-0000-0000-000000000000", "title": "Work", "children": [{ "id": "A0000000-0000-0000-0000-000000000000", "title": "Maps", "url": "https://atlas.example/" }] }
+    ]
+  },
+  {
+    "name": "Another address here, renamed there: both",
+    "base": [
+      { "id": "A0000000-0000-0000-0000-000000000000", "title": "Atlas", "url": "https://atlas.example/" }
+    ],
+    "ours": [
+      { "id": "A0000000-0000-0000-0000-000000000000", "title": "Atlas", "url": "https://atlas.example/world" }
+    ],
+    "theirs": [
+      { "id": "A0000000-0000-0000-0000-000000000000", "title": "Maps", "url": "https://atlas.example/" }
+    ],
+    "theirsNewer": true,
+    "merged": [
+      { "id": "A0000000-0000-0000-0000-000000000000", "title": "Maps", "url": "https://atlas.example/world" }
+    ]
+  },
+  {
+    "name": "Moved into a folder here, renamed there: both",
+    "base": [
+      { "id": "A0000000-0000-0000-0000-000000000000", "title": "Atlas", "url": "https://atlas.example/" },
+      { "id": "F1000000-0000-0000-0000-000000000000", "title": "Work", "children": [] }
+    ],
+    "ours": [
+      { "id": "F1000000-0000-0000-0000-000000000000", "title": "Work", "children": [{ "id": "A0000000-0000-0000-0000-000000000000", "title": "Atlas", "url": "https://atlas.example/" }] }
+    ],
+    "theirs": [
+      { "id": "A0000000-0000-0000-0000-000000000000", "title": "Maps", "url": "https://atlas.example/" },
+      { "id": "F1000000-0000-0000-0000-000000000000", "title": "Work", "children": [] }
+    ],
+    "theirsNewer": true,
+    "merged": [
+      { "id": "F1000000-0000-0000-0000-000000000000", "title": "Work", "children": [{ "id": "A0000000-0000-0000-0000-000000000000", "title": "Maps", "url": "https://atlas.example/" }] }
+    ]
+  },
+  {
+    "name": "Renamed on both sides, theirs newer: theirs",
+    "base": [
+      { "id": "A0000000-0000-0000-0000-000000000000", "title": "Atlas", "url": "https://atlas.example/" }
+    ],
+    "ours": [
+      { "id": "A0000000-0000-0000-0000-000000000000", "title": "Maps", "url": "https://atlas.example/" }
+    ],
+    "theirs": [
+      { "id": "A0000000-0000-0000-0000-000000000000", "title": "Globes", "url": "https://atlas.example/" }
+    ],
+    "theirsNewer": true,
+    "merged": [
+      { "id": "A0000000-0000-0000-0000-000000000000", "title": "Globes", "url": "https://atlas.example/" }
+    ]
+  },
+  {
+    "name": "Renamed on both sides, ours newer: ours",
+    "base": [
+      { "id": "A0000000-0000-0000-0000-000000000000", "title": "Atlas", "url": "https://atlas.example/" }
+    ],
+    "ours": [
+      { "id": "A0000000-0000-0000-0000-000000000000", "title": "Maps", "url": "https://atlas.example/" }
+    ],
+    "theirs": [
+      { "id": "A0000000-0000-0000-0000-000000000000", "title": "Globes", "url": "https://atlas.example/" }
+    ],
+    "theirsNewer": false,
+    "merged": [
+      { "id": "A0000000-0000-0000-0000-000000000000", "title": "Maps", "url": "https://atlas.example/" }
+    ]
+  },
+  {
+    "name": "Moved into two folders, theirs newer: theirs",
+    "base": [
+      { "id": "A0000000-0000-0000-0000-000000000000", "title": "Atlas", "url": "https://atlas.example/" },
+      { "id": "F1000000-0000-0000-0000-000000000000", "title": "Work", "children": [] },
+      { "id": "F2000000-0000-0000-0000-000000000000", "title": "Travel", "children": [] }
+    ],
+    "ours": [
+      { "id": "F1000000-0000-0000-0000-000000000000", "title": "Work", "children": [{ "id": "A0000000-0000-0000-0000-000000000000", "title": "Atlas", "url": "https://atlas.example/" }] },
+      { "id": "F2000000-0000-0000-0000-000000000000", "title": "Travel", "children": [] }
+    ],
+    "theirs": [
+      { "id": "F1000000-0000-0000-0000-000000000000", "title": "Work", "children": [] },
+      { "id": "F2000000-0000-0000-0000-000000000000", "title": "Travel", "children": [{ "id": "A0000000-0000-0000-0000-000000000000", "title": "Atlas", "url": "https://atlas.example/" }] }
+    ],
+    "theirsNewer": true,
+    "merged": [
+      { "id": "F1000000-0000-0000-0000-000000000000", "title": "Work", "children": [] },
+      { "id": "F2000000-0000-0000-0000-000000000000", "title": "Travel", "children": [{ "id": "A0000000-0000-0000-0000-000000000000", "title": "Atlas", "url": "https://atlas.example/" }] }
+    ]
+  },
+  {
+    "name": "Only the older list moved things about: its order, and the newer one's new bookmark after the one it follows there",
+    "base": [
+      { "id": "A0000000-0000-0000-0000-000000000000", "title": "Atlas", "url": "https://atlas.example/" },
+      { "id": "B0000000-0000-0000-0000-000000000000", "title": "Bistro", "url": "https://bistro.example/" },
+      { "id": "C0000000-0000-0000-0000-000000000000", "title": "Cinema", "url": "https://cinema.example/" }
+    ],
+    "ours": [
+      { "id": "C0000000-0000-0000-0000-000000000000", "title": "Cinema", "url": "https://cinema.example/" },
+      { "id": "A0000000-0000-0000-0000-000000000000", "title": "Atlas", "url": "https://atlas.example/" },
+      { "id": "B0000000-0000-0000-0000-000000000000", "title": "Bistro", "url": "https://bistro.example/" }
+    ],
+    "theirs": [
+      { "id": "A0000000-0000-0000-0000-000000000000", "title": "Atlas", "url": "https://atlas.example/" },
+      { "id": "B0000000-0000-0000-0000-000000000000", "title": "Bistro", "url": "https://bistro.example/" },
+      { "id": "D0000000-0000-0000-0000-000000000000", "title": "Dunes", "url": "https://dunes.example/" },
+      { "id": "C0000000-0000-0000-0000-000000000000", "title": "Cinema", "url": "https://cinema.example/" }
+    ],
+    "theirsNewer": true,
+    "merged": [
+      { "id": "C0000000-0000-0000-0000-000000000000", "title": "Cinema", "url": "https://cinema.example/" },
+      { "id": "A0000000-0000-0000-0000-000000000000", "title": "Atlas", "url": "https://atlas.example/" },
+      { "id": "B0000000-0000-0000-0000-000000000000", "title": "Bistro", "url": "https://bistro.example/" },
+      { "id": "D0000000-0000-0000-0000-000000000000", "title": "Dunes", "url": "https://dunes.example/" }
+    ]
+  },
+  {
+    "name": "Both moved things about, theirs newer: their order",
+    "base": [
+      { "id": "A0000000-0000-0000-0000-000000000000", "title": "Atlas", "url": "https://atlas.example/" },
+      { "id": "B0000000-0000-0000-0000-000000000000", "title": "Bistro", "url": "https://bistro.example/" },
+      { "id": "C0000000-0000-0000-0000-000000000000", "title": "Cinema", "url": "https://cinema.example/" }
+    ],
+    "ours": [
+      { "id": "B0000000-0000-0000-0000-000000000000", "title": "Bistro", "url": "https://bistro.example/" },
+      { "id": "A0000000-0000-0000-0000-000000000000", "title": "Atlas", "url": "https://atlas.example/" },
+      { "id": "C0000000-0000-0000-0000-000000000000", "title": "Cinema", "url": "https://cinema.example/" }
+    ],
+    "theirs": [
+      { "id": "C0000000-0000-0000-0000-000000000000", "title": "Cinema", "url": "https://cinema.example/" },
+      { "id": "B0000000-0000-0000-0000-000000000000", "title": "Bistro", "url": "https://bistro.example/" },
+      { "id": "A0000000-0000-0000-0000-000000000000", "title": "Atlas", "url": "https://atlas.example/" }
+    ],
+    "theirsNewer": true,
+    "merged": [
+      { "id": "C0000000-0000-0000-0000-000000000000", "title": "Cinema", "url": "https://cinema.example/" },
+      { "id": "B0000000-0000-0000-0000-000000000000", "title": "Bistro", "url": "https://bistro.example/" },
+      { "id": "A0000000-0000-0000-0000-000000000000", "title": "Atlas", "url": "https://atlas.example/" }
+    ]
+  },
+  {
+    "name": "Both moved things about, ours newer: our order",
+    "base": [
+      { "id": "A0000000-0000-0000-0000-000000000000", "title": "Atlas", "url": "https://atlas.example/" },
+      { "id": "B0000000-0000-0000-0000-000000000000", "title": "Bistro", "url": "https://bistro.example/" },
+      { "id": "C0000000-0000-0000-0000-000000000000", "title": "Cinema", "url": "https://cinema.example/" }
+    ],
+    "ours": [
+      { "id": "B0000000-0000-0000-0000-000000000000", "title": "Bistro", "url": "https://bistro.example/" },
+      { "id": "A0000000-0000-0000-0000-000000000000", "title": "Atlas", "url": "https://atlas.example/" },
+      { "id": "C0000000-0000-0000-0000-000000000000", "title": "Cinema", "url": "https://cinema.example/" }
+    ],
+    "theirs": [
+      { "id": "C0000000-0000-0000-0000-000000000000", "title": "Cinema", "url": "https://cinema.example/" },
+      { "id": "B0000000-0000-0000-0000-000000000000", "title": "Bistro", "url": "https://bistro.example/" },
+      { "id": "A0000000-0000-0000-0000-000000000000", "title": "Atlas", "url": "https://atlas.example/" }
+    ],
+    "theirsNewer": false,
+    "merged": [
+      { "id": "B0000000-0000-0000-0000-000000000000", "title": "Bistro", "url": "https://bistro.example/" },
+      { "id": "A0000000-0000-0000-0000-000000000000", "title": "Atlas", "url": "https://atlas.example/" },
+      { "id": "C0000000-0000-0000-0000-000000000000", "title": "Cinema", "url": "https://cinema.example/" }
+    ]
+  },
+  {
+    "name": "The same address bookmarked on both sides: one, the one from iCloud",
+    "base": [
+      { "id": "A0000000-0000-0000-0000-000000000000", "title": "Atlas", "url": "https://atlas.example/" }
+    ],
+    "ours": [
+      { "id": "A0000000-0000-0000-0000-000000000000", "title": "Atlas", "url": "https://atlas.example/" },
+      { "id": "B1000000-0000-0000-0000-000000000000", "title": "Bistro", "url": "https://bistro.example/" }
+    ],
+    "theirs": [
+      { "id": "A0000000-0000-0000-0000-000000000000", "title": "Atlas", "url": "https://atlas.example/" },
+      { "id": "B2000000-0000-0000-0000-000000000000", "title": "Bistro", "url": "https://bistro.example/" }
+    ],
+    "theirsNewer": true,
+    "merged": [
+      { "id": "A0000000-0000-0000-0000-000000000000", "title": "Atlas", "url": "https://atlas.example/" },
+      { "id": "B2000000-0000-0000-0000-000000000000", "title": "Bistro", "url": "https://bistro.example/" }
+    ]
+  },
+  {
+    "name": "The same address bookmarked on both sides, ours newer: still the one from iCloud",
+    "base": [
+      { "id": "A0000000-0000-0000-0000-000000000000", "title": "Atlas", "url": "https://atlas.example/" }
+    ],
+    "ours": [
+      { "id": "A0000000-0000-0000-0000-000000000000", "title": "Atlas", "url": "https://atlas.example/" },
+      { "id": "B1000000-0000-0000-0000-000000000000", "title": "Lunch", "url": "https://bistro.example/" }
+    ],
+    "theirs": [
+      { "id": "A0000000-0000-0000-0000-000000000000", "title": "Atlas", "url": "https://atlas.example/" },
+      { "id": "B2000000-0000-0000-0000-000000000000", "title": "Bistro", "url": "https://bistro.example/" }
+    ],
+    "theirsNewer": false,
+    "merged": [
+      { "id": "A0000000-0000-0000-0000-000000000000", "title": "Atlas", "url": "https://atlas.example/" },
+      { "id": "B2000000-0000-0000-0000-000000000000", "title": "Bistro", "url": "https://bistro.example/" }
+    ]
+  },
+  {
+    "name": "A lost list, all four gone: nothing is deleted, and what it adds is taken",
+    "base": [
+      { "id": "A0000000-0000-0000-0000-000000000000", "title": "Atlas", "url": "https://atlas.example/" },
+      { "id": "B0000000-0000-0000-0000-000000000000", "title": "Bistro", "url": "https://bistro.example/" },
+      { "id": "C0000000-0000-0000-0000-000000000000", "title": "Cinema", "url": "https://cinema.example/" },
+      { "id": "D0000000-0000-0000-0000-000000000000", "title": "Dunes", "url": "https://dunes.example/" }
+    ],
+    "ours": [
+      { "id": "A0000000-0000-0000-0000-000000000000", "title": "Atlas", "url": "https://atlas.example/" },
+      { "id": "B0000000-0000-0000-0000-000000000000", "title": "Bistro", "url": "https://bistro.example/" },
+      { "id": "C0000000-0000-0000-0000-000000000000", "title": "Cinema", "url": "https://cinema.example/" },
+      { "id": "D0000000-0000-0000-0000-000000000000", "title": "Dunes", "url": "https://dunes.example/" }
+    ],
+    "theirs": [
+      { "id": "E0000000-0000-0000-0000-000000000000", "title": "Embers", "url": "https://embers.example/" }
+    ],
+    "theirsNewer": true,
+    "merged": [
+      { "id": "A0000000-0000-0000-0000-000000000000", "title": "Atlas", "url": "https://atlas.example/" },
+      { "id": "B0000000-0000-0000-0000-000000000000", "title": "Bistro", "url": "https://bistro.example/" },
+      { "id": "C0000000-0000-0000-0000-000000000000", "title": "Cinema", "url": "https://cinema.example/" },
+      { "id": "D0000000-0000-0000-0000-000000000000", "title": "Dunes", "url": "https://dunes.example/" },
+      { "id": "E0000000-0000-0000-0000-000000000000", "title": "Embers", "url": "https://embers.example/" }
+    ]
+  },
+  {
+    "name": "A lost list: what it changed is taken",
+    "base": [
+      { "id": "A0000000-0000-0000-0000-000000000000", "title": "Atlas", "url": "https://atlas.example/" },
+      { "id": "B0000000-0000-0000-0000-000000000000", "title": "Bistro", "url": "https://bistro.example/" },
+      { "id": "C0000000-0000-0000-0000-000000000000", "title": "Cinema", "url": "https://cinema.example/" },
+      { "id": "D0000000-0000-0000-0000-000000000000", "title": "Dunes", "url": "https://dunes.example/" }
+    ],
+    "ours": [
+      { "id": "A0000000-0000-0000-0000-000000000000", "title": "Atlas", "url": "https://atlas.example/" },
+      { "id": "B0000000-0000-0000-0000-000000000000", "title": "Bistro", "url": "https://bistro.example/" },
+      { "id": "C0000000-0000-0000-0000-000000000000", "title": "Cinema", "url": "https://cinema.example/" },
+      { "id": "D0000000-0000-0000-0000-000000000000", "title": "Dunes", "url": "https://dunes.example/" }
+    ],
+    "theirs": [
+      { "id": "D0000000-0000-0000-0000-000000000000", "title": "Desert", "url": "https://dunes.example/" }
+    ],
+    "theirsNewer": true,
+    "merged": [
+      { "id": "A0000000-0000-0000-0000-000000000000", "title": "Atlas", "url": "https://atlas.example/" },
+      { "id": "B0000000-0000-0000-0000-000000000000", "title": "Bistro", "url": "https://bistro.example/" },
+      { "id": "C0000000-0000-0000-0000-000000000000", "title": "Cinema", "url": "https://cinema.example/" },
+      { "id": "D0000000-0000-0000-0000-000000000000", "title": "Desert", "url": "https://dunes.example/" }
+    ]
+  },
+  {
+    "name": "Three of six gone, half: lost, and nothing is deleted",
+    "base": [
+      { "id": "10000000-0000-0000-0000-000000000000", "title": "One", "url": "https://one.example/" },
+      { "id": "20000000-0000-0000-0000-000000000000", "title": "Two", "url": "https://two.example/" },
+      { "id": "30000000-0000-0000-0000-000000000000", "title": "Three", "url": "https://three.example/" },
+      { "id": "40000000-0000-0000-0000-000000000000", "title": "Four", "url": "https://four.example/" },
+      { "id": "50000000-0000-0000-0000-000000000000", "title": "Five", "url": "https://five.example/" },
+      { "id": "60000000-0000-0000-0000-000000000000", "title": "Six", "url": "https://six.example/" }
+    ],
+    "ours": [
+      { "id": "10000000-0000-0000-0000-000000000000", "title": "One", "url": "https://one.example/" },
+      { "id": "20000000-0000-0000-0000-000000000000", "title": "Two", "url": "https://two.example/" },
+      { "id": "30000000-0000-0000-0000-000000000000", "title": "Three", "url": "https://three.example/" },
+      { "id": "40000000-0000-0000-0000-000000000000", "title": "Four", "url": "https://four.example/" },
+      { "id": "50000000-0000-0000-0000-000000000000", "title": "Five", "url": "https://five.example/" },
+      { "id": "60000000-0000-0000-0000-000000000000", "title": "Six", "url": "https://six.example/" }
+    ],
+    "theirs": [
+      { "id": "10000000-0000-0000-0000-000000000000", "title": "One", "url": "https://one.example/" },
+      { "id": "20000000-0000-0000-0000-000000000000", "title": "Two", "url": "https://two.example/" },
+      { "id": "30000000-0000-0000-0000-000000000000", "title": "Three", "url": "https://three.example/" }
+    ],
+    "theirsNewer": true,
+    "merged": [
+      { "id": "10000000-0000-0000-0000-000000000000", "title": "One", "url": "https://one.example/" },
+      { "id": "20000000-0000-0000-0000-000000000000", "title": "Two", "url": "https://two.example/" },
+      { "id": "30000000-0000-0000-0000-000000000000", "title": "Three", "url": "https://three.example/" },
+      { "id": "40000000-0000-0000-0000-000000000000", "title": "Four", "url": "https://four.example/" },
+      { "id": "50000000-0000-0000-0000-000000000000", "title": "Five", "url": "https://five.example/" },
+      { "id": "60000000-0000-0000-0000-000000000000", "title": "Six", "url": "https://six.example/" }
+    ]
+  },
+  {
+    "name": "Three of seven gone, fewer than half: deleted",
+    "base": [
+      { "id": "10000000-0000-0000-0000-000000000000", "title": "One", "url": "https://one.example/" },
+      { "id": "20000000-0000-0000-0000-000000000000", "title": "Two", "url": "https://two.example/" },
+      { "id": "30000000-0000-0000-0000-000000000000", "title": "Three", "url": "https://three.example/" },
+      { "id": "40000000-0000-0000-0000-000000000000", "title": "Four", "url": "https://four.example/" },
+      { "id": "50000000-0000-0000-0000-000000000000", "title": "Five", "url": "https://five.example/" },
+      { "id": "60000000-0000-0000-0000-000000000000", "title": "Six", "url": "https://six.example/" },
+      { "id": "70000000-0000-0000-0000-000000000000", "title": "Seven", "url": "https://seven.example/" }
+    ],
+    "ours": [
+      { "id": "10000000-0000-0000-0000-000000000000", "title": "One", "url": "https://one.example/" },
+      { "id": "20000000-0000-0000-0000-000000000000", "title": "Two", "url": "https://two.example/" },
+      { "id": "30000000-0000-0000-0000-000000000000", "title": "Three", "url": "https://three.example/" },
+      { "id": "40000000-0000-0000-0000-000000000000", "title": "Four", "url": "https://four.example/" },
+      { "id": "50000000-0000-0000-0000-000000000000", "title": "Five", "url": "https://five.example/" },
+      { "id": "60000000-0000-0000-0000-000000000000", "title": "Six", "url": "https://six.example/" },
+      { "id": "70000000-0000-0000-0000-000000000000", "title": "Seven", "url": "https://seven.example/" }
+    ],
+    "theirs": [
+      { "id": "10000000-0000-0000-0000-000000000000", "title": "One", "url": "https://one.example/" },
+      { "id": "20000000-0000-0000-0000-000000000000", "title": "Two", "url": "https://two.example/" },
+      { "id": "30000000-0000-0000-0000-000000000000", "title": "Three", "url": "https://three.example/" },
+      { "id": "40000000-0000-0000-0000-000000000000", "title": "Four", "url": "https://four.example/" }
+    ],
+    "theirsNewer": true,
+    "merged": [
+      { "id": "10000000-0000-0000-0000-000000000000", "title": "One", "url": "https://one.example/" },
+      { "id": "20000000-0000-0000-0000-000000000000", "title": "Two", "url": "https://two.example/" },
+      { "id": "30000000-0000-0000-0000-000000000000", "title": "Three", "url": "https://three.example/" },
+      { "id": "40000000-0000-0000-0000-000000000000", "title": "Four", "url": "https://four.example/" }
+    ]
+  },
+  {
+    "name": "Two of two gone, fewer than three: deleted",
+    "base": [
+      { "id": "A0000000-0000-0000-0000-000000000000", "title": "Atlas", "url": "https://atlas.example/" },
+      { "id": "B0000000-0000-0000-0000-000000000000", "title": "Bistro", "url": "https://bistro.example/" }
+    ],
+    "ours": [
+      { "id": "A0000000-0000-0000-0000-000000000000", "title": "Atlas", "url": "https://atlas.example/" },
+      { "id": "B0000000-0000-0000-0000-000000000000", "title": "Bistro", "url": "https://bistro.example/" }
+    ],
+    "theirs": [],
+    "theirsNewer": true,
+    "merged": []
+  },
+  {
+    "name": "An empty list where there were three: lost, and nothing is deleted",
+    "base": [
+      { "id": "A0000000-0000-0000-0000-000000000000", "title": "Atlas", "url": "https://atlas.example/" },
+      { "id": "B0000000-0000-0000-0000-000000000000", "title": "Bistro", "url": "https://bistro.example/" },
+      { "id": "C0000000-0000-0000-0000-000000000000", "title": "Cinema", "url": "https://cinema.example/" }
+    ],
+    "ours": [
+      { "id": "A0000000-0000-0000-0000-000000000000", "title": "Atlas", "url": "https://atlas.example/" },
+      { "id": "B0000000-0000-0000-0000-000000000000", "title": "Bistro", "url": "https://bistro.example/" },
+      { "id": "C0000000-0000-0000-0000-000000000000", "title": "Cinema", "url": "https://cinema.example/" }
+    ],
+    "theirs": [],
+    "theirsNewer": true,
+    "merged": [
+      { "id": "A0000000-0000-0000-0000-000000000000", "title": "Atlas", "url": "https://atlas.example/" },
+      { "id": "B0000000-0000-0000-0000-000000000000", "title": "Bistro", "url": "https://bistro.example/" },
+      { "id": "C0000000-0000-0000-0000-000000000000", "title": "Cinema", "url": "https://cinema.example/" }
+    ]
+  },
+  {
+    "name": "What was deleted here stays deleted, against a lost list too",
+    "base": [
+      { "id": "A0000000-0000-0000-0000-000000000000", "title": "Atlas", "url": "https://atlas.example/" },
+      { "id": "B0000000-0000-0000-0000-000000000000", "title": "Bistro", "url": "https://bistro.example/" },
+      { "id": "C0000000-0000-0000-0000-000000000000", "title": "Cinema", "url": "https://cinema.example/" },
+      { "id": "D0000000-0000-0000-0000-000000000000", "title": "Dunes", "url": "https://dunes.example/" }
+    ],
+    "ours": [
+      { "id": "A0000000-0000-0000-0000-000000000000", "title": "Atlas", "url": "https://atlas.example/" },
+      { "id": "B0000000-0000-0000-0000-000000000000", "title": "Bistro", "url": "https://bistro.example/" },
+      { "id": "C0000000-0000-0000-0000-000000000000", "title": "Cinema", "url": "https://cinema.example/" }
+    ],
+    "theirs": [
+      { "id": "D0000000-0000-0000-0000-000000000000", "title": "Dunes", "url": "https://dunes.example/" }
+    ],
+    "theirsNewer": true,
+    "merged": [
+      { "id": "A0000000-0000-0000-0000-000000000000", "title": "Atlas", "url": "https://atlas.example/" },
+      { "id": "B0000000-0000-0000-0000-000000000000", "title": "Bistro", "url": "https://bistro.example/" },
+      { "id": "C0000000-0000-0000-0000-000000000000", "title": "Cinema", "url": "https://cinema.example/" }
+    ]
+  },
+  {
+    "name": "A lost list with a page bookmarked again under another id: the one everybody had",
+    "base": [
+      { "id": "A0000000-0000-0000-0000-000000000000", "title": "Atlas", "url": "https://atlas.example/" },
+      { "id": "B0000000-0000-0000-0000-000000000000", "title": "Bistro", "url": "https://bistro.example/" },
+      { "id": "C0000000-0000-0000-0000-000000000000", "title": "Cinema", "url": "https://cinema.example/" },
+      { "id": "D0000000-0000-0000-0000-000000000000", "title": "Dunes", "url": "https://dunes.example/" }
+    ],
+    "ours": [
+      { "id": "A0000000-0000-0000-0000-000000000000", "title": "Atlas", "url": "https://atlas.example/" },
+      { "id": "B0000000-0000-0000-0000-000000000000", "title": "Bistro", "url": "https://bistro.example/" },
+      { "id": "C0000000-0000-0000-0000-000000000000", "title": "Cinema", "url": "https://cinema.example/" },
+      { "id": "D0000000-0000-0000-0000-000000000000", "title": "Dunes", "url": "https://dunes.example/" }
+    ],
+    "theirs": [
+      { "id": "A1000000-0000-0000-0000-000000000000", "title": "Atlas", "url": "https://atlas.example/" }
+    ],
+    "theirsNewer": true,
+    "merged": [
+      { "id": "A0000000-0000-0000-0000-000000000000", "title": "Atlas", "url": "https://atlas.example/" },
+      { "id": "B0000000-0000-0000-0000-000000000000", "title": "Bistro", "url": "https://bistro.example/" },
+      { "id": "C0000000-0000-0000-0000-000000000000", "title": "Cinema", "url": "https://cinema.example/" },
+      { "id": "D0000000-0000-0000-0000-000000000000", "title": "Dunes", "url": "https://dunes.example/" }
+    ]
+  },
+  {
+    "name": "Brought in again under other ids, the same addresses: not a lost list",
+    "base": [
+      { "id": "A0000000-0000-0000-0000-000000000000", "title": "Atlas", "url": "https://atlas.example/" },
+      { "id": "B0000000-0000-0000-0000-000000000000", "title": "Bistro", "url": "https://bistro.example/" },
+      { "id": "C0000000-0000-0000-0000-000000000000", "title": "Cinema", "url": "https://cinema.example/" }
+    ],
+    "ours": [
+      { "id": "A0000000-0000-0000-0000-000000000000", "title": "Atlas", "url": "https://atlas.example/" },
+      { "id": "B0000000-0000-0000-0000-000000000000", "title": "Bistro", "url": "https://bistro.example/" },
+      { "id": "C0000000-0000-0000-0000-000000000000", "title": "Cinema", "url": "https://cinema.example/" }
+    ],
+    "theirs": [
+      { "id": "A1000000-0000-0000-0000-000000000000", "title": "Atlas", "url": "https://atlas.example/" },
+      { "id": "B1000000-0000-0000-0000-000000000000", "title": "Bistro", "url": "https://bistro.example/" },
+      { "id": "C1000000-0000-0000-0000-000000000000", "title": "Cinema", "url": "https://cinema.example/" }
+    ],
+    "theirsNewer": true,
+    "merged": [
+      { "id": "A1000000-0000-0000-0000-000000000000", "title": "Atlas", "url": "https://atlas.example/" },
+      { "id": "B1000000-0000-0000-0000-000000000000", "title": "Bistro", "url": "https://bistro.example/" },
+      { "id": "C1000000-0000-0000-0000-000000000000", "title": "Cinema", "url": "https://cinema.example/" }
+    ]
+  },
+  {
+    "name": "Folders aren't counted: three empty ones gone are deleted",
+    "base": [
+      { "id": "F1000000-0000-0000-0000-000000000000", "title": "Work", "children": [] },
+      { "id": "F2000000-0000-0000-0000-000000000000", "title": "Travel", "children": [] },
+      { "id": "F3000000-0000-0000-0000-000000000000", "title": "Reading", "children": [] }
+    ],
+    "ours": [
+      { "id": "F1000000-0000-0000-0000-000000000000", "title": "Work", "children": [] },
+      { "id": "F2000000-0000-0000-0000-000000000000", "title": "Travel", "children": [] },
+      { "id": "F3000000-0000-0000-0000-000000000000", "title": "Reading", "children": [] }
+    ],
+    "theirs": [],
+    "theirsNewer": true,
+    "merged": []
+  },
+  {
+    "name": "A folder deleted there with a bookmark renamed here: that one is kept, at the top",
+    "base": [
+      { "id": "F1000000-0000-0000-0000-000000000000", "title": "Work", "children": [{ "id": "A0000000-0000-0000-0000-000000000000", "title": "Atlas", "url": "https://atlas.example/" }, { "id": "B0000000-0000-0000-0000-000000000000", "title": "Bistro", "url": "https://bistro.example/" }] },
+      { "id": "C0000000-0000-0000-0000-000000000000", "title": "Cinema", "url": "https://cinema.example/" }
+    ],
+    "ours": [
+      { "id": "F1000000-0000-0000-0000-000000000000", "title": "Work", "children": [{ "id": "A0000000-0000-0000-0000-000000000000", "title": "Maps", "url": "https://atlas.example/" }, { "id": "B0000000-0000-0000-0000-000000000000", "title": "Bistro", "url": "https://bistro.example/" }] },
+      { "id": "C0000000-0000-0000-0000-000000000000", "title": "Cinema", "url": "https://cinema.example/" }
+    ],
+    "theirs": [
+      { "id": "C0000000-0000-0000-0000-000000000000", "title": "Cinema", "url": "https://cinema.example/" }
+    ],
+    "theirsNewer": true,
+    "merged": [
+      { "id": "C0000000-0000-0000-0000-000000000000", "title": "Cinema", "url": "https://cinema.example/" },
+      { "id": "A0000000-0000-0000-0000-000000000000", "title": "Maps", "url": "https://atlas.example/" }
+    ]
+  },
+  {
+    "name": "A folder deleted there with a bookmark added here: that one is kept, at the top",
+    "base": [
+      { "id": "F1000000-0000-0000-0000-000000000000", "title": "Work", "children": [{ "id": "A0000000-0000-0000-0000-000000000000", "title": "Atlas", "url": "https://atlas.example/" }] },
+      { "id": "C0000000-0000-0000-0000-000000000000", "title": "Cinema", "url": "https://cinema.example/" }
+    ],
+    "ours": [
+      { "id": "F1000000-0000-0000-0000-000000000000", "title": "Work", "children": [{ "id": "A0000000-0000-0000-0000-000000000000", "title": "Atlas", "url": "https://atlas.example/" }, { "id": "B0000000-0000-0000-0000-000000000000", "title": "Bistro", "url": "https://bistro.example/" }] },
+      { "id": "C0000000-0000-0000-0000-000000000000", "title": "Cinema", "url": "https://cinema.example/" }
+    ],
+    "theirs": [
+      { "id": "C0000000-0000-0000-0000-000000000000", "title": "Cinema", "url": "https://cinema.example/" }
+    ],
+    "theirsNewer": true,
+    "merged": [
+      { "id": "C0000000-0000-0000-0000-000000000000", "title": "Cinema", "url": "https://cinema.example/" },
+      { "id": "B0000000-0000-0000-0000-000000000000", "title": "Bistro", "url": "https://bistro.example/" }
+    ]
+  },
+  {
+    "name": "Two folders each moved into the other: the newer list's, never nowhere",
+    "base": [
+      { "id": "F1000000-0000-0000-0000-000000000000", "title": "Work", "children": [] },
+      { "id": "F2000000-0000-0000-0000-000000000000", "title": "Travel", "children": [] }
+    ],
+    "ours": [
+      { "id": "F2000000-0000-0000-0000-000000000000", "title": "Travel", "children": [{ "id": "F1000000-0000-0000-0000-000000000000", "title": "Work", "children": [] }] }
+    ],
+    "theirs": [
+      { "id": "F1000000-0000-0000-0000-000000000000", "title": "Work", "children": [{ "id": "F2000000-0000-0000-0000-000000000000", "title": "Travel", "children": [] }] }
+    ],
+    "theirsNewer": true,
+    "merged": [
+      { "id": "F1000000-0000-0000-0000-000000000000", "title": "Work", "children": [{ "id": "F2000000-0000-0000-0000-000000000000", "title": "Travel", "children": [] }] }
+    ]
+  },
+  {
+    "name": "No base, as when joining: the two together, iCloud's first, a page both have once",
+    "base": null,
+    "ours": [
+      { "id": "B1000000-0000-0000-0000-000000000000", "title": "Bistro", "url": "https://bistro.example/" },
+      { "id": "C0000000-0000-0000-0000-000000000000", "title": "Cinema", "url": "https://cinema.example/" }
+    ],
+    "theirs": [
+      { "id": "A0000000-0000-0000-0000-000000000000", "title": "Atlas", "url": "https://atlas.example/" },
+      { "id": "B0000000-0000-0000-0000-000000000000", "title": "Bistro", "url": "https://bistro.example/" }
+    ],
+    "theirsNewer": true,
+    "merged": [
+      { "id": "A0000000-0000-0000-0000-000000000000", "title": "Atlas", "url": "https://atlas.example/" },
+      { "id": "B0000000-0000-0000-0000-000000000000", "title": "Bistro", "url": "https://bistro.example/" },
+      { "id": "C0000000-0000-0000-0000-000000000000", "title": "Cinema", "url": "https://cinema.example/" }
+    ]
+  },
+  {
+    "name": "No base, a folder both have: what only ours holds is added to it",
+    "base": null,
+    "ours": [
+      { "id": "F1000000-0000-0000-0000-000000000000", "title": "Work", "children": [{ "id": "B0000000-0000-0000-0000-000000000000", "title": "Bistro", "url": "https://bistro.example/" }] }
+    ],
+    "theirs": [
+      { "id": "F1000000-0000-0000-0000-000000000000", "title": "Work", "children": [{ "id": "A0000000-0000-0000-0000-000000000000", "title": "Atlas", "url": "https://atlas.example/" }] }
+    ],
+    "theirsNewer": true,
+    "merged": [
+      { "id": "F1000000-0000-0000-0000-000000000000", "title": "Work", "children": [{ "id": "A0000000-0000-0000-0000-000000000000", "title": "Atlas", "url": "https://atlas.example/" }, { "id": "B0000000-0000-0000-0000-000000000000", "title": "Bistro", "url": "https://bistro.example/" }] }
+    ]
+  },
+  {
+    "name": "Fields a device doesn't know ride along, also on a bookmark deleted there and changed here",
+    "base": [
+      { "id": "A0000000-0000-0000-0000-000000000000", "title": "Atlas", "url": "https://atlas.example/", "shade": "dusk" },
+      { "id": "B0000000-0000-0000-0000-000000000000", "title": "Bistro", "url": "https://bistro.example/", "shade": "dawn" }
+    ],
+    "ours": [
+      { "id": "A0000000-0000-0000-0000-000000000000", "title": "Maps", "url": "https://atlas.example/", "shade": "dusk" },
+      { "id": "B0000000-0000-0000-0000-000000000000", "title": "Bistro", "url": "https://bistro.example/" }
+    ],
+    "theirs": [
+      { "id": "B0000000-0000-0000-0000-000000000000", "title": "Bistro", "url": "https://bistro.example/", "shade": "noon" }
+    ],
+    "theirsNewer": true,
+    "merged": [
+      { "id": "A0000000-0000-0000-0000-000000000000", "title": "Maps", "url": "https://atlas.example/", "shade": "dusk" },
+      { "id": "B0000000-0000-0000-0000-000000000000", "title": "Bistro", "url": "https://bistro.example/", "shade": "noon" }
+    ]
+  }
+]
