@@ -9144,6 +9144,8 @@ final class Browser: NSObject, ObservableObject {
     func openAgentPage(_ url: URL, store: WKWebsiteDataStore, load: Bool = true, extensions: Bool = false) -> Tab {
         let configuration = Web.configuration(store: store, extensions: extensions)
         configuration.preferences.inactiveSchedulingPolicy = .none
+        // With them it is a live tab's, signed in as you.
+        if !extensions { AgentHardening.begin(configuration, at: url) }
         let tab = Tab(bench: true, configuration: configuration)
         tab.agent = true
         prepare(tab)
@@ -11814,6 +11816,7 @@ extension Browser: WKNavigationDelegate, WKUIDelegate {
                                made: webView.configuration.mediaTypesRequiringUserActionForPlayback)
                 PrivacySignal.apply(to: preferences, shy: shy)
                 HTTPSFirst.apply(to: preferences, for: url)
+                AgentHardening.apply(to: preferences, for: action, in: self?.tab(for: webView), of: self)
             }
             // A dev server's tab of yours recorded from before the request
             // leaves, the first time held until its inspector answers; any

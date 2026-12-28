@@ -1103,6 +1103,7 @@ final class Bench {
             out["notes"] = AgentNotes.shared.state
             out["before"] = BeforeAfter.shared.state
             out["profiles"] = AgentProfiles.shared.profiles.map(\.name)
+            out["processes"] = AgentHardening.state
             // The stage watching an agent's page in your window (AgentLab).
             out["stage"] = ["open": AgentLab.shared.isOpen, "watching": AgentLab.shared.hosted.map { Bench.short($0) } ?? "",
                             "free": AgentLab.shared.model?.free ?? false, "you": AgentLab.shared.model?.you != nil]

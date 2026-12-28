@@ -84,11 +84,17 @@ enum Stuck {
         return info.pbi_start_tvsec &* 1_000_000 &+ info.pbi_start_tvusec
     }
 
-    /// End only a WebKit page process.
+    /// End only a WebKit page process: any of its page programs, as a
+    /// hardened page (AgentHardening) has one of its own.
     private static func isPage(_ pid: pid_t) -> Bool {
+        program(pid)?.hasPrefix("com.apple.WebKit.WebContent") == true
+    }
+
+    /// The name of the program a process runs.
+    static func program(_ pid: pid_t) -> String? {
         var path = [UInt8](repeating: 0, count: 4 * Int(MAXPATHLEN))
         let length = proc_pidpath(pid, &path, UInt32(path.count))
-        guard length > 0 else { return false }
-        return String(decoding: path.prefix(Int(length)), as: UTF8.self).hasSuffix("/com.apple.WebKit.WebContent")
+        guard length > 0 else { return nil }
+        return String(decoding: path.prefix(Int(length)), as: UTF8.self).components(separatedBy: "/").last
     }
 }

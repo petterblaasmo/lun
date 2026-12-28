@@ -2770,7 +2770,10 @@ final class AgentControl: ObservableObject {
     private func describe(_ tab: Tab, _ session: AgentSession) -> [String: Any] {
         var out: [String: Any] = ["page": session.handle(for: tab), "url": AgentRules.url(tab.address?.absoluteString ?? ""),
                                   "title": tab.title, "loading": tab.loading]
-        if session.browser?.agentPages.contains(where: { $0 === tab }) == true, !tab.asYou { out["headless"] = true }
+        if session.browser?.agentPages.contains(where: { $0 === tab }) == true, !tab.asYou {
+            out["headless"] = true
+            if AgentHardening.on(tab) == true { out["hardened"] = true }
+        }
         if !session.own.contains(tab.id), session.consent.usesDevServers, AgentRules.isDevTab(tab) {
             out["dev"] = true
             if tab === session.browser?.active { out["looking"] = true }
@@ -3161,9 +3164,11 @@ final class AgentControl: ObservableObject {
         try measure(tab, "performance_trace")
         let done: ([String: Any]) -> Void = { [weak self] out in
             self?.measuring.remove(tab.id)
-            answer(out)
+            AgentHardening.over(tab)
+            answer(AgentHardening.said(out, tab))
         }
-        inspector.call("return await lunAgent.startTrace();") { [weak self] started in
+        // Loading again, it is timed as in a tab of yours: not hardened.
+        AgentHardening.record(tab, loading: reload, by: inspector, "return await lunAgent.startTrace();") { [weak self] started in
             guard let self else { return }
             if case .failure(let refusal) = started { return done(refusal.said) }
             Task { @MainActor in
@@ -3267,7 +3272,10 @@ final class AgentControl: ObservableObject {
             throw AgentRefusal(code: "bad_request", message: "Lighthouse audits an http or https page")
         }
         try measure(tab, "lighthouse")
-        if mode == .navigation { note(tab, ["do": "reload"]) }
+        if mode == .navigation {
+            note(tab, ["do": "reload"])
+            AgentHardening.lift(tab, asking: inspector)
+        }
         Task { @MainActor [weak self] in
             let report = await AgentAudits.lighthouse(tab, categories: categories, mode: mode, form: form) { url in
                 await withCheckedContinuation { (done: CheckedContinuation<HTTPURLResponse?, Never>) in
@@ -3279,6 +3287,7 @@ final class AgentControl: ObservableObject {
                     }
                 }
             }
+            AgentHardening.over(tab)
             guard let self else { return }
             self.measuring.remove(tab.id)
             guard self.live(session) else { return answer(AgentRefusal(code: "stopped", message: "Stopped in Lun").said) }
@@ -3288,7 +3297,7 @@ final class AgentControl: ObservableObject {
             var out = AgentAudits.summary(report)
             out["page"] = session.handle(for: tab)
             if let data = LighthouseJSON.data(report) { out["report"] = String(decoding: data, as: UTF8.self) }
-            answer(out)
+            answer(AgentHardening.said(out, tab))
         }
     }
 

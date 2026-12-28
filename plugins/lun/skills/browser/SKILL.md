@@ -17,7 +17,7 @@ If they let you use their dev servers, their own tabs on localhost (and 127.0.0.
 
 ## Work in a headless tab of your own
 
-- `open_tab` with a `url` opens a headless tab: invisible, with cookies and storage of its own that last until you `disconnect`, and developer tools recorded from its first request. Use `live: true` only when the person should watch in their window.
+- `open_tab` with a `url` opens a headless tab: invisible, with cookies and storage of its own that last until you `disconnect`, and developer tools recorded from its first request. On the web (not on this Mac) it runs hardened from macOS 26.4, `hardened: true` in the answers: without the just-in-time compiler, so don't time scripts there yourself. Use `live: true` only when the person should watch in their window.
 - Start with `outline_page`: far fewer words than `read_page`. Handles: `p1` is a page, `p1.s3.e12` an element. An element's handle works until the element is gone or five more reads have come.
 - `click`, `type` with `submit`, `press`, `select_option`, `drag` and `navigate` answer with `changed` (`+` new, `!` a dialog or alert, `~` different, `-` gone, with handles) or, when they led to another page, its `outline`. Act on that rather than reading the page again.
 - A form is one call: `fill_form` with every field, and `submit: true` when it should go.
@@ -84,7 +84,7 @@ When you've clicked through a flow that should keep working, `export_test` write
 - `mock_request` answers matching requests with your own response or an error, to test empty, failing or slow states. `clear_mocks` removes them.
 - `throttle` adds latency or goes offline. `storage` reads and clears cookies, local storage and IndexedDB.
 - `evaluate` runs JavaScript in the page; prefer `outline_page`, `click`, `fill_form`, `type` and `drag` for anything a person would do.
-- `performance_trace`, `coverage` and `lighthouse` measure. WebKit has no layout shift entries, so there's no CLS.
+- `performance_trace`, `coverage` and `lighthouse` measure. `performance_trace` and `lighthouse` load the page without the hardening, as in a person's tab; `hardened: true` in their answer (`reload: false`, `mode: "snapshot"`) means its scripts were slower than that. WebKit has no layout shift entries, so there's no CLS.
 
 ## From a terminal or a script
 

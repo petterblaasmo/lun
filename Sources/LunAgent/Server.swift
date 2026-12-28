@@ -631,7 +631,8 @@ final class MCPServer {
              description: "Open an http or https address in a new tab of your own and wait for it to load. Returns its page "
                  + "handle. Headless by default: in no window, laid out at width × height (1280 × 800 unless given), "
                  + "with cookies and storage of its own, shared by your other headless tabs and gone when you "
-                 + "disconnect. profile: a name such as \"work\" keeps its cookies and storage on this Mac between "
+                 + "disconnect. From macOS 26.4 a headless page on the web runs hardened (hardened: true), without WebKit's "
+                 + "just-in-time compiler: scripts work as ever but take longer. profile: a name such as \"work\" keeps its cookies and storage on this Mac between "
                  + "connections instead, so a sign-in lasts (the person can sign in for you with show_tab). live: true "
                  + "opens it signed in as the person is, in their cookies and storage: evaluate, storage and the developer "
                  + "tools are refused there, and it stays for them, under your card's Done, when you disconnect. "
@@ -843,7 +844,8 @@ final class MCPServer {
                  + "false records it as it is, for seconds), and sum it up: ms spent scripting, on style, layout and paint, "
                  + "the long tasks (50 ms and over), the functions and scripts the profiler caught running most (their share "
                  + "of its samples), and the load's "
-                 + "timing (TTFB, FCP, LCP, DOMContentLoaded, load). WebKit has no layout-shift entries, so no CLS.",
+                 + "timing (TTFB, FCP, LCP, DOMContentLoaded, load). WebKit has no layout-shift entries, so no CLS. "
+                 + "A page loaded again for it isn't hardened, so it is timed as in a person's tab; hardened says which it was.",
              schema: pageArguments([
                  "reload": ["type": "boolean", "description": "Load the page again while recording (default true)"],
                  "seconds": ["type": "integer", "description": "Seconds to record after the load (default 1), or in all (default 3)"],
@@ -861,7 +863,8 @@ final class MCPServer {
                  + "performance, accessibility, best-practices and seo (or the categories given), the load metrics, and "
                  + "every audit that didn't pass with up to five of the elements or addresses it found. navigation (the "
                  + "default) loads the page again to measure it; snapshot audits it as it is, with no performance score. "
-                 + "form_factor mobile lays it out at a phone's size. The whole report, as Lighthouse's JSON, is saved to "
+                 + "form_factor mobile lays it out at a phone's size. A navigation run isn't hardened, so it is timed as in a "
+                 + "person's tab; hardened says which it was. The whole report, as Lighthouse's JSON, is saved to "
                  + "reportFile. Takes up to a minute.",
              schema: pageArguments([
                  "categories": ["type": "array", "items": ["type": "string", "enum": ["performance", "accessibility", "best-practices", "seo"]]],
