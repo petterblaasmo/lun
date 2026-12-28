@@ -49,14 +49,18 @@ struct AgentArrangeCard: View {
         case group(AgentPlanSettled.Group, colour: Int)
         case heading(String)
         case tab(Tab, stays: String?)
+        /// In a group that gets a new order, one that keeps its place.
+        case other(Tab)
         case rename(Tab, String)
         case goes(TabGroup)
         case note(String)
         case gap
 
+        var tab: Tab.ID? { if case .tab(let tab, _) = self { tab.id } else { nil } }
+
         var height: CGFloat {
             switch self {
-            case .group, .heading, .tab, .rename, .goes: return 22
+            case .group, .heading, .tab, .other, .rename, .goes: return 22
             case .note: return 20
             case .gap: return 10
             }
@@ -76,8 +80,13 @@ struct AgentArrangeCard: View {
         for group in work.groups {
             let now = browser.tabGroups.first { $0.id == group.id }?.colour
             out.append(.group(group, colour: group.colour ?? now ?? 0))
-            out += going(group.reordered ? group.order : group.tabs)
-            out += staying(plan.groups.first { $0.name == group.asked }?.tabs ?? [])
+            let stay = staying(plan.groups.first { $0.name == group.asked }?.tabs ?? [])
+            // A new order is shown as it will be: the others first.
+            if group.reordered {
+                let said = Set(stay.compactMap(\.tab) + group.order.compactMap { question.handles[$0] })
+                out += browser.tabs(in: group.id).filter { !said.contains($0.id) }.map { .other($0) }
+            }
+            out += going(group.reordered ? group.order : group.tabs) + stay
             out.append(.gap)
         }
         let goes = browser.groupsEmptied(by: work, handles: question.handles)
@@ -216,6 +225,17 @@ struct AgentArrangeCard: View {
                             .lineLimit(1)
                             .fixedSize()
                     }
+                }
+                .help(name(tab))
+                .accessibilityElement(children: .combine)
+            }
+        case .other(let tab):
+            PlanTab(tab: tab) {
+                HStack(spacing: 8) {
+                    mark(tab)
+                    title(tab)
+                        .foregroundStyle(Palette.muted)
+                        .frame(maxWidth: .infinity, alignment: .leading)
                 }
                 .help(name(tab))
                 .accessibilityElement(children: .combine)
