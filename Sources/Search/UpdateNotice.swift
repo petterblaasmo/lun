@@ -186,7 +186,7 @@ struct UpdateNoticePill: View {
             Button { UpdateNotice.act(shown.kind) } label: {
                 NoticePillFace(symbol: "arrow.down.circle", title: UpdateNotice.title(shown.kind), lit: hovering)
             }
-            .buttonStyle(.plain)
+            .buttonStyle(Gives(to: 0.95))
             .focusable(false)
             .hovers($hovering)
             .contextMenu {
@@ -372,7 +372,7 @@ private struct UpdateNoticeCross: View {
                 .background(Palette.touched.opacity(hovering ? 1 : 0), in: Circle())
                 .contentShape(Circle())
         }
-        .buttonStyle(.plain)
+        .buttonStyle(Gives(to: 0.85))
         .focusable(false)
         .hovers($hovering)
         .help(help)

@@ -116,7 +116,7 @@ extension ICloudMerge {
     }
 
     private static func sameSplit(_ one: PinDef, _ two: PinDef) -> Bool {
-        one.pair == two.pair && one.size == two.size && one.stacked == two.stacked
+        one.pair == two.pair && one.size == two.size && one.stacked == two.stacked && one.pairName == two.pairName
     }
 
     /// A pin both sides have: what the newer list changed, and what only
@@ -132,7 +132,9 @@ extension ICloudMerge {
         if newer.letter == before.letter { out.letter = older.letter }
         if newer.name == before.name { out.name = older.name }
         if samePlace(newer, before) { (out.listed, out.folder) = (older.listed, older.folder) }
-        if sameSplit(newer, before) { (out.pair, out.size, out.stacked) = (older.pair, older.size, older.stacked) }
+        if sameSplit(newer, before) {
+            (out.pair, out.size, out.stacked, out.pairName) = (older.pair, older.size, older.stacked, older.pairName)
+        }
         return out
     }
 

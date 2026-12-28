@@ -103,6 +103,8 @@ struct IconTile: View, Equatable {
     var interactive = true
     /// Half of a pair: the pair's tile draws the ground and the edge.
     var half = false
+    /// Its split's own name (TabSplit.name), said before its title.
+    var splitName: String? = nil
     /// Picked with ⌘ or ⇧.
     private let selected: Bool
     /// Picked along with others: its press leaves the pick be.
@@ -114,7 +116,7 @@ struct IconTile: View, Equatable {
     private let grouped: Bool
 
     init(browser: Browser, prefs: Preferences, tab: Tab, live: Bool,
-         close: @escaping () -> Void, interactive: Bool = true, half: Bool = false) {
+         close: @escaping () -> Void, interactive: Bool = true, half: Bool = false, splitName: String? = nil) {
         self.browser = browser
         self.prefs = prefs
         self.tab = tab
@@ -123,6 +125,7 @@ struct IconTile: View, Equatable {
         self.close = close
         self.interactive = interactive
         self.half = half
+        self.splitName = splitName
         selected = browser.selectedTabIDs.contains(tab.id)
         pickedAmongOthers = browser.isPickedAmongOthers(tab)
         peek = browser.peek(of: tab)
@@ -134,7 +137,7 @@ struct IconTile: View, Equatable {
         a.browser === b.browser && a.prefs === b.prefs && a.tab === b.tab && a.live == b.live
             && a.interactive == b.interactive && a.half == b.half
             && a.selected == b.selected && a.pickedAmongOthers == b.pickedAmongOthers
-            && a.peek === b.peek && a.grouped == b.grouped
+            && a.peek === b.peek && a.grouped == b.grouped && a.splitName == b.splitName
     }
 
     @State private var hovering = false
@@ -152,7 +155,10 @@ struct IconTile: View, Equatable {
     @State private var me = UUID()
 
     // The host on every tile, as a tile has no room to say it (7c1028f4).
-    private var tip: String { IconTiles.tip(tab, address: AtRest.said(tab.restAddress, always: true)) }
+    private var tip: String {
+        let own = IconTiles.tip(tab, address: AtRest.said(tab.restAddress, always: true))
+        return splitName.map { "\($0)\n\(own)" } ?? own
+    }
     private var speaker: Bool { CornerSpeaker.shows(for: tab) }
     private var closable: Bool { interactive && tab.pin == nil }
     private var dwelled: Bool { dwelledOn == tab.id }
@@ -234,6 +240,7 @@ struct IconTile: View, Equatable {
                 PeekBadge(page: page, size: 12).padding(1)
             }
         }
+        .background { if interactive, !half { browser.warmth(on: tab.id) } }
         .background { if !half { ground.animation(Motion.quick, value: live) } }
         .overlay {
             if selected {
@@ -415,6 +422,8 @@ struct IconPair: View {
     let live: Bool
     var focusedID: Tab.ID? = nil
     let interactive: Bool
+    /// The split's own name (TabSplit.name), said with each page's title.
+    var name: String? = nil
 
     @Environment(\.greys) private var greys
     /// Carried and about to come apart: the half that stays dims.
@@ -457,12 +466,12 @@ struct IconPair: View {
             if let a = now[0], let b = now[1] { IconTiles.pairs[a] = b }
         }
         .accessibilityElement(children: .contain)
-        .accessibilityLabel("Split tabs")
+        .accessibilityLabel(name ?? "Split tabs")
     }
 
     private func half(_ tab: Tab) -> some View {
         IconTile(browser: browser, prefs: prefs, tab: tab, live: focused == tab.id,
-                 close: { browser.closeTab(tab) }, interactive: interactive, half: true)
+                 close: { browser.closeTab(tab) }, interactive: interactive, half: true, splitName: name)
             .opacity(separation.leaving.map { leaving in leaving != tab.id && pages.contains { $0.id == leaving } } == true ? 0.35 : 1)
             .background {
                 ZStack {

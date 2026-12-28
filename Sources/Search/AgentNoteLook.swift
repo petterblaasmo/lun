@@ -156,7 +156,7 @@ private struct AgentNotePin: View {
                     }
                     .contentShape(Rectangle())
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(Gives(to: 0.98))
                 .help(note.text)
                 .accessibilityLabel("Note \(number) on \(note.title): \(note.text)")
             }

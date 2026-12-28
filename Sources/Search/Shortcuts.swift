@@ -363,6 +363,15 @@ struct Command: Identifiable {
             guard browser.prefs.splitView else { return }
             browser.focusPane(onLeft: false)
         },
+        // The same two in a split whose pages lie one above the other.
+        Command("tabs.focusUpperPane", "Focus Upper Page", .tabs, KeyCombo("up", control: true)) { browser in
+            guard browser.prefs.splitView, browser.activeSplit?.axis == .vertical else { return }
+            browser.focusPane(onLeft: true)
+        },
+        Command("tabs.focusLowerPane", "Focus Lower Page", .tabs, KeyCombo("down", control: true)) { browser in
+            guard browser.prefs.splitView, browser.activeSplit?.axis == .vertical else { return }
+            browser.focusPane(onLeft: false)
+        },
         Command("tabs.focusOtherPane", "Focus Other Page", .tabs, nil) { browser in
             guard browser.prefs.splitView else { return }
             browser.focusOtherPane()
@@ -370,6 +379,10 @@ struct Command: Identifiable {
         Command("tabs.swapSplit", "Swap Pages", .tabs, nil) { browser in
             guard browser.prefs.splitView else { return }
             browser.swapSplit()
+        },
+        Command("tabs.rotateSplit", "Rotate Split", .tabs, nil) { browser in
+            guard browser.prefs.splitView else { return }
+            browser.rotateSplit()
         },
         Command("tabs.separateSplit", "Separate Split Tabs", .tabs, nil) { browser in
             guard browser.prefs.splitView, let tab = browser.active else { return }
@@ -786,7 +799,8 @@ extension Command {
     /// Split View's commands: with it off, not listed, and their keys go on
     /// to the page.
     static let split: Set<String> = ["tabs.split", "tabs.addPane", "tabs.focusLeftPane", "tabs.focusRightPane", "tabs.focusOtherPane",
-                                     "tabs.swapSplit", "tabs.separateSplit"]
+                                     "tabs.focusUpperPane", "tabs.focusLowerPane",
+                                     "tabs.swapSplit", "tabs.rotateSplit", "tabs.separateSplit"]
     /// Dark pages': with them off, not listed, and their keys go on to the page.
     static let dusk: Set<String> = ["view.dusk", "view.duskPause"]
     /// Darken This Site, ⇧⌘D: with dark pages off, the site's Boost's Dark

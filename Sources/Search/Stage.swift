@@ -398,6 +398,7 @@ struct WebStage: NSViewRepresentable {
 
     func updateNSView(_ view: StageView, context: Context) {
         view.corner = corner
+        view.tint = context.environment.spaceTint
         view.grounded = grounded
         view.steady = !leans
         view.show(page)
@@ -992,6 +993,21 @@ final class StageView: NSView {
         Browsers.all.lazy.flatMap(\.tabs).first { $0.built === web }?.immersed = false
     }
 
+    /// Told as the page shown here is taken out by another hand, its tab
+    /// closed or put down, while it is still in the window and drawn
+    /// (PaneStage.keepClosing).
+    var losing: ((NSView) -> Void)?
+
+    /// Cut to its own edges while the stage slides it to its place
+    /// (PaneStage.slide), round or square.
+    var slides = false {
+        didSet {
+            guard slides != oldValue else { return }
+            layer?.masksToBounds = slides || corner > 0
+            needsLayout = true
+        }
+    }
+
     /// Pages on a call — camera, microphone or screen in use — kept here
     /// unseen under the one on show when you go to another tab, as long as
     /// the call lasts. Taken out of the window, a page is one WebKit counts
@@ -1043,6 +1059,13 @@ final class StageView: NSView {
     /// takes its entry with it, and an inspector is kept by WebKit while it
     /// is open, never by this.
     private static let docks = NSMapTable<NSView, NSView>.weakToWeakObjects()
+
+    /// The space's colour, for the glow under a page with nothing to show
+    /// yet (Hearth).
+    var tint: Color? {
+        didSet { if tint != oldValue { hearth?.look() } }
+    }
+    private var hearth: HearthKeeper? { (wanted as? PageView)?.hearth }
 
     /// Round, as the page's card is (see CardEdge): the web view is cut to
     /// the corners by this view's own layer, which a clip of SwiftUI's isn't
@@ -1170,7 +1193,7 @@ final class StageView: NSView {
             layer.cornerRadius = corner
             layer.maskedCorners = roundCorners
             layer.cornerCurve = .continuous
-            layer.masksToBounds = corner > 0 || pinned.clipsStage
+            layer.masksToBounds = corner > 0 || pinned.clipsStage || slides
         } else {
             layer.cornerRadius = 0
             layer.masksToBounds = false
@@ -1346,6 +1369,7 @@ final class StageView: NSView {
 
         clearUnwanted()
         placeWanted()
+        hearth?.look()
     }
 
     /// Anything here that isn't wanted, out. Only ever what is actually
@@ -1377,6 +1401,7 @@ final class StageView: NSView {
             // Once home it is put away as any tab behind is (see the
             // fullscreenState watch in Tab.build).
             if Self.isPlaceholder(view) { continue }
+            if let glow = view as? Hearth, glow === hearth?.glow { continue }
             if let cover = view as? FoldCover, cover === pinned.ghost || pinned.covers.contains(cover) { continue }
             if let page = view as? WKWebView, page.fullscreenState != .notInFullscreen { continue }
             // Unseen, and still drawn: WebKit asks whether its view is in a
@@ -1820,14 +1845,17 @@ final class StageView: NSView {
         return Date().timeIntervalSince(landingSince) >= Self.landingLimit
     }
 
-    /// WebKit's placeholder gone: the page that came home is put away.
+    /// WebKit's placeholder gone: the page that came home is put away. The
+    /// page itself gone: said, while it is still drawn (losing).
     override func willRemoveSubview(_ subview: NSView) {
         super.willRemoveSubview(subview)
         // Taken from here in the middle of a swipe: it leaves upright.
         if subview === wanted { standUp() }
         // Not while this stage itself goes: a view being let go of takes its
         // subviews out, and can't be referred to, even weakly, any more.
-        guard window != nil, Self.isPlaceholder(subview) else { return }
+        guard window != nil else { return }
+        if subview === wanted { losing?(subview) }
+        guard Self.isPlaceholder(subview) else { return }
         DispatchQueue.main.async { [weak self] in self?.needsLayout = true }
     }
 

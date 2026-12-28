@@ -82,11 +82,11 @@ final class StripSlotTests: XCTestCase {
     func testEveryPlaceInTheRunIsInTheKey() {
         let tab = Search.Tab()
         func key(steps: [CGFloat] = [50, 50], shift: CGFloat = 0, height: CGFloat = 40, group: UUID? = nil, band: TabGroup? = nil,
-                 pages: [Search.Tab] = [], focused: UUID? = nil, pinned: Bool = false, grouping: Bool = true,
+                 pages: [Search.Tab] = [], splitName: String? = nil, focused: UUID? = nil, pinned: Bool = false, grouping: Bool = true,
                  amongOthers: Bool = false, refusals: Int = 0) -> StripKey {
             StripKey(tab: ObjectIdentifier(tab), index: 1, steps: steps, shift: shift, each: 50, room: 400, height: height,
-                     group: group ?? band?.id, band: band, last: false, pages: pages.map(ObjectIdentifier.init), focused: focused,
-                     pinned: pinned, splitView: true, inPair: false, grouping: grouping, editing: false, lettering: false,
+                     group: group ?? band?.id, band: band, last: false, pages: pages.map(ObjectIdentifier.init), splitName: splitName,
+                     focused: focused, pinned: pinned, splitView: true, inPair: false, grouping: grouping, editing: false, lettering: false,
                      selected: false, pickedAmongOthers: amongOthers, refusals: refusals)
         }
         let group = TabGroup(id: UUID(), name: "Work", collapsed: false, colour: 1)
@@ -103,6 +103,7 @@ final class StripSlotTests: XCTestCase {
         XCTAssertNotEqual(key(), key(grouping: false), "groups turned off: all one run")
         XCTAssertNotEqual(key(band: group), key(band: red))
         XCTAssertNotEqual(key(pages: [left, right]), key(pages: [right, left]), "the pages of a split change sides")
+        XCTAssertNotEqual(key(pages: [left, right]), key(pages: [left, right], splitName: "Money"), "a split given a name")
         XCTAssertNotEqual(key(focused: UUID()), key(focused: UUID()), "from one half of a pair to the other")
         XCTAssertNotEqual(key(), key(pinned: true))
         XCTAssertNotEqual(key(), key(amongOthers: true), "its press is the hand's, for a drag")

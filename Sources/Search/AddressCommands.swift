@@ -175,6 +175,9 @@ enum AddressCommand: Equatable {
         if Command.split.contains(id) {
             guard prefs.splitView else { return false }
             if id != "tabs.split", browser.activeSplit == nil { return false }
+            // The pair of the two that goes the way the pages lie.
+            let lying = browser.activeSplit?.axis == .vertical
+            if [lying ? "tabs.focusLeftPane" : "tabs.focusUpperPane", lying ? "tabs.focusRightPane" : "tabs.focusLowerPane"].contains(id) { return false }
         }
         if Command.dusk.contains(id), !Command.duskListed(id, darkensPages: prefs.darkensPages, tab: browser.active) { return false }
         if Command.archive.contains(id), !browser.offersArchive { return false }
