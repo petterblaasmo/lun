@@ -66,8 +66,8 @@ extension Browser {
     /// The row as compared for ⌘Z: order, groups, folders and splits; for a
     /// split or its sizes the tab in front too, as for a close (closeScene),
     /// whichever page of a split has the keys.
-    /// A folder with the last pin above it: a pin moved past an empty one
-    /// changes nothing else.
+    /// A folder counts with the last pin above it: a pin moved past an
+    /// empty one changes nothing else.
     private func moveScene(_ kind: MoveUndo.Kind) -> [String] {
         let place = Dictionary(tabs.enumerated().map { ($0.element.id, $0.offset) }, uniquingKeysWith: { a, _ in a })
         let folders = pinFolders.map { folder in
