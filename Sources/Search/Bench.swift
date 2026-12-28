@@ -4577,12 +4577,12 @@ final class Bench {
                 return
             }
             if request["forget"] as? Bool == true {
-                Vault.all().forEach { Vault.forget(host: $0.host, user: $0.user) }
+                Vault.all().forEach { Vault.forget($0) }
                 browser.dropOffer()
             } else if let user = request["forget"] as? String {
                 // One account's, as Settings › Passwords forgets it: "" is
                 // the login kept under no name.
-                Vault.all().filter { $0.user == user }.forEach { Vault.forget(host: $0.host, user: $0.user) }
+                Vault.all().filter { $0.user == user }.forEach { Vault.forget($0) }
             }
             let offer: [String: Any] = browser.offering.map { ["user": $0.login.user, "host": $0.login.host, "changed": $0.changed] } ?? [:]
             // Every account this world keeps, by name, without a secret.
@@ -6640,9 +6640,68 @@ final class Bench {
             // The questions a test run answers with their confirm button
             // rather than as cancelled, by title, each once (Dialogs.show):
             // Continue Anyway on a certificate (Tests/bad_certificate.py).
+            // "texts" and "check": what is typed in its boxes first, a null
+            // leaving one as it was, and how its tick is left
+            // (Tests/site_sign_in.py).
             guard Store.testing else { answer(["error": "agree only works on a --test run"]); return }
-            if let title = request["title"] as? String { Dialogs.agreesInTest.append(title) }
+            if let title = request["title"] as? String {
+                Dialogs.agreesInTest.append(title)
+                Dialogs.typesInTest[title] = { question in
+                    for (index, text) in (request["texts"] as? [Any] ?? []).enumerated() where question.texts.indices.contains(index) {
+                        if let text = text as? String { question.texts[index] = text }
+                    }
+                    if let check = request["check"] as? Bool { question.checked = check }
+                }
+            }
             answer(["agrees": Dialogs.agreesInTest, "dialogs": Dialogs.askedInTest])
+
+        case "question":
+            // The last question a page's site had asked (Dialogs.show), which
+            // a test run never puts up: what it says, and with "path" its card
+            // drawn off screen. "made": one made up for a picture instead.
+            // "appearance": "light" or "dark" rather than the Mac's.
+            guard Store.testing else { answer(["error": "question only works on a --test run"]); return }
+            var made: Question?
+            if let asked = request["made"] as? [String: Any] {
+                let fields = (asked["fields"] as? [[String: Any]] ?? []).map { field in
+                    Question.Field(placeholder: field["placeholder"] as? String ?? "", initial: field["initial"] as? String ?? "",
+                                   secret: field["secret"] as? Bool ?? false)
+                }
+                let aside = (asked["aside"] as? String).map { title in Question.Aside(title: title, show: { _ in }) }
+                let question = Question(asked["title"] as? String ?? "", detail: asked["detail"] as? String,
+                                        confirm: asked["confirm"] as? String ?? "OK", cancel: asked["cancel"] as? String,
+                                        destructive: asked["destructive"] as? Bool ?? false,
+                                        returnCancels: asked["returnCancels"] as? Bool ?? false,
+                                        fields: fields, check: asked["check"] as? String, aside: aside)
+                question.checked = asked["checked"] as? Bool ?? false
+                made = question
+            }
+            guard let question = made ?? Dialogs.lastInTest else { answer(["error": "nothing asked yet"]); return }
+            var said: [String: Any] = ["title": question.title, "detail": question.detail ?? "",
+                                       "aside": question.aside?.title ?? "", "check": question.check ?? "", "checked": question.checked,
+                                       // Which boxes had something in them, never what.
+                                       "filled": question.texts.map { !$0.isEmpty }]
+            guard let path = request["path"] as? String else { answer(said); return }
+            let host = NSHostingView(rootView: QuestionCard(question: question).background(Palette.frame))
+            host.frame = NSRect(origin: .zero, size: host.fittingSize)
+            let window = NSWindow(contentRect: host.frame, styleMask: .borderless, backing: .buffered, defer: false)
+            switch request["appearance"] as? String {
+            case "dark": window.appearance = NSAppearance(named: .darkAqua)
+            case "light": window.appearance = NSAppearance(named: .aqua)
+            default: window.appearance = NSApp.effectiveAppearance
+            }
+            window.contentView = host
+            host.layoutSubtreeIfNeeded()
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) {
+                guard let picture = host.bitmapImageRepForCachingDisplay(in: host.bounds) else { answer(["error": "nothing drawn"]); return }
+                host.cacheDisplay(in: host.bounds, to: picture)
+                do {
+                    try picture.representation(using: .png, properties: [:])?.write(to: URL(fileURLWithPath: path))
+                    said["saved"] = path
+                    answer(said)
+                } catch { answer(["error": error.localizedDescription]) }
+                window.contentView = nil
+            }
 
         case "clientcert":
             // A site's certificate question in a test run (ClientCertificates):

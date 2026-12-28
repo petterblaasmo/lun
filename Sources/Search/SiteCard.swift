@@ -813,7 +813,7 @@ struct SiteCard: View {
             VStack(spacing: 0) {
                 if let trust = safety.trust {
                     Row(certified == false ? "Show Certificate (Not Valid)…" : "Show Certificate…") {
-                        after { SiteCard.show(trust) }
+                        after { SiteCard.show(trust, over: Links.window) }
                     }
                 }
             }
@@ -881,10 +881,12 @@ struct SiteCard: View {
         }
     }
 
-    /// The system's own certificate sheet, over the window.
-    private static func show(_ trust: SecTrust) {
-        guard let window = Links.window else { return }
-        SFCertificatePanel.shared().beginSheet(
+    /// The system's own certificate sheet, over the window, or over a
+    /// question about that very certificate (Browser.askTrust).
+    static func show(_ trust: SecTrust, over window: NSWindow?) {
+        // One panel for the whole app: up already, it can't come up again.
+        guard let window, let panel = SFCertificatePanel.shared(), !panel.isVisible else { return }
+        panel.beginSheet(
             for: window, modalDelegate: nil, didEnd: nil, contextInfo: nil, trust: trust, showGroup: false
         )
     }

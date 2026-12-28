@@ -2187,7 +2187,7 @@ final class Browser: NSObject, ObservableObject {
     }
 
     func forget(_ login: Kept) {
-        Vault.forget(host: login.host, user: login.user)
+        Vault.forget(login)
         relist()
     }
 
@@ -2216,7 +2216,7 @@ final class Browser: NSObject, ObservableObject {
                 DispatchQueue.global(qos: .userInitiated).async {
                     // Counted as the keychain answers, not as asked: one
                     // it kept is not reported gone.
-                    let gone = shown.filter { Vault.forget(host: $0.host, user: $0.user) }.count
+                    let gone = shown.filter { Vault.forget($0) }.count
                     DispatchQueue.main.async {
                         self.forgetting = false
                         self.relist()
@@ -4682,7 +4682,7 @@ final class Browser: NSObject, ObservableObject {
                 guard let self else { return }
                 // Off, no page is drawn over on its own: what a page asked
                 // is answered as dismissed rather than left unanswered.
-                guard on else { return dropQuestions() }
+                guard on else { return dropPaneQuestions() }
                 splits = splits.filter { Browser.holds($0, in: self.tabs) }
                 for key in parked.keys {
                     if let row = parked[key] { parked[key]?.splits = row.splits.filter { Browser.holds($0, in: row.tabs) } }
@@ -5701,7 +5701,7 @@ final class Browser: NSObject, ObservableObject {
         cancelCapture()
         for questions in heldDialogs.values { questions.forEach { $0.dismiss() } }
         heldDialogs = [:]
-        dropQuestions()
+        dropPaneQuestions()
         if floating != nil { land(covering: false) }
         if pictured != nil { unpicture() }
         if peekTab != nil { closePeek() }
@@ -11750,6 +11750,11 @@ extension Browser: WKNavigationDelegate, WKUIDelegate {
                                            reload: action.navigationType == .reload, method: action.request.httpMethod) {
                 self?.popupTab(for: webView)?.popupGesture.clear()
             }
+            // Going somewhere: a Go Back on a bad certificate was for the
+            // load before this one (TrustAnswers).
+            if action.targetFrame?.isMainFrame == true, let tab = self?.ownTab(for: webView) {
+                TrustAnswers.shared.forget(tab: tab.id)
+            }
             // Where the tab's own frame is going, and how: a site that
             // can't be found is tried again only for a plain GET (DNSRetry).
             if policy == .allow, action.targetFrame?.isMainFrame == true, let url = action.request.url,
@@ -13167,7 +13172,10 @@ extension Browser: WKNavigationDelegate, WKUIDelegate {
         // Another page now: what the one before was asked goes with it.
         // (Not at the start of a load: WebKit opens the connection before
         // that, and its certificate question would be taken down under you.)
-        if let tab = certificateTab(for: webView) { dropCertificateAsks(for: tab.id) }
+        if let tab = certificateTab(for: webView) {
+            dropCertificateAsks(for: tab.id)
+            tab.signInSent = nil
+        }
         // A page arrived: the typed guess is spent (HTTPSGuess).
         anyTab(for: webView)?.httpsGuess = nil
         if websitePopup { cancelCapture() }

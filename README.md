@@ -171,7 +171,7 @@ A build of your own is signed ad hoc, so passkeys and iCloud sync stay off.
 | History, bookmarks, tabs | `~/Library/Application Support/Lun/` |
 | Cookies and site data | WebKit's store for the app |
 
-Lun has no server of its own: no account and no telemetry. Sync with iCloud is off until you turn it on, and then keeps tabs, pins, spaces and bookmarks in your own iCloud, where nobody else can read them. By itself it only checks this repository's releases for a newer Lun, and the Chrome Web Store for newer versions of the extensions you installed.
+Lun has no server of its own: no account and no telemetry. Sync with iCloud is off until you turn it on, and then keeps tabs, pins, spaces and bookmarks in your own iCloud, where nobody else can read them. By itself it only checks this repository's releases for a newer Lun, and the Chrome Web Store for newer versions of the extensions you installed. WebKit warns about fraudulent sites, as in Safari: macOS checks the pages you open with Google Safe Browsing and Apple, who get something worked out from the address, not the address itself.
 
 ## Contributing
 

@@ -27,8 +27,17 @@ final class Question: ObservableObject {
         var picked = 0
     }
 
+    /// Something to look at before answering, as quiet words under the
+    /// detail: it leaves the question up and unanswered.
+    struct Aside {
+        let title: String
+        /// Given the question's own sheet, to hang what it opens from.
+        let show: (NSWindow) -> Void
+    }
+
     let title: String
     let detail: String?
+    let aside: Aside?
     let confirm: String
     /// nil: something said, with nothing to answer but `confirm`.
     let cancel: String?
@@ -52,9 +61,10 @@ final class Question: ObservableObject {
 
     init(_ title: String, detail: String? = nil, confirm: String, cancel: String? = "Cancel",
          destructive: Bool = false, returnCancels: Bool = false, icon: NSImage? = nil,
-         fields: [Field] = [], choice: Choice? = nil, check: String? = nil) {
+         fields: [Field] = [], choice: Choice? = nil, check: String? = nil, aside: Aside? = nil) {
         self.title = title
         self.detail = detail
+        self.aside = aside
         self.confirm = confirm
         self.cancel = cancel
         self.destructive = destructive
@@ -99,6 +109,13 @@ final class Question: ObservableObject {
         sheet.hangsFrom = window
         window.beginSheet(sheet) { _ in }
     }
+
+    /// Asked with nothing on the screen, for a test to answer.
+    func wait(_ done: @escaping (Bool) -> Void) { self.done = done }
+
+    /// Let go with its window, unanswered: cancelled, as whoever asked waits
+    /// for an answer and WebKit ends the app without one.
+    deinit { done?(false) }
 
     /// Asked on its own and waited for, for a caller that must answer at
     /// once (Quit, a Settings button that ran an alert modally).
@@ -174,6 +191,11 @@ final class QuestionSheet: NSPanel {
     }
 
     fileprivate func close(answering ok: Bool) {
+        // What was opened from it to look at (Question.Aside) goes first.
+        if let over = attachedSheet {
+            endSheet(over)
+            over.orderOut(nil)
+        }
         if let parent = sheetParent ?? hangsFrom {
             parent.endSheet(self, returnCode: ok ? .OK : .cancel)
         } else if alone, NSApp.modalWindow === self {
@@ -217,6 +239,11 @@ struct QuestionCard: View {
                     .fixedSize(horizontal: false, vertical: true)
                 }
             }
+            if let aside = question.aside {
+                TextLink(aside.title, underlined: true, size: 13) {
+                    if let sheet = question.window { aside.show(sheet) }
+                }
+            }
             if !question.fields.isEmpty {
                 VStack(spacing: 8) {
                     ForEach(question.fields.indices, id: \.self) { index in
@@ -248,8 +275,9 @@ struct QuestionCard: View {
         .padding(QuestionSheet.shadowRoom)
         .onAppear {
             guard !question.fields.isEmpty else { return }
-            // Once the sheet has the keys: asked for before, it is lost.
-            DispatchQueue.main.async { focus = 0 }
+            // Once the sheet has the keys: asked for before, it is lost. The
+            // first box with nothing in it: a name already there is done.
+            DispatchQueue.main.async { focus = question.texts.firstIndex(where: \.isEmpty) ?? 0 }
         }
         .accessibilityElement(children: .contain)
         .accessibilityLabel(question.title)
