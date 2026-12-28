@@ -477,8 +477,8 @@ final class ICloudPinsMergeTests: XCTestCase {
 
     // MARK: - where a folder stands
 
-    /// Each Mac names the pins above a folder by its tabs, whose ids are
-    /// its own and new at each launch. Neither says anything to the other:
+    /// An older Lun named the pins above a folder by its tabs, whose ids
+    /// were its own and new at each launch. Neither says anything to the other:
     /// none goes up, none is taken, and nobody writes for it.
     func testPlacesNamedByTabsStayOnTheirMacAndNeverTakeTurns() async throws {
         let cloud = temporary(), one = FakeMac(), two = FakeMac()

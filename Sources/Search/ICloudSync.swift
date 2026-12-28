@@ -2428,6 +2428,8 @@ final class MacSide: ICloudLocal {
         Spaces.write(left, profile: profile)
         // Emptied for the first, as Delete Space does.
         if space.isFirst { Session.write(now: true, space: space.id, Session.Shape(tabs: [], active: 0)) } else { Session.erase(space: space.id) }
+        // Its tabs don't come back with a window closed, either.
+        Browsers.forgetClosed(of: profile, in: [space.id], since: .distantPast)
         Pins.forget(space.id)
         if space.sharesSignIns != true { Spaces.erase(space.id) }
     }
@@ -2457,9 +2459,10 @@ final class MacSide: ICloudLocal {
 
     func adopt(settings: SharedSettings) { ICloudMerge.apply(settings, to: Shared.prefs) }
 
-    /// What was last saved, once it has landed.
+    /// What was last saved, once it has landed. No copy of one that waits
+    /// for room on the disk: the file there is from before it.
     func copyLists() -> Bool {
-        for name in Backups.mergedLists { Disk.settle(Store.file(name)) }
+        guard Backups.mergedLists.allSatisfy({ Disk.waiting(for: Store.file($0)) == nil }) else { return false }
         return Backups.own.beforeSync()
     }
 

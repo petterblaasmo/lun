@@ -183,8 +183,8 @@ extension ICloudMerge {
 
     /// The pins a folder stands under, among the space's own; none: above
     /// every pin. Nil when it names some and the space has none of them,
-    /// which says nothing of where it is: a Lun that keeps the ids its tabs
-    /// have in this run, new at each launch, and never the same on two Macs.
+    /// which says nothing of where it is: an older Lun kept the ids its tabs
+    /// had in that run, new at each launch, and never the same on two Macs.
     static func place(_ above: [UUID]?, among pins: Set<UUID>) -> Set<UUID>? {
         guard let above, !above.isEmpty else { return [] }
         let known = pins.intersection(above)

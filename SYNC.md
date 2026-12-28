@@ -288,8 +288,8 @@ hold rows and other folders. Which folder a pin is in is the pin's own
     tested the same way, and a lost one is filled from the last record.
   - `pinsAbove` that names pins, and none the space has, says nothing about
     where the folder stands: the device keeps its own place and leaves the
-    record's as it is. (The Mac still names its tabs there, whose ids are
-    new at each launch.) Absent is above every pin.
+    record's as it is. (An older Lun on the Mac named its tabs there, whose
+    ids were new at each launch.) Absent is above every pin.
   - When the result differs from the list that came it goes up, stamped as
     any change. The pins of a space the device doesn't have yet are kept,
     and taken whole when the space comes.
