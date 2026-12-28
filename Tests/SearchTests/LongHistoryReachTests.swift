@@ -78,7 +78,7 @@ final class LongHistoryReachTests: XCTestCase {
         let browser = Browser(record: WindowRecord())
         let used = browser.prefs.usesSpaces
         browser.prefs.usesSpaces = true
-        browser.addSpace(named: "Apart", sharesSignIns: false)
+        browser.addSpace(named: "Apart", signIns: .fresh)
         let own = browser.spaceID
         defer {
             browser.deleteSpace(own)
@@ -134,7 +134,7 @@ final class LongHistoryReachTests: XCTestCase {
             browser.closeAll()
             browser.prefs.usesSpaces = used
         }
-        browser.addSpace(named: "Gone", sharesSignIns: false)
+        browser.addSpace(named: "Gone", signIns: .fresh)
         let own = browser.spaceID
         await fill(Spaces.history(for: own), 40)
         XCTAssertFalse(holding(word).isEmpty)
