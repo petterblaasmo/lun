@@ -4348,6 +4348,7 @@ struct PinCarried: ViewModifier {
             .transaction { if held { $0.animation = nil } }
             .zIndex(held ? 1 : 0)
             .carriedShadow(held)
+            .environment(\.carried, held)
             .gesture(carry, including: button ? .subviews : .all)
             .highPriorityGesture(carry, including: button ? .all : .subviews)
             .onChange(of: carrying) { _, now in if !now { callOff() } }

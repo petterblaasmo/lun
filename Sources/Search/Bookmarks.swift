@@ -1374,6 +1374,7 @@ struct BookmarkCard: View {
             .contentShape(Rectangle())
         }
         .menuStyle(.button)
+        // Plain: its menu comes up on the press itself, with nothing to give.
         .buttonStyle(.plain)
         .menuIndicator(.hidden)
         .hovers($overFolder)

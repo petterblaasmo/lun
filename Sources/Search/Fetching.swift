@@ -848,7 +848,7 @@ struct FetchDoor: View {
                 )
                 .contentShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
             }
-            .buttonStyle(.plain)
+            .buttonStyle(Gives(to: 0.88))
             .hovers($hovering)
             .shortcutHelp(library == nil ? "Downloads" : "Library", library == nil ? "history.downloads" : nil)
             .accessibilityLabel(library == nil ? "Downloads" : "Library")

@@ -1024,7 +1024,7 @@ struct TranslateSign: View {
                     .background(lit ? Palette.fill : .clear, in: RoundedRectangle(cornerRadius: 4, style: .continuous))
                     .contentShape(Rectangle())
             }
-            .buttonStyle(.plain)
+            .buttonStyle(Gives(to: 0.94))
             .hovers($hovering)
             .help(TranslateMenu.heading(mark))
             .accessibilityLabel(TranslateMenu.heading(mark))

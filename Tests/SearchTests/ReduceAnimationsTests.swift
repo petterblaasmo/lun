@@ -205,6 +205,23 @@ final class ReduceAnimationsTests: XCTestCase {
         XCTAssertEqual(found, [], "Use a length of Motion's, or add one")
     }
 
+    /// A button gives under the press (Gives). One left `.plain` has a
+    /// reason, on the line above it: "// Plain: …".
+    func testAButtonThatDoesNotGiveSaysWhy() throws {
+        let sources = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
+            .appendingPathComponent("Sources/Search", isDirectory: true)
+        var silent: [String] = []
+        for file in try FileManager.default.contentsOfDirectory(at: sources, includingPropertiesForKeys: nil)
+        where file.pathExtension == "swift" {
+            let text = try String(contentsOf: file, encoding: .utf8).components(separatedBy: "\n")
+                .map { $0.trimmingCharacters(in: .whitespaces) }
+            for (number, line) in text.enumerated() where !line.hasPrefix("//") && line.contains(".buttonStyle(.plain)") {
+                if number == 0 || !text[number - 1].hasPrefix("// Plain: ") { silent.append("\(file.lastPathComponent):\(number + 1)") }
+            }
+        }
+        XCTAssertEqual(silent.sorted(), [], "Use Gives, or say on the line above why it stays plain")
+    }
+
     /// Where `pattern` is written in a target's sources, comments aside:
     /// "File.swift:12".
     private func lines(matching pattern: String, in target: String, except vocabulary: String,

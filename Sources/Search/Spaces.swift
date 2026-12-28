@@ -1634,7 +1634,7 @@ struct SpaceDot: View {
             )
             .contentShape(Rectangle())
         }
-        .buttonStyle(.plain)
+        .buttonStyle(Gives(to: 0.88))
         .hovers($hovering)
         .animation(Motion.quick, value: space.look)
         .help("\(browser.space.name) — \(KeyCombo.spacesOnCommand ? "⌘1–⌘9" : "⌃1–⌃9"), or two fingers \(browser.sidebar ? "sideways" : "up or down") over the tabs, to switch")
@@ -1731,7 +1731,7 @@ struct SpaceName: View {
             .background(hovering ? greys.pinLive : greys.tile, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
             .contentShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
         }
-        .buttonStyle(.plain)
+        .buttonStyle(Gives(to: 0.98))
         .onHover { hovering = $0 }
         .animation(Motion.quick, value: hovering)
         .help("\(browser.space.name) — \(KeyCombo.spacesOnCommand ? "⌘1–⌘9" : "⌃1–⌃9"), or two fingers up or down over the tabs, to switch")
@@ -1841,6 +1841,7 @@ struct SpaceButtons: View {
                         // Under the hand exactly; the others slide.
                         .transaction { if held, carry?.onRow == true { $0.animation = nil } }
                         .zIndex(held ? 1 : 0)
+                        .environment(\.carried, held)
                         // Before the button's own press: once the pointer
                         // has moved, letting go is not a click on it.
                         // Another profile's spaces are moved in its window.
@@ -2094,7 +2095,7 @@ struct NewSpaceButton: View {
                 )
                 .contentShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
         }
-        .buttonStyle(.plain)
+        .buttonStyle(Gives(to: 0.88))
         .onGeometryChange(for: CGRect.self, of: { $0.frame(in: .global) }) {
             if Store.testing { SpaceButtons.drawnNew = $0 }
         }
@@ -2145,7 +2146,7 @@ private struct SpaceButton: View {
                 .overlay { if dropping { RoundedRectangle(cornerRadius: 8, style: .continuous).strokeBorder(Palette.drop, lineWidth: 1) } }
                 .contentShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
         }
-        .buttonStyle(.plain)
+        .buttonStyle(Gives(to: 0.88))
         // Where it is, for a tab carried down the column to be let go on
         // it. Only this window's own spaces take one.
         .onGeometryChange(for: CGRect?.self, of: { [takes = drop != nil && own] in takes ? $0.frame(in: .global) : nil }) { [drop, id = space.id] rect in

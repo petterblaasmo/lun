@@ -1316,6 +1316,7 @@ private struct LittleOpenButton: View {
                 }
                 // Drawn as its label says, not as a pop-up button.
                 .menuStyle(.button)
+                // Plain: its menu comes up on the press itself, with nothing to give.
                 .buttonStyle(.plain)
                 .menuIndicator(.hidden)
                 .fixedSize(horizontal: true, vertical: false)

@@ -1485,13 +1485,21 @@ struct Gives: ButtonStyle {
         let to: CGFloat
         let dims: Bool
         @Environment(\.isEnabled) private var enabled
+        @Environment(\.carried) private var carried
 
         var body: some View {
             configuration.label
                 .opacity(enabled || !dims ? 1 : 0.4)
-                .modifier(Give(pressed: configuration.isPressed, to: to))
+                .modifier(Give(pressed: configuration.isPressed && !carried, to: to))
         }
     }
+}
+
+extension EnvironmentValues {
+    /// Picked up and carried along by the hand (a space's button, an
+    /// extension's): its press lets go as the drag starts, as a tab's does
+    /// (Pressing), so what is in hand is its own size.
+    @Entry var carried = false
 }
 
 extension View {

@@ -184,7 +184,7 @@ struct UpdateNoticePill: View {
                 .contentShape(Capsule())
                 .fixedSize()
             }
-            .buttonStyle(.plain)
+            .buttonStyle(Gives(to: 0.95))
             .focusable(false)
             .hovers($hovering)
             .contextMenu {
@@ -344,7 +344,7 @@ private struct UpdateNoticeCross: View {
                 .background(Palette.ink.opacity(hovering ? 0.07 : 0), in: Circle())
                 .contentShape(Circle())
         }
-        .buttonStyle(.plain)
+        .buttonStyle(Gives(to: 0.85))
         .focusable(false)
         .hovers($hovering)
         .help(help)

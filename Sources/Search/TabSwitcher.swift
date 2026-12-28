@@ -858,6 +858,7 @@ struct TabSwitcherOverlay: View {
             .frame(width: width, height: height, alignment: .topLeading)
             .contentShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
         }
+        // Plain: the card gives itself, held by a click or by its key (pressedID).
         .buttonStyle(.plain)
         .modifier(Give(pressed: switcher.pressedID == tab.id, to: Self.give))
         .background(GeometryReader { box in
@@ -897,6 +898,7 @@ struct TabSwitcherOverlay: View {
             .animation(Motion.glide, value: selected)
             .contentShape(RoundedRectangle(cornerRadius: 6, style: .continuous))
         }
+        // Plain: the card gives itself, held by a click or by its key (pressedID).
         .buttonStyle(.plain)
         .modifier(Give(pressed: switcher.pressedID == tab.id, to: Self.give))
         .background(GeometryReader { box in

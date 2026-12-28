@@ -80,7 +80,7 @@ private struct CaptureMark: View {
                 .background(Palette.ink.opacity(hovering ? 0.07 : 0), in: RoundedRectangle(cornerRadius: 4, style: .continuous))
                 .contentShape(Rectangle())
         }
-        .buttonStyle(.plain)
+        .buttonStyle(Gives(to: 0.94))
         .hovers($hovering)
         .help(label)
         .accessibilityLabel(label)
