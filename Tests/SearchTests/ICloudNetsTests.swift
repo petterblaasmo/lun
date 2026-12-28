@@ -18,14 +18,6 @@ final class ICloudNetsTests: XCTestCase {
         super.setUp()
     }
 
-    private var suites: [String] = []
-
-    override func tearDown() {
-        for suite in suites { UserDefaults.standard.removePersistentDomain(forName: suite) }
-        suites = []
-        super.tearDown()
-    }
-
     // MARK: - stand-ins
 
     /// One person's iCloud.
@@ -45,6 +37,8 @@ final class ICloudNetsTests: XCTestCase {
         private(set) var items: [String: Item] = [:]
         /// What a save is told while there is no zone.
         var goneAs: CKError.Code = .zoneNotFound
+        /// Why it makes no zone, when it won't.
+        var refusesZone: CKError.Code?
         /// The records it has no room for.
         var full: Set<String> = []
         private var clock = Date(timeIntervalSince1970: 1_798_000_000)
@@ -130,7 +124,10 @@ final class ICloudNetsTests: XCTestCase {
         /// Everything waiting, sent: the zone first, as CKSyncEngine does.
         func flush() {
             for _ in 0..<5 {
-                if zoneDue { zoneDue = false; cloud.makeZone() }
+                if zoneDue {
+                    zoneDue = false
+                    if let code = cloud.refusesZone { sync?.zoneRefused(CKError(code)) } else { cloud.makeZone() }
+                }
                 guard !due.isEmpty, let sync else { return }
                 let keys = due
                 due = []
@@ -197,11 +194,7 @@ final class ICloudNetsTests: XCTestCase {
         private func saved(_ fields: Data) -> Date? { opened(fields)?.modificationDate }
     }
 
-    private func settings() -> UserDefaults {
-        let suite = "icloud-tests-\(UUID().uuidString)"
-        suites.append(suite)
-        return UserDefaults(suiteName: suite)!
-    }
+    private func settings() -> UserDefaults { SettingsInMemory() }
 
     private func temporary() -> URL {
         let url = FileManager.default.temporaryDirectory.appendingPathComponent("icloud-\(UUID().uuidString).json")
@@ -364,6 +357,50 @@ final class ICloudNetsTests: XCTestCase {
         // by itself where it is the home.
         XCTAssertEqual(ICloudMerge.merge(spaces: [play], ours: [Space.first(), work, play], base: [Space.first(), work, play],
                                          theirsNewer: true).map(\.name), ["Play"])
+    }
+
+    /// Two spaces, and each Mac deleted another one of them, away from the
+    /// other: neither meant to be left with none. The list that came of it
+    /// was empty, and the space Lun then makes went up with no pins over the
+    /// first one's.
+    func testTwoSpacesEachDeletedOnOneMacBothStay() async throws {
+        // Personal's home is neither of the two, so nothing puts one back.
+        Profiles.shared.rehome(Profile.personalID, to: UUID())
+        defer { Profiles.shared.rehome(Profile.personalID, to: Space.firstID) }
+        let one = FakeMac(), two = FakeMac(), cloud = Cloud()
+        let me = Space.first(), work = space("Work")
+        func pin(_ name: String) -> PinDef { PinDef(id: UUID(), letter: name, home: "https://\(name).example/", title: name) }
+        one.spaceList = [me, work]
+        one.pinList = [me.id: [pin("bank"), pin("mail")], work.id: [pin("jira")]]
+        let all = one.pinList
+        let a = await joined(one, cloud)
+        let b = await joined(two, cloud)
+        XCTAssertEqual(two.spaceList.map(\.id), [me.id, work.id])
+        two.spaceList = [work]
+        two.pinList[me.id] = nil
+        one.spaceList = [me]
+        one.pinList[work.id] = nil
+        for device in [a, b, a, b, a, b] {
+            device.sync.publish()
+            device.engine.flush()
+            try await device.engine.fetch()
+        }
+        for mac in [one, two] {
+            XCTAssertEqual(Set(mac.spaceList.map(\.id)), [me.id, work.id])
+            XCTAssertEqual(mac.pinList, all, "with the pins they had")
+        }
+        a.sync.turnOff()
+        b.sync.turnOff()
+    }
+
+    /// The rule by itself: with one left on either side, a deletion stands.
+    func testOnlyAnEmptyListBringsSpacesBack() {
+        let work = space("Work"), play = space("Play", 2), base = [Space.first(), work, play]
+        func met(_ theirs: [Space], _ ours: [Space]) -> Set<String> {
+            Set(ICloudMerge.merge(spaces: theirs, ours: ours, base: base, theirsNewer: true).map(\.name))
+        }
+        XCTAssertEqual(met([Space.first(), work], [play]), ["Personal", "Work", "Play"])
+        XCTAssertEqual(met([Space.first(), work], [work, play]), ["Work"])
     }
 
     // MARK: - Lun's data deleted from iCloud
@@ -586,6 +623,8 @@ final class ICloudNetsTests: XCTestCase {
         for code in [CKError.Code.zoneNotFound, .userDeletedZone] {
             XCTAssertEqual(ICloudAnswer.to(code, saving: "device.A", known: true), .zoneGone)
         }
+        XCTAssertEqual(ICloudAnswer.to(.zoneNotFound, saving: "spaces", known: false, zone: false), .noZone)
+        XCTAssertEqual(ICloudAnswer.to(.userDeletedZone, saving: "spaces", known: false, zone: false), .zoneGone)
         XCTAssertEqual(ICloudAnswer.to(.serverRecordChanged, saving: "spaces", known: true), .conflict)
         // What CKSyncEngine tries again by itself, as Apple's own sample has it.
         for code: CKError.Code in [.networkFailure, .networkUnavailable, .serviceUnavailable, .zoneBusy, .notAuthenticated, .operationCancelled] {
@@ -601,6 +640,53 @@ final class ICloudNetsTests: XCTestCase {
         XCTAssertFalse(device.sync.on, line: line)
         XCTAssertFalse(device.sync.isScheduled, line: line)
         XCTAssertEqual(said(device), ICloudSync.deletedElsewhere, line: line)
+    }
+
+    /// A first Mac whose iCloud won't have the zone (a full one): every
+    /// record is told there is none, as when it was deleted, and sync went
+    /// off with "deleted on another device". Nobody had.
+    func testAZoneICloudWontMakeIsntOneSomebodyDeleted() async throws {
+        let mac = FakeMac(), cloud = Cloud()
+        mac.spaceList = [Space.first(), space("Work")]
+        cloud.refusesZone = .quotaExceeded
+        let here = await joined(mac, cloud)
+        XCTAssertTrue(here.sync.on)
+        XCTAssertTrue(said(here).contains("iCloud is full"), said(here))
+        here.engine.asked = []
+        here.sync.caughtUp()
+        XCTAssertEqual(here.engine.asked, [], "not asked again at once")
+
+        cloud.refusesZone = nil
+        here.sync.caughtUp(now: later(16))
+        here.engine.flush()
+        XCTAssertEqual(cloud.zonesMade, 1)
+        XCTAssertEqual(upstairs(cloud), ["Personal", "Work"])
+        XCTAssertFalse(said(here).contains("full"), said(here))
+        XCTAssertEqual(mac.spaceList.count, 2)
+        here.sync.turnOff()
+    }
+
+    /// A record without the field this Lun reads: a newer one may keep the
+    /// list elsewhere. It was passed over, and written over at the next
+    /// change here.
+    func testARecordWithNoDataIsNotWrittenOver() async throws {
+        let mac = FakeMac(), cloud = Cloud()
+        mac.spaceList = [Space.first(), space("Work")]
+        let here = await joined(mac, cloud)
+        let record = CKRecord(recordType: ICloudSync.recordType)
+        XCTAssertEqual(CloudKitEngine.contents(record).data, Data())
+        cloud.put("spaces", CloudKitEngine.contents(record).data, at: Date(timeIntervalSinceNow: 5))
+        try await here.engine.fetch()
+        mac.spaceList.append(space("Play", 2))
+        here.sync.publish()
+        here.engine.flush()
+        XCTAssertEqual(cloud.items["spaces"]?.data, Data())
+        XCTAssertEqual(mac.spaceList.count, 3)
+        XCTAssertTrue(said(here).contains("from a newer Lun"), said(here))
+        // A kind of record this Lun doesn't know is nothing to it at all.
+        here.sync.received([("later.1", Data(), Date(), nil)], gone: [])
+        XCTAssertNil(here.sync.ledger.values["later.1"])
+        here.sync.turnOff()
     }
 
     // MARK: - what iCloud says no to

@@ -483,6 +483,35 @@ final class BringBackSpaceTests: XCTestCase {
         XCTAssertTrue(Pins.defs(Space.firstID).isEmpty)
     }
 
+    /// This Mac's only space deleted on another one, and one made there in
+    /// the list: it goes as any does, and the home is the one that came. A
+    /// window doesn't delete the only space it has, so the home was left at
+    /// a space that was gone; Lun made the first anew, and sent it with no
+    /// pins over the one the other Macs had.
+    func testTheOnlySpaceHereGivesWayToTheOneThatCame() throws {
+        for open in [false, true] {
+            let only = Space(id: UUID(), name: "Only", colour: 3, sharesSignIns: true)
+            Pins.adopt([only.id: pins], in: [only.id], shared: [], profile: Profile.personalID)
+            Spaces.write([only])
+            Profiles.shared.rehome(Profile.personalID, to: only.id)
+            Session.write(now: true, space: only.id, Session.Shape(tabs: [tab("one")], active: 0))
+            let window = open ? self.open(Browser(record: nil)) : nil
+            let kept = Backups.own.deletedSpaces().count
+            // From before spaces could share sign-ins: it has its own.
+            let came = Space(id: UUID(), name: "Came", colour: 1)
+            MacSide().adopt(spaces: [came], removing: true)
+            XCTAssertEqual(Spaces.read().map(\.id), [came.id], "window: \(open)")
+            XCTAssertEqual(Spaces.home(of: Profile.personalID), came.id, "window: \(open)")
+            XCTAssertEqual(Spaces.read().first?.sharesSignIns, false, "it keeps the sign-ins it has: window \(open)")
+            XCTAssertEqual(Backups.own.deletedSpaces().count, kept + 1, "window: \(open)")
+            XCTAssertTrue(Pins.defs(only.id).isEmpty, "window: \(open)")
+            if let window {
+                XCTAssertEqual(window.spaces.map(\.id), [came.id])
+                XCTAssertEqual(window.spaceID, came.id)
+            }
+        }
+    }
+
     /// The home is never taken from under this Mac, whatever a list says.
     func testTheFirstSpaceStaysWhereItIsTheHome() {
         Spaces.write([Space.first(), work])
