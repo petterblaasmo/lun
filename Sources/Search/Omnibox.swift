@@ -349,6 +349,7 @@ struct Omnibox: View {
 
         /// Under them: the site, or where the words are sent.
         private var subline: String? {
+            if let new = offer.newDocument { return new.service }
             if isSearch { return offer.kind == .search && !offer.title.isEmpty ? offer.title : nil }
             if offer.kind.isCommand || offer.title.isEmpty { return nil }
             return Address.withoutWWW(offer.kind == .open ? Address.editable(offer.url) : offer.key)
@@ -363,6 +364,8 @@ struct Omnibox: View {
                 } else {
                     symbol("magnifyingglass")
                 }
+            case .command(.document(let new)):
+                Mark(icon: Favicons.shared.cached(for: new.site), letter: String(new.service.prefix(1)), size: mark)
             case .command:
                 symbol("command")
             case .searched:

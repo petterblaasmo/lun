@@ -413,6 +413,7 @@ final class Launcher: NSObject, ObservableObject, NSWindowDelegate {
             return
         }
 
+        if address == nil, let new = (chosen ?? offers.first)?.newDocument { return submit(address: new.url) }
         // A command is only ever on top, and there it is what Return does.
         if address == nil, case .command(let command) = (chosen ?? offers.first)?.kind {
             dismiss(keeping: false)

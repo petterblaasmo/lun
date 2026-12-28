@@ -28,6 +28,8 @@ enum AddressCommand: Equatable {
     case menu(String)
     /// A Settings page, opened on that page.
     case page(SettingsPanel.Page)
+    /// A new document in a service you use (NewDocuments.swift).
+    case document(NewDocument)
 
     /// The words, which run on Return when typed whole.
     static let allCases: [AddressCommand] = [
@@ -49,6 +51,7 @@ enum AddressCommand: Equatable {
         case .menu(let id): return [Command.named(id)?.title ?? id]
         // By the names its parts had as pages of their own, too.
         case .page(let page): return ([page.title] + page.former).map { "\($0) Settings" }
+        case .document(let new): return [new.words]
         }
     }
 
@@ -71,7 +74,7 @@ enum AddressCommand: Equatable {
         case .passwords: return "app.passwords"
         case .toggleSidebar: return "view.sidebar"
         case .menu(let id): return id
-        case .newSpace, .page: return nil
+        case .newSpace, .page, .document: return nil
         }
     }
 
@@ -83,6 +86,7 @@ enum AddressCommand: Equatable {
         switch self {
         case .newSpace: return browser.showsSpaces
         case .menu(let id): return Self.offers(id, in: browser)
+        case .document(let new): return new.available(in: browser)
         default: return true
         }
     }
@@ -102,6 +106,7 @@ enum AddressCommand: Equatable {
         case .page(let page):
             browser.settingsPage = page
             browser.tuning = true
+        case .document(let new): browser.open(new.url, foreground: true)
         }
     }
 
@@ -111,6 +116,7 @@ enum AddressCommand: Equatable {
     static func matching(_ typed: String, in browser: Browser) -> AddressCommand? {
         let needle = typed.trimmingCharacters(in: .whitespaces).lowercased()
         return allCases.first { $0.available(in: browser) && $0.aliases.contains(needle) }
+            ?? NewDocument.typed(needle, in: browser)
     }
 
     /// A command that partly matches: "down", "dwn" or "downlaods" for
@@ -196,11 +202,13 @@ enum AddressCommand: Equatable {
         let taken = Set([matching(needle, in: browser), near(needle, in: browser)].compactMap { $0?.commandID })
         let candidates = Command.all.map { AddressCommand.menu($0.id) }
             + SettingsPanel.Page.allCases.map { AddressCommand.page($0) }
+            + NewDocument.all.filter { $0.words != needle }.map { AddressCommand.document($0) }
         var first: [AddressCommand] = [], rest: [AddressCommand] = []
         for candidate in candidates {
             if let id = candidate.commandID, taken.contains(id) { continue }
             let name = candidate.title.lowercased().replacingOccurrences(of: "…", with: "")
-            let extra = candidate.commandID.flatMap { alsoCalled[$0] } ?? ""
+            var extra = candidate.commandID.flatMap { alsoCalled[$0] } ?? ""
+            if case .document(let new) = candidate { extra = new.also }
             let words = (name + " " + extra).split(separator: " ")
             guard asked.allSatisfy({ typed in words.contains { $0.hasPrefix(typed) } }),
                   candidate.available(in: browser) else { continue }

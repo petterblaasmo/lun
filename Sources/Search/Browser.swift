@@ -3524,7 +3524,7 @@ final class Browser: NSObject, ObservableObject {
     func takeTabOffer(_ offer: Suggestion) {
         guard let id = editingTab, let tab = tabs.first(where: { $0.id == id }) else { return }
         cancelTabEdit()
-        if case .command(let command) = offer.kind {
+        if case .command(let command) = offer.kind, command.address == nil {
             command.run(on: self)
         } else if let open = offer.tab, let other = tabs.first(where: { $0.id == open }) {
             select(other)
@@ -11247,7 +11247,7 @@ final class Browser: NSObject, ObservableObject {
         let aside = summoning && active?.isBlank == false
         let finding = summoning
         summoning = false
-        if case .command(let command) = offer.kind {
+        if case .command(let command) = offer.kind, command.address == nil {
             // As in submit(): what named it is no tab's words.
             typed = ""
             command.run(on: self)
@@ -11449,6 +11449,9 @@ final class Browser: NSObject, ObservableObject {
         // only ever on top, and there it is what Return does. Walked past,
         // Return goes where it always went.
         let chosen = (picked.flatMap { offers.indices.contains($0) ? offers[$0] : nil }) ?? offers.first
+        if let new = chosen?.newDocument {
+            return goFromField(to: new.url, fromSwitcher: fromSwitcher, aside: aside, front: front, typedAddress: false, guessed: false)
+        }
         if case .command(let command) = chosen?.kind {
             // Cleared first: the command opens tabs, and "new tab" stayed in
             // the empty tab it was typed in, or came back at the next ⌘T.

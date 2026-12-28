@@ -104,10 +104,11 @@ struct Suggestion: Identifiable, Equatable {
     }
 
     /// A command goes nowhere, but the field still needs *a* URL to carry;
-    /// `take` and `submit` read the kind first and never follow this one.
+    /// `take` and `submit` read the kind first and never follow this one,
+    /// unless it is a place after all (NewDocuments.swift).
     @MainActor
     static func command(_ command: AddressCommand) -> Suggestion {
-        Suggestion(key: command.title, title: "", url: URL(string: "about:blank")!, kind: .command(command))
+        Suggestion(key: command.title, title: "", url: command.address ?? URL(string: "about:blank")!, kind: .command(command))
     }
 }
 
@@ -238,6 +239,8 @@ final class History: ObservableObject {
     /// Its profile deleted: nothing more is written.
     private var retired = false
     private var loading: HistoryLoad?
+    /// Whether you have been to a site, by its host without www.
+    func knows(_ host: String) -> Bool { visitedHosts.contains(host) }
     /// Read from its file: until then it doesn't know what it holds.
     var loaded: Bool { loading == nil }
     /// Posted when places are cleared (`forget()`, `forget(since:)`), with
