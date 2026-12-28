@@ -7,7 +7,9 @@ About › Developer), are adapted from the projects below, under their own
 licenses. Each package carries this file in its bundle
 (Contents/Resources/THIRD_PARTY_NOTICES.md). One part of the app itself is
 another project's, unchanged, under its own license: autoconsent and
-Mermaid, below; and paintings in the public domain.
+Mermaid, below; and paintings in the public domain. EasyList and
+EasyPrivacy, below, are two text files beside the app's own, under their
+own license too.
 
 ## In the app
 
@@ -22,6 +24,22 @@ published on npm (@duckduckgo/autoconsent) and unchanged: its script
 kept in Autoconsent/ and in the app at Contents/Resources/Autoconsent/,
 beside their license. The source they are built from is at the address
 above, under the tag v18.14.0.
+
+### EasyList and EasyPrivacy
+
+By The EasyList authors (https://easylist.to/). Creative Commons
+Attribution-ShareAlike 3.0 Unported, one of the two licenses they come
+under (https://easylist.to/pages/licence.html):
+https://creativecommons.org/licenses/by-sa/3.0/legalcode
+
+What Settings › Privacy › Block ads and trackers blocks. EasyList, version
+202612271202, and EasyPrivacy, version 202612271202, each whole and
+unchanged as published at https://easylist.to/easylist/easylist.txt and
+https://easylist.to/easylist/easyprivacy.txt, kept in FilterLists/ and in
+the app at Contents/Resources/FilterLists/, beside the license's text. The
+license covers those two files, not the rest of the app: Lun reads them on
+your Mac and hands WebKit the rules it understood. They come without
+warranty, and their authors have nothing to do with Lun.
 
 ### Mermaid
 
