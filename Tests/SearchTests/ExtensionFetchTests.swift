@@ -378,7 +378,17 @@ final class ExtensionFetchTests: XCTestCase {
             let rules: [[String: Any]] = [rule(1, 1, "modifyHeaders", [["header": "X-A", "operation": "set", "value": "1"]], ["regexFilter": source])]
             let started = Date()
             _ = ExtensionFetch.headerChanges(rules, url: url, method: "GET")
-            XCTAssertLessThan(Date().timeIntervalSince(started), 0.5, source)
+            if onAPersonsMac { XCTAssertLessThan(Date().timeIntervalSince(started), 0.5, source) }
+            // Each letter looked at once for each of the others is sixteen
+            // times the work for four times the address; once more for each
+            // of those, as one star more would have it, sixty-four.
+            guard let regex = ExtensionFetch.compiled(source, caseSensitive: false) else { XCTFail(source); continue }
+            func look(_ letters: Int) {
+                let address = "https://x.example/" + String(repeating: "a", count: letters)
+                XCTAssertEqual(ExtensionFetch.regexMatches(regex, address, deadline: .distantFuture), false, source)
+            }
+            look(500)
+            XCTAssertLessThan(timesTheWork(under: 32, of: { look(500) }) { look(2000) }, 32, source)
         }
         let source = "^https://slow\\.example/.*x"
         let rules: [[String: Any]] = [rule(1, 1, "modifyHeaders", [["header": "X-A", "operation": "set", "value": "1"]], ["regexFilter": source])]
