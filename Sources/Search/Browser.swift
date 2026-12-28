@@ -7023,7 +7023,7 @@ final class Browser: NSObject, ObservableObject {
         }
 
         // A panel of its own goes with it, kept behind or up (idea 643).
-        if case .page(_, _, let bound?) = sidePanel, bound == tab.id { closeSidePanel() }
+        if case .page(_, _, let bound?) = sidePanel, bound == tab.id { closeSidePanel(sliding: false) }
         else { SidePanelPages.shared.unbind(tab.id, in: self) }
 
         if tabs.count == 1 {

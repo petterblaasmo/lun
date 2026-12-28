@@ -77,7 +77,7 @@ extension Browser {
     /// An extension's panel page in this window's side panel.
     @available(macOS 15.4, *)
     @discardableResult
-    func showSidePanel(_ context: WKWebExtensionContext, url: URL, for tab: Tab.ID? = nil) -> SidePanelAnswer {
+    func showSidePanel(_ context: WKWebExtensionContext, url: URL, for tab: Tab.ID? = nil, sliding: Bool = true) -> SidePanelAnswer {
         guard !isPopup else { return .noPanel }
         // An extension not let into private tabs is given nothing of one
         // (Extensions' `hidden`): no address, no title, no view to run a
@@ -89,8 +89,10 @@ extension Browser {
         let content = SidePanelContent.page(extensionID: context.uniqueIdentifier, url: url, tab: tab)
         guard SidePanelPages.shared.load(url, from: context, in: self, for: tab) else { return .noPanel }
         if let tab { SidePanelPages.shared.bind(content, to: tab, in: self) }
-        sidePanel = content
-        sidePanelShown = true
+        slidePanel(out: true, sliding: sliding) {
+            sidePanel = content
+            sidePanelShown = true
+        }
         return .taken
     }
 
@@ -126,8 +128,10 @@ extension Browser {
         }
         if case .page(_, _, let tab?) = sidePanel { SidePanelPages.shared.unbind(tab, in: self) }
         SidePanelPages.shared.loadSite(url, space: spaceID, in: self)
-        sidePanel = .site(url: url, space: spaceID)
-        sidePanelShown = true
+        slidePanel(out: true) {
+            sidePanel = .site(url: url, space: spaceID)
+            sidePanelShown = true
+        }
         prefs.panelSite = url.absoluteString
         return true
     }
@@ -159,8 +163,10 @@ extension Browser {
         guard !isPopup else { hoarding = true; return }
         if case .page(_, _, let tab?) = sidePanel { SidePanelPages.shared.unbind(tab, in: self) }
         SidePanelPages.shared.drop(in: self)
-        sidePanel = .downloads
-        sidePanelShown = true
+        slidePanel(out: true) {
+            sidePanel = .downloads
+            sidePanelShown = true
+        }
     }
 
     /// The tab's page into the side panel, from the tab's menu. Not a
@@ -194,12 +200,15 @@ extension Browser {
         layout.sidebar && prefs.sidePosition == .right ? "left" : "right"
     }
 
-    /// Closed: an extension's page is let go, as Chrome does.
-    func closeSidePanel() {
+    /// Closed: an extension's page is let go, as Chrome does. It slides away
+    /// (slidePanel) unless its tab goes with it, or its extension.
+    func closeSidePanel(sliding: Bool = true) {
         if case .page(_, _, let tab?) = sidePanel { SidePanelPages.shared.unbind(tab, in: self) }
-        SidePanelPages.shared.drop(in: self)
-        sidePanelShown = false
-        sidePanel = nil
+        slidePanel(out: false, sliding: sliding) {
+            SidePanelPages.shared.drop(in: self)
+            sidePanelShown = false
+            sidePanel = nil
+        }
     }
 
     /// Another tab in front: a panel opened for the tab just left goes
@@ -210,8 +219,10 @@ extension Browser {
     func sidePanelFollows(_ tab: Tab) {
         if case .page(_, _, let bound?) = sidePanel, bound != tab.id {
             SidePanelPages.shared.park(bound, in: self)
-            sidePanelShown = false
-            sidePanel = nil
+            slidePanel(out: false, sliding: false) {
+                sidePanelShown = false
+                sidePanel = nil
+            }
         }
         sidePanelReturns(to: tab)
     }
@@ -233,7 +244,7 @@ extension Browser {
               case .page(let id, let url, _)? = SidePanelPages.shared.bound(to: tab.id, in: self),
               let context = Extensions.of(profileID).contexts[id]
         else { return }
-        showSidePanel(context, url: url, for: tab.id)
+        showSidePanel(context, url: url, for: tab.id, sliding: false)
     }
 
     /// The panel is up and held back beside a private page: one of the
@@ -295,9 +306,33 @@ final class SidePanelPages: NSObject {
     /// At most `keeps` per window, the one left longest ago let go first.
     private var parked: [ObjectIdentifier: [(tab: Tab.ID, page: Page)]] = [:]
     static let keeps = 4
+    /// The page each window's panel closed on, still seen in it while it
+    /// slides away (Browser.slidePanel).
+    private var leaving: [ObjectIdentifier: Page] = [:]
 
-    /// The page up in this window's panel, for SidePanelView and the bench.
+    /// The page up in this window's panel, for the bench.
     func web(in browser: Browser) -> WKWebView? { pages[ObjectIdentifier(browser)]?.web }
+
+    /// What the panel shows: that page, or the one it closed on until it has
+    /// slid away.
+    private func seen(in browser: Browser) -> Page? {
+        pages[ObjectIdentifier(browser)] ?? leaving[ObjectIdentifier(browser)]
+    }
+    func seenWeb(in browser: Browser) -> WKWebView? { seen(in: browser)?.web }
+    fileprivate func seenSite(in browser: Browser) -> SitePanelDelegate? { seen(in: browser)?.delegate as? SitePanelDelegate }
+
+    /// The panel closing: its page stays in it, and is let go once it is out
+    /// of the window (`left`).
+    func leave(in browser: Browser) {
+        leaving[ObjectIdentifier(browser)] = pages[ObjectIdentifier(browser)]
+    }
+
+    func left(in browser: Browser) {
+        let key = ObjectIdentifier(browser)
+        // Unless the panel was opened on it again first.
+        guard let page = leaving.removeValue(forKey: key), pages[key] !== page else { return }
+        close(page)
+    }
 
     /// A website's page that arrived (committed) in this window's panel: what
     /// its line names, what goes to a tab and what follows a space switch.
@@ -381,6 +416,8 @@ final class SidePanelPages: NSObject {
     func parkedCount(in browser: Browser) -> Int { parked[ObjectIdentifier(browser)]?.count ?? 0 }
 
     private func close(_ page: Page) {
+        // Still seen, sliding away with the panel: once it is gone.
+        if leaving.values.contains(where: { $0 === page }) { return SecureInput.resign(page.web) }
         page.web.stopLoading()
         page.web.navigationDelegate = nil
         page.web.uiDelegate = nil
@@ -530,12 +567,13 @@ final class SidePanelPages: NSObject {
     func forget(in browser: Browser) {
         bound[ObjectIdentifier(browser)] = nil
         parked.removeValue(forKey: ObjectIdentifier(browser))?.forEach { close($0.page) }
+        left(in: browser)
     }
 
     /// An extension gone: its panels with it.
     func forget(_ id: String, in browsers: [Browser]) {
         for browser in browsers {
-            if case .page(let shown, _, _) = browser.sidePanel, shown == id { browser.closeSidePanel() }
+            if case .page(let shown, _, _) = browser.sidePanel, shown == id { browser.closeSidePanel(sliding: false) }
             bound[ObjectIdentifier(browser)] = bound[ObjectIdentifier(browser)]?.filter {
                 if case .page(let owner, _, _) = $0.value { return owner != id }
                 return true
@@ -843,7 +881,7 @@ struct SidePanelView: View {
     @ObservedObject var browser: Browser
 
     var body: some View {
-        switch browser.sidePanel {
+        switch browser.sidePanel ?? browser.foldHold.closing {
         case .page(let id, _, _):
             VStack(spacing: 0) {
                 HStack(spacing: 8) {
@@ -860,17 +898,17 @@ struct SidePanelView: View {
                 .padding(.horizontal, 12)
                 .padding(.vertical, 8)
                 Rectangle().fill(Palette.hairline).frame(height: 1)
-                PanelPage(web: SidePanelPages.shared.web(in: browser))
+                PanelPage(web: SidePanelPages.shared.seenWeb(in: browser))
             }
         case .site:
             VStack(spacing: 0) {
                 // Its own line for each page made: a new site's line
                 // watches the new page, not the one let go.
-                if let delegate = SidePanelPages.shared.siteDelegate(in: browser) {
+                if let delegate = SidePanelPages.shared.seenSite(in: browser) {
                     SiteLine(browser: browser, delegate: delegate).id(ObjectIdentifier(delegate))
                 }
                 Rectangle().fill(Palette.hairline).frame(height: 1)
-                PanelPage(web: SidePanelPages.shared.web(in: browser))
+                PanelPage(web: SidePanelPages.shared.seenWeb(in: browser))
             }
         case .downloads:
             // As tall as the panel, as its list is in a tab.

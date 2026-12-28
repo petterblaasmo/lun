@@ -287,7 +287,7 @@ extension Browser {
 
     /// The pages on screen beside the column: the one in front, and its
     /// other half in Split View.
-    private var shownPages: [WKWebView] {
+    var shownPages: [WKWebView] {
         guard let active else { return [] }
         // Not `tabs`: a local of that name is in scope in its own closure,
         // which Swift 6.3 rejects as captured before it is declared.
@@ -1757,7 +1757,8 @@ struct TabLoadingLine: View {
 }
 
 /// The window's stage held at one size while ⌘S slides the column
-/// (Browser.holdPage), its pages going with the card inside it (PageRide).
+/// (Browser.holdPage), or the side panel slides (Browser.slidePanel), its
+/// pages going with the card inside it (PageRide).
 ///
 /// Coming back, the page keeps the room it was laid out at before the
 /// column started, which the stage writes down each time it is laid out
@@ -1772,9 +1773,16 @@ final class FoldHold: ObservableObject {
     /// The room and far gap the page keeps while held, or nil for its own.
     private(set) var room: CGSize?
     private(set) var far: CGFloat?
+    /// The same of the side panel's room, as it opens (Browser.slidePanel).
+    private(set) var panel: CGFloat?
+    /// What the side panel closed on, drawn in it until it has slid away,
+    /// and what is to be done then.
+    private(set) var closing: SidePanelContent?
+    private var closed: (() -> Void)?
     /// Where the stage last laid the page out: the room it left the chrome,
-    /// and the far gap. Written as it is laid out, never published.
-    var laid: (room: CGSize, far: CGFloat) = (.zero, 0)
+    /// the far gap and the side panel's room. Written as it is laid out,
+    /// never published.
+    var laid: (room: CGSize, far: CGFloat, panel: CGFloat) = (.zero, 0, 0)
 
     /// The pages are laid out at their new size at once (PageRide.whole).
     private(set) var whole = false
@@ -1786,9 +1794,31 @@ final class FoldHold: ObservableObject {
         if !on { on = true }
     }
 
+    /// The side panel opening, the page kept as wide as it is until it has;
+    /// or `closing`, the page its room at once. What ⌘S holds, if it is
+    /// under way, is left as it is: the page has the larger of its sizes on
+    /// either side.
+    func startPanel(closing content: SidePanelContent? = nil, then done: (() -> Void)? = nil) {
+        gone()
+        panel = done == nil ? laid.panel : nil
+        closing = content
+        closed = done
+        if !on { on = true }
+    }
+
+    /// The panel out of the window, or back in it before it was.
+    private func gone() {
+        let done = closed
+        closing = nil
+        closed = nil
+        done?()
+    }
+
     func end() {
+        gone()
         room = nil
         far = nil
+        panel = nil
         whole = false
         if on { on = false }
     }

@@ -883,7 +883,7 @@ struct ContentView: View {
             //
             // Where the page is laid out now, for ⌘S to keep it there
             // (FoldHold): written down, not published.
-            let _ = (hold.laid = (roomed, laidFar))
+            let _ = (hold.laid = (roomed, laidFar, laidPanel))
             stage
                 .modifier(DevToolsStage(browser: browser))
                 // A line along the page's top says the page is coming, as
@@ -902,8 +902,8 @@ struct ContentView: View {
                             .offset(y: revealed + (joined ? 1 / max(displayScale, 1) : 0))
                     }
                 }
-                .padding(.leading, sideOnRight ? laidFar + panelRoom : 0)
-                .padding(.trailing, sideOnRight ? 0 : laidFar + panelRoom)
+                .padding(.leading, sideOnRight ? laidFar + laidPanel : 0)
+                .padding(.trailing, sideOnRight ? 0 : laidFar + laidPanel)
                 .padding(.bottom, laidFar)
                 .padding(.leading, sideOnRight ? 0 : roomed.width)
                 .padding(.trailing, sideOnRight ? roomed.width : 0)
@@ -959,12 +959,20 @@ struct ContentView: View {
 
             // An extension's side panel, on the side away from the column
             // (see SidePanel.swift); two pages in Split View share what's left.
-            // Faded in and out by itself: on the stack, the page beside it
-            // would be resized through every frame of the fade.
-            Group {
-                if panelRoom > 0 { sidePanel }
+            // Laid out where it stands and carried in from beyond the
+            // window's edge by as much as the page still has to give it
+            // (Browser.slidePanel): the holder is always here, for the way to
+            // start before the panel does, and the panel in it until it has
+            // slid away again. Under Reduce Motion it fades in its place, by
+            // itself: on the stack, the page beside it would be resized
+            // through every frame of the fade.
+            ZStack {
+                if panelUp || hold.closing != nil { sidePanel }
             }
-            .animation(Motion.dissolve, value: panelRoom > 0)
+            .transaction(value: panelUp) { if Motion.reduced { $0.animation = Motion.dissolve } }
+            .modifier(PixelOffset(offset: panelUp || Motion.reduced ? .zero
+                                    : CGSize(width: sideOnRight ? -panelTakes : panelTakes, height: 0),
+                                  scale: displayScale))
 
             // The column of tabs is Fold's, in its place beside the page or
             // folded away (see Fold.swift).
@@ -1203,8 +1211,8 @@ struct ContentView: View {
     /// Where the page is laid out in the window, not animated: what the
     /// card is cut from while the page is held.
     private var laidInsets: EdgeInsets {
-        EdgeInsets(top: roomed.height, leading: sideOnRight ? laidFar + panelRoom : roomed.width,
-                   bottom: laidFar, trailing: sideOnRight ? roomed.width : laidFar + panelRoom)
+        EdgeInsets(top: roomed.height, leading: sideOnRight ? laidFar + laidPanel : roomed.width,
+                   bottom: laidFar, trailing: sideOnRight ? roomed.width : laidFar + laidPanel)
     }
     private var cardLeading: CGFloat { sideOnRight ? farGap : chrome.width }
     private var cardTrailing: CGFloat { sideOnRight ? chrome.width : farGap }
@@ -1242,17 +1250,23 @@ struct ContentView: View {
     /// window too narrow to keep 320 points of page beside it.
     private var panelWidth: CGFloat {
         let asked = edges.panel ?? browser.prefs.sidePanelWidth
-        guard across > 0 else { return asked }
-        let left = across - chrome.width - farGap * 2 - 320
+        // The width as WindowRoom has it, which is right as the panel starts
+        // to open: `across` is written a turn later, and in a narrow window
+        // the panel changed its width on the way in. Asked all the same, for
+        // a resize to reach this.
+        guard across >= 0, windowRoom.size.width > 0 else { return asked }
+        let left = windowRoom.size.width - chrome.width - farGap * 2 - 320
         return max(240, min(asked, left))
     }
 
     /// What the side panel takes from the page: its width, and the card's
     /// gap before it with the page as a card, or its hairline edge to edge.
     /// Folded away, the panel goes edge to edge with the page.
-    private var panelRoom: CGFloat {
-        panelUp ? panelWidth + (panelCard ? Metrics.cardGap : 1) : 0
-    }
+    private var panelRoom: CGFloat { panelUp ? panelTakes : 0 }
+    private var panelTakes: CGFloat { panelWidth + (panelCard ? Metrics.cardGap : 1) }
+    /// The room the page is laid out to leave it, not animated: as the panel
+    /// opens, what it left before (FoldHold.panel).
+    private var laidPanel: CGFloat { (foldHeld ? hold.panel : nil) ?? panelRoom }
 
     /// The side panel as a card: as the page is.
     private var panelCard: Bool { (cards && !edgeToEdge) || topCard }
@@ -1265,7 +1279,9 @@ struct ContentView: View {
             .padding(sideOnRight ? .leading : .trailing, farGap)
             .frame(maxWidth: .infinity, maxHeight: .infinity,
                    alignment: sideOnRight ? .topLeading : .topTrailing)
-            .transition(.opacity)
+            // Sliding away, it is closed: nothing in it to press.
+            .allowsHitTesting(panelUp)
+            .transition(Motion.reduced ? .opacity : .identity)
     }
 
     /// The top bar is up when the tab and fold allow it, there are bookmarks,

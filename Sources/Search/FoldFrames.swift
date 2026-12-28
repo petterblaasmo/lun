@@ -185,7 +185,7 @@ enum FoldFrames {
     /// Where the side panel's page is drawn, in the window's own terms and
     /// cut by nothing, how much of it shows, and the size it is laid out at.
     private static func panel(_ browser: Browser, _ top: CALayer) -> (at: CGRect, shows: Double, size: CGSize)? {
-        guard let web = SidePanelPages.shared.web(in: browser), web.window != nil, let layer = web.layer else { return nil }
+        guard let web = SidePanelPages.shared.seenWeb(in: browser), web.window != nil, let layer = web.layer else { return nil }
         // Not the page's own coming in once it has drawn (holdForFirstFrame).
         var shows = 1.0
         var up = layer.superlayer
