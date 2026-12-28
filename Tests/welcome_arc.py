@@ -205,7 +205,7 @@ def main():
         press("Passwords")
 
         press("Bring Over from Arc")
-        t.ok("then what came", until(lambda: has("2 spaces, 12 pins, and 51 open tabs. 10 older in Archived Tabs for 30 days.")), labels())
+        t.ok("then what came", until(lambda: has("2 spaces, 12 pins, and 51 open tabs. 10 older in the Archive for 30 days.")), labels())
         t.ok("and where the other profile's space is to be had", has("1 more space in its other profiles: File › Import from Another Browser…"), labels())
         t.ok("told to VoiceOver on the kind's own line", any(l.startswith("Spaces and pins, 2 spaces") for l in labels()), labels())
         t.ok("and no trouble with it", not has("nothing readable"), labels())
@@ -249,7 +249,7 @@ def main():
         t.ok("fifty of today's tabs, the page pinned here not twice", came == want, came)
         t.ok("Home's one", session(ids["Home"]) == [("weather", None)], session(ids["Home"]))
         archived = [x["url"] for x in sv.cmd({"do": "probe"})["archived"]]
-        t.ok("the ten oldest in Archived Tabs", sorted(archived) == sorted(url(f"Read {n:02}") for n in range(10)), archived)
+        t.ok("the ten oldest in the Archive", sorted(archived) == sorted(url(f"Read {n:02}") for n in range(10)), archived)
         built = sv.cmd({"do": "perfwatch", "seconds": 0.5})
         t.ok("all of them asleep: a page for the tab in front at most", built["built"] <= 1, built.get("built"))
 

@@ -4,7 +4,7 @@ import Foundation
 // Dia's windows. They come with their space (Browser.takeArc), asleep in its
 // row: no page is made for one until it is gone to. That browser has closed
 // by then and nobody can go back and look, so nothing is left without a word:
-// what doesn't stand in the row is in Archived Tabs, and said.
+// what doesn't stand in the row is in the Archive, and said.
 
 extension ArcSidebar {
     /// How many of a space's open tabs stay open. Arc's Today, with its
@@ -50,11 +50,4 @@ extension ArcSidebar.Space {
         open = all.indices.filter(stay.contains).map { all[$0] }
         older = ranked.dropFirst(limit).map { all[$0] }
     }
-}
-
-extension Browser {
-    /// Whether Archived Tabs is worth a place in the menu: while tabs close
-    /// by themselves, and while it holds any, as after an import with more
-    /// tabs than stay open.
-    var offersArchive: Bool { prefs.tabLife != .never || Archive.holds(profileID) }
 }

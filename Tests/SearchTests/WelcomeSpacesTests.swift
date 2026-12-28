@@ -267,7 +267,7 @@ final class WelcomeSpacesTests: XCTestCase {
                        ["3 spaces, 24 pins, and 60 open tabs, the 10 oldest archived."])
         XCTAssertEqual(WelcomeFind.lines([find("Arc", counts: ["": many, "Default": many])], alone: true,
                                          took: SidebarTook(spaces: 3, pins: 24, open: 50, archived: 10)),
-                       ["3 spaces, 24 pins, and 50 open tabs. 10 older in Archived Tabs for 30 days."])
+                       ["3 spaces, 24 pins, and 50 open tabs. 10 older in the Archive for 30 days."])
         // And Arc's Boosts, which are no profile's.
         var arc = find("Arc")
         arc.took(.init(profiles: [.init(id: "Default", name: "Personal")], usual: "Default", counts: ["": open, "Default": open], boosts: 4))

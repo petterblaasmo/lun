@@ -1,33 +1,46 @@
 import Foundation
 import SwiftUI
 
-// The tabs Search closed by itself, as Arc's archive keeps them.
+// The tabs that left the column, as Arc's archive keeps them.
 //
-// With Settings › Tabs › Close tabs left alone on, a tab nobody has looked
-// at for its time closes (Closing.swift). ⇧⌘T and Recently Closed hold a
-// dozen closes, and every close counts, ⌘W's too: a week's worth of tabs
-// closed overnight went past them, and History has each page among
-// everything else. Here they stay together, newest first, for thirty days
-// or the last five hundred: History › Archived Tabs… lists them, with a
-// search, and a click opens one again in the space on screen.
+// ⇧⌘T and Recently Closed hold a dozen closes, and only until Lun quits;
+// History has each page among everything else. Here are the tabs you closed
+// and the ones Lun closed for you (Settings › Tabs › Close tabs left alone,
+// Closing.swift), newest first, for thirty days: in the Library's Archive
+// and History › Archive…, with a search, and a click opens one again in the
+// space on screen. The groups you archive are listed among them, but not
+// kept here: PutAwayGroups has them, for as long as you leave them there.
 //
-// Only what Search closed, and the oldest of the open tabs an import brought
-// (ImportOpenTabs.swift): a tab you closed yourself is one you meant to.
-// Never a private tab, which nothing keeps. Each profile has its own, as it
-// has its own history: a window lists only its profile's, and deleting a
-// profile, or clearing its history, empties it. With tabs never closing,
-// nothing is added, and the menu offers it only while it holds something:
-// an import's tabs, or those of a coding agent's plan you said yes to
-// (AgentArrange).
+// Only a page you closed yourself is one you closed: not a window's when the
+// window goes, nor one that closed itself, or that an extension did
+// (Browser.close). Each kind has five hundred places of its own: in one
+// list, a day of tabs closed by hand would push out what Lun closed while
+// nobody looked, which is what is looked for here. A page is one line, at its
+// last close, and none once ⇧⌘T, ⌘Z or Recently Closed has it open again.
+//
+// Never a private tab, which nothing keeps, nor anything at all while Lun
+// keeps no history. Each profile has its own, as it has its own history: a
+// window lists only its profile's, and deleting a profile, or clearing its
+// history, empties it.
 
-/// One tab Search closed, as the archive keeps it.
+/// One tab that closed, as the archive keeps it.
 struct Archived: Codable, Identifiable, Equatable {
+    enum Closer { case you, lun }
+
     var id = UUID()
     let url: URL
     let title: String
     /// When it was closed.
     let closed: Date
+    /// Closed by you. Not said of one Lun closed, which is all there was up
+    /// to 0.6.14: its files read as they are, and it reads these.
+    var yours: Bool? = nil
+    /// The signed-out space it was closed in, or nil for one that shares its
+    /// profile's history (and for any from 0.6.14 or before): which Clear
+    /// History takes it, as Browser.Ghost.space.
+    var space: UUID? = nil
 
+    var closer: Closer { yours == true ? .you : .lun }
     var label: String { title.isEmpty ? Address.withoutWWW(Address.editable(url)) : title }
     var site: String { Address.withoutWWW(url.host() ?? Address.editable(url)) }
 }
@@ -37,7 +50,8 @@ final class Archive: ObservableObject {
     /// Newest first.
     @Published private(set) var tabs: [Archived] = []
 
-    /// Kept at most: far more than anybody scrolls back through, and a small file.
+    /// Kept at most of each kind, yours and Lun's: far more than anybody
+    /// scrolls back through, and a small file.
     nonisolated static let cap = 500
     /// Kept for a month: past that, History has it.
     nonisolated static let lasts: TimeInterval = 30 * 86_400
@@ -45,6 +59,9 @@ final class Archive: ObservableObject {
     let file: URL
     /// Its profile deleted: nothing more is written.
     private var retired = false
+    /// Closed as part of one act still going on (see together).
+    private var waiting: [Archived] = []
+    private var acts = 0
 
     init(file name: String) {
         file = Store.file(name)
@@ -69,15 +86,6 @@ final class Archive: ObservableObject {
         return archive
     }
 
-    /// Whether a profile's holds anything, without opening it: the menu asks
-    /// as it is built, at launch.
-    static func holds(_ profile: UUID) -> Bool {
-        if let archive = made[profile] { return !archive.tabs.isEmpty }
-        let size = (try? Store.file(fileName(of: profile)).resourceValues(forKeys: [.fileSizeKey]))?.fileSize
-        // An emptied one is "[]".
-        return (size ?? 0) > 2
-    }
-
     /// A profile deleted: its archive emptied and its file gone, opened
     /// this run or not.
     static func forget(profile: UUID) {
@@ -85,18 +93,46 @@ final class Archive: ObservableObject {
         Disk.remove(Store.file(fileName(of: profile)))
     }
 
+    /// A signed-out space deleted, its history with it (Spaces.erase): what
+    /// was closed there goes too. The space is off the lists by then, so
+    /// every profile's is looked through.
+    static func forget(space: UUID) {
+        for profile in Profiles.shared.list {
+            of(profile.id).clear(since: .distantPast) { $0.space == space }
+        }
+    }
+
     // MARK: - changing it
 
-    /// A tab Search just closed. A page already here moves to the top.
+    /// A tab just closed, by Lun unless told. A page already here moves to
+    /// the top, as whoever closed it last left it.
     /// Whether it is kept.
     @discardableResult
-    func add(_ url: URL, title: String, at closed: Date = Date()) -> Bool {
+    func add(_ url: URL, title: String, at closed: Date = Date(), by closer: Archived.Closer = .lun, space: UUID? = nil) -> Bool {
         guard !retired, let url = History.kept(url) else { return false }
-        var list = tabs.filter { $0.url != url }
-        list.insert(Archived(url: url, title: title, closed: closed), at: 0)
-        tabs = Archive.trimmed(list, now: Date())
-        save()
+        waiting.append(Archived(url: url, title: title, closed: closed, yours: closer == .you ? true : nil, space: space))
+        guard acts == 0 else { return true }
+        takeIn()
         return tabs.contains { $0.url == url }
+    }
+
+    /// Tabs closed as one act, Close Other Tabs say: in the list together
+    /// once it is over, which is told, and written, once.
+    func together(_ act: () -> Void) {
+        acts += 1
+        act()
+        acts -= 1
+        if acts == 0 { takeIn() }
+    }
+
+    private func takeIn() {
+        guard !waiting.isEmpty else { return }
+        var pages = Set<URL>()
+        let new = waiting.reversed().filter { pages.insert($0.url).inserted }
+        waiting = []
+        guard !retired else { return }
+        tabs = Archive.trimmed(new + tabs.filter { !pages.contains($0.url) }, now: Date())
+        save()
     }
 
     /// What putting some tabs away changed: the ones added, and those that
@@ -127,11 +163,12 @@ final class Archive: ObservableObject {
     func take(_ pages: [ArcSidebar.Open], at now: Date = Date()) -> (new: Int, left: [ArcSidebar.Open]) {
         guard !retired else { return (0, pages) }
         let here = Archive.trimmed(tabs, now: now)
+        let room = Archive.cap - here.filter { $0.closer == .lun }.count
         var have = Set(here.map(\.url)), new: [Archived] = [], left: [ArcSidebar.Open] = []
         for page in pages {
             guard let url = History.kept(page.item.url) else { left.append(page); continue }
             guard !have.contains(url) else { continue }
-            guard here.count + new.count < Archive.cap else { left.append(page); continue }
+            guard room > new.count else { left.append(page); continue }
             have.insert(url)
             // A second apart: the file keeps no less, and their order with it.
             new.append(Archived(url: url, title: page.item.name ?? page.item.title, closed: now.addingTimeInterval(-Double(new.count))))
@@ -148,17 +185,26 @@ final class Archive: ObservableObject {
         save()
     }
 
+    /// Pages open again, by ⇧⌘T or from here: no longer ones that left.
+    func remove(pages: [URL]) {
+        let back = Set(pages.compactMap(History.kept))
+        guard tabs.contains(where: { back.contains($0.url) }) else { return }
+        tabs.removeAll { back.contains($0.url) }
+        save()
+    }
+
     func clear() {
         guard !tabs.isEmpty else { return }
         tabs = []
         save()
     }
 
-    /// The tabs put away at `since` or after, with the history of that
-    /// time (Browser.clearHistory).
-    func clear(since: Date) {
-        guard tabs.contains(where: { $0.closed >= since }) else { return }
-        tabs.removeAll { $0.closed >= since }
+    /// The tabs closed at `since` or after that `going` takes, with the
+    /// history of that time (Browser.clearHistory).
+    func clear(since: Date, where going: (Archived) -> Bool = { _ in true }) {
+        let left = tabs.filter { $0.closed < since || !going($0) }
+        guard left.count < tabs.count else { return }
+        tabs = left
         save()
     }
 
@@ -178,10 +224,18 @@ final class Archive: ObservableObject {
         }
     }
 
-    /// Newest first, a month at most, and no more than the cap.
+    /// Newest first, a month at most, and no more of either kind than the cap.
     nonisolated static func trimmed(_ list: [Archived], now: Date) -> [Archived] {
         let since = now.addingTimeInterval(-lasts)
-        return Array(list.filter { $0.closed >= since }.sorted { $0.closed > $1.closed }.prefix(cap))
+        var yours = 0, lun = 0
+        return list.filter { $0.closed >= since }.sorted { $0.closed > $1.closed }.filter { tab in
+            if tab.closer == .you {
+                yours += 1
+                return yours <= cap
+            }
+            lun += 1
+            return lun <= cap
+        }
     }
 
     private func save() {
@@ -207,66 +261,245 @@ extension Browser {
     /// This window's profile's.
     var archive: Archive { Archive.of(profileID) }
 
-    /// Closing one by itself (Closing.swift): into the archive first. Its
-    /// address as the tab knows it, asleep or not; Search's own pages are
-    /// one click away already.
-    /// Whether it is there now.
+    /// A tab closing, into the archive first: by itself (Closing.swift), in
+    /// a plan you said yes to (AgentArrange), or by you (remember). Whether
+    /// it is there now.
     @discardableResult
-    func archive(_ tab: Tab) -> Bool {
-        archivable(tab).map { archive.add($0, title: tab.title) } ?? false
+    func archive(_ tab: Tab, by closer: Archived.Closer) -> Bool {
+        guard let url = archivable(tab) else { return false }
+        return archive.add(url, title: tab.name ?? tab.title, by: closer, space: Spaces.owner(of: tab.store))
     }
 
-    /// The address the archive would keep a tab by; nil when it keeps
-    /// nothing of it.
+    /// The address the archive would keep a tab by, as the tab knows it,
+    /// asleep or not; nil when it keeps nothing of it. Lun's own pages are
+    /// one click away already. A pop-up's page, a script's or a coding
+    /// agent's was never a tab of yours to look for.
     func archivable(_ tab: Tab) -> URL? {
-        guard !tab.shy, prefs.keepsHistory, let url = tab.address ?? tab.page?.url, InternalPage(url: url) == nil,
+        guard !tab.shy, !tab.bench, !tab.agent, !tab.popup, !isPopup, prefs.keepsHistory,
+              let url = tab.address ?? tab.page?.url, InternalPage(url: url) == nil,
               ["http", "https", "file"].contains(url.scheme?.lowercased() ?? "") else { return nil }
         return History.kept(url)
     }
 
     /// From the list: a tab of its own in the space on screen, in front,
-    /// and out of the archive.
+    /// and out of the archive and of what ⇧⌘T brings back.
     func reopen(_ archived: Archived) {
         archive.remove(archived.id)
+        forgetClosed(pages: [archived.url])
         _ = open(archived.url, foreground: true)
     }
 
-    /// History › Archived Tabs…, in a tab.
+    /// History › Archive…, in a tab.
     var archiving: Bool {
         get { pageTab(.archive) != nil }
         set { if newValue { show(InternalPage(.archive)) } else { putAway(.archive) } }
     }
+
+    // MARK: - the list
+
+    /// What the Archive shows in this window, newest first: its profile's
+    /// tabs, and the groups put away from the space it is in.
+    func archiveLines(_ archive: Archive, matching hunt: String = "") -> [ArchiveLine] {
+        let tabs = archive.listed(matching: hunt).map(ArchiveLine.tab)
+        let groups = groupsAway.filter { $0.matches(hunt) }.map(ArchiveLine.group)
+        return groups.isEmpty ? tabs : (tabs + groups).sorted { $0.at > $1.at }
+    }
+
+    /// Said where there is nothing yet: what will be there.
+    var archiveAwaits: String {
+        let groups = prefs.usesTabGroups && !isPrivate
+        guard prefs.keepsHistory else {
+            return groups ? "Groups you archive show here. Closed tabs don't, as Lun keeps no history."
+                          : "Lun keeps no history, so the tabs you close don't show here."
+        }
+        return groups ? "Tabs you close and groups you archive show here." : "Tabs you close show here."
+    }
+
+    /// A line clicked: its page in a tab again, or its group in the row.
+    func bringBack(_ line: ArchiveLine) {
+        switch line {
+        case .tab(let tab): reopen(tab)
+        case .group(let group): bringBack(group.id)
+        }
+    }
+
+    /// Reopen All, over a day's lines: its groups in the row again, then its
+    /// tabs, the first in front and the rest asleep behind it, as Open All in
+    /// New Tabs opens a folder's. A day of tabs closed by hand can be many.
+    func bringBack(_ lines: [ArchiveLine]) {
+        for line in lines {
+            if case .group(let group) = line { bringBack(group.id) }
+        }
+        let closed = lines.compactMap(\.tab)
+        archive.remove(pages: closed.map(\.url))
+        forgetClosed(pages: closed.map(\.url))
+        for (index, tab) in closed.enumerated() {
+            let made = open(tab.url, foreground: index == 0, atEnd: true, mayWait: true)
+            if index > 0, made.asleep { made.restore(url: tab.url, title: tab.title) }
+        }
+    }
+
+    /// A line's Remove. A tab is in History still; a group is nowhere else,
+    /// so it is asked about first.
+    func letGo(_ line: ArchiveLine, from archive: Archive) {
+        switch line {
+        case .tab(let tab): archive.remove(tab.id)
+        case .group(let group):
+            Ask.sure("Remove “\(group.name)”?",
+                     detail: group.shape.tabs.count == 1 ? "Its page goes with it, and the group can't be brought back."
+                                                         : "Its \(group.counted) go with it, and the group can't be brought back.",
+                     confirm: "Remove") { _ = PutAwayGroups.shared.take(group.id) }
+        }
+    }
 }
 
-/// History › Archived Tabs…: History's look, its days and its rows, for the
-/// tabs Search closed by itself.
+/// One line of the Archive: a tab that closed, or a group put away, which
+/// PutAwayGroups keeps.
+enum ArchiveLine: Identifiable {
+    case tab(Archived)
+    case group(PutAwayGroups.Kept)
+
+    var id: UUID {
+        switch self {
+        case .tab(let tab): return tab.id
+        case .group(let group): return group.id
+        }
+    }
+
+    /// When it left the column.
+    var at: Date {
+        switch self {
+        case .tab(let tab): return tab.closed
+        case .group(let group): return group.at
+        }
+    }
+
+    var label: String {
+        switch self {
+        case .tab(let tab): return tab.label
+        case .group(let group): return group.name
+        }
+    }
+
+    /// Under its name: a tab's site, or how much a group holds.
+    var about: String {
+        switch self {
+        case .tab(let tab): return tab.site
+        case .group(let group): return group.counted
+        }
+    }
+
+    var tab: Archived? {
+        if case .tab(let tab) = self { return tab }
+        return nil
+    }
+
+    /// Said only of these: what you closed or put away yourself, you know.
+    var byLun: Bool { tab?.closer == .lun }
+
+    /// What a click does, for its menu and its tooltip.
+    var back: String { tab == nil ? "Bring Back Group" : "Open Again" }
+    var help: String { tab == nil ? "Bring the group back" : "Open again in this space" }
+
+    /// "3 tabs", "1 group", "3 tabs, 1 group".
+    static func count(_ lines: [ArchiveLine]) -> String {
+        let tabs = lines.compactMap(\.tab).count, groups = lines.count - tabs
+        var parts: [String] = []
+        if tabs > 0 || groups == 0 { parts.append(tabs == 1 ? "1 tab" : "\(tabs) tabs") }
+        if groups > 0 { parts.append(groups == 1 ? "1 group" : "\(groups) groups") }
+        return parts.joined(separator: ", ")
+    }
+}
+
+/// A day of the Archive and what left the column on it, newest first.
+struct ArchiveDay: Identifiable {
+    let id: Date
+    let title: String
+    let lines: [ArchiveLine]
+
+    /// The lines come newest first, so a day's are together already.
+    static func all(_ lines: [ArchiveLine], now: Date = Date(), calendar: Calendar = .current) -> [ArchiveDay] {
+        var days: [(day: Date, lines: [ArchiveLine])] = []
+        for line in lines {
+            let day = calendar.startOfDay(for: line.at)
+            if days.last?.day == day { days[days.count - 1].lines.append(line) } else { days.append((day, [line])) }
+        }
+        return days.map { ArchiveDay(id: $0.day, title: When.day($0.day, now: now, calendar: calendar), lines: $0.lines) }
+    }
+}
+
+/// A line's sign: the page's icon, or a stack in the group's colour.
+struct ArchiveSign: View {
+    let line: ArchiveLine
+    var size: CGFloat = 16
+
+    var body: some View {
+        switch line {
+        case .tab(let tab):
+            RowIcon(url: tab.url, size: size)
+        case .group(let group):
+            Image(systemName: "rectangle.stack.fill")
+                .resizable()
+                .scaledToFit()
+                .foregroundStyle(tint(group.colour))
+                .frame(width: size, height: size)
+                .accessibilityHidden(true)
+        }
+    }
+
+    private func tint(_ colour: Int?) -> Color {
+        guard let colour, colour > 0, Spaces.colours.indices.contains(colour) else { return Palette.muted }
+        return Spaces.colours[colour]
+    }
+}
+
+/// A line's own menu, in the Library and on the page.
+struct ArchiveMenu: View {
+    let line: ArchiveLine
+    let back: () -> Void
+    let remove: () -> Void
+
+    var body: some View {
+        Button(line.back, action: back)
+        Divider()
+        Button(line.tab == nil ? "Remove Group…" : "Remove", action: remove)
+    }
+}
+
+/// History › Archive…: History's look, its days and its rows, for the tabs
+/// that closed and the groups put away. The Library's Archive has the same
+/// list; with the tabs across the top there is no Library, and this is it.
 struct ArchivePanel: View {
     @ObservedObject var browser: Browser
     @ObservedObject var archive: Archive
+    @ObservedObject private var away = PutAwayGroups.shared
 
     @FocusState private var hunting: Bool
     @State private var hunt = ""
     @Environment(\.asTab) private var asTab
 
-    private var listed: [Archived] { archive.listed(matching: hunt) }
+    init(browser: Browser, archive: Archive) {
+        self.browser = browser
+        self.archive = archive
+    }
 
     var body: some View {
-        let listed = self.listed
-        Plate("Archived Tabs", line: "Tabs Lun archived for you. Each stays here for 30 days.", width: 600,
+        let lines = browser.archiveLines(archive, matching: hunt)
+        Plate("Archive", line: "Tabs closed in the last 30 days, and groups you archived.", width: 600,
               tools: AnyView(tools), close: { browser.archiving = false }) {
-            if listed.isEmpty {
-                Nothing(hunt.isEmpty ? empty : "Nothing matches.")
+            if lines.isEmpty {
+                Nothing(hunt.isEmpty ? browser.archiveAwaits : "Nothing matches.")
             } else {
                 ScrollView {
                     LazyVStack(alignment: .leading, spacing: 24) {
-                        ForEach(days(listed)) { day in
+                        ForEach(ArchiveDay.all(lines)) { day in
                             VStack(alignment: .leading, spacing: 10) {
-                                ListHeading(day.title, detail: day.tabs.count == 1 ? "1 tab" : "\(day.tabs.count) tabs") {
-                                    Pill("Reopen All") { day.tabs.forEach { browser.reopen($0) } }
+                                ListHeading(day.title, detail: ArchiveLine.count(day.lines)) {
+                                    Pill("Reopen All") { browser.bringBack(day.lines) }
                                 }
                                 LazyVGrid(columns: [GridItem(.adaptive(minimum: 190), spacing: 12)], alignment: .leading, spacing: 12) {
-                                    ForEach(day.tabs) { tab in
-                                        Tile(tab: tab, go: { browser.reopen(tab) }, remove: { archive.remove(tab.id) })
+                                    ForEach(day.lines) { line in
+                                        Tile(line: line, go: { browser.bringBack(line) }, remove: { browser.letGo(line, from: archive) })
                                     }
                                 }
                             }
@@ -278,12 +511,13 @@ struct ArchivePanel: View {
             }
         } foot: {
             HStack {
-                Text(listed.count == 1 ? "1 tab" : "\(listed.count) tabs")
+                Text(ArchiveLine.count(lines))
                     .font(.system(size: 12))
                     .foregroundStyle(Palette.muted)
                 Spacer()
                 if !archive.tabs.isEmpty {
-                    Pill("Clear") { archive.clear() }
+                    // The groups stay: each is let go of by itself.
+                    Pill(browser.groupsAway.isEmpty ? "Clear" : "Clear Tabs") { archive.clear() }
                 }
             }
         }
@@ -311,38 +545,14 @@ struct ArchivePanel: View {
         }
     }
 
-    private var empty: String {
-        browser.prefs.tabLife.interval == nil
-            ? "Tabs never close by themselves (Settings › Tabs & Spaces)."
-            : "Nothing yet. Tabs Lun closes for you land here."
-    }
-
-    private struct Day: Identifiable {
-        let id: Date
-        let title: String
-        let tabs: [Archived]
-    }
-
-    /// Each day and the tabs put away on it, newest first.
-    private func days(_ listed: [Archived]) -> [Day] {
-        let calendar = Calendar.current
-        return Dictionary(grouping: listed) { calendar.startOfDay(for: $0.closed) }
-            .sorted { $0.key > $1.key }
-            .map { Day(id: $0.key, title: When.day($0.key), tabs: $0.value) }
-    }
-
-    /// A tab put away: its icon, its title, its site, and how long it stays.
+    /// A tab that closed, or a group: its sign, its name, its site or its
+    /// size, and for a tab how long it stays.
     struct Tile: View {
-        let tab: Archived
+        let line: ArchiveLine
         let go: () -> Void
         let remove: () -> Void
 
         @State private var hovering = false
-
-        /// How long it still stays, as the board has it: the page's own
-        /// line says what the days are, and "29 days left" beside a site
-        /// and a time left the site three letters at 12 points.
-        private var left: String { Tile.left(closed: tab.closed, now: Date()) }
 
         static func left(closed: Date, now: Date) -> String {
             let days = max(0, Int((Archive.lasts - now.timeIntervalSince(closed)) / 86_400))
@@ -350,24 +560,39 @@ struct ArchivePanel: View {
         }
 
         var body: some View {
-            // The tile is the button that opens the tab again; its cross
-            // lies over it, not in it, and takes its own click.
+            // The tile is the button that opens it again; its cross lies
+            // over it, not in it, and takes its own click.
             Button(action: go) {
                 VStack(alignment: .leading, spacing: 8) {
-                    HStack(alignment: .top) {
-                        RowIcon(url: tab.url, size: 24)
-                        Spacer()
+                    HStack(alignment: .top, spacing: 8) {
+                        ArchiveSign(line: line, size: 24)
+                        Spacer(minLength: 0)
+                        if line.byLun {
+                            // Out of the cross's way.
+                            Text("Closed by Lun")
+                                .font(.system(size: 12))
+                                .foregroundStyle(Palette.muted)
+                                .lineLimit(1)
+                                .opacity(hovering ? 0 : 1)
+                        }
                     }
-                    FadingLine(text: tab.label).font(.system(size: 13)).foregroundStyle(Palette.ink)
+                    FadingLine(text: line.label).font(.system(size: 13)).foregroundStyle(Palette.ink)
                     // The site gives way first, at its end: cut in the
                     // middle with its time, it lost its last letters and
                     // the dot between them.
                     HStack(spacing: 4) {
-                        Text(tab.site).lineLimit(1).truncationMode(.tail)
-                        Text("· \(When.clock(tab.closed))").fixedSize()
+                        Text(line.about).lineLimit(1).truncationMode(.tail)
+                        Text("· \(When.clock(line.at))").fixedSize()
                         Spacer(minLength: 4)
-                        Text(left).fixedSize()
-                            .accessibilityLabel("\(left) left")
+                        // How long it still stays, as the board has it: the
+                        // page's own line says what the days are, and "29 days
+                        // left" beside a site and a time left the site three
+                        // letters at 12 points. A group stays.
+                        if let tab = line.tab {
+                            let left = Tile.left(closed: tab.closed, now: Date())
+                            Text(left).fixedSize()
+                                .accessibilityLabel("\(left) left")
+                        }
                     }
                     .font(.system(size: 12))
                     .foregroundStyle(Palette.muted)
@@ -377,14 +602,16 @@ struct ArchivePanel: View {
                 .contentShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
             }
             .buttonStyle(Gives())
+            .accessibilityAction(named: "Remove", remove)
             .overlay(alignment: .topTrailing) {
                 if hovering {
-                    IconButton("xmark", label: "Remove \(tab.label)", glyph: 10, weight: .semibold, size: 22, tip: "Remove", action: remove)
+                    IconButton("xmark", label: "Remove \(line.label)", glyph: 10, weight: .semibold, size: 22, tip: "Remove", action: remove)
                         .padding(12)
                 }
             }
             .hovers($hovering)
-            .help("Open again in this space")
+            .contextMenu { ArchiveMenu(line: line, back: go, remove: remove) }
+            .help(line.help)
         }
     }
 }

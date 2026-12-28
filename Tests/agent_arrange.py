@@ -309,7 +309,7 @@ def follows(a):
     t.ok("a tab closed is gone from it", q["tabs"] == [[page["soil"]]], q)
     sv.sp("name", id=ids["well"], name="The well")
     q = question()
-    t.ok("a tab given that name by hand too, and its heading", q["rename"] == [] and q["short"] == "1 group, 2 tabs into Archived Tabs", q)
+    t.ok("a tab given that name by hand too, and its heading", q["rename"] == [] and q["short"] == "1 group, 2 tabs into the Archive", q)
     picture("arrange-follows")
     look(press="yes")
     out, err = heard(a, n)
@@ -540,8 +540,6 @@ def main():
         t.ok("a row to tidy: a pin, two groups, one folded", len(start["row"]) >= 12 and start["front"] == ids["notes"]
              and {g["name"]: g["collapsed"] for g in start["groups"]} == {"Tallgrass": True, "Lamps": False}, start)
 
-        t.ok("no archive in the History menu while it holds nothing", "Archived Tabs…" not in history(), history())
-
         # Not let see your tabs.
         a, listed = connect(clients, False)
         t.ok("without the tick, none of your tabs are listed", listed == [], listed)
@@ -629,7 +627,7 @@ def main():
         t.ok("and what was left, with why", left.get(page["lamp"]) == "in front" and left.get(page["mail"]) == "pinned"
              and left.get(page["form"]) == FILLED, left)
         t.ok("a line says so, with Undo", now["announced"] == "Tabs arranged" and now["undoDrawn"] and now["canUndo"], now)
-        t.ok("and the History menu leads to the archive, as the card said", "Archived Tabs…" in history(), history())
+        t.ok("and the History menu leads to the archive, as the card said", "Archive…" in history(), history())
         picture("arranged")
 
         cmd_z()

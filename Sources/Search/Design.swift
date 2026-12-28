@@ -258,6 +258,14 @@ enum Palette {
         // #A8521B and #F0A46E, the site's.
         static let eyebrow = tint(light: (168.0 / 255, 82.0 / 255, 27.0 / 255), dark: (240.0 / 255, 164.0 / 255, 110.0 / 255))
 
+        // A file of data's parts (DataPages.swift), each 4.5:1 or more on
+        // `ground`: names and numbers, strings, words such as true and an
+        // attribute's name, and comments.
+        static let codeName = tint(light: (0.016, 0.318, 0.647), dark: (0.612, 0.863, 0.996))
+        static let codeString = tint(light: (0.639, 0.082, 0.082), dark: (0.808, 0.569, 0.471))
+        static let codeWord = tint(light: (0.478, 0.243, 0.616), dark: (0.773, 0.525, 0.753))
+        static let codeComment = tint(light: (0.247, 0.478, 0.247), dark: (0.498, 0.690, 0.412))
+
         private static func tint(light: (CGFloat, CGFloat, CGFloat), dark: (CGFloat, CGFloat, CGFloat)) -> NSColor {
             func plain(_ c: (CGFloat, CGFloat, CGFloat)) -> NSColor { NSColor(srgbRed: c.0, green: c.1, blue: c.2, alpha: 1) }
             return .asking(plain(light), plain(dark), more: (stronger(light, dark: false), stronger(dark, dark: true)))

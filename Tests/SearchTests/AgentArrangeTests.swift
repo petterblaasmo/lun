@@ -412,7 +412,8 @@ final class AgentArrangeTests: XCTestCase {
         browser.undoPlan()
         let closed = Set(t.suffix(13).compactMap { $0.address?.absoluteString })
         XCTAssertEqual(state(browser), before.filter { line in !closed.contains { line.hasPrefix($0) } }, "each at its place, in its group")
-        XCTAssertTrue(browser.archive.tabs.isEmpty)
+        XCTAssertEqual(Set(browser.archive.tabs.map(\.url.absoluteString)), closed, "the plan's are out of the archive, yours stay in it")
+        XCTAssertTrue(browser.archive.tabs.allSatisfy { $0.closer == .you })
     }
 
     /// ⇧⌘T brings the archived ones back first: the plan's undo knows them.

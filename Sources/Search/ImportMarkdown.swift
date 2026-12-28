@@ -138,7 +138,7 @@ enum MarkdownFile {
     /// pin too many is easier to see than a page that went missing. Past
     /// `mostPins` they are today's tabs in all likelihood, which nobody
     /// wants a hundred pins of: open tabs, asleep, and the older of very
-    /// many in Archived Tabs (ArcSidebar.settleOpen).
+    /// many in the Archive (ArcSidebar.settleOpen).
     static func spaces(_ list: Section) -> [ArcSidebar.Space] {
         let loose = list.sections.map { space in
             space.sections.firstIndex { $0.level == 2 && ["favorites", "favourites"].contains($0.title.lowercased()) }
