@@ -3701,6 +3701,10 @@ final class Tab: ObservableObject, Identifiable, HandsKeysBack {
             controller.addUserScript(Armed.script(PageDrafts.script, .atDocumentStart, mainFrameOnly: false, in: Web.world))
         }
         web.onMenuClosed = nil
+        // WebKit can say it has drawn for up to a second yet (showFirstFrame).
+        // Heard then, a tab woken at once lost the picture over its new view
+        // before there was a page under it.
+        web.onFirstFrame = nil
         web.onPull = nil
         web.onOpenStep = nil
         web.leave = nil
