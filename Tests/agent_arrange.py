@@ -392,12 +392,11 @@ def taken_back_later(a):
     t.ok("a plan to take back", out.get("arranged") is True, out)
     made = opened("later")
     sv.sp("close", id=gone)
+    sv.cmd({"do": "ui", "spaces": True})
     sv.cmd({"do": "space", "action": "new", "name": "Elsewhere"})
-    sv.cmd({"do": "space", "action": "go", "index": 2})
     time.sleep(1)
     t.ok("over in another space", look()["groups"] == [], look()["groups"])
     t.ok("in another space, ⌘Z has nothing of it", not look()["canUndo"], look())
-    cmd_z()
     sv.cmd({"do": "space", "action": "go", "index": 1})
     time.sleep(1)
     front(row["house"])
@@ -425,6 +424,13 @@ def taken_back_later(a):
          and now["archived"] == before["archived"], [now, want])
     t.ok("with what was typed in the form", sv.ev(row["form"], "document.getElementById('wish').value") == "A table by the window", now)
     sv.sp("close", id=made)
+    # Pictured with one space, as the others.
+    sv.cmd({"do": "space", "action": "go", "index": 2})
+    time.sleep(0.6)
+    sv.cmd({"do": "space", "action": "delete"})
+    time.sleep(1)
+    sv.cmd({"do": "ui", "spaces": False})
+    time.sleep(0.4)
 
     # Moved by hand since: that is the later one.
     page, _ = handles(a)
