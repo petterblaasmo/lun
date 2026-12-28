@@ -294,7 +294,7 @@ struct FirstPinsRow: View {
         // what is known of the days comes a moment after the history.
         VStack(spacing: 0) {
             if first.offers(browser) {
-                VStack(spacing: 10) {
+                VStack(spacing: 8) {
                     Text("Pin the sites you use most")
                         .font(.system(size: 14, weight: .medium))
                         .foregroundStyle(Palette.ink)
