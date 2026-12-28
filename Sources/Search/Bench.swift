@@ -58,6 +58,19 @@ final class Bench {
     static func covers(_ web: WKWebView) -> Int {
         (web.subviews + (web.superview?.subviews ?? [])).filter { $0 is FoldCover }.count
     }
+    /// "contrast": the Mac's Increase Contrast as this run should have it:
+    /// true, false, or null for the Mac's own. The setting itself, turned
+    /// for this process (Contrast.pretend), so that what draws again is what
+    /// would for a person; and the titles' own switch, which a test run
+    /// doesn't listen for (Preferences.followContrast). What went wrong, or
+    /// nil.
+    private static func contrast(_ request: [String: Any], in browser: Browser) -> String? {
+        guard request.keys.contains("contrast") else { return nil }
+        guard Contrast.pretend(request["contrast"] as? Bool) else { return "Increase Contrast can't be turned here" }
+        let on = NSWorkspace.shared.accessibilityDisplayShouldIncreaseContrast
+        if browser.prefs.highContrastText != on { browser.prefs.highContrastText = on }
+        return nil
+    }
     /// "icloudpair": Sync with iCloud over a stand-in, test runs only.
     static var pair: (sync: ICloudSync, engine: ICloudFolderEngine)?
 
@@ -2369,6 +2382,8 @@ final class Bench {
             // before the slide can start. Test runs only.
             guard Store.testing else { answer(["error": "foldtime is for test runs"]); return }
             guard let web = browser.active?.built else { answer(["error": "foldtime needs a page on screen"]); return }
+            // "contrast": as in `ui`, turned before the clock starts.
+            if let wrong = Self.contrast(request, in: browser) { answer(["error": wrong]); return }
             var passes: [[String: Any]] = []
             var woke: CFAbsoluteTime = 0
             var rows = 0
@@ -6226,6 +6241,8 @@ final class Bench {
             // "reduceMotion": the Mac's Reduce Motion as this run should see
             // it (true, false, or null for the Mac's own), kept afterwards.
             if request.keys.contains("reduceMotion") { Motion.testReduceMotion = request["reduceMotion"] as? Bool }
+            // "contrast": its Increase Contrast, the same way.
+            if let wrong = Self.contrast(request, in: browser) { answer(["error": wrong]); return }
             // "column": the column alone, in a borderless window of its own
             // laid where the staged window is, hosted as ColumnDragPaceTests
             // hosts it, pictured and handed the "carry" there: a hidden
@@ -7742,6 +7759,9 @@ final class Bench {
             if let on = request["sidebar"] as? Bool { browser.prefs.defaultSidebar = on }
             // Swipe between pages, standing in for the Mac's own setting.
             if let on = request["swipepages"] as? Bool, Store.testing { Swipe.testing = on }
+            // "contrast": the Mac's Increase Contrast as this run should have
+            // it (true, false, or null for the Mac's own), kept afterwards.
+            if let wrong = Self.contrast(request, in: browser) { answer(["error": wrong]); return }
             // Ask.sure answered without a sheet: yes or no to every question
             // from now on, until "ask".
             if let yes = request["confirm"] as? Bool, Store.testing { Ask.testing = yes }
