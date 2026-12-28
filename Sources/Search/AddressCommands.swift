@@ -30,6 +30,8 @@ enum AddressCommand: Equatable {
     case page(SettingsPanel.Page)
     /// A new document in a service you use (NewDocuments.swift).
     case document(NewDocument)
+    /// Several links pasted in the field (PastedLinks.swift).
+    case links(PastedLinks)
 
     /// The words, which run on Return when typed whole.
     static let allCases: [AddressCommand] = [
@@ -52,12 +54,13 @@ enum AddressCommand: Equatable {
         // By the names its parts had as pages of their own, too.
         case .page(let page): return ([page.title] + page.former).map { "\($0) Settings" }
         case .document(let new): return [new.words]
+        case .links(let list): return [list.title]
         }
     }
 
     var title: String {
         switch self {
-        case .menu, .page: return aliases[0]
+        case .menu, .page, .links: return aliases[0]
         default: return aliases[0].localizedCapitalized
         }
     }
@@ -74,7 +77,7 @@ enum AddressCommand: Equatable {
         case .passwords: return "app.passwords"
         case .toggleSidebar: return "view.sidebar"
         case .menu(let id): return id
-        case .newSpace, .page, .document: return nil
+        case .newSpace, .page, .document, .links: return nil
         }
     }
 
@@ -107,6 +110,7 @@ enum AddressCommand: Equatable {
             browser.settingsPage = page
             browser.tuning = true
         case .document(let new): browser.open(new.url, foreground: true)
+        case .links(let list): browser.open(list)
         }
     }
 

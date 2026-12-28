@@ -3590,6 +3590,7 @@ final class Browser: NSObject, ObservableObject {
             writeSession(now: true)
             return
         }
+        if address == nil, tabPicked == nil, tabOffers.first?.links != nil { tabPicked = 0; return }
         if address == nil, let picked = tabPicked, tabOffers.indices.contains(picked) {
             let offer = tabOffers[picked]
             if aside, offer.tab == nil, !offer.kind.isCommand {
@@ -3644,7 +3645,7 @@ final class Browser: NSObject, ObservableObject {
         }
         let draft = tabDraft.trimmingCharacters(in: .whitespacesAndNewlines)
         if draft.isEmpty || tab.address.map({ Address.editable($0) == draft }) == true
-            || destination(for: draft) == nil {
+            || destination(for: draft) == nil || tabOffers.first?.links != nil {
             cancelTabEdit()
             return
         }
@@ -10986,7 +10987,7 @@ final class Browser: NSObject, ObservableObject {
     private var pastSearches: (template: String, words: [String])?
 
     private func askEngine() {
-        guard let question = engineQuestion(for: typed) else {
+        guard offers.first?.links == nil, let question = engineQuestion(for: typed) else {
             suggester.stop()
             engineWords = ("", [])
             return
@@ -11025,6 +11026,7 @@ final class Browser: NSObject, ObservableObject {
     /// comes from: ⌘L's field and the one in the tab ask the same question
     /// (#534).
     func placeOffers(for typed: String) -> (offers: [Suggestion], ending: String?, place: URL?) {
+        if let links = linkOffers(for: typed) { return (links, nil, nil) }
         // Three places and, if it can't be a place, a search. No open pages:
         // ⌘K exists for those, and mixing them in here made the list long
         // enough that reading it cost more than typing the address would have.
@@ -11408,6 +11410,7 @@ final class Browser: NSObject, ObservableObject {
     /// already, it takes the field as it is instead (see submitAsShown).
     /// `taken`: → has put the ending in the text, which only the editor knows.
     func submit(aside: Bool = false, front: Bool = false, taken: Bool = false) {
+        if takesLinks() { return }
         if aside, launching, !summoning, siteChip == nil, submitAsShown(taken: taken) { return }
         // With a site in that field, its search in front too, as Return opens it.
         let aside = aside && !(launching && siteChip != nil)
