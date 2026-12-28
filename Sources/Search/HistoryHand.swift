@@ -129,6 +129,44 @@ extension HistoryListing {
 
     /// The listing last put on screen, on a test run.
     static weak var bench: HistoryListing?
+
+    /// What a hand does to a row, by its place down the list: "tick" and
+    /// "click", with "held" ("cmd", "shift"), and "menu", whose titles come
+    /// back, or with "pick" the one of that title chosen. Then what the page
+    /// shows. The keys go through `press`, as the keyboard's do.
+    func benched(_ request: [String: Any]) -> [String: Any] {
+        func row(_ name: String) -> History.Trace? {
+            (request[name] as? Int).flatMap { order.indices.contains($0) ? traces[order[$0]] : nil }
+        }
+        let held = request["held"] as? [String] ?? []
+        if let trace = row("tick") { tick(trace, range: held.contains("shift")) }
+        if let trace = row("click") {
+            var flags: NSEvent.ModifierFlags = []
+            if held.contains("cmd") { flags.insert(.command) }
+            if held.contains("shift") { flags.insert(.shift) }
+            click(trace, HistoryClick(flags))
+        }
+        var menu: [String] = []
+        if let trace = row("menu") {
+            let entries = entries(for: trace)
+            for case .button(let title, destructive: _, enabled: let enabled, run: let run) in entries {
+                menu.append(enabled ? title : title + " (off)")
+                if enabled, title == request["pick"] as? String { run() }
+            }
+        }
+        return [
+            "rows": lines.prefix(60).map { line -> [String: Any] in
+                switch line.kind {
+                case .day(let name, let date): ["day": name, "date": date]
+                case .trace(let trace): ["title": trace.name, "chosen": picking.pick.chosen.contains(trace.key)]
+                }
+            },
+            "listed": order.count, "all": settled, "chosen": chosen.map(\.name), "keys": picking.hasKeys,
+            "on": picking.pick.cursor.flatMap { traces[$0]?.name } ?? "", "menu": menu,
+            "counts": Dictionary(uniqueKeysWithValues: counts.map { ($0.key.title, $0.value) }),
+            "most": most.map(\.host), "said": browser?.announcement ?? "", "asked": Ask.asked,
+        ]
+    }
 }
 
 extension History.Trace {

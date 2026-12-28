@@ -3926,7 +3926,7 @@ final class Bench {
         case "history":
             // History on a --test run: "take" puts an address in as an import
             // would, since a bench tab's visits never enter it, under "title"
-            // if given, else its address, and "ago" days back; "forget" drops
+            // if given, else its address, visited "ago" seconds ago; "forget" drops
             // one as the panel's cross does; "clear" is Clear… with "all" or a
             // space's id chosen, and "scopes" what it offers to choose from.
             // Answers with every address the address field knows. "year" fills
@@ -3944,7 +3944,7 @@ final class Bench {
             }
             if let text = request["take"] as? String, let url = Address.url(from: text) {
                 browser.history.take(url, title: request["title"] as? String ?? text, count: request["count"] as? Int ?? 1,
-                                     last: Date().addingTimeInterval(-(request["ago"] as? Double ?? 0) * 86_400))
+                                     last: Date().addingTimeInterval(-(request["ago"] as? Double ?? 0)))
                 browser.history.settle()
             }
             if let text = request["forget"] as? String, let url = Address.url(from: text) {
@@ -3970,6 +3970,14 @@ final class Bench {
                 out["found"] = await history.page(HistoryQuery(typed), limit: 20).traces.map { ["url": $0.url.absoluteString, "title": $0.title] }
                 answer(out)
             }
+
+        case "history-page":
+            // The History page's rows, while it is open (`ui` "history"):
+            // see HistoryListing.benched.
+            guard Store.testing, let listing = HistoryListing.bench else {
+                answer(["error": "history-page needs History open on a --test run"]); return
+            }
+            answer(listing.benched(request))
 
         case "import-file-start":
             guard Store.testing else { answer(["error": "import-file only works on a --test run"]); return }
@@ -8076,7 +8084,7 @@ final class Bench {
 
         default:
             answer(["error": "unknown command “\(verb)”", "commands": [
-                "tabs", "open", "cookies", "go", "openmark", "tiles", "close", "wait", "sleep", "weigh", "select", "text", "nowplaying", "front", "agent", "kept", "eval", "picturemenu", "click", "type", "submit", "shot", "snap", "probe", "key", "textcheck", "resize", "hit", "pointer", "film", "float", "window", "pages", "picture", "pdf", "place", "group", "tospace", "field", "bookmark", "marks", "menu", "keyeq", "fill", "pin", "middle", "windows", "alive", "quit", "towindow", "news", "pull", "magnify", "wheel", "notches", "space", "split", "strip", "column", "fold", "consent", "devtools", "update", "site", "little", "ui", "import", "import-preview", "import-file", "import-file-start", "import-file-status", "import-file-cancel", "remove-folder", "passwords", "accounts", "welcome", "find", "answer", "visible", "seam", "notifications", "popups", "suggest", "translate", "profile", "settings",
+                "tabs", "open", "cookies", "go", "openmark", "tiles", "close", "wait", "sleep", "weigh", "select", "text", "nowplaying", "front", "agent", "kept", "eval", "picturemenu", "click", "type", "submit", "shot", "snap", "probe", "key", "textcheck", "resize", "hit", "pointer", "film", "float", "window", "pages", "picture", "pdf", "place", "group", "tospace", "field", "bookmark", "marks", "menu", "keyeq", "fill", "pin", "middle", "windows", "alive", "quit", "towindow", "news", "pull", "magnify", "wheel", "notches", "space", "split", "strip", "column", "fold", "consent", "devtools", "update", "site", "little", "ui", "history", "history-page", "import", "import-preview", "import-file", "import-file-start", "import-file-status", "import-file-cancel", "remove-folder", "passwords", "accounts", "welcome", "find", "answer", "visible", "seam", "notifications", "popups", "suggest", "translate", "profile", "settings",
 
                 "tabs", "open", "cookies", "go", "openmark", "tiles", "close", "wait", "sleep", "weigh", "select", "text", "nowplaying", "front", "player", "agent", "eval", "click", "type", "submit", "shot", "snap", "probe", "key", "textcheck", "resize", "hit", "cross", "pointer", "film", "float", "window", "pages", "picture", "pdf", "place", "group", "tospace", "field", "bookmark", "marks", "menu", "keyeq", "fill", "pin", "middle", "windows", "alive", "quit", "towindow", "news", "pull", "magnify", "wheel", "notches", "space", "split", "strip", "column", "fold", "consent", "devtools", "update", "site", "little", "ui", "import", "import-preview", "import-file", "import-file-start", "import-file-status", "import-file-cancel", "remove-folder", "passwords", "accounts", "welcome", "find", "answer", "visible", "seam", "notifications", "popups", "suggest", "translate", "profile", "settings",
             ]])
