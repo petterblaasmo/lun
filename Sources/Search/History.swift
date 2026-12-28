@@ -599,6 +599,8 @@ final class History: ObservableObject {
             if at % 100 == 99 { await Task.yield() }
         }
         settle()
+        // Said to have come once it is in the file: 100,000 take a few seconds.
+        await long.ask(()) { _ in }
         return all.count
     }
 

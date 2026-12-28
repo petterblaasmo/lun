@@ -28,6 +28,7 @@ enum Year {
         case "kill": await kill(rounds: words.first.flatMap(Int.init) ?? 60)
         case "child": await child(from: Int(words[0]) ?? 0)
         case "full": await full(words[0])
+        case "clear": await clear()
         #endif
         case "measure": await measure(words.first.flatMap(Int.init) ?? 100_000)
         case "launch": await launch()
@@ -265,24 +266,53 @@ enum Year {
         let start = DispatchTime.now()
         let main = mainTime()
         let longest = await held { await history.take(places) }
-        say("import of \(pages): the sheet says done", ms(ms(start)))
+        say("import of \(pages), until the sheet says done", ms(ms(start)))
         say("  main thread, longest it was held", ms(longest))
         say("  main thread, in all", ms(mainTime() - main))
-        let filed = DispatchTime.now()
-        _ = await history.counts([HistoryQuery()])
-        say("  and all of it in the file, after that", ms(ms(filed)))
+        history.flush()
         history.long.close()
         #endif
         say("history.json", "\(size("history.json") / 1024) KB")
         say("history.sqlite", String(format: "%.1f MB", Double(size("history.sqlite")) / 1_048_576))
-        for _ in 0..<2 {
+        #if BEFORE
+        let runs = ["launch", "launch"]
+        #else
+        let runs = ["launch", "launch", "clear"]
+        #endif
+        for run in runs {
             let child = Process()
             child.executableURL = URL(fileURLWithPath: CommandLine.arguments[0])
-            child.arguments = ["launch"]
+            child.arguments = [run]
             try? child.run()
             child.waitUntilExit()
         }
     }
+
+    #if !BEFORE
+    /// All of it read for Export, and then cleared: a stretch, and the rest.
+    static func clear() async {
+        print("cleared")
+        let bare = memory().now
+        let history = History()
+        await history.ready()
+        _ = await history.page(HistoryQuery())
+        var start = DispatchTime.now()
+        let longest = await held { print("  every page, for Export: \(await history.every().count)") }
+        say("  read, and the longest the main thread was held", "\(ms(ms(start))), \(ms(longest))")
+        say("  memory at most", String(format: "%.1f MB", memory().most - bare))
+        for (what, since) in [("the last 30 days forgotten", Date().addingTimeInterval(-30 * 86_400)), ("all of it cleared", nil)] {
+            start = DispatchTime.now()
+            if let since { history.forget(since: since) } else { history.forget() }
+            let main = ms(start)
+            let left = await history.counts([HistoryQuery()])[0]
+            say(what + ", and asked again", "\(ms(ms(start)))  (\(left) left; main thread \(ms(main)))")
+            start = DispatchTime.now()
+            history.flush()
+            say("  and out of every byte of the file", ms(ms(start)))
+        }
+        exit(0)
+    }
+    #endif
 
     /// One launch with what is there, and a look around.
     static func launch() async {
@@ -318,7 +348,6 @@ enum Year {
         }
         say("a visit, on the main thread", ms(middle(visits)))
         #if !BEFORE
-        // Another half of the day's visits with the History page open.
         func took(_ what: String, _ work: () async -> Int) async {
             var times: [Double] = [], found = 0
             for _ in 0..<5 {
@@ -346,7 +375,8 @@ enum Year {
         forget = DispatchTime.now()
         history.flush()
         say("  the file written anew, off the main thread", ms(ms(forget)))
-        say("memory at most, with that", String(format: "%.1f MB", memory().most - bare))
+        try? await Task.sleep(for: .seconds(1))
+        say("memory with that: at most, and after", String(format: "%.1f MB, %.1f MB", memory().most - bare, memory().now - bare))
         #endif
         exit(0)
     }

@@ -278,7 +278,10 @@ final class LongHistory: @unchecked Sendable {
     private func sweep() {
         guard unswept, let db = open else { return }
         do {
-            try db.rewrite()
+            // All of it or none, as any other write. It takes twice the
+            // file's size in memory for as long as it lasts: a tenth of a
+            // second for 100,000 pages.
+            try db.run("VACUUM")
             try db.run("DELETE FROM about WHERE name = 'unswept'")
             unswept = false
         } catch {
@@ -797,14 +800,6 @@ private final class Database {
             try? run("PRAGMA cache_spill = ON")
         }
         return try work()
-    }
-
-    /// The whole file from its rows alone, by way of a file of SQLite's own
-    /// that has no name: in memory it would be the size of all of them.
-    func rewrite() throws {
-        try run("PRAGMA temp_store = FILE")
-        defer { try? run("PRAGMA temp_store = MEMORY") }
-        try run("VACUUM")
     }
 
     /// Bytes in the file, and in the log.
