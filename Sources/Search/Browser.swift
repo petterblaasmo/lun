@@ -262,6 +262,8 @@ final class Browser: NSObject, ObservableObject {
     var sounding: [Tab.ID] = [] {
         willSet { if prefs.showsPlayer { objectWillChange.send() } }
     }
+    /// The rows that wait to hear whether their video floats (Player.swift).
+    var playerHolds = PlayerHolds()
 
     /// Everything there is to set. Held here so the whole window redraws when
     /// one of them changes.
@@ -2927,7 +2929,7 @@ final class Browser: NSObject, ObservableObject {
     /// change your mind.
     func forgetCaptureChoices() {
         for key in Store.settings.dictionaryRepresentation().keys
-        where key.hasPrefix("capture.") || key.hasPrefix(Grounded.prefix) {
+        where key.hasPrefix("capture.") || key.hasPrefix(Grounded.prefix) || key.hasPrefix(ScrolledPast.prefix) {
             Store.settings.removeObject(forKey: key)
         }
         SiteNotifications.shared.objectWillChange.send()
@@ -5788,7 +5790,7 @@ final class Browser: NSObject, ObservableObject {
                 touched: visible.contains(tab.id) ? Date() : tab.touched,
                 letGo: tab.pin == nil ? tab.letGo : nil,
                 listed: tab.pin != nil && tab.listed ? true : nil,
-                muted: tab.muted,
+                muted: tab.mutedByHand,
                 // Asked for only when the window goes: reading it for every
                 // tab at every save would be work for nothing.
                 keepsake: keeping ? tab.keepsake.map(Keepsake.init) : nil,
@@ -6802,7 +6804,8 @@ final class Browser: NSObject, ObservableObject {
         // Coming back to the tab whose video is out brings it home first, so
         // it is never lifted and landed in the same breath.
         if floating == tab.id { land() }
-        if pictured == tab.id { unpicture() }
+        // Not one scrolled past: back in the page, it would play out of sight.
+        if pictured == tab.id, !scrolledOut { unpicture() }
         if floatPrevious { leaving() }
         // Asleep here and read in another window since: it wakes where that
         // window is (see Twins.swift).
@@ -6923,6 +6926,7 @@ final class Browser: NSObject, ObservableObject {
         dropCertificateAsks(for: tab.id)
         forgetCertificates(for: tab.id)
         if floating == tab.id { land(covering: false) }
+        if pictured == tab.id { pictured = nil }
         tab.putAwayAt = tab.address
         tab.rest()
         if activeID == tab.id { leave(tab) }
@@ -7016,8 +7020,9 @@ final class Browser: NSObject, ObservableObject {
 
         // A tab whose page is out in the little window takes the window with
         // it. Left alone, the window would go on holding a page belonging to a
-        // tab that no longer exists.
+        // tab that no longer exists. Picture in picture goes with the page.
         if floating == tab.id { land(covering: false) }
+        if pictured == tab.id { pictured = nil }
 
         // A pinned tab is not closed by ⌘W — it is put down. The letter keeps
         // its place and the page is let go; if it was the one on screen, you
@@ -7462,7 +7467,7 @@ final class Browser: NSObject, ObservableObject {
             let group = regroup(ghost)
             tab.groupID = group.id
             regrouped = regrouped || group.back
-            tab.muted = ghost.muted
+            tab.mutedByHand = ghost.muted
             tab.restore(url: ghost.url, title: ghost.title, name: ghost.name, state: ghost.keepsake?.state)
             tabs.insert(tab, at: safeInsertionIndex(ghost.index))
             if let was = ghost.was { back[was] = tab }
@@ -7514,7 +7519,7 @@ final class Browser: NSObject, ObservableObject {
         prepare(tab)
         let group = regroup(ghost)
         tab.groupID = group.id
-        tab.muted = ghost.muted
+        tab.mutedByHand = ghost.muted
         // Named, with or without its history (restore names it as well).
         tab.name = ghost.name
         leaving()
@@ -7579,7 +7584,7 @@ final class Browser: NSObject, ObservableObject {
         guard !tab.shy, let url = tab.address ?? tab.page?.url else { return }
         ghosts.append(Ghost(url: url, title: tab.title, index: index, groupID: tab.groupID,
                             space: Spaces.owner(of: tab.store), partner: partner, onLeft: onLeft, was: tab.id, batch: batching?.id,
-                            kind: batching?.kind ?? .clear, muted: tab.muted,
+                            kind: batching?.kind ?? .clear, muted: tab.mutedByHand,
                             keepsake: tab.keepsake.map(Keepsake.init), name: tab.name))
         // ⌘Z's to undo, while it stays the last thing done. The row is read
         // once the close is through: a tab in front still to be chosen, a
@@ -8162,6 +8167,8 @@ final class Browser: NSObject, ObservableObject {
         let partner = split(for: tab).flatMap { pair in tabs.first { $0.id == pair.partner(of: tab.id) } }
         leaveSplit(tab)
         if floating == tab.id { land() }
+        // Out of the row, nothing here could bring it home.
+        if pictured == tab.id { unpicture() }
         if editingTab == tab.id { cancelTabEdit() }
         if activeID == tab.id {
             if let partner {
@@ -9744,7 +9751,7 @@ final class Browser: NSObject, ObservableObject {
             // Never later than now: a clock set wrong once would keep the tab forever.
             if let touched = entry.touched { tab.touch(at: min(touched, Date()), looked: entry.unseen != true) }
             tab.letGo = entry.letGo.map { min($0, Date()) }
-            tab.muted = entry.muted
+            tab.mutedByHand = entry.muted
             tab.pin = entry.pin
             tab.pinID = entry.pin == nil ? nil : entry.pinID
             tab.twinID = entry.pin == nil ? entry.twinID : nil
@@ -9929,7 +9936,7 @@ final class Browser: NSObject, ObservableObject {
 
     func returnSpaceVideo() {
         if let id = floating, visibleTabIDs.contains(id) { land() }
-        if let id = pictured, visibleTabIDs.contains(id) { unpicture() }
+        if let id = pictured, visibleTabIDs.contains(id), !scrolledOut { unpicture() }
     }
 
     private func finishSpaceFloat(_ request: UUID?, tab: Tab, system: Bool) -> Bool {
@@ -10123,7 +10130,7 @@ final class Browser: NSObject, ObservableObject {
             || liftedOffscreen && !window.occlusionState.contains(.visible) { return }
         defer { liftedAway = false }
         if liftedAway, let id = floating, id == activeID { land() }
-        if liftedAway, let id = pictured, id == activeID { unpicture() }
+        if liftedAway, let id = pictured, id == activeID, !scrolledOut { unpicture() }
     }
 
     /// Another desktop has come into view. Back on this window's own, with
@@ -10143,6 +10150,13 @@ final class Browser: NSObject, ObservableObject {
             land()
             return
         }
+        // One scrolled past is in picture in picture whichever is the choice.
+        if scrolledOut {
+            let tab = (tabs + parkedTabs).first { $0.id == pictured }
+            unpicture()
+            tab?.built?.evaluateInSearch(ScrolledPast.toVideo)
+            return
+        }
         if prefs.floatStyle == .system {
             picture(active, quietly: false, toggle: true, otherwise: otherPane)
             return
@@ -10153,7 +10167,50 @@ final class Browser: NSObject, ObservableObject {
     /// The tab whose video Search last sent to macOS's picture in picture
     /// (Settings › General › The floating video), to bring back when you
     /// return to it, as Search's own window lands.
-    private(set) var pictured: Tab.ID?
+    private(set) var pictured: Tab.ID? {
+        didSet { if pictured != oldValue { scrolledOut = false } }
+    }
+    /// `pictured` went there because its page was scrolled past it: it is home
+    /// once it is in sight there again, not as soon as its tab is.
+    private(set) var scrolledOut = false
+
+    /// The page in `tab` was scrolled past its video, or is back at it
+    /// (ScrolledPast). Out only of a page somebody looks at, and only with
+    /// nothing else out: one already floating, from whatever tab, stays the
+    /// one. Refused, it stays in its page, and nobody is told.
+    func scrolled(_ tab: Tab, past: Bool) {
+        guard past else {
+            guard pictured == tab.id, scrolledOut else { return }
+            // Its tab left in the same moment: it comes home with that.
+            if visibleTabIDs.contains(tab.id) { unpicture() } else { scrolledOut = false }
+            return
+        }
+        guard ScrolledPast.applies(to: tab), visibleTabIDs.contains(tab.id), !watchingAgent, spaceFloat.pending == nil,
+              let window, window.occlusionState.contains(.visible), !Self.parked(window),
+              !floater.showing, pictured == nil, NativePiP.out.allObjects.isEmpty,
+              !Browsers.all.contains(where: { $0.pictured != nil }),
+              let page = tab.built, page.fullscreenState == .notInFullscreen else { return }
+        NativePiP.allow(page.configuration.preferences, on: true)
+        // Before the page has answered: its tab left in that moment would
+        // lift the same video into Lun's window.
+        pictured = tab.id
+        scrolledOut = true
+        page.evaluateInSearch(ScrolledPast.out()) { [weak self, id = tab.id] answer in
+            MainActor.assumeIsolated {
+                guard let self, answer as? String != "in", self.pictured == id, self.scrolledOut else { return }
+                self.pictured = nil
+            }
+        }
+    }
+
+    /// The page's picture in picture is over, or went with its document, or
+    /// with its tab, closed or asleep.
+    func pictureEnded(_ webView: WKWebView) {
+        NativePiP.out.remove(webView)
+        guard let id = pictured else { return }
+        let page = (tabs + parkedTabs).first { $0.id == id }?.built
+        if page == nil || page === webView { pictured = nil }
+    }
 
     /// The video playing in `tab` into picture in picture (NativePiP).
     /// `toggle`: ⇧⌘P, which also brings one back. `borrowed`: Lun's own
@@ -10174,8 +10231,14 @@ final class Browser: NSObject, ObservableObject {
         }
         if borrowed { NativePiP.allow(tab.web.configuration.preferences, on: true) }
         let script = NativePiP.script(toggle: toggle, playingOnly: borrowed)
+        let held = quietly ? holdPlayers([tab, otherwise]) : nil
         askPicture(tab, script: script) { [weak self, weak tab] answer in
             guard let self else { return }
+            // After what is asked next, below, whose own hold has begun by
+            // then. On its way in, its row waits on until WebKit says the
+            // video is there (hasVideoInPictureInPictureDidChange), or its
+            // time is up, should it never get there.
+            defer { if answer != "in" { self.releasePlayers(held) } }
             guard let tab else {
                 if let spaceRequest { _ = self.spaceFloat.finish(spaceRequest) }
                 return
@@ -10226,6 +10289,19 @@ final class Browser: NSObject, ObservableObject {
         (tabs + parkedTabs).first { $0.id == id }?.pictureOff()
     }
 
+    /// WebKit's word that a video of a page's went into macOS's picture in
+    /// picture or came out of it, sent there by Lun or by the page's own
+    /// button. Out again, by its window's cross too, there is nothing left
+    /// to bring home: `pictured` stayed set until its tab was gone back to.
+    @objc(_webView:hasVideoInPictureInPictureDidChange:)
+    func webView(_ webView: WKWebView, hasVideoInPictureInPictureDidChange there: Bool) {
+        // Not there, for one that never was, ends nothing.
+        if there { NativePiP.out.add(webView) } else if NativePiP.out.contains(webView) { pictureEnded(webView) }
+        guard let tab = anyTab(for: webView), tab.inPictureInPicture != there else { return }
+        if prefs.showsPlayer { objectWillChange.send() }
+        tab.inPictureInPicture = there
+    }
+
     /// The button at the top right of macOS's picture in picture, back to the
     /// video. WebKit puts it back into its page only once that page is seen,
     /// and the page is most often a tab behind another one, or behind another
@@ -10239,8 +10315,10 @@ final class Browser: NSObject, ObservableObject {
             switchSpace(to: space)
         }
         guard tabs.contains(where: { $0 === tab }) else { return }
+        let scrolled = pictured == tab.id && scrolledOut
         if pictured == tab.id { pictured = nil }
         select(tab, floatPrevious: false)
+        if scrolled { tab.built?.evaluateInSearch(ScrolledPast.toVideo) }
         Browsers.show(self)
         // The system PiP button can be clicked while another app is active.
         // Bring Search forward the same way as the floating window's button.
@@ -10270,6 +10348,11 @@ final class Browser: NSObject, ObservableObject {
     /// `own`: Lun's window whatever the choice, for a video picture in
     /// picture was refused (picture).
     private func lift(_ tab: Tab?, quietly: Bool, otherwise: Tab? = nil, spaceRequest: UUID? = nil, own: Bool = false) {
+        // One scrolled past is out already, and stays the one.
+        if quietly, scrolledOut {
+            if let spaceRequest { _ = spaceFloat.finish(spaceRequest) }
+            return
+        }
         // One floating video at a time: one still in Search's window from
         // before picture in picture was chosen stays the only one out.
         if prefs.floatStyle == .system, !own {
@@ -10334,6 +10417,7 @@ final class Browser: NSObject, ObservableObject {
         // until it is in the little window or has nothing to float.
         let stage = tab.web.superview as? StageView
         stage?.keep(tab.web)
+        let held = quietly ? holdPlayers([tab, otherwise]) : nil
         var went = false
         func all() {
             guard !went, let shot, let found else { return }
@@ -10342,6 +10426,8 @@ final class Browser: NSObject, ObservableObject {
             let picture = Float.kept(found, in: tab.web)
             guard picture != nil || alone != nil else { return }
             went = true
+            // After it floats, or what is asked next has a hold of its own.
+            defer { releasePlayers(held) }
             lifted(tab, shot: shot, alone: alone ?? nil, picture: picture, found: found, quietly: quietly, otherwise: otherwise, spaceRequest: spaceRequest, own: own)
             stage?.letGo(tab.web)
         }
@@ -10640,7 +10726,7 @@ final class Browser: NSObject, ObservableObject {
             .sink { [weak self] _ in self?.rememberSession() }
             .store(in: &listeners)
 
-        tab.$muted
+        tab.$sound.map(\.byHand).removeDuplicates()
             .dropFirst()
             .sink { [weak self] _ in self?.rememberSession() }
             .store(in: &listeners)
@@ -11789,6 +11875,10 @@ extension Browser: WKNavigationDelegate, WKUIDelegate {
         decisionHandler: @escaping (WKNavigationActionPolicy, WKWebpagePreferences) -> Void
     ) {
         decide(webView, action) { [weak self] policy in
+            // To a muted site: silent before its page can begin (MutedSites).
+            if policy == .allow, action.targetFrame?.isMainFrame == true {
+                self?.popupTab(for: webView)?.heading(to: action.request.url)
+            }
             // Revoke before WebKit can run the old document's unload handlers.
             // A nil target is a new window, not this tab leaving its document,
             // and a jump to a #fragment of the same page keeps it: the click
@@ -12399,6 +12489,7 @@ extension Browser: WKNavigationDelegate, WKUIDelegate {
         let tab = Tab(shy: opener.shy, configuration: configuration)
         tab.popup = popup
         tab.opener = from
+        tab.openerSite = MutedSites.site(of: page)
         if clicked { opener.popupGesture.opened(tab.id) }
         // A small window's page opening another (X's links out, by way of
         // t.co): a small window of its own, a step down from this one, not a
@@ -13204,6 +13295,7 @@ extension Browser: WKNavigationDelegate, WKUIDelegate {
 
     func webView(_ webView: WKWebView, didCommit navigation: WKNavigation!) {
         SessionCookies.activity(in: webView.configuration.websiteDataStore)
+        pictureEnded(webView)
         // Another page now: what the one before was asked goes with it.
         // (Not at the start of a load: WebKit opens the connection before
         // that, and its certificate question would be taken down under you.)
@@ -13546,7 +13638,7 @@ extension Browser: WKNavigationDelegate, WKUIDelegate {
     /// other spaces', the peek's and the small windows', which are in no
     /// row. Only the small windows this browser looks after, so that two
     /// windows don't both dress one.
-    private var dressed: [Tab] {
+    var dressed: [Tab] {
         tabs + parkedTabs + [peekTab].compactMap { $0 } + LittleWindow.all.map(\.tab).filter { $0.delegate === self }
     }
 
