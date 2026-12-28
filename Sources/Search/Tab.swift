@@ -738,8 +738,7 @@ final class Tab: ObservableObject, Identifiable, HandsKeysBack {
                 "title": twin.title ?? found["title"] as? String ?? "",
                 "from": from,
                 "sheet": Reader.sheet,
-                "readerLook": Reader.look.rawValue,
-            ]
+            ].merging(Reader.worn) { own, _ in own }
             view.callAsyncJavaScript(Reader.show, arguments: arguments, in: nil, in: Web.world) { [weak self, weak view] result in
                 let worked = (try? result.get()) as? String == "read"
                 if worked { self?.reader = true }
@@ -751,7 +750,7 @@ final class Tab: ObservableObject, Identifiable, HandsKeysBack {
 
     /// The page's own article, worked out from the page (see Reader.script).
     private func guess(_ done: @escaping (Bool) -> Void) {
-        let arguments: [String: Any] = ["sheet": Reader.sheet, "readerLook": Reader.look.rawValue]
+        let arguments = Reader.worn.merging(["sheet": Reader.sheet]) { _, own in own }
         web.callAsyncJavaScript(Reader.script, arguments: arguments, in: nil, in: .page) { [weak self] result in
             let worked = (try? result.get()) as? String == "read"
             if worked { self?.reader = true }

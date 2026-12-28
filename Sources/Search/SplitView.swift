@@ -222,7 +222,9 @@ private struct PaneLayers: View {
                 .frame(height: 22)
                 .background(Palette.ground, in: Capsule())
                 .overlay(Capsule().strokeBorder(Palette.hairline, lineWidth: 1))
-                .padding(10)
+                .padding([.vertical, .leading], 10)
+                // Beside the article's button in that corner, not over it.
+                .padding(.trailing, tab.reader ? CGFloat(Reader.room) : 10)
                 .allowsHitTesting(false)
                 .transition(.opacity)
         }

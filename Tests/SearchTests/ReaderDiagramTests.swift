@@ -166,6 +166,20 @@ final class ReaderDiagramTests: XCTestCase {
         }
     }
 
+    /// On warm paper it is the light drawing, the paper let through its
+    /// whites, rather than a third one.
+    func testOnPaperTheLightDrawingLetsThePaperThrough() async throws {
+        let web = try await reading("paper")
+        _ = await draw(web)
+        let found = try await call(web, """
+        var figure = document.querySelector('figure.office-diagram');
+        return [getComputedStyle(figure.querySelector('.office-diagram-light')).display,
+                getComputedStyle(figure.querySelector('.office-diagram-dark')).display,
+                getComputedStyle(figure).mixBlendMode];
+        """) as? [String]
+        XCTAssertEqual(found, ["block", "none", "multiply"])
+    }
+
     /// Drawing a second time finds nothing left to draw: the library is run
     /// once a page, and a drawn block is a figure, not code.
     func testDrawingAgainDrawsNothingMore() async throws {
@@ -180,7 +194,7 @@ final class ReaderDiagramTests: XCTestCase {
         guard let folder = ProcessInfo.processInfo.environment["LUN_PICTURES"] else {
             throw XCTSkip("LUN_PICTURES not set")
         }
-        for look in ["light", "dark"] {
+        for look in ["light", "paper", "dark"] {
             let web = try await reading(look, shown: true)
             try await picture(web, to: URL(fileURLWithPath: folder).appendingPathComponent("mermaid-before-\(look).png"))
             _ = await draw(web)
