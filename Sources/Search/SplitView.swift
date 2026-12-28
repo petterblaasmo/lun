@@ -206,6 +206,13 @@ private struct PaneLayers: View {
     var corner: CGFloat = 0
     /// The card's top square (CardClip.squareTop), for the field's cover.
     var squareTop = false
+    @Environment(\.displayScale) private var scale
+
+    /// Lun's own drawing in the page's place, over the line the stage draws
+    /// round the page (PaneStage.paint).
+    private var covered: Bool {
+        tab.page != nil || tab.isBlank || tab.floating || tab.failure != nil || (tab.elsewhere != nil && tab.asleep)
+    }
 
     private var focused: Bool { browser.activeID == tab.id }
 
@@ -235,6 +242,16 @@ private struct PaneLayers: View {
             // its trouble, the history disc — without the page, which is
             // the stage's.
             Page(tab: tab, holdsPage: false, corner: corner, browser: browser)
+                // The same line where that one is covered, or only the bits
+                // of it at the corners showed. At rest it is too faint to
+                // be missed.
+                .overlay {
+                    if covered, corner > 0 {
+                        Metrics.cardOutline(corner, squareTop: squareTop)
+                            .strokeBorder(Palette.edgeMore, lineWidth: 1 / max(1, scale))
+                            .allowsHitTesting(false)
+                    }
+                }
 
             if focused {
                 if browser.fieldShowing {
@@ -335,13 +352,13 @@ private struct SplitDropPreview: View {
 
     private func half(title: String, proposed: Bool) -> some View {
         ZStack {
-            Rectangle().fill(proposed ? Palette.ink.opacity(0.06) : Palette.ground.opacity(0.42))
+            Rectangle().fill(proposed ? Palette.placeFill : Palette.ground.opacity(0.42))
             RoundedRectangle(cornerRadius: 10, style: .continuous)
-                .strokeBorder(proposed ? Palette.ink.opacity(0.3) : Palette.ink.opacity(0.12), lineWidth: 1)
+                .strokeBorder(proposed ? Palette.place : Palette.placeRest, lineWidth: 1)
                 .padding(6)
             Text(title.isEmpty ? "New Tab" : title)
                 .font(.system(size: 13, weight: proposed ? .medium : .regular))
-                .foregroundStyle(Palette.ink.opacity(proposed ? 0.78 : 0.48))
+                .foregroundStyle(proposed ? Palette.placeName : Palette.placeNameRest)
                 .lineLimit(1)
                 .padding(.horizontal, 20)
         }

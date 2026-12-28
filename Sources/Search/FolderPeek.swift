@@ -279,7 +279,7 @@ private struct FolderPeekRow: View {
         HStack(spacing: 8) {
             Mark(icon: tab.icon, letter: tab.monogram, size: 15, dim: tab.asleep)
             Text(tab.label)
-                .font(.system(size: 12))
+                .font(.system(size: browser.prefs.sideTitle - 1))
                 .lineLimit(1)
                 .truncationMode(.tail)
             Spacer(minLength: 0)

@@ -310,16 +310,15 @@ struct IconTile: View, Equatable {
         .onChange(of: tip) { _, tip in
             if let frame = IconTiles.frame(of: me) { IconTiles.seen(tab.id, tile: me, frame: frame, tip: tip) }
         }
-        .contextMenu { TabMenu(browser: browser, tab: tab, close: close) }
         // A tile has no address to open: its card hangs from it (ideas 1081, 1118).
         .modifier(SiteCardPanel.Square(id: tab.id))
         // The title, after the system's tooltip delay. Nothing else comes
         // out under the pointer: no title sliding out, no column widening.
         .help(tip)
-        .accessibilityElement(children: .ignore)
-        .accessibilityLabel(tip)
-        .accessibilityAddTraits(.isButton)
-        .accessibilityAction(named: "Close tab") { close() }
+        // The host as in the tooltip, there being no room to show it.
+        .modifier(SpokenTab(tab, in: browser, live: live, half: half, rest: AtRest.said(tab.restAddress, always: true),
+                            peeked: peek != nil, close: close))
+        .contextMenu { TabMenu(browser: browser, tab: tab, close: close) }
         .animation(nil, value: hovering)
         .animation(Motion.quick, value: crossShows)
         .transition(.row(from: .center))
@@ -483,7 +482,7 @@ struct IconGroupBracket: View {
         // The bracket down the tiles' leading edge, from the heading to the
         // last of them: thin, the hairline's grey a little darker.
         Capsule()
-            .fill(Palette.ink.opacity(0.18))
+            .fill(Palette.bracket)
             .frame(width: 2)
             .opacity(folded ? 0 : 1)
             .allowsHitTesting(false)

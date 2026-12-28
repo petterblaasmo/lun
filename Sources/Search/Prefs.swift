@@ -297,16 +297,11 @@ final class Preferences: ObservableObject {
     @Published var sideHides: Bool {
         didSet { store.set(sideHides, forKey: "sidebar.hides") }
     }
-    /// The column slides out and back in a longer, eased slide (Motion.slidesColumn),
-    /// where it otherwise snaps out on a short spring. Off unless asked for.
-    @Published var slidesColumn: Bool {
-        didSet { store.set(slidesColumn, forKey: Motion.slidesKey) }
-    }
     /// Taller lines and larger titles in the column, for anyone who finds
-    /// the default hard to read (#570). Off unless asked for.
-    @Published var roomyTabs: Bool {
-        didSet { store.set(roomyTabs, forKey: "sidebar.roomy") }
-    }
+    /// the default hard to read (#570): while the text size set for the Mac
+    /// is larger than its default (MacTextSize). No choice of Lun's, so
+    /// nothing is read from the store or kept there.
+    @Published var roomyTabs: Bool
     /// The foot's doors — spaces, extensions, bookmarks, downloads — up in
     /// the lights' row, right of back, forward and reload, and no foot.
     /// Only where they fit; a column too narrow keeps them at the bottom.
@@ -372,6 +367,9 @@ final class Preferences: ObservableObject {
     }
     /// The size a tab's title is set in, in the column.
     var sideTitle: CGFloat { roomyTabs ? 14 : 13 }
+    /// The size of the site's icon beside it. A pin's and a folder's, drawn
+    /// a point smaller, take it from here too.
+    var sideMark: CGFloat { roomyTabs ? 18 : 16 }
     /// How wide the column is. Pulled by its edge, and remembered.
     @Published var sideWidth: CGFloat {
         didSet { store.set(Double(sideWidth), forKey: "sidebar.width") }
@@ -1590,8 +1588,7 @@ final class Preferences: ObservableObject {
             ?? SidebarDefault.fresh(testing: Store.testing)
         sidePosition = store.string(forKey: "sidebar.position").flatMap(SidebarPosition.init) ?? .left
         sideHides = store.bool(forKey: "sidebar.hides")
-        slidesColumn = store.bool(forKey: Motion.slidesKey)
-        roomyTabs = store.bool(forKey: "sidebar.roomy")
+        roomyTabs = MacTextSize.now.isLarger
         doorsUp = store.bool(forKey: "sidebar.doorsUp")
         foldButton = store.object(forKey: "sidebar.foldButton") as? Bool ?? true
         sideIcons = store.bool(forKey: "sidebar.icons")
@@ -1930,6 +1927,18 @@ final class Preferences: ObservableObject {
             store.removeObject(forKey: key)
         }
         if !Store.testing { followContrast() }
+        MacTextSize.follow { [weak self] in self?.takeTextSize() }
+    }
+
+    /// The Mac's text size looked at again: past its default, or back, the
+    /// column's rows glide to their other height, as they did when it was a
+    /// switch. The same as before, nothing is set and nothing drawn. Without
+    /// the glide on a test run, unless it is asked for: a hidden probe's
+    /// window draws no frames to glide in.
+    func takeTextSize(_ motion: Animation? = Store.testing ? nil : Motion.glide) {
+        let larger = MacTextSize.now.isLarger
+        guard larger != roomyTabs else { return }
+        withAnimation(motion) { roomyTabs = larger }
     }
 
     /// Increase Contrast turned on or off in System Settings while Lun
@@ -1990,8 +1999,6 @@ final class Preferences: ObservableObject {
         take(\.sidePosition, "sidebar.position", store.string(forKey: "sidebar.position").flatMap(SidebarPosition.init),
              or: .left)
         take(\.sideHides, store.bool(forKey: "sidebar.hides"))
-        take(\.slidesColumn, store.bool(forKey: Motion.slidesKey))
-        take(\.roomyTabs, store.bool(forKey: "sidebar.roomy"))
         take(\.doorsUp, store.bool(forKey: "sidebar.doorsUp"))
         take(\.foldButton, store.object(forKey: "sidebar.foldButton") as? Bool ?? true)
         take(\.showsNewTabRow, store.object(forKey: "sidebar.newTabRow") as? Bool ?? true)

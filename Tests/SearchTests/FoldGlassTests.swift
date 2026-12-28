@@ -19,6 +19,7 @@ final class FoldGlassTests: XCTestCase {
     }
 
     override func tearDown() async throws {
+        Motion.testReduceMotion = nil
         browser?.closeAll()
         restore?()
         try await super.tearDown()
@@ -63,6 +64,32 @@ final class FoldGlassTests: XCTestCase {
         browser.peeking = false
         browser.folded = false
         browser.toggleFold()
+        XCTAssertFalse(browser.columnGlass)
+        XCTAssertTrue(browser.columnGround)
+    }
+    /// Fading under Reduce Motion, it keeps the glass until the fade is over:
+    /// half way it would have turned to a flat colour.
+    func testAndUntilItHasFaded() async throws {
+        _ = NSApplication.shared
+        let prefs = Shared.prefs
+        let previous = (prefs.glass, prefs.tabsLayout, prefs.sideHides)
+        restore = { (prefs.glass, prefs.tabsLayout, prefs.sideHides) = previous }
+        prefs.tabsLayout = .left
+        prefs.sideHides = false
+        prefs.glass = true
+        Motion.testReduceMotion = true
+        let browser = Browser(record: WindowRecord())
+        self.browser = browser
+        browser.folded = false
+
+        browser.toggleFold()
+        XCTAssertTrue(browser.folded && browser.fadeHeld)
+        for _ in 0..<200 where browser.fadeHeld {
+            XCTAssertTrue(browser.columnGlass)
+            try await Task.sleep(for: .milliseconds(10))
+        }
+        XCTAssertFalse(browser.fadeHeld)
+        try await Task.sleep(for: .milliseconds(400))
         XCTAssertFalse(browser.columnGlass)
         XCTAssertTrue(browser.columnGround)
     }

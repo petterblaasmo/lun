@@ -414,10 +414,10 @@ struct SearchApp: App {
                     .shortcut("tabs.previous")
                 Button("Move Tab Up") { browser.nudgeTab(-1) }
                     .shortcut("tabs.moveUp")
-                    .disabled(browser.active == nil || browser.active?.pin != nil)
+                    .disabled(browser.active == nil)
                 Button("Move Tab Down") { browser.nudgeTab(1) }
                     .shortcut("tabs.moveDown")
-                    .disabled(browser.active == nil || browser.active?.pin != nil)
+                    .disabled(browser.active == nil)
                 Button("Search Tabs…") { browser.summon() }
                     .shortcut("tabs.search")
                 Button("Show All Tabs") { browser.showAllTabs() }
@@ -3082,7 +3082,7 @@ private struct ImportProgress: View {
     private var bar: some View {
         GeometryReader { geo in
             ZStack(alignment: .leading) {
-                Capsule().fill(Palette.hairline)
+                Capsule().fill(Palette.undone)
                 if let fraction {
                     Capsule().fill(Palette.soft).frame(width: geo.size.width * fraction)
                 }

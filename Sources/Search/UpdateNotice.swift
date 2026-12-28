@@ -369,7 +369,7 @@ private struct UpdateNoticeCross: View {
                 .font(.system(size: 8, weight: .semibold))
                 .foregroundStyle(Palette.muted)
                 .frame(width: 15, height: 15)
-                .background(Palette.ink.opacity(hovering ? 0.07 : 0), in: Circle())
+                .background(Palette.touched.opacity(hovering ? 1 : 0), in: Circle())
                 .contentShape(Circle())
         }
         .buttonStyle(.plain)

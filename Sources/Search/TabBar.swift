@@ -1158,9 +1158,9 @@ private struct TabPill: View, Equatable {
         return said.warns || titleRoom - AtRestLine.besideName(said, size: 12.5) >= Metrics.tabTitleRoom ? said : nil
     }
     private var atRest: Bool { rest != nil }
-    /// A grouped tab's page let go (Browser.putAway), or asleep: dimmed
-    /// whatever Dim sleeping tabs says, as its row in the column is, so a
-    /// press on its minus is seen to have done something (idea 950).
+    /// A grouped tab's page let go (Browser.putAway), or asleep: its icon
+    /// dimmed whatever Dim sleeping tabs says, as its row's in the column
+    /// is, so a press on its minus is seen to have done something (idea 950).
     private var dim: Bool {
         (prefs.dimsSleepingTabs || browser.group(of: tab) != nil) && tab.asleep && !live && !hovering
     }
@@ -1268,8 +1268,11 @@ private struct TabPill: View, Equatable {
         .cornerSpeaker(tab, shown: pinned && !lettering, lift: stands ? (TabBar.band - 28) / 2 : 0)
         .overlay { MiddleClick(tap: true, act: close) }
         .onHover { hovering = $0 }
-        .contextMenu { TabMenu(browser: browser, tab: tab, close: close) }
         .help(pinned || compact ? tab.label : "")
+        .modifier(SpokenTab(tab, in: browser, live: live, editing: editing || lettering, rest: rest,
+                            unread: pinned && prefs.showsPinCounts ? tab.unread : nil,
+                            peeked: peek != nil, close: close))
+        .contextMenu { TabMenu(browser: browser, tab: tab, close: close) }
         .animation(nil, value: hovering)
         .animation(Motion.glide, value: editing)
         .animation(Motion.glide, value: tab.pin)
@@ -1370,7 +1373,7 @@ private struct TabPill: View, Equatable {
                     // The page is translated (Translate.swift).
                     TranslateSign(tab: tab, colour: colour)
                     TitleAtRest(label: tab.label, rest: rest, shown: atRest, hovering: hovering,
-                                size: 13, colour: colour, roomy: false, dim: dim, live: live, record: tab.id)
+                                size: 13, colour: colour, roomy: false, live: live, record: tab.id)
                 }
                 .stepsBack(overCross)
             }
@@ -2056,6 +2059,8 @@ enum CarryGuard {
 
 struct TabAddressField: NSViewRepresentable {
     @ObservedObject var browser: Browser
+    /// A little under a title's; the column's grows with its titles.
+    var size: CGFloat = 12.5
 
     func makeCoordinator() -> Coordinator { Coordinator(browser: browser) }
 
@@ -2081,7 +2086,7 @@ struct TabAddressField: NSViewRepresentable {
         field.isBordered = false
         field.drawsBackground = false
         field.focusRingType = .none
-        field.font = .systemFont(ofSize: 12.5)
+        field.font = .systemFont(ofSize: size)
         field.textColor = Palette.NS.ink
         field.cell?.usesSingleLineMode = true
         field.cell?.wraps = false
@@ -2117,6 +2122,7 @@ struct TabAddressField: NSViewRepresentable {
     func updateNSView(_ field: NSTextField, context: Context) {
         let coordinator = context.coordinator
         coordinator.browser = browser
+        if field.font?.pointSize != size { field.font = .systemFont(ofSize: size) }
         if !coordinator.typing, field.stringValue != browser.tabDraft {
             field.stringValue = browser.tabDraft
         }
@@ -2126,7 +2132,7 @@ struct TabAddressField: NSViewRepresentable {
             field.window?.makeFirstResponder(field)
             guard let editor = field.currentEditor() as? NSTextView else { return }
             editor.selectedTextAttributes = [
-                .backgroundColor: NSColor(Palette.ink.opacity(0.11)),
+                .backgroundColor: Palette.NS.selectionInTab,
                 .foregroundColor: Palette.NS.ink,
             ]
             editor.selectAll(nil)
@@ -3326,7 +3332,7 @@ struct PinField: NSViewRepresentable {
             field.window?.makeFirstResponder(field)
             guard let editor = field.currentEditor() as? NSTextView else { return }
             editor.selectedTextAttributes = [
-                .backgroundColor: NSColor(Palette.ink.opacity(0.12)),
+                .backgroundColor: Palette.NS.selection,
                 .foregroundColor: Palette.NS.ink,
             ]
             // The guessed letter arrives selected, so one keystroke replaces it

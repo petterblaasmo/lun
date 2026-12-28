@@ -92,6 +92,23 @@ final class ReduceMotionTests: XCTestCase {
         XCTAssertEqual(Motion.tuck, 0)
     }
 
+    /// The column fades where it stands under Reduce Motion alone: no switch
+    /// has a say in it, and nothing of it is there with Reduce Motion off.
+    func testTheColumnFadesUnderReduceMotion() {
+        XCTAssertFalse(Motion.fadesColumn)
+        XCTAssertNil(Motion.columnFade)
+        XCTAssertEqual(Motion.columnAway, 0.2)
+        Motion.testReduceMotion = true
+        XCTAssertTrue(Motion.fadesColumn)
+        XCTAssertNotNil(Motion.columnFade)
+        // Over the page until the fade is done, so the page under it hears
+        // nothing of the pointer, and the glass it stands on stays.
+        XCTAssertEqual(Motion.columnAway, Motion.fade)
+        // It never slides.
+        XCTAssertNil(Motion.folding(out: true))
+        XCTAssertNil(Motion.docking(out: true))
+    }
+
     /// The ring in a loading tab turns whatever is asked, since a ring
     /// standing still says the page has stopped; the light over a peeked
     /// page and the glow under the field hold still.
@@ -117,9 +134,6 @@ final class ReduceMotionTests: XCTestCase {
 
     /// The window's buttons go with the column on the column's own numbers.
     func testTheWindowsButtonsMoveOnTheColumnsSpring() throws {
-        let slides = Store.settings.object(forKey: Motion.slidesKey)
-        defer { Store.settings.set(slides, forKey: Motion.slidesKey) }
-        Store.settings.set(false, forKey: Motion.slidesKey)
         for out in [true, false] {
             let fold = Motion.fold(out: out)
             let spring = try XCTUnwrap(Motion.folding(out: out, keyPath: "transform.translation.x") as? CASpringAnimation)
@@ -127,10 +141,6 @@ final class ReduceMotionTests: XCTestCase {
             XCTAssertEqual(spring.stiffness, pow(2 * .pi / fold.response, 2), accuracy: 0.001)
             XCTAssertEqual(spring.damping, 4 * .pi * fold.damping / fold.response, accuracy: 0.001)
         }
-        Store.settings.set(true, forKey: Motion.slidesKey)
-        let eased = Motion.folding(out: false, keyPath: "transform.translation.x")
-        XCTAssertFalse(eased is CASpringAnimation)
-        XCTAssertEqual(eased.duration, 0.22)
     }
 
     /// A view of AppKit's that slides (SlidingHost) does so on SwiftUI's

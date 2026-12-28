@@ -178,7 +178,7 @@ struct PlayerRow: View {
 
     var body: some View {
         HStack(spacing: 8) {
-            Mark(icon: track.art ?? tab.icon, letter: tab.monogram, size: prefs.roomyTabs ? 17 : 15)
+            Mark(icon: track.art ?? tab.icon, letter: tab.monogram, size: prefs.sideMark - 1)
             line
                 .font(.system(size: prefs.sideTitle))
                 .lineLimit(1)

@@ -346,4 +346,59 @@ extension Browser {
     func movePin(_ tab: Tab, to place: PinTree.Place) {
         movePins(carried(with: tab), into: place.folder, anchor: place.anchor, after: place.after)
     }
+
+    // MARK: - a pin moved from the keys
+
+    /// The pin in front one step up or down (nudgeTab), a split pinned whole
+    /// as one, and the pins picked with it along, as a drag takes them. It
+    /// stays among its own: in its folder, and with the pins every space
+    /// shows or with this space's, which keep apart (see keepBlocks). One
+    /// press is one step for ⌘Z.
+    func nudgePin(_ tab: Tab, _ direction: Int) {
+        if tab.listed, showsPinFolderRows { return nudgePinLine(tab, direction) }
+        let going = Set(carried(with: tab).map(\.id))
+        let lead = split(for: tab)?.left ?? tab.id
+        // The pins as drawn, squares or flat rows, less what goes along:
+        // the next one is then always one it is seen to pass.
+        let run = (tab.listed && layout.showsPinRows ? listedPins : squarePins)
+            .filter { standsInRow($0) && ($0.id == lead || !going.contains($0.id)) }
+        guard let from = run.firstIndex(where: { $0.id == lead }), run.indices.contains(from + direction) else { return }
+        let next = run[from + direction]
+        // With the rows drawn as squares their folders aren't seen, but they
+        // still hold the order: past the folder's last pin, the next launch
+        // would put it back.
+        let folders = prefs.pinFolders ? Set(pinFolders.map(\.id)) : []
+        func folder(_ pin: Tab) -> UUID? {
+            guard pin.listed, !pin.everywhere, let id = pin.pinFolder, folders.contains(id) else { return nil }
+            return id
+        }
+        guard next.everywhere == tab.everywhere, folder(next) == folder(tab),
+              let place = tabs.firstIndex(where: { $0.id == next.id }) else { return }
+        undoableMove { move(tab, to: place) }
+    }
+
+    /// The same among the folders: past the next line at its level, a pin or
+    /// a folder with all it holds. Only past a line that is drawn: a pin at
+    /// rest in a folded folder is no step anyone sees.
+    private func nudgePinLine(_ tab: Tab, _ direction: Int) {
+        // The folders go by the pins' own ids, the column by their tabs'.
+        let keys = pinRowKeys
+        let key = { (id: UUID) in keys[id] ?? id }
+        let own = PinTree.Entry.pin(key(tab.id))
+        guard let (folder, level) = PinTree.levels(pins: pinRowPlaces(keys), folders: pinFolders)
+            .first(where: { $0.value.contains(own) }) else { return }
+        let here = Set(level.map(\.id))
+        let going = carried(with: tab).filter { here.contains(key($0.id)) && $0.everywhere == tab.everywhere }
+        let ids = Set(going.map { key($0.id) })
+        let drawn = Set(pinRowLines().map { key($0.id) })
+        let steps = level.filter { $0 == own || (drawn.contains($0.id) && !ids.contains($0.id)) }
+        guard let from = steps.firstIndex(of: own), steps.indices.contains(from + direction) else { return }
+        var anchor = steps[from + direction].id
+        if let next = listedPins.first(where: { key($0.id) == anchor }) {
+            guard next.everywhere == tab.everywhere else { return }
+            // Past every page of a split pinned whole, never in between them.
+            anchor = pinnedPair(of: next).map { direction > 0 ? $0.right : $0.left } ?? next.id
+        }
+        settlePins(going, into: folder, anchor: anchor, after: direction > 0)
+    }
 }

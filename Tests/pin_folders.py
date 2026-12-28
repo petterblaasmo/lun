@@ -20,7 +20,9 @@ def pf(**f): return sv.cmd({"do": "pinfolder", **f})
 
 
 try:
-    sv.setup(sidebar=True); sv.launch()
+    # Pinned rows from the start, so that a relaunch finds them whether or
+    # not the choice made below reached the disk before it.
+    sv.setup(sidebar=True, **{"pins.list": True}); sv.launch()
     a = sv.page("a"); b = sv.page("b"); c = sv.page("c"); sv.page("front")
     st = pf(action="state")
     # On unless turned off, since 911c5932 ("turn upstream's logical
@@ -105,6 +107,27 @@ try:
     pf(action="open", name="Work")
     st = pf(action="peek", name="Work")
     t.ok("peek: nothing for an open folder", st.get("peek") == [] and st.get("refusal") == "not a folded folder", st.get("peek"))
+    # Move Tab Up and Down (⌃⇧↑, ⌃⇧↓) with a pin in front, as real keys:
+    # past a folder at its level in one press, and never out of its own.
+    def levels():
+        lines = pf(action="state").get("lines") or []
+        return [[x[2] for x in lines if x[1] == depth] for depth in (0, 1)]
+    def nudge(id, up):
+        sv.sp("select", id=id)
+        sv.cmd({"do": "press", "code": 126 if up else 125, "chars": "\uf700" if up else "\uf701",
+                "mods": ["ctrl", "shift", "arrow"]}); time.sleep(0.3)
+        return levels()
+    top, inside = levels()
+    up = top.index("c") > top.index("Work")
+    now = nudge(ids["c"], up)
+    t.ok("keys: c goes past Work in one press", now == [top[::-1], inside], (top, inside, now))
+    now = nudge(ids["c"], not up)
+    t.ok("keys: …and back", now == [top, inside], now)
+    last = inside[-1]
+    now = nudge(ids[last], True)
+    t.ok("keys: the last pin in Work goes up past the other", now == [top, inside[::-1]], (inside, now))
+    now = nudge(ids[last], True)
+    t.ok("keys: …and first there, stays in Work", now == [top, inside[::-1]], now)
     pf(action="off")
     st = pf(action="state")
     t.ok("off: the setting is off (the column draws flat rows)", st.get("setting") is False, st.get("setting"))

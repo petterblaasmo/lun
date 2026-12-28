@@ -32,10 +32,6 @@ enum RetiredSettings {
         "fullscreen.escapeTwice", "fullscreen.keepsWindow", "pages.120", "spaces.buttons", "pins.keep",
         "pins.commandNewTab", "field.hidesPage", "newtab.recent", "passkeys", "privacy.clickIDs", "privacy.gpc",
         "keys.backspaceBack", "swipe.history", "updates.notice",
-        // One height for a tab's row, 32 points with 13 point titles, as it
-        // was unless asked for: the taller one was taste, with no clear
-        // winner, and text too small to read is the Mac's to make larger.
-        "sidebar.roomy",
         // Said twice: the Mac's own setting, or another row, decides.
         "scrollbars.fade", "tabs.highContrast", "pins.linksNewTab", "launcher.little",
         // Drawn inside another row now (Show the bookmarks bar, Import from
@@ -44,7 +40,7 @@ enum RetiredSettings {
         // From before.
         "address.width", "glyph",
         // Always on (see `fixed`).
-        "downloads.open", "sidebar.slides", "sidebar.narrowIcons", "sidebar.player",
+        "downloads.open", "sidebar.narrowIcons", "sidebar.player",
         "tabs.pinCounts", "tabs.give", "motion.light", "tabs.frontBeside", "tabs.swipeBackCloses",
         "tabs.undoReopens", "tabs.popupWindows", "links.little.tabs", "reader.follows", "video.keys",
         "pins.folders", "field.window", "newtab.arc", "commandbar", "privacy.httpsFirst",
@@ -178,16 +174,14 @@ enum RetiredSettings {
         "keys.backspaceBack", "swipe.history", "update.notice",
         "scrollbars.fade", "tabs.highContrast", "pins.linksNewTab", "launcher.little",
         "address.width",
-        // Fixed on for a day, then back to off: ⌘S and the window's edge
-        // move the column on its short springs, which is how it was liked.
-        // Put aside like the rest, so the day it was on is undone too.
-        "sidebar.slides",
-        // Fixed on for a day too, then back to off: a site with no HTTPS
+        // Fixed on for a day, then back to off: a site with no HTTPS
         // took five seconds or more to load, or never did, while the
         // attempt over HTTPS ran out (info.cern.ch stayed blank through a
         // reload). WebKit still upgrades the hosts it knows have HTTPS.
         "privacy.httpsFirst",
-        // Roomier tabs: the one height (see `rows`).
+        // Roomier tabs: no switch, and no row to bring back. The rows are
+        // taller while the Mac's own text size is larger than its default
+        // (MacTextSize), whatever was chosen here before.
         "sidebar.roomy",
         // General (see `rows`).
         "quit.confirm", "downloads.screenshots", "start.fresh", "sync.folder",

@@ -56,21 +56,60 @@ enum Palette {
 
     /// What takes something away for good, in its own words (Remove,
     /// Delete…), and the words of a refusal: the Mac's red, eased to sit
-    /// with the greys.
-    static let danger = Color.red.opacity(0.8)
+    /// with the greys, and a pair as `safe` and `unsafe` are, since it is
+    /// words: deep in a light window, light in a dark one.
+    static let danger = Color(nsColor: NS.danger)
     /// Round a field that refused what was typed: the address field, the
-    /// launcher, Find with nothing found.
-    static let dangerRing = Color.red.opacity(0.35)
+    /// launcher, Find with nothing found. The Mac's red all but whole: a
+    /// line a point wide wants 3:1 on the field, and at 35% had half that.
+    static let dangerRing = Color.red.opacity(0.85)
     /// Ink a step back, between ink and muted: a title at rest that goes
     /// to ink under the pointer or once it is picked (the update's and the
     /// agent's pill, a live folder's item, a page a long swipe offers), and
     /// a small sign drawn in a row's ink (a page of Lun's own by its
     /// symbol, a download's ring).
-    static let soft = ink.opacity(0.75)
+    static let soft = Color(nsColor: NS.soft)
     /// Round a tab or a pin chosen along with others.
-    static let ring = ink.opacity(0.35)
+    static let ring = Color(nsColor: NS.ring)
     /// The outline of where what is being dragged would land.
-    static let drop = ink.opacity(0.16)
+    static let drop = Color(nsColor: NS.drop)
+    /// A switch turned off, under the pointer: a step darker than the
+    /// `faint` it rests on.
+    static let track = Color(nsColor: NS.track)
+    /// Under a small sign in a row while the pointer is on it: the speaker,
+    /// the camera, the cross on a notice.
+    static let touched = Color(nsColor: NS.touched)
+    /// The page a long swipe is on, in the list of them.
+    static let picked = Color(nsColor: NS.picked)
+    /// Round a shortcut's box while it waits for a key.
+    static let waiting = Color(nsColor: NS.waiting)
+    /// Down the side of a group's icons, from its heading to its last.
+    static let bracket = Color(nsColor: NS.bracket)
+    /// The part of a small bar that is done, and the rest of its way: with
+    /// Increase Contrast halfway between that and the ground, so each end
+    /// reads, where the hairline it otherwise is comes too near.
+    static let done = Color(nsColor: NS.done)
+    static let undone = Color(nsColor: NS.undone)
+    /// The number of a tab's key, drawn in its icon's place.
+    static let number = Color(nsColor: NS.number)
+    /// Where a tab held over a page would stand, as the page is parted for
+    /// it: the ground and edge of its place, the edge of the others, and
+    /// their names.
+    static let placeFill = Color(nsColor: NS.placeFill)
+    static let place = Color(nsColor: NS.place)
+    static let placeRest = Color(nsColor: NS.placeRest)
+    static let placeName = Color(nsColor: NS.placeName)
+    static let placeNameRest = Color(nsColor: NS.placeNameRest)
+    /// The hairline round what is lifted (Elevation): a card on the column
+    /// or a knob, and one that floats.
+    static let edgeLift = Color(nsColor: NS.edgeLift)
+    static let edgeFloat = Color(nsColor: NS.edgeFloat)
+    /// An edge there only with Increase Contrast on: round the tab you're on
+    /// where it isn't lifted (LiveGround), and round a page Lun draws itself
+    /// (PaneLayers).
+    static let edgeMore = Color(nsColor: NS.edgeMore)
+    /// The line round the page's card (CardEdge).
+    static let cardEdge = Color(nsColor: NS.cardEdge)
     /// What wore the Mac's accent colour, blue on most Macs and Lun's
     /// nowhere else: a page loading, the field with the keys, where a
     /// carried row would land, an agent at work. The space's colour, as
@@ -124,33 +163,68 @@ enum Palette {
 
     /// The same colours for the AppKit corners of the app — a text field's
     /// ink, a window's background — which want an NSColor and keep it.
+    ///
+    /// `more` is what a colour is with the Mac's Increase Contrast on
+    /// (Contrast). The grounds and the ink stay: what moves is what is
+    /// drawn between them. Quiet words are 7:1 on every ground of the plain
+    /// look, a line or the edge of a control 3:1, and a grey something lies
+    /// on a clear step further from its ground; still greys, so a window is
+    /// Lun's and not drawn in black boxes (IncreaseContrastTests).
     enum NS {
         static let ground = pair(1.0, 0.11)
         static let deep = pair(1.0, 0.047)
         static let ink = pair(0.09, 0.93)
-        static let muted = pair(0.353, 0.64)
-        static let faint = pair(0.83, 0.32)
-        static let hairline = pair(0.91, 0.20)
-        static let wash = pair(0.937, 0.175)
-        static let hover = pair(0.965, 0.15)
+        static let muted = pair(0.353, 0.64, more: (0.22, 0.88))
+        static let faint = pair(0.83, 0.32, more: (0.42, 0.60))
+        static let hairline = pair(0.91, 0.20, more: (0.44, 0.56))
+        static let wash = pair(0.937, 0.175, more: (0.87, 0.215))
+        static let hover = pair(0.965, 0.15, more: (0.92, 0.18))
         static let frame = pair(0.955, 0.075)
         static let raised = pair(1.0, 0.13)
-        static let fill = shade(0.07, 0.08)
-        static let fillHover = shade(0.11, 0.13)
-        static let rule = shade(0.10, 0.10)
-        static let chip = shade(0.035, 0.04)
+        static let fill = shade(0.07, 0.08, more: (0.12, 0.115))
+        static let fillHover = shade(0.11, 0.13, more: (0.19, 0.17))
+        static let rule = shade(0.10, 0.10, more: (0.50, 0.45))
+        static let chip = shade(0.035, 0.04, more: (0.07, 0.08))
+        static let soft = shade(0.75, 0.75, more: (0.95, 0.96))
+        static let ring = shade(0.35, 0.35, more: (0.65, 0.65))
+        static let drop = shade(0.16, 0.16, more: (0.55, 0.55))
+        static let track = NSColor.asking(NSColor(white: 0.353, alpha: 0.55), NSColor(white: 0.64, alpha: 0.55),
+                                          more: (NSColor(white: 0.30, alpha: 1), NSColor(white: 0.72, alpha: 1)))
+        static let touched = shade(0.07, 0.07, more: (0.16, 0.14))
+        static let picked = shade(0.10, 0.10, more: (0.18, 0.15))
+        static let waiting = shade(0.4, 0.4, more: (0.85, 0.85))
+        static let bracket = shade(0.18, 0.18, more: (0.55, 0.50))
+        static let done = shade(0.6, 0.6, more: (0.95, 0.95))
+        static let undone = pair(0.91, 0.20, more: (0.46, 0.47))
+        static let number = shade(0.65, 0.65, more: (0.90, 0.92))
+        static let placeFill = shade(0.06, 0.06, more: (0.12, 0.12))
+        static let place = shade(0.3, 0.3, more: (0.80, 0.80))
+        static let placeRest = shade(0.12, 0.12, more: (0.50, 0.50))
+        static let placeName = shade(0.78, 0.78, more: (1, 1))
+        static let placeNameRest = shade(0.48, 0.48, more: (0.88, 0.92))
+        /// What is selected in a field: about a tenth of the ink, where the
+        /// Mac's own is a block of its accent colour. A tab's own field, on
+        /// the grey of its row, a hundredth less.
+        static let selection = shade(0.12, 0.12, more: (0.26, 0.22))
+        static let selectionInTab = shade(0.11, 0.11, more: (0.25, 0.21))
+        static let edgeLift = NSColor.veil(0.05, 0.08, more: (0.50, 0.50))
+        static let edgeFloat = NSColor.veil(0.08, 0.10, more: (0.50, 0.50))
+        static let edgeMore = NSColor.veil(0, 0, more: (0.50, 0.50))
+        /// 8% of the Mac's label colour, which is itself 216 in 255 of
+        /// black, or of white in a dark window.
+        static let cardEdge = NSColor.veil(0.08 * 216 / 255, 0.08 * 216 / 255, more: (0.50, 0.50))
+        /// The same round each page of a split, whose stage is AppKit's and
+        /// always took the 8% whole.
+        static let paneEdge = NSColor.veil(0.08, 0.08, more: (0.50, 0.50))
         static let fieldDim = NSColor(name: nil) { appearance in
             appearance.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua ? .clear : NSColor(white: 0, alpha: 0.10)
         }
-        static let knob = NSColor(name: nil) { appearance in
-            appearance.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua ? NSColor(white: 1, alpha: 0.16) : .white
-        }
+        static let knob = NSColor.asking(.white, NSColor(white: 1, alpha: 0.16), more: (.white, NSColor(white: 1, alpha: 0.24)))
 
-        private static func shade(_ light: CGFloat, _ dark: CGFloat) -> NSColor {
-            NSColor(name: nil) { appearance in
-                appearance.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua
-                    ? NSColor(white: 0.93, alpha: dark) : NSColor(white: 0.09, alpha: light)
-            }
+        /// The ink, let through.
+        private static func shade(_ light: CGFloat, _ dark: CGFloat, more: (light: CGFloat, dark: CGFloat)) -> NSColor {
+            .asking(NSColor(white: 0.09, alpha: light), NSColor(white: 0.93, alpha: dark),
+                    more: (NSColor(white: 0.09, alpha: more.light), NSColor(white: 0.93, alpha: more.dark)))
         }
         /// The Agent Lab's stage, dark in either appearance so the page
         /// on it is what stands out; and the words on the stage.
@@ -172,22 +246,96 @@ enum Palette {
         static let resting = pair(0.80, 0.30)
         static let safe = tint(light: (0.08, 0.50, 0.24), dark: (0.29, 0.87, 0.50))
         static let unsafe = tint(light: (0.71, 0.33, 0.04), dark: (0.98, 0.75, 0.14))
+        /// As far from the Mac's red as 4.5:1 asks for and no further, on the
+        /// ground that asks most: under the pointer (`fillHover`), on a card
+        /// of a page or in a new tab's field that wears a space's colour
+        /// (ReadableGreysTests). At 80% the Mac's own was 2:1 there.
+        static let danger = tint(light: (0.69, 0.02, 0.07), dark: (1.0, 0.605, 0.55))
         // #A8521B and #F0A46E, the site's.
         static let eyebrow = tint(light: (168.0 / 255, 82.0 / 255, 27.0 / 255), dark: (240.0 / 255, 164.0 / 255, 110.0 / 255))
 
         private static func tint(light: (CGFloat, CGFloat, CGFloat), dark: (CGFloat, CGFloat, CGFloat)) -> NSColor {
-            NSColor(name: nil) { appearance in
-                let c = appearance.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua ? dark : light
-                return NSColor(srgbRed: c.0, green: c.1, blue: c.2, alpha: 1)
-            }
+            func plain(_ c: (CGFloat, CGFloat, CGFloat)) -> NSColor { NSColor(srgbRed: c.0, green: c.1, blue: c.2, alpha: 1) }
+            return .asking(plain(light), plain(dark), more: (stronger(light, dark: false), stronger(dark, dark: true)))
         }
 
-        private static func pair(_ light: CGFloat, _ dark: CGFloat) -> NSColor {
-            NSColor(name: nil) { appearance in
-                let dim = appearance.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua
-                return NSColor(white: dim ? dark : light, alpha: 1)
-            }
+        /// A colour that says something, with Increase Contrast on: as much
+        /// black over it (white, in a dark window) as 7:1 asks for on a card
+        /// of rows, `fill` over the ground a panel or what floats has. One
+        /// that is there already is left as it is.
+        private static func stronger(_ c: (CGFloat, CGFloat, CGFloat), dark: Bool) -> NSColor {
+            let colour = PageColour(red: c.0, green: c.1, blue: c.2), grey = dark ? 0.234 : 0.891
+            let card = PageColour(red: grey, green: grey, blue: grey)
+            var alpha = 0.0
+            while alpha < 1, colour.under(.init(black: !dark, alpha: alpha)).contrast(card) < 7 { alpha += 0.02 }
+            let found = colour.under(.init(black: !dark, alpha: min(alpha, 1)))
+            return NSColor(srgbRed: found.red, green: found.green, blue: found.blue, alpha: 1)
         }
+
+        private static func pair(_ light: CGFloat, _ dark: CGFloat, more: (light: CGFloat, dark: CGFloat)? = nil) -> NSColor {
+            .asking(NSColor(white: light, alpha: 1), NSColor(white: dark, alpha: 1),
+                    more: more.map { (NSColor(white: $0.light, alpha: 1), NSColor(white: $0.dark, alpha: 1)) })
+        }
+    }
+}
+
+/// The Mac's Increase Contrast (System Settings › Accessibility › Display).
+/// The palette's colours ask here as each is drawn, so nothing else in the
+/// code need know, and there is no switch for it in Settings.
+///
+/// Turned on or off while Lun runs, AppKit gives every window its appearance
+/// anew, one set by name (Look, SpaceAppearance) too: SwiftUI hears it as
+/// `colorSchemeContrast` and works its colours out again, and a view of
+/// AppKit's as viewDidChangeEffectiveAppearance or updateLayer, where every
+/// layer here that keeps a colour is given it afresh.
+enum Contrast {
+    /// Asked of the workspace, not of the appearance's name: it is on for
+    /// the whole Mac or not at all, it holds for an appearance however it
+    /// was come by, and AppKit keeps the answer and lets go of it before it
+    /// tells anyone of a change. A few nanoseconds of the microsecond a
+    /// colour takes to resolve, on whatever thread that is.
+    static var more: Bool {
+        testMore ?? NSWorkspace.shared.accessibilityDisplayShouldIncreaseContrast
+    }
+
+    /// A test's stand-in for the setting, as Motion.testReduceMotion is for
+    /// Reduce Motion: the colours alone, resolved after it is set. Nothing
+    /// already drawn is drawn again for it (see `pretend`).
+    nonisolated(unsafe) static var testMore: Bool?
+
+    /// The setting itself turned for a test run, this process alone: on,
+    /// off, or nil for the Mac's own. By the call AppKit's own tests make,
+    /// and then the one its notification centre gets as the setting is
+    /// turned in System Settings, so everything after it goes as it goes
+    /// there. False where this macOS has neither.
+    @MainActor static func pretend(_ on: Bool?) -> Bool {
+        let set = NSSelectorFromString("_setSystemAppearanceTestingOverrides:")
+        let changed = NSSelectorFromString("_accessibilityDisplaySettingsDidChange:")
+        let centre = NSWorkspace.shared.notificationCenter
+        guard Store.testing, let method = class_getClassMethod(NSAppearance.self, set), centre.responds(to: changed) else { return false }
+        typealias Setter = @convention(c) (AnyObject, Selector, UInt) -> Void
+        let wanted: UInt = on.map { $0 ? 0x200 : 0x100 } ?? 0
+        unsafeBitCast(method_getImplementation(method), to: Setter.self)(NSAppearance.self, set, wanted)
+        centre.perform(changed, with: nil)
+        return on.map { $0 == NSWorkspace.shared.accessibilityDisplayShouldIncreaseContrast } ?? true
+    }
+}
+
+private extension NSColor {
+    /// One colour in a light window and one in a dark, and in either the
+    /// stronger of its `more` with Increase Contrast on, where it has them.
+    static func asking(_ light: NSColor, _ dark: NSColor, more: (light: NSColor, dark: NSColor)? = nil) -> NSColor {
+        NSColor(name: nil) { appearance in
+            let dim = appearance.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua
+            if let more, Contrast.more { return dim ? more.dark : more.light }
+            return dim ? dark : light
+        }
+    }
+
+    /// Black in a light window, white in a dark one, let through.
+    static func veil(_ light: CGFloat, _ dark: CGFloat, more: (light: CGFloat, dark: CGFloat)) -> NSColor {
+        asking(NSColor(white: 0, alpha: light), NSColor(white: 1, alpha: dark),
+               more: (NSColor(white: 0, alpha: more.light), NSColor(white: 1, alpha: more.dark)))
     }
 }
 
@@ -248,23 +396,35 @@ struct Greys {
     // white, or the frame beside the card). On that ground nothing changes;
     // on a space's colour or gradient they take its tint, where an opaque
     // grey sat on it as a grey patch (Drice, 18 Nov 2026).
-    static let white = Greys(wash: shade(0.07, 0.08), hover: shade(0.04, 0.05),
-                             tile: shade(0.055, 0.06), tileHover: shade(0.085, 0.095), pinLive: shade(0.11, 0.14),
-                             washOnTile: shade(0.0294, 0.0342), hoverOnTile: shade(0.02, 0.025),
-                             raised: shade(0.07, 0.08), lifts: false,
-                             muted: shade(0.647, 0.5955), faint: shade(0.17, 0.236),
-                             hairlineOnTile: shade(0.037, 0.044), hairlineOnRaised: shade(0.0215, 0.023))
-    static let frame = Greys(wash: shade(0.07, 0.08), hover: shade(0.04, 0.05),
-                             tile: shade(0.065, 0.08), tileHover: shade(0.095, 0.115), pinLive: shade(0.11, 0.14),
-                             washOnTile: shade(0.0324, 0.0452), hoverOnTile: shade(0.02, 0.025),
+    //
+    // Second in each, its strength with Increase Contrast on (Contrast).
+    // White over a dark column takes more from the words on it than black
+    // does over a light one, so there the grounds take a smaller step.
+    static let white = Greys(wash: shade(0.07, 0.08, more: (0.14, 0.11)), hover: shade(0.04, 0.05, more: (0.09, 0.075)),
+                             tile: shade(0.055, 0.06, more: (0.11, 0.09)), tileHover: shade(0.085, 0.095, more: (0.16, 0.13)),
+                             pinLive: shade(0.11, 0.14, more: (0.20, 0.18)),
+                             washOnTile: shade(0.0294, 0.0342, more: (0.06, 0.055)), hoverOnTile: shade(0.02, 0.025, more: (0.045, 0.04)),
+                             raised: shade(0.07, 0.08, more: (0.14, 0.11)), lifts: false,
+                             muted: shade(0.647, 0.5955, more: (0.80, 0.88)), faint: shade(0.17, 0.236, more: (0.60, 0.55)),
+                             hairlineOnTile: shade(0.037, 0.044, more: (0.50, 0.50)),
+                             hairlineOnRaised: shade(0.0215, 0.023, more: (0.50, 0.50)))
+    static let frame = Greys(wash: shade(0.07, 0.08, more: (0.14, 0.11)), hover: shade(0.04, 0.05, more: (0.09, 0.075)),
+                             tile: shade(0.065, 0.08, more: (0.12, 0.11)), tileHover: shade(0.095, 0.115, more: (0.17, 0.15)),
+                             pinLive: shade(0.11, 0.14, more: (0.20, 0.18)),
+                             washOnTile: shade(0.0324, 0.0452, more: (0.06, 0.065)), hoverOnTile: shade(0.02, 0.025, more: (0.045, 0.04)),
                              raised: paper, lifts: true,
-                             muted: shade(0.631, 0.611), faint: shade(0.1309, 0.2649),
-                             hairlineOnTile: pair(NSColor(white: 1, alpha: 0.16), NSColor(white: 1, alpha: 0.06)),
-                             hairlineOnRaised: pair(NSColor(white: 0, alpha: 0.09), NSColor(white: 0, alpha: 0.022)))
+                             muted: shade(0.631, 0.611, more: (0.80, 0.88)), faint: shade(0.1309, 0.2649, more: (0.60, 0.55)),
+                             hairlineOnTile: pair(NSColor(white: 1, alpha: 0.16), NSColor(white: 1, alpha: 0.06),
+                                                  more: (NSColor(white: 0, alpha: 0.50), NSColor(white: 1, alpha: 0.50))),
+                             hairlineOnRaised: pair(NSColor(white: 0, alpha: 0.09), NSColor(white: 0, alpha: 0.022),
+                                                    more: (NSColor(white: 0, alpha: 0.50), NSColor(white: 1, alpha: 0.50))))
 
     /// For the row above the page in the page's own colour (PageColour).
-    static func on(_ page: PageColour) -> Greys {
-        let row = RowInk(on: page)
+    /// Worked out here and not as it is drawn, so whoever asks says whether
+    /// Increase Contrast is on, from colorSchemeContrast, and is drawn again
+    /// when that changes.
+    static func on(_ page: PageColour, more: Bool = false) -> Greys {
+        let row = RowInk(on: page, more: more)
         let ink = row.ink.color, hover = row.hover.color, wash = row.wash.color
         return Greys(wash: wash, hover: hover, tile: hover, tileHover: wash, pinLive: wash,
                      washOnTile: hover, hoverOnTile: hover, raised: wash, lifts: false,
@@ -274,18 +434,14 @@ struct Greys {
 
     /// White in a light window, in a dark one what 14% of white does to the
     /// column under it.
-    private static let paper = Color(nsColor: NSColor(name: nil) { appearance in
-        appearance.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua ? NSColor(white: 1, alpha: 0.14) : .white
-    })
+    private static let paper = pair(.white, NSColor(white: 1, alpha: 0.14), more: (.white, NSColor(white: 1, alpha: 0.18)))
 
-    private static func shade(_ light: CGFloat, _ dark: CGFloat) -> Color {
-        pair(NSColor(white: 0, alpha: light), NSColor(white: 1, alpha: dark))
+    private static func shade(_ light: CGFloat, _ dark: CGFloat, more: (light: CGFloat, dark: CGFloat)) -> Color {
+        Color(nsColor: .veil(light, dark, more: more))
     }
 
-    private static func pair(_ light: NSColor, _ dark: NSColor) -> Color {
-        Color(nsColor: NSColor(name: nil) { appearance in
-            appearance.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua ? dark : light
-        })
+    private static func pair(_ light: NSColor, _ dark: NSColor, more: (light: NSColor, dark: NSColor)) -> Color {
+        Color(nsColor: .asking(light, dark, more: more))
     }
 }
 
@@ -597,9 +753,7 @@ struct Elevated<S: InsettableShape>: ViewModifier {
                 }
             }
             .overlay {
-                shape.strokeBorder(dark ? Color.white.opacity(height == .lift ? 0.08 : 0.10)
-                                        : Color.black.opacity(height == .lift ? 0.05 : 0.08),
-                                   lineWidth: dark ? 1 : 0.5)
+                shape.strokeBorder(height == .lift ? Palette.edgeLift : Palette.edgeFloat, lineWidth: dark ? 1 : 0.5)
                     .opacity(lift)
                     .allowsHitTesting(false)
             }
@@ -665,7 +819,10 @@ struct LiveGround: View {
         if greys.lifts {
             Color.clear.elevated(.lift, in: shape, fill: fill)
         } else {
+            // With Increase Contrast on every title is as dark as this
+            // tab's, and the wash alone is 1.4:1: an edge says which it is.
             shape.fill(fill)
+                .overlay { shape.strokeBorder(Palette.edgeMore, lineWidth: 1).allowsHitTesting(false) }
         }
     }
 }
@@ -869,7 +1026,7 @@ enum Motion {
         reduced ? nil : .easeOut(duration: 0.22)
     }
 
-    /// The column fading in place where it doesn't slide (fadesColumn).
+    /// The column fading in place under Reduce Motion (fadesColumn).
     static var columnFade: Animation? {
         fadesColumn ? .easeInOut(duration: fade) : nil
     }
@@ -1005,19 +1162,17 @@ enum Motion {
     /// is still over the page: the spring's response (Motion.fold) runs a
     /// little past it.
     static var columnAway: TimeInterval {
-        if reduced { return 0 }
         if fadesColumn { return fade }
-        return slide(out: false) ?? 0.2
+        return reduced ? 0 : 0.2
     }
 
-    /// When ⌘S's slide looks done: the slide's length, or once the spring
-    /// (Motion.docking) has its last frames behind it. A page too slow to be
-    /// laid out as it goes (PageRide) is laid out at its own size then. At
-    /// the spring's response alone, laying it out took a frame or three from
+    /// When ⌘S's slide looks done: once the spring (Motion.docking) has its
+    /// last frames behind it. A page too slow to be laid out as it goes
+    /// (PageRide) is laid out at its own size then. At the spring's response
+    /// alone, laying it out took a frame or three from
     /// the slide's last points (35 to 42 ms once a press on heavy pages).
     static func foldRested(out: Bool) -> TimeInterval {
-        if let slide = slide(out: out) { return slide + 0.03 }
-        return dockResponse * 1.5
+        dockResponse * 1.5
     }
 
     /// ⌘S putting the column away or back beside the page. Longer than its
@@ -1029,57 +1184,34 @@ enum Motion {
     static let dockResponse: Double = 0.26
 
     static func docking(out: Bool) -> Animation? {
-        if reduced { return nil }
-        if slide(out: out) != nil { return folding(out: out) }
-        return .spring(response: dockResponse, dampingFraction: 1)
+        reduced ? nil : .spring(response: dockResponse, dampingFraction: 1)
     }
 
     static func folding(out: Bool) -> Animation? {
         if reduced { return nil }
-        if let slide = slide(out: out) {
-            return out ? .easeOut(duration: slide) : .easeIn(duration: slide)
-        }
         let spring = fold(out: out)
         return .spring(response: spring.response, dampingFraction: spring.damping)
     }
-
-    /// Settings › Appearance › Slide the column in and out: the column comes
-    /// out on an ease-out and goes back on an ease-in, over this long, as
-    /// Arc's does, rather than on the short springs above. Nil when off.
-    /// Read at the moment it moves, as `light` is.
-    static func slide(out: Bool) -> TimeInterval? {
-        guard Store.settings.bool(forKey: slidesKey) else { return nil }
-        return out ? 0.26 : 0.22
-    }
-
-    nonisolated static let slidesKey = "sidebar.slides"
 
     /// Where Settings' "Page makes room for the sidebar" is kept
     /// (Preferences.sideMakesRoom).
     nonisolated static let makesRoomKey = "sidebar.makesRoom"
 
-    /// Slide the column in and out with the Mac's Reduce Motion on: the
-    /// column fades in place where it would slide, as Apple's own sidebars
-    /// do under Reduce Motion, rather than doing nothing at all, which read
-    /// as a switch that does nothing.
+    /// With the Mac's Reduce Motion on, the column fades in place where it
+    /// would slide, as Apple's own sidebars do under Reduce Motion: gone in
+    /// one frame while everything else faded, it was hard to see where it
+    /// went.
     static var fadesColumn: Bool {
-        reduced && slide(out: true) != nil
+        reduced
     }
 
     /// That fade's length.
     static let fade: TimeInterval = 0.2
 
     /// Motion.folding in Core Animation's terms, for the window's buttons,
-    /// which a layer carries along with the column (Fold.slide): the eased
-    /// slide where Settings asks for one, else the same spring.
+    /// which a layer carries along with the column (Fold.slide).
     static func folding(out: Bool, keyPath: String) -> CABasicAnimation {
-        if let slide = slide(out: out) {
-            let eased = CABasicAnimation(keyPath: keyPath)
-            eased.timingFunction = CAMediaTimingFunction(name: out ? .easeOut : .easeIn)
-            eased.duration = slide
-            return eased
-        }
-        return spring(fold(out: out), keyPath: keyPath)
+        spring(fold(out: out), keyPath: keyPath)
     }
 
     /// A kind in Core Animation's terms, for a view of AppKit's whose layer
@@ -1681,15 +1813,15 @@ struct CardEdge: ViewModifier {
             }
             .overlay {
                 shape
-                    .strokeBorder(Color.primary.opacity(on && corner > 0 ? CardEdge.edge : 0),
+                    .strokeBorder(Palette.cardEdge.opacity(on && corner > 0 ? 1 : 0),
                                   lineWidth: crisp ? 1 / scale : 1)
                     .allowsHitTesting(false)
             }
     }
 
-    /// How dark the shadow and the edge are, for the stage's own cards too.
+    /// How dark the shadow is. The edge is Palette.cardEdge, and for the
+    /// stage's own cards NS.paneEdge.
     static let shadow: Double = 0.07
-    static let edge: Double = 0.08
 }
 
 /// The card's outline: round at its corners, or, off, a rectangle reaching

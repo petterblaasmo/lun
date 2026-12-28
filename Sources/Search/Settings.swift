@@ -889,7 +889,6 @@ struct SettingsPanel: View {
                         }
                       ))
         case "sidebar.hides": Switch(on: $prefs.sideHides)
-        case "sidebar.slides": Switch(on: $prefs.slidesColumn)
         case "sidebar.foldIcons": Switch(on: $prefs.foldsToIcons)
         case "layout.cards":
             Switch(on: Binding(
@@ -930,11 +929,6 @@ struct SettingsPanel: View {
                 set: { on in withAnimation(Motion.glide) { prefs.compactStrip = on } }
             ))
         case "tabs.liquid": Switch(on: $prefs.liquidTabs)
-        case "sidebar.roomy":
-            Switch(on: Binding(
-                get: { prefs.roomyTabs },
-                set: { on in withAnimation(Motion.glide) { prefs.roomyTabs = on } }
-            ))
         case "sidebar.player": Switch(on: $prefs.showsPlayer)
         case "sidebar.newTabRow": Switch(on: $prefs.showsNewTabRow)
         case "sidebar.foldButton": Switch(on: $prefs.foldButton)
@@ -982,6 +976,7 @@ struct SettingsPanel: View {
         case "motion.light": Switch(on: $prefs.lightMotion)
         case "motion.downloads": Switch(on: $prefs.animatesDownloads)
         case "note.split": Always()
+        case "note.textSize": Pill("Open System Settings…") { MacTextSize.openSettings() }
         default: EmptyView()
         }
     }
@@ -2058,7 +2053,7 @@ struct Switch: View {
 
         var body: some View {
             Capsule()
-                .fill(on ? Palette.ink.opacity(hovering ? 0.86 : 1) : (hovering ? Palette.muted.opacity(0.55) : Palette.faint))
+                .fill(on ? Palette.ink.opacity(hovering ? 0.86 : 1) : (hovering ? Palette.track : Palette.faint))
                 .frame(width: 32, height: 18)
                 .overlay(alignment: on ? .trailing : .leading) {
                     Capsule()

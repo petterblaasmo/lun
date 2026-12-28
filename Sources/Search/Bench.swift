@@ -58,6 +58,39 @@ final class Bench {
     static func covers(_ web: WKWebView) -> Int {
         (web.subviews + (web.superview?.subviews ?? [])).filter { $0 is FoldCover }.count
     }
+    /// "contrast": the Mac's Increase Contrast as this run should have it:
+    /// true, false, or null for the Mac's own. The setting itself, turned
+    /// for this process (Contrast.pretend), so that what draws again is what
+    /// would for a person; and the titles' own switch, which a test run
+    /// doesn't listen for (Preferences.followContrast). What went wrong, or
+    /// nil.
+    private static func contrast(_ request: [String: Any], in browser: Browser) -> String? {
+        guard request.keys.contains("contrast") else { return nil }
+        guard Contrast.pretend(request["contrast"] as? Bool) else { return "Increase Contrast can't be turned here" }
+        let on = NSWorkspace.shared.accessibilityDisplayShouldIncreaseContrast
+        if browser.prefs.highContrastText != on { browser.prefs.highContrastText = on }
+        return nil
+    }
+    /// How far across what a page has yet to draw is in sight as a flat band
+    /// of its colour (`covers`): beside the column, and in the column's own
+    /// place, which only shows once the column has begun to go (idea 1254).
+    static func band(_ web: WKWebView, in browser: Browser) -> (beside: Double, under: Double) {
+        guard let stage = web.superview, let size = web.window?.contentView?.bounds.size else { return (0, 0) }
+        let seen = stage.convert(stage.bounds, to: nil).intersection(CGRect(origin: .zero, size: size))
+        let wide = browser.layout.columnWidth
+        let left = browser.prefs.sidePosition == .right ? size.width - wide : 0
+        var beside = 0.0, under = 0.0
+        for cover in web.subviews + stage.subviews where cover is FoldCover && !(cover is PageGhost) {
+            let rect = cover.convert(cover.bounds, to: nil).intersection(seen)
+            // A foot or a hairline is not a band down the page.
+            guard !rect.isNull, rect.width > 0, rect.height > seen.height / 2 else { continue }
+            let shared = max(0, min(rect.maxX, left + wide) - max(rect.minX, left))
+            under = max(under, Double(shared))
+            beside = max(beside, Double(rect.width - shared))
+        }
+        return (beside, under)
+    }
+
     /// "icloudpair": Sync with iCloud over a stand-in, test runs only.
     static var pair: (sync: ICloudSync, engine: ICloudFolderEngine)?
 
@@ -2369,6 +2402,8 @@ final class Bench {
             // before the slide can start. Test runs only.
             guard Store.testing else { answer(["error": "foldtime is for test runs"]); return }
             guard let web = browser.active?.built else { answer(["error": "foldtime needs a page on screen"]); return }
+            // "contrast": as in `ui`, turned before the clock starts.
+            if let wrong = Self.contrast(request, in: browser) { answer(["error": wrong]); return }
             var passes: [[String: Any]] = []
             var woke: CFAbsoluteTime = 0
             var rows = 0
@@ -2386,6 +2421,17 @@ final class Bench {
                 guard let frame else { return NSNull() }
                 return catches(in: frame).map { Double($0.convert($0.bounds, to: nil).minX) }.min() ?? NSNull()
             }
+            // How much of the column shows, from 1 to 0, as it fades (Reduce
+            // Motion): what the layers over one of its rows leave of it.
+            func columnShows() -> Any {
+                guard let frame, var layer = catches(in: frame).first?.layer else { return NSNull() }
+                var shows = Double(layer.opacity)
+                while let up = layer.superlayer, up !== frame.layer {
+                    shows *= Double(up.opacity)
+                    layer = up
+                }
+                return (shows * 1000).rounded() / 1000
+            }
             let pressed = CFAbsoluteTimeGetCurrent()
             let wake = CFRunLoopObserverCreateWithHandler(nil, CFRunLoopActivity.afterWaiting.rawValue, true, CFIndex.min) { _, _ in
                 woke = CFAbsoluteTimeGetCurrent()
@@ -2394,9 +2440,14 @@ final class Bench {
                 let now = CFAbsoluteTimeGetCurrent()
                 let start = woke > 0 ? woke : pressed
                 let built = Bench.bodies["row", default: 0]
+                let band = Self.band(web, in: browser)
+                let lightsGone = Fold.titlebar?.isHidden ?? true
                 passes.append(["at": ((start - pressed) * 1000).rounded(), "ms": ((now - start) * 10000).rounded() / 10,
                                "page": Double(web.frame.width), "rows": built - rows, "folded": browser.folded,
                                "away": browser.foldingAway, "peeking": browser.peeking, "column": columnX(), "held": browser.fadeHeld,
+                               "waits": browser.fadeWaits, "shows": columnShows(),
+                               "beside": band.beside, "under": band.under,
+                               "lightsHidden": lightsGone,
                                // Covers over what the page has yet to draw (Browser.cover).
                                "covered": Self.covers(web),
                                // Its own ground turned off (PaneStage.backPages).
@@ -2420,10 +2471,14 @@ final class Bench {
             browser.toggleFold()
             // "twice": ⌘S again at once, while the page takes its room.
             if request["twice"] as? Bool == true { browser.toggleFold() }
+            // "again": ⌘S once more that many seconds later, on its way.
+            if let again = request["again"] as? Double {
+                DispatchQueue.main.asyncAfter(deadline: .now() + again) { browser.toggleFold() }
+            }
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.7) {
                 for observer in [wake, sleep].compactMap({ $0 }) { CFRunLoopRemoveObserver(CFRunLoopGetMain(), observer, .commonModes) }
                 answer(["folded": browser.folded, "pageBefore": before, "passes": passes, "lights": lights ?? NSNull(),
-                        "slides": browser.prefs.slidesColumn, "covers": Bench.foldCovers,
+                        "covers": Bench.foldCovers,
                         "coveredAfter": Self.covers(web)])
             }
 
@@ -5103,7 +5158,9 @@ final class Bench {
             func report() {
                 var out: [String: Any] = ["measured": SideBar.measured.mapValues(Double.init),
                                           "height": Double(window.frame.height), "scrolls": false,
-                                          "lines": KeepLine.drawn]
+                                          "lines": KeepLine.drawn,
+                                          // A tab's row and its title, as large as they are now.
+                                          "row": Double(browser.layout.sideRow), "title": Double(browser.prefs.sideTitle)]
                 out["all"] = scrolls(in: frame).map { view in
                     let rect = view.convert(view.bounds, to: nil)
                     return [Double(rect.minX), Double(rect.minY), Double(rect.width), Double(rect.height)]
@@ -6336,7 +6393,7 @@ final class Bench {
             // what they would draw now). "frames" pictures "every" seconds
             // apart; after the first, "action": "space" (⌃N to "index"),
             // "swipe" (two fingers, "dx"), "pinfolder" (a folder's menu fold,
-            // "name"); "at" names a later frame to act after. "stage": the window first staged
+            // "name"), "textSize" (the Mac's, "size"); "at" names a later frame to act after. "stage": the window first staged
             // off every screen (FoldFrames.stage), so it is drawn and its
             // glides run at the display's pace. Test runs, hidden, only.
             guard Store.testing, NSApp.isHidden else { answer(["error": "layershot is for hidden test runs"]); return }
@@ -6387,6 +6444,8 @@ final class Bench {
             // "reduceMotion": the Mac's Reduce Motion as this run should see
             // it (true, false, or null for the Mac's own), kept afterwards.
             if request.keys.contains("reduceMotion") { Motion.testReduceMotion = request["reduceMotion"] as? Bool }
+            // "contrast": its Increase Contrast, the same way.
+            if let wrong = Self.contrast(request, in: browser) { answer(["error": wrong]); return }
             // "column": the column alone, in a borderless window of its own
             // laid where the staged window is, hosted as ColumnDragPaceTests
             // hosts it, pictured and handed the "carry" there: a hidden
@@ -6491,6 +6550,11 @@ final class Bench {
                         }
                     case "peek": browser.peek(true)
                     case "unpeek": browser.peek(false)
+                    case "textSize":
+                        // The Mac's text size ("size", as `ui` takes it)
+                        // changed with the column on screen, gliding.
+                        MacTextSize.testSize = (request["size"] as? String).flatMap(MacTextSize.init(word:))
+                        browser.prefs.takeTextSize(Motion.glide)
                     case "space":
                         // Slid in through the map, as on screen.
                         SpaceSwipe.glidesHidden = true
@@ -7462,8 +7526,11 @@ final class Bench {
             case "drawn":
                 // The column drawn off screen, as `column` draws it, and the
                 // lines it drew read back: kind, depth, title, folded.
-                // "roomy": Settings › Appearance › Roomier tabs first.
-                if let roomy = request["roomy"] as? Bool { browser.prefs.roomyTabs = roomy }
+                // "roomy": the Mac's text size larger first, or the default.
+                if let roomy = request["roomy"] as? Bool {
+                    MacTextSize.testSize = roomy ? .xLarge : nil
+                    browser.prefs.takeTextSize()
+                }
                 let width = Double(browser.layout.columnWidth)
                 let host = NSHostingView(rootView: SideBar(browser: browser, prefs: browser.prefs).frame(width: width, height: 800))
                 host.frame = NSRect(x: 0, y: 0, width: width, height: 800)
@@ -7917,35 +7984,57 @@ final class Bench {
                 answer(["taken": window.performKeyEquivalent(with: event)])
                 return
             }
-            // SwiftUI makes its elements only once something listens, and
-            // they answer by name without saying they are NSAccessibility.
-            let listening = NSSelectorFromString("accessibilitySetValue:forAttribute:")
-            if NSApp.responds(to: listening) { NSApp.perform(listening, with: true as NSNumber, with: "AXEnhancedUserInterface") }
+            Heard.listen()
             DispatchQueue.main.asyncAfter(deadline: .now() + (request["press"] == nil ? 0.3 : 0)) {
-                var heard: [[String: String]] = []
-                var pressable: [String: NSObject] = [:]
-                func ask(_ one: NSObject, _ name: String) -> Any? {
-                    one.responds(to: NSSelectorFromString(name)) ? one.value(forKey: name) : nil
-                }
-                func walk(_ one: NSObject, _ depth: Int) {
-                    guard depth < 60 else { return }
-                    let role = (ask(one, "accessibilityRole") as? String) ?? ""
-                    let label = [ask(one, "accessibilityLabel"), ask(one, "accessibilityTitle")].compactMap { $0 as? String }.first { !$0.isEmpty } ?? ""
-                    let value = ask(one, "accessibilityValue").map { "\($0)" } ?? ""
-                    if !label.isEmpty || !value.isEmpty {
-                        let on = one.responds(to: NSSelectorFromString("isAccessibilityEnabled")) ? one.value(forKey: "accessibilityEnabled") as? Bool ?? true : true
-                        heard.append(["role": role, "label": label, "value": value, "enabled": on ? "yes" : "no"])
-                        // The last by a name: the window's own Back is
-                        // under the welcome, and comes first.
-                        if role == "AXButton" || role == "AXCheckBox" { pressable[label] = one }
-                    }
-                    for child in ask(one, "accessibilityChildren") as? [NSObject] ?? [] { walk(child, depth + 1) }
-                }
-                walk(root, 0)
+                let elements = Heard.under(root)
+                let heard = elements.map { ["role": $0.role, "label": $0.label, "value": $0.value, "enabled": $0.enabled ? "yes" : "no"] }
                 guard let label = request["press"] as? String else { answer(["heard": heard]); return }
-                guard let button = pressable[label] else { answer(["error": "no button “\(label)”", "heard": heard]); return }
-                button.perform(NSSelectorFromString("accessibilityPerformPress"))
+                // The last by a name: the window's own Back is under the
+                // welcome, and comes first.
+                guard let button = elements.last(where: { $0.label == label && ($0.role == "AXButton" || $0.role == "AXCheckBox") })
+                else { answer(["error": "no button “\(label)”", "heard": heard]); return }
+                button.press()
                 answer(["pressed": label])
+            }
+
+        case "spoken":
+            // The whole window as VoiceOver meets it: every element with
+            // something to say, in order, with whether it is selected, what
+            // it can be asked to do and where it is. With "press" the first
+            // button by that label is pressed, and with "action" too, that
+            // one of its own actions is done instead.
+            guard Store.testing else { answer(["error": "spoken only works on a --test run"]); return }
+            guard let window = browser.window, let root = window.contentView else { answer(["error": "no window"]); return }
+            let wanted = request["press"] as? String
+            let action = request["action"] as? String
+            guard wanted != "Make Default" else {
+                answer(["error": "that would ask macOS on the real screen"]); return
+            }
+            // Press has no name here, and Show Menu would open a real menu,
+            // on the screen, and wait in it.
+            guard action?.hasPrefix("AX") != true else { answer(["error": "only an element's own actions, by name"]); return }
+            Heard.listen()
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) {
+                let elements = Heard.under(root)
+                guard let wanted else {
+                    answer(["heard": elements.map { one -> [String: Any] in
+                        ["role": one.role, "subrole": one.subrole, "label": one.label, "value": one.value, "selected": one.selected,
+                         "enabled": one.enabled, "actions": one.actions, "frame": one.frame(in: window)]
+                    }])
+                    return
+                }
+                let named = elements.filter { $0.label == wanted }
+                guard let one = named.first(where: { $0.role == "AXButton" }) ?? named.first else {
+                    answer(["error": "nothing says “\(wanted)”", "labels": elements.map { $0.label }]); return
+                }
+                guard let action else {
+                    one.press()
+                    answer(["pressed": wanted])
+                    return
+                }
+                let offered = one.actions
+                guard one.act(action) else { answer(["error": "“\(wanted)” has no “\(action)”", "actions": offered]); return }
+                answer(["pressed": wanted, "action": action])
             }
 
         case "week":
@@ -8019,6 +8108,16 @@ final class Bench {
             // Hide Elements, on or off, as ⇧⌘H turns it (Browser.toggleHiding).
             if let on = request["hiding"] as? Bool, on != browser.veiling { browser.toggleHiding() }
             if let look = (request["look"] as? String).flatMap(Look.init) { browser.prefs.look = look }
+            // The Mac's text size as Lun is to see it (MacTextSize): any of
+            // macOS's words for one, or "" for the default again. Test runs
+            // only, and only in Lun: the Mac's own setting is never touched.
+            if let word = request["textSize"] as? String {
+                guard Store.testing else { answer(["error": "textSize only works on a --test run"]); return }
+                let size = MacTextSize(word: word)
+                guard size != nil || word.isEmpty else { answer(["error": "no text size “\(word)”"]); return }
+                MacTextSize.testSize = size
+                browser.prefs.takeTextSize()
+            }
             if let side = request["side"] as? String {
                 guard let position = SidebarPosition(rawValue: side) else {
                     answer(["error": "side needs left or right"])
@@ -8035,6 +8134,9 @@ final class Bench {
             if let on = request["sidebar"] as? Bool { browser.prefs.defaultSidebar = on }
             // Swipe between pages, standing in for the Mac's own setting.
             if let on = request["swipepages"] as? Bool, Store.testing { Swipe.testing = on }
+            // "contrast": the Mac's Increase Contrast as this run should have
+            // it (true, false, or null for the Mac's own), kept afterwards.
+            if let wrong = Self.contrast(request, in: browser) { answer(["error": wrong]); return }
             // Ask.sure answered without a sheet: yes or no to every question
             // from now on, until "ask".
             if let yes = request["confirm"] as? Bool, Store.testing { Ask.testing = yes }
@@ -8356,9 +8458,9 @@ final class Bench {
 
         default:
             answer(["error": "unknown command “\(verb)”", "commands": [
-                "tabs", "open", "cookies", "go", "openmark", "close", "wait", "sleep", "weigh", "select", "text", "nowplaying", "front", "agent", "kept", "eval", "picturemenu", "click", "type", "submit", "shot", "snap", "probe", "key", "textcheck", "resize", "hit", "pointer", "film", "float", "window", "pages", "picture", "pdf", "place", "group", "tospace", "field", "bookmark", "marks", "menu", "keyeq", "fill", "pin", "middle", "windows", "alive", "quit", "towindow", "news", "pull", "magnify", "wheel", "notches", "space", "split", "strip", "column", "fold", "consent", "devtools", "update", "site", "little", "ui", "import", "import-preview", "import-file", "import-file-start", "import-file-status", "import-file-cancel", "remove-folder", "passwords", "accounts", "welcome", "find", "answer", "visible", "seam", "notifications", "popups", "suggest", "translate", "profile", "settings",
+                "tabs", "open", "cookies", "go", "openmark", "close", "wait", "sleep", "weigh", "select", "text", "nowplaying", "front", "agent", "kept", "eval", "picturemenu", "click", "type", "submit", "shot", "snap", "probe", "key", "textcheck", "resize", "hit", "pointer", "film", "float", "window", "pages", "picture", "pdf", "place", "group", "tospace", "field", "bookmark", "marks", "menu", "keyeq", "fill", "pin", "middle", "windows", "alive", "quit", "towindow", "news", "pull", "magnify", "wheel", "notches", "space", "split", "strip", "column", "fold", "consent", "devtools", "update", "site", "little", "ui", "import", "import-preview", "import-file", "import-file-start", "import-file-status", "import-file-cancel", "remove-folder", "passwords", "accounts", "welcome", "spoken", "find", "answer", "visible", "seam", "notifications", "popups", "suggest", "translate", "profile", "settings",
 
-                "tabs", "open", "cookies", "go", "openmark", "close", "wait", "sleep", "weigh", "select", "text", "nowplaying", "front", "player", "agent", "eval", "click", "type", "submit", "shot", "snap", "probe", "key", "textcheck", "resize", "hit", "cross", "pointer", "film", "float", "window", "pages", "picture", "pdf", "place", "group", "tospace", "field", "bookmark", "marks", "menu", "keyeq", "fill", "pin", "middle", "windows", "alive", "quit", "towindow", "news", "pull", "magnify", "wheel", "notches", "space", "split", "strip", "column", "fold", "consent", "devtools", "update", "site", "little", "ui", "import", "import-preview", "import-file", "import-file-start", "import-file-status", "import-file-cancel", "remove-folder", "passwords", "accounts", "welcome", "find", "answer", "visible", "seam", "notifications", "popups", "suggest", "translate", "profile", "settings",
+                "tabs", "open", "cookies", "go", "openmark", "close", "wait", "sleep", "weigh", "select", "text", "nowplaying", "front", "player", "agent", "eval", "click", "type", "submit", "shot", "snap", "probe", "key", "textcheck", "resize", "hit", "cross", "pointer", "film", "float", "window", "pages", "picture", "pdf", "place", "group", "tospace", "field", "bookmark", "marks", "menu", "keyeq", "fill", "pin", "middle", "windows", "alive", "quit", "towindow", "news", "pull", "magnify", "wheel", "notches", "space", "split", "strip", "column", "fold", "consent", "devtools", "update", "site", "little", "ui", "import", "import-preview", "import-file", "import-file-start", "import-file-status", "import-file-cancel", "remove-folder", "passwords", "accounts", "welcome", "spoken", "find", "answer", "visible", "seam", "notifications", "popups", "suggest", "translate", "profile", "settings",
             ]])
         }
     }

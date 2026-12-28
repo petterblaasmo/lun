@@ -68,9 +68,18 @@ extension Browser {
     /// The row as compared for ⌘Z: order, groups, folders and splits; for
     /// anything but a move the tab in front too, as for a close
     /// (closeScene), whichever page of a split has the keys.
+    /// A folder counts with the last pin above it: a pin moved past an
+    /// empty one changes nothing else.
     private func moveScene(_ kind: MoveUndo.Kind) -> [String] {
-        [spaceID.uuidString] + tabs.map { "\($0.id)/\($0.groupID?.uuidString ?? "")/\($0.pinFolder?.uuidString ?? "")" }
-            + tabGroups.map { "\($0.id)/\($0.collapsed)" } + pinFolders.map { "\($0.id)/\($0.parent?.uuidString ?? "")" }
+        // By the ids the folders know their pins by (pinKeys).
+        let rows = tabs.filter { $0.pin != nil && $0.listed }
+        let place = Dictionary(Browser.pinKeys(rows).enumerated().map { ($0.element, $0.offset) }, uniquingKeysWith: { a, _ in a })
+        let folders = pinFolders.map { folder in
+            let above = (folder.pinsAbove ?? []).compactMap { place[$0] }.max() ?? -1
+            return "\(folder.id)/\(folder.parent?.uuidString ?? "")/\(above)"
+        }
+        return [spaceID.uuidString] + tabs.map { "\($0.id)/\($0.groupID?.uuidString ?? "")/\($0.pinFolder?.uuidString ?? "")" }
+            + tabGroups.map { "\($0.id)/\($0.collapsed)" } + folders
             + splits.map { "\($0.id)/\($0.tabs.map(\.uuidString))/\($0.sizes)" }
             + (kind == .move ? [] : [(activeSplit?.id ?? activeID)?.uuidString ?? ""])
     }
@@ -123,6 +132,11 @@ extension Browser {
         for tab in tabs {
             if let group = last.groupOf[tab.id] { tab.groupID = group }
             if let folder = last.folderOf[tab.id] { tab.pinFolder = folder }
+            // With the rows drawn as squares, a pin moved across the line
+            // between the two had become the other kind (see joins).
+            if last.kind == .move, tab.pin != nil, let marks = last.pins[tab.id], tab.listed != marks.listed {
+                tab.listed = marks.listed
+            }
         }
         let were = Set(last.row)
         if last.kind == .split {
@@ -171,7 +185,13 @@ extension Browser {
     /// where they are.
     func movePins(_ pins: [Tab], into folder: UUID?, anchor: UUID? = nil, after: Bool = false) {
         let ids = Set(pins.map(\.id))
-        let moving = tabs.filter { ids.contains($0.id) && takesFolder($0) }
+        settlePins(tabs.filter { ids.contains($0.id) && takesFolder($0) }, into: folder, anchor: anchor, after: after)
+    }
+
+    /// The move itself, for pins known to fit there: the keys (nudgePin)
+    /// also take a split pinned whole, and a pin every space shows, past
+    /// the lines beside them, which go in no folder.
+    func settlePins(_ moving: [Tab], into folder: UUID?, anchor: UUID?, after: Bool) {
         guard !moving.isEmpty else { return }
         undoableMove {
             // Never into a live folder: what it holds is its feed's.

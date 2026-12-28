@@ -1,13 +1,13 @@
 #!/usr/bin/env python3
-"""Roomier tabs while a space is swiped in (Varun, 1.0.6).
+"""The larger tab rows while a space is swiped in (Varun, 1.0.6).
 
 Build first (`./build.sh`), then `python3 Tests/space_roomy.py` (needs
-Pillow). A hidden probe with the tabs in the column, Roomier tabs on and
-two spaces of a few pages; the bench films the window's corner while two
-fingers bring the second space in (`film swipe`, drawn off screen, the
-app staying hidden). The rows of the space coming in, mid-swipe, have to
-be as far apart as they are once it has landed: 38 points with Roomier
-tabs (36 and the gap), not 30.
+Pillow). A hidden probe with the tabs in the column, a larger text size set
+for the Mac, as the bench tells it (MacTextSize), and two spaces of a few
+pages; the bench films the window's corner while two fingers bring the
+second space in (`film swipe`, drawn off screen, the app staying hidden).
+The rows of the space coming in, mid-swipe, have to be as far apart as they
+are once it has landed: 42 points (a row of 40 and the gap), not 34.
 
 Nothing here makes, shows or brings forward a window.
 """
@@ -45,11 +45,12 @@ def main():
     t = sv.T()
     out = tempfile.mkdtemp(prefix="space-roomy-")
     try:
-        sv.setup(**{"spaces": True, "sidebar": True, "sidebar.roomy": True, "start.fresh": False})
+        sv.setup(**{"spaces": True, "sidebar": True, "start.fresh": False})
         # Rows are found as dark text on a light column: the light look,
         # whatever the Mac's own is.
         subprocess.run(["defaults", "write", sv.SUITE, "look", "-string", "light"])
         sv.launch()
+        sv.cmd({"do": "ui", "textSize": "XL"})
         for n in ("a1", "a2", "a3"): sv.page(n)
         sv.cmd({"do": "space", "action": "new", "name": "Two"}); time.sleep(0.8)
         for n in ("b1", "b2", "b3", "b4", "b5"): sv.page(n)
@@ -62,11 +63,11 @@ def main():
         time.sleep(1.5)
         t.ok("landed in the second space", sv.cmd({"do": "space"})["current"] == "Two")
         last = pitch(files[-1], 20)
-        t.ok("landed: rows 38 points apart (roomy)", last and abs(last - 38) <= 1, last)
+        t.ok("landed: rows 42 points apart (roomy)", last and abs(last - 42) <= 1, last)
         # The frames with the new space part of the way in, the old one
         # mostly gone off to the left.
         mids = [pitch(f, 0) for f in files[1:5]]
-        t.ok("mid-swipe: the space coming in is roomy too", all(m and abs(m - 38) <= 1 for m in mids), mids)
+        t.ok("mid-swipe: the space coming in is roomy too", all(m and abs(m - 42) <= 1 for m in mids), mids)
     finally:
         t.done()
         sv.finish()

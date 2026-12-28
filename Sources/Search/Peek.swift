@@ -559,7 +559,7 @@ struct PeekPanel: View {
                 .clipShape(shape)
                 .elevated(.overlay, in: shape, fill: Palette.ground, lift: growth == nil ? 1 : 0)
                 .overlay {
-                    shape.strokeBorder(Color(nsColor: .labelColor).opacity(CardEdge.edge), lineWidth: 1 / max(displayScale, 1))
+                    shape.strokeBorder(Palette.cardEdge, lineWidth: 1 / max(displayScale, 1))
                         .opacity(growth != nil && corner > 0 ? 1 : 0)
                         .allowsHitTesting(false)
                 }
