@@ -1707,8 +1707,8 @@ struct SettingsPanel: View {
     private var versionDetail: String {
         switch updater.stage {
         case .none:
-            return updater.lastChecked.map { "Checked \($0.formatted(.relative(presentation: .named))), every hour on its own" }
-                ?? "Checked every hour on its own"
+            return updater.lastChecked.map { "Checked \($0.formatted(.relative(presentation: .named))), \(Updater.pace) on its own" }
+                ?? "Checked \(Updater.pace) on its own"
         case .fetching(let next):
             return next.notes ?? "Quietly, in the background. Nothing you have set is touched"
         case .ready(let next):

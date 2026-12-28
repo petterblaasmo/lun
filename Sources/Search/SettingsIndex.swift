@@ -150,8 +150,8 @@ enum SettingsIndex {
               words: ["export", "import", "backup", "settings", "preferences", "shortcuts", "config", "plist", "file", "moving", "another mac", "reinstall"],
               findOnly: true),
         .init(id: "icloud", group: "devices", icon: "icloud",
-              title: "Sync with iCloud", detail: "With your iPhone and other Macs: open tabs, pins, spaces, bookmarks, a few settings",
-              more: "Through your own iCloud, end to end encrypted: Lun on your iPhone and your other Macs see this Mac's open tabs (under History and in the address field, as Tabs on Your Other Devices) and share its pins, spaces, bookmarks, search engine and look. Private tabs never go, nor your history, passwords, cookies or sign-ins. On for a new Lun once you leave the welcome, where its switch is, so it can be turned off first; off for a Lun you had before until you turn it on. Nothing leaves this Mac while it's off. The way to sync with your iPhone.",
+              title: "Sync with iCloud", detail: "With your iPhone and other Macs: tabs, pins, spaces, bookmarks, recent history, settings",
+              more: "Through your own iCloud: Lun on your iPhone and your other Macs see this Mac's open tabs (under History and in the address field, as Tabs on Your Other Devices) and share its pins, spaces, bookmarks, search engine and look. The last 500 places in its history go too, for the address field on your other Macs. Private tabs never go, nor your passwords, cookies or sign-ins. Nobody who makes Lun can read it, and with Advanced Data Protection on for your Apple Account, neither can Apple. Off until you turn it on, here or in the welcome. Nothing leaves this Mac while it's off. The way to sync with your iPhone.",
               keys: ["icloud.sync"], words: ["sync", "icloud", "iphone", "ios", "cloudkit", "other devices", "devices", "icloud tabs", "tabs on other devices", "handoff", "cloudkit sync", "iphone sync", "delete", "erase"]),
         .init(id: "icloud.erase", group: "devices", icon: "trash",
               title: "Delete Lun's data from iCloud", detail: "For every device. What is on each one stays, and sync turns off here",
@@ -856,7 +856,7 @@ enum SettingsIndex {
 
         // About
         .init(id: "updates.version", group: "updates", icon: "arrow.down.app",
-              title: "Updates", detail: "Checked every hour on its own", words: ["version", "update"]),
+              title: "Updates", detail: "Checked \(Updater.pace) on its own", words: ["version", "update"]),
         .init(id: "updates.auto", group: "updates", icon: "arrow.triangle.2.circlepath",
               title: "Install updates on its own", detail: "Off, Lun tells you and waits for Install",
               keys: [Updater.installKey], words: ["automatic updates"]),

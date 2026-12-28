@@ -1319,8 +1319,8 @@ final class Preferences: ObservableObject {
         }
     }
     /// A newer build is fetched, checked and put in place on its own, as it
-    /// always was. Off, Search still looks every hour and says so, and waits
-    /// for Install in Settings (see Updater.installsOnItsOwn).
+    /// always was. Off, Search still looks as often (Updater.beat) and says
+    /// so, and waits for Install in Settings (see Updater.installsOnItsOwn).
     @Published var installsUpdates: Bool {
         didSet {
             store.set(installsUpdates, forKey: Updater.installKey)
