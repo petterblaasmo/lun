@@ -82,7 +82,7 @@ enum Swipe {
       // sideways: a page scrolled down a moment ago can still be swiped,
       // and so can one pinched in whose side bounces under the swipe
       // without its place changing.
-      var moved = new WeakMap(), at = new WeakMap();
+      var moved = new WeakMap(), at = new WeakMap(), slid = 0;
       function mark(el, panned) {
         var root = el === document.documentElement, vv = window.visualViewport;
         // The page scrolled up or down while at its left edge, as nearly
@@ -102,6 +102,7 @@ enum Swipe {
         if (at.has(el) && Math.abs(at.get(el) - x) < 1) return;
         at.set(el, x);
         moved.set(el, Date.now());
+        if (max > 1) slid = Date.now();
       }
       function onScroll(e) {
         var t = e.target;
@@ -229,6 +230,16 @@ enum Swipe {
         return taken(under(x, y), deltaX, edges) || !resting(edges);
       };
 
+      // The frame under the fingers has the last word of a swipe over it
+      // (PageView.heard): whether one is there, asked of the page, and
+      // whether anything in it has moved sideways since, asked of the frame.
+      // A quick flick can be over before a frame has heard a single event,
+      // and what it scrolled by then was no swipe back.
+      window.__officeSwipeOver = function (x, y) {
+        return /^I?FRAME$/.test((under(x, y) || {}).nodeName || '');
+      };
+      window.__officeSwipeSlid = function (since) { return slid >= since; };
+
       // Listened for only while a swipe may be going on: armed by the app
       // ahead of the first event that leans sideways (PageView.armSwipe), and
       // let go `keep` ms after the last one. A wheel listener, even a passive
@@ -259,6 +270,16 @@ enum Swipe {
         arm.on = true; arm.times++;
         window.addEventListener('wheel', onWheel, { passive: true, capture: true });
         setTimeout(letGo, keep);
+      }
+      // A frame says it is there, and its name for this document of it, for
+      // the app to arm it with the page and not find it first: that took
+      // three trips, and a flick is quicker (PageView.met). Once more when
+      // it comes back from WebKit's back/forward cache.
+      if (window.parent && window.parent !== window) {
+        arm.id = Math.random();
+        var here = function () { window.webkit.messageHandlers.officeScroll.postMessage({ side: 'here', id: arm.id }); };
+        window.addEventListener('pageshow', function (e) { if (e.persisted) here(); });
+        here();
       }
       // Whether it listens now, and how many times it has begun to: read by
       // the tests, which hold that scrolling up and down never does.
@@ -308,11 +329,20 @@ enum Swipe {
 
     /// Asked as the fingers lift (PageView.heard): settled once every wheel
     /// event before it has been answered, which the 50 ms above allows for.
-    /// True when the swipe is the page's after all. `check`: it never said,
-    /// so what is under the fingers is looked at instead.
+    /// Taken when the swipe is the page's after all. `check`: it never said,
+    /// so what is under the fingers is looked at instead. Over a frame, that
+    /// is for the frame to say (`slid`).
     static let heard = """
     if (waits) await new Promise(function (done) { setTimeout(done, 80); });
-    return !!(check && window.__officeSwipeCheck && window.__officeSwipeCheck(x, y, dx));
+    return { taken: !!(check && window.__officeSwipeCheck && window.__officeSwipeCheck(x, y, dx)),
+             frame: !!(window.__officeSwipeOver && window.__officeSwipeOver(x, y)) };
+    """
+
+    /// Asked of each frame at the same time: whether anything in it has moved
+    /// sideways `since` the swipe began.
+    static let slid = """
+    if (waits) await new Promise(function (done) { setTimeout(done, 80); });
+    return !!(window.__officeSwipeSlid && window.__officeSwipeSlid(since));
     """
 }
 

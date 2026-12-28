@@ -29,6 +29,7 @@ to go back to, and gets a swipe back (two fingers to the right) over it:
 - a div that says overscroll-behavior-x: contain, at its left edge: never
   back, as in Safari and Chrome;
 - the div, the grid and the board in a frame of the page, flicked: never back;
+  the div at its left edge there, or a frame with nothing sideways: back;
 - a page scrolled down that wobbled a little sideways as it set off: stays;
 - a page with nothing to scroll sideways: back, swiped and flicked.
 
@@ -143,6 +144,9 @@ CASES = [
     ("holding its overscroll, flicked at its left edge", "/strip?at=0&ob=contain", FLICK, False),
     ("a sideways div in a frame, flicked", "/framed?of=/strip%3Fat=3000", FLICK, False),
     ("a sideways div in a frame, reaching its edge flicked", "/framed?of=/strip%3Fat=60", FLICK, False),
+    ("a sideways div in a frame, at its left edge", "/framed?of=/strip%3Fat=0", SLOW, True),
+    ("a sideways div in a frame, flicked at its left edge", "/framed?of=/strip%3Fat=0", FLICK, True),
+    ("nothing sideways in a frame, flicked", "/framed?of=/plain", FLICK, True),
     ("a grid in a frame, flicked", "/framed?of=/grid", FLICK, False),
     ("a passive board in a frame, flicked", "/framed?of=/pan", FLICK, False),
     ("scrolled down with a wobble to the side", "/plain", WOBBLE, False),
