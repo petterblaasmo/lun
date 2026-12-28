@@ -18,6 +18,8 @@ final class LocalPageServer {
         /// kept waiting there for `holds` seconds first.
         var breaksOff: Int?
         var holds: TimeInterval = 0
+        /// The answer waits for a word of the test's: a page on its way.
+        var beforeHeaders: DispatchSemaphore?
         /// The Authorization header it takes; anything else is asked who it
         /// is, for this realm (Basic).
         var authorization: String?
@@ -181,6 +183,7 @@ final class LocalPageServer {
 
         let page = pages[path].flatMap { $0.once && again ? nil : $0 } ?? Page(status: "404 Not Found", type: "text/html",
                                        body: "<!doctype html><title>Not found</title><p>Nothing here</p>")
+        _ = page.beforeHeaders?.wait(timeout: .now() + 15)
         if let wanted = page.authorization, name != wanted {
             _ = send(client, Data(("HTTP/1.1 401 Unauthorized\r\nWWW-Authenticate: Basic realm=\"\(page.realm)\"\r\n"
                 + "Content-Length: 0\r\nConnection: close\r\n\r\n").utf8))

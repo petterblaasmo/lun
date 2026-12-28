@@ -541,7 +541,9 @@ final class Bench {
             // in lines sends them, and where the page was every 4 ms from
             // the first: the positions it went through say whether a notch
             // jumped or glided (WheelGlide). "smooth" sets the switch first.
-            // Only on a SEARCH_PROBE run.
+            // "look": false asks the page nothing on the way, for what a
+            // notch costs (Tests/scroll_cost.py). "command": with ⌘ held
+            // (WheelZoom). Only on a SEARCH_PROBE run.
             guard Store.testing else { answer(["error": "notches only works on a --test run"]); return }
             guard let tab = find(request, in: browser), let web = tab.built else { answer(missing(request)); return }
             if let on = request["smooth"] as? Bool { WheelGlide.on = on }
@@ -559,6 +561,7 @@ final class Bench {
                 cg.setIntegerValueField(.scrollWheelEventIsContinuous, value: 0)
                 cg.setDoubleValueField(.scrollWheelEventFixedPtDeltaAxis1, value: lines)
                 cg.setIntegerValueField(.scrollWheelEventDeltaAxis1, value: Int64(lines.rounded()))
+                if request["command"] as? Bool == true { cg.flags = .maskCommand }
                 let height = NSScreen.screens.first?.frame.height ?? 0
                 cg.location = CGPoint(x: middle.x, y: height - middle.y)
                 return NSEvent(cgEvent: cg)
@@ -572,7 +575,7 @@ final class Bench {
                     if seen.last?[1] != y { seen.append([t, y]) }
                 }
             }
-            RunLoop.main.add(look, forMode: .common)
+            if request["look"] as? Bool != false { RunLoop.main.add(look, forMode: .common) }
             for n in 0..<notches {
                 DispatchQueue.main.asyncAfter(deadline: .now() + 0.05 + Double(n) * gap) {
                     if let e = notch() { web.scrollWheel(with: e) }
@@ -581,7 +584,8 @@ final class Bench {
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.05 + Double(notches) * gap + 0.6) {
                 look.invalidate()
                 // Steps of a notch: positions it went through before the next.
-                answer(["positions": seen, "last": seen.last?[1] ?? -1, "smooth": WheelGlide.on])
+                answer(["positions": seen, "last": seen.last?[1] ?? -1, "smooth": WheelGlide.on, "steps": web.glider.steps,
+                        "zoom": Double(web.pageZoom)])
             }
 
         case "pause-capture":
@@ -2364,7 +2368,7 @@ final class Bench {
 
         case "paceframes":
             guard Store.testing else { answer(["error": "paceframes is for test runs"]); return }
-            PaceFrames.run(browser, request, answer)
+            PaceFrames.run(browser, request, does: { [weak self] in self?.handle($0) { _ in } }, answer)
 
         case "edgepointer":
             // The pointer put at "x" across and "down" from the window's top
@@ -3005,14 +3009,17 @@ final class Bench {
 
         case "loadingline":
             // The line along the page's top while it loads (idea 269, #1650):
-            // each one in the window, whether it shows, how far along, and
-            // where, in the window's points from its top left.
+            // each one in the window, whether it shows, how far along by
+            // WebKit's word, and where, in the window's points from its top
+            // left. "drawn": how far it really is on screen, how much of it
+            // shows, and whether it is moving.
             guard let window = browser.window, let root = window.contentView else { answer(["error": "no window"]); return }
             var lines: [[String: Any]] = []
             func walk(_ view: NSView) {
                 if let line = view as? LoadingLine.LineView {
-                    let f = line.convert(line.bounds, to: nil)
+                    let f = line.convert(line.bounds, to: nil), drawn = line.drawn
                     lines.append(["shown": line.shown, "fraction": line.fraction,
+                                  "drawn": ["at": drawn.at, "opacity": drawn.opacity, "moves": drawn.moves],
                                   "frame": [f.minX, window.frame.height - f.maxY, f.width, f.height]])
                 }
                 view.subviews.forEach(walk)
@@ -3283,6 +3290,8 @@ final class Bench {
             let sw = browser.tabSwitcher
             // "keys": Settings › Tabs › Keys in the tab switcher, on or off.
             if let on = request["keys"] as? Bool { browser.prefs.switcherKeys = on }
+            // "all": Show All Tabs, as its menu item: up, or away again.
+            if request["all"] as? Bool == true { browser.showAllTabs() }
             // A moon (a small window's tab) by its address.
             func short(_ id: Tab.ID?) -> String {
                 guard let id else { return "" }
@@ -5070,9 +5079,60 @@ final class Bench {
                 let y = request["y"] as? Double ?? Double(web.bounds.midY)
                 web.setMagnification(CGFloat(scale), centeredAt: NSPoint(x: x, y: web.isFlipped ? y : Double(web.bounds.height) - y))
             }
-            DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) {
-                answer(["magnification": Double(web.magnification), "zoom": Double(web.pageZoom),
+            // "tap": two fingers tapped twice there, answered "wait" seconds on.
+            if let tap = request["tap"] as? [Double], tap.count == 2 { web.smartZoom.tap(at: CGPoint(x: tap[0], y: tap[1])) }
+            DispatchQueue.main.asyncAfter(deadline: .now() + (request["wait"] as? Double ?? 0.3)) {
+                answer(["magnification": Double(web.magnification), "zoom": Double(web.pageZoom), "moving": web.smartZoom.cover != nil,
                         "size": [Double(web.bounds.width), Double(web.bounds.height)], "pdf": tab.showsPDF])
+            }
+
+        case "pinch":
+            // Two fingers together (below nought) or apart on the window, a
+            // list of steps "every" ms apart: heard as the window hears them
+            // (PinchToTabs), and else handed to the page. "end": "lift",
+            // "cancel" or "hold", which leaves the fingers down for a picture
+            // or for more ("more": the same pinch going on). "x", "y": where,
+            // from the window's top left, the page's middle unless said.
+            // "after": how long to watch it once the last step is sent, where
+            // it is each 60th of a second in "way".
+            guard Store.testing else { answer(["error": "pinch only works on a --test run"]); return }
+            guard let window = browser.window, let height = window.contentView?.bounds.height else { answer(["error": "no window"]); return }
+            if request.keys.contains("reduceMotion") { Motion.testReduceMotion = request["reduceMotion"] as? Bool }
+            let web = browser.active?.built
+            var spot = web.map { $0.convert(NSPoint(x: $0.bounds.midX, y: $0.bounds.midY), to: nil) }
+                ?? NSPoint(x: window.frame.width / 2, y: height / 2)
+            if let x = request["x"] as? Double, let y = request["y"] as? Double { spot = NSPoint(x: x, y: height - y) }
+            func send(_ part: NSEvent.Phase, _ by: Double = 0) {
+                let step = PinchStep.make(part, by: CGFloat(by), at: spot, in: window)
+                if !browser.pinch.hears(step) { web?.magnify(with: step) }
+            }
+            final class Felt { var taps: [String] = []; var way: [Double] = [] }
+            let felt = Felt(), told = Touch.listener
+            Touch.listener = { felt.taps.append("\($0)"); told?($0) }
+            let every = (request["every"] as? Double ?? 16) / 1000
+            var steps = (request["steps"] as? [Double] ?? []).map { (NSEvent.Phase.changed, $0) }
+            if request["more"] as? Bool != true { steps.insert((.began, 0), at: 0) }
+            switch request["end"] as? String ?? "lift" {
+            case "lift": steps.append((.ended, 0))
+            case "cancel": steps.append((.cancelled, 0))
+            default: break
+            }
+            for (n, step) in steps.enumerated() {
+                DispatchQueue.main.asyncAfter(deadline: .now() + every * Double(n)) { send(step.0, step.1) }
+            }
+            let sent = every * Double(max(0, steps.count - 1)), after = (request["after"] as? Double ?? 60) / 1000
+            for n in 0..<Int(after * 60) {
+                DispatchQueue.main.asyncAfter(deadline: .now() + sent + Double(n) / 60) { felt.way.append(Double(browser.pinch.progress)) }
+            }
+            DispatchQueue.main.asyncAfter(deadline: .now() + sent + after) {
+                Touch.listener = told
+                let pinch = browser.pinch
+                func box(_ r: CGRect) -> [Double] { [r.minX, r.minY, r.width, r.height].map { Double($0) } }
+                answer(["progress": Double(pinch.progress), "flying": pinch.flight != nil,
+                        "pages": pinch.flight?.pages.map { ["place": box($0.place), "card": box($0.card)] } ?? [],
+                        "owner": pinch.pinch.map { "\($0.owner)" } ?? "", "armed": pinch.pinch?.armed ?? false,
+                        "grid": browser.tabSwitcher.overview, "taps": felt.taps, "way": felt.way,
+                        "magnification": Double(web?.magnification ?? 1), "active": browser.active.map { Bench.short($0) } ?? ""])
             }
 
         case "wheel":
@@ -5093,10 +5153,12 @@ final class Bench {
                 cg.setIntegerValueField(.scrollWheelEventIsContinuous, value: 1)
                 cg.setIntegerValueField(.scrollWheelEventScrollPhase, value: phase)
                 cg.setIntegerValueField(.scrollWheelEventMomentumPhase, value: momentum)
-                cg.setDoubleValueField(.scrollWheelEventPointDeltaAxis1, value: y)
-                cg.setDoubleValueField(.scrollWheelEventPointDeltaAxis2, value: x)
+                // The points last: the lines set after them made each step
+                // eight times as long as it was told to be.
                 cg.setIntegerValueField(.scrollWheelEventDeltaAxis1, value: Int64(y))
                 cg.setIntegerValueField(.scrollWheelEventDeltaAxis2, value: Int64(x))
+                cg.setDoubleValueField(.scrollWheelEventPointDeltaAxis1, value: y)
+                cg.setDoubleValueField(.scrollWheelEventPointDeltaAxis2, value: x)
                 if let event = NSEvent(cgEvent: cg) { web.scrollWheel(with: event) }
             }
             // Whether the swipe's disc came out during the gesture, and armed.
@@ -5111,9 +5173,10 @@ final class Bench {
             let each = ms / 1000 / Double(steps)
             // "lead": up or down this far in three events first, the same
             // gesture setting off a little up or down before going sideways.
-            let lead = request["lead"] as? Double ?? 0
-            let leadSteps = lead == 0 ? 0 : 3
-            for _ in 0..<leadSteps { send(2, 0, 0, lead / 3) }
+            // "leadX": sideways with it, or instead.
+            let lead = request["lead"] as? Double ?? 0, leadX = request["leadX"] as? Double ?? 0
+            let leadSteps = lead == 0 && leadX == 0 ? 0 : 3
+            for _ in 0..<leadSteps { send(2, 0, leadX / 3, lead / 3) }
             for n in 1...steps {
                 DispatchQueue.main.asyncAfter(deadline: .now() + each * Double(n)) {
                     send(2, 0, dx / Double(steps), dy / Double(steps))
@@ -8458,9 +8521,9 @@ final class Bench {
 
         default:
             answer(["error": "unknown command “\(verb)”", "commands": [
-                "tabs", "open", "cookies", "go", "openmark", "close", "wait", "sleep", "weigh", "select", "text", "nowplaying", "front", "agent", "kept", "eval", "picturemenu", "click", "type", "submit", "shot", "snap", "probe", "key", "textcheck", "resize", "hit", "pointer", "film", "float", "window", "pages", "picture", "pdf", "place", "group", "tospace", "field", "bookmark", "marks", "menu", "keyeq", "fill", "pin", "middle", "windows", "alive", "quit", "towindow", "news", "pull", "magnify", "wheel", "notches", "space", "split", "strip", "column", "fold", "consent", "devtools", "update", "site", "little", "ui", "import", "import-preview", "import-file", "import-file-start", "import-file-status", "import-file-cancel", "remove-folder", "passwords", "accounts", "welcome", "spoken", "find", "answer", "visible", "seam", "notifications", "popups", "suggest", "translate", "profile", "settings",
+                "tabs", "open", "cookies", "go", "openmark", "close", "wait", "sleep", "weigh", "select", "text", "nowplaying", "front", "agent", "kept", "eval", "picturemenu", "click", "type", "submit", "shot", "snap", "probe", "key", "textcheck", "resize", "hit", "pointer", "film", "float", "window", "pages", "picture", "pdf", "place", "group", "tospace", "field", "bookmark", "marks", "menu", "keyeq", "fill", "pin", "middle", "windows", "alive", "quit", "towindow", "news", "pull", "magnify", "pinch", "wheel", "notches", "space", "split", "strip", "column", "fold", "consent", "devtools", "update", "site", "little", "ui", "import", "import-preview", "import-file", "import-file-start", "import-file-status", "import-file-cancel", "remove-folder", "passwords", "accounts", "welcome", "spoken", "find", "answer", "visible", "seam", "notifications", "popups", "suggest", "translate", "profile", "settings",
 
-                "tabs", "open", "cookies", "go", "openmark", "close", "wait", "sleep", "weigh", "select", "text", "nowplaying", "front", "player", "agent", "eval", "click", "type", "submit", "shot", "snap", "probe", "key", "textcheck", "resize", "hit", "cross", "pointer", "film", "float", "window", "pages", "picture", "pdf", "place", "group", "tospace", "field", "bookmark", "marks", "menu", "keyeq", "fill", "pin", "middle", "windows", "alive", "quit", "towindow", "news", "pull", "magnify", "wheel", "notches", "space", "split", "strip", "column", "fold", "consent", "devtools", "update", "site", "little", "ui", "import", "import-preview", "import-file", "import-file-start", "import-file-status", "import-file-cancel", "remove-folder", "passwords", "accounts", "welcome", "spoken", "find", "answer", "visible", "seam", "notifications", "popups", "suggest", "translate", "profile", "settings",
+                "tabs", "open", "cookies", "go", "openmark", "close", "wait", "sleep", "weigh", "select", "text", "nowplaying", "front", "player", "agent", "eval", "click", "type", "submit", "shot", "snap", "probe", "key", "textcheck", "resize", "hit", "cross", "pointer", "film", "float", "window", "pages", "picture", "pdf", "place", "group", "tospace", "field", "bookmark", "marks", "menu", "keyeq", "fill", "pin", "middle", "windows", "alive", "quit", "towindow", "news", "pull", "magnify", "pinch", "wheel", "notches", "space", "split", "strip", "column", "fold", "consent", "devtools", "update", "site", "little", "ui", "import", "import-preview", "import-file", "import-file-start", "import-file-status", "import-file-cancel", "remove-folder", "passwords", "accounts", "welcome", "spoken", "find", "answer", "visible", "seam", "notifications", "popups", "suggest", "translate", "profile", "settings",
             ]])
         }
     }

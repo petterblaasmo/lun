@@ -1057,9 +1057,6 @@ struct LittleView: View {
             LittleBar(tab: tab, site: site, openIn: openIn, keep: keep, keepIn: keepIn ?? { _ in },
                       copy: { note?.say($0) })
             page(corner: Radius.card)
-                // The page's card before WebKit has drawn into it, as
-                // Zen's is the page's white while it loads.
-                .background(Palette.ground, in: RoundedRectangle(cornerRadius: Radius.card, style: .continuous))
                 .padding([.horizontal, .bottom], Metrics.cardGap)
                 .overlay(alignment: .topTrailing) {
                     LittleIntro(tint: openIn.current.flatMap { Spaces.known[$0]?.tint }).padding(Metrics.cardGap * 2)
@@ -1096,6 +1093,8 @@ struct LittleView: View {
             // The line is the window's title bar (see LittleBar).
             .background(DragStrip())
             page(corner: 0)
+                // Seen only as the page leans under a swipe.
+                .background(Palette.frame)
         }
         .background(Palette.ground)
         .overlay(alignment: .bottom) { if let note { LittleToast(note: note) } }
@@ -1104,7 +1103,10 @@ struct LittleView: View {
 
     private func page(corner: CGFloat) -> some View {
         ZStack {
-            WebStage(page: holds() ? tab.built ?? tab.web : nil, corner: corner)
+            // Its own ground before WebKit has drawn into it, as Zen's is
+            // the page's white while it loads: the stage's, not drawn behind
+            // it, where a page leaning would leave a strip of it.
+            WebStage(page: holds() ? tab.built ?? tab.web : nil, corner: corner, grounded: true)
             if let cards { CardsOverPage(browser: cards, tab: tab.id) }
             // A page that never came says so, with Try again, as in a tab.
             if let failure = tab.failure {

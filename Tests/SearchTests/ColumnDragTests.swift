@@ -140,12 +140,13 @@ final class ColumnDragTests: XCTestCase {
             let y = window.frame.height / 2
             let grab = NSPoint(x: 1000 - start + 3, y: y)
             try await send(.leftMouseDown, at: grab, in: window)
-            try await send(.leftMouseDragged, at: NSPoint(x: grab.x - 4, y: y), in: window)
+            // Past the few points the edge holds at its usual width.
+            try await send(.leftMouseDragged, at: NSPoint(x: grab.x - 8, y: y), in: window)
             try await settle()
             let taken = stages(in: window).map(\.laid)
             XCTAssertEqual(span(taken), span(rest) + start - Metrics.sideMin, accuracy: 1,
                            "\(layout): taken, the page is laid out as the narrowest column leaves it")
-            for step in 2...12 {
+            for step in 3...12 {
                 try await send(.leftMouseDragged, at: NSPoint(x: grab.x - CGFloat(step) * 4, y: y), in: window)
             }
             try await settle()

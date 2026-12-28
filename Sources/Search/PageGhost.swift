@@ -123,6 +123,10 @@ final class PageGhost: FoldCover {
         copy.opacity = layer.opacity
         copy.allowsGroupOpacity = layer.allowsGroupOpacity
         copy.isOpaque = layer.isOpaque
+        // WebKit has its tiles' edges left hard, since they meet: smoothed,
+        // each was a hairline down the page as soon as it was drawn smaller.
+        copy.allowsEdgeAntialiasing = layer.allowsEdgeAntialiasing
+        copy.edgeAntialiasingMask = layer.edgeAntialiasingMask
         copy.masksToBounds = layer.masksToBounds
         copy.cornerRadius = layer.cornerRadius
         copy.cornerCurve = layer.cornerCurve

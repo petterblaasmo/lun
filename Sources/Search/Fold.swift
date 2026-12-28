@@ -1761,12 +1761,13 @@ class FoldCover: NSView {
 }
 
 /// The loading line (idea 269, #1650): a line along the page's top, as far
-/// as WebKit says the page has come, only while it is loading. First only
-/// with the tabs folded away, where the ring on the tab was out of sight;
-/// with the tabs in sight too since 98550e04. Off unless its switch is
-/// turned on (Settings › Appearance, 221e0ba7). Drawn by a layer watching
-/// the view, so the page's progress never makes SwiftUI lay anything out
-/// again.
+/// as WebKit says the page has come and slowly on between its steps
+/// (LoadingCourse), only until there is something to read (PageArrival):
+/// WebKit's own measure waits for the last image and tracker, and a page
+/// already there to read read as stuck. First only with the tabs folded
+/// away, where the ring on the tab was out of sight; with the tabs in sight
+/// too since 98550e04. Drawn by a layer watching the view, so the page's
+/// progress never makes SwiftUI lay anything out again.
 struct LoadingLine: NSViewRepresentable {
     let web: WKWebView?
     /// The space's colour (Palette.accent).
@@ -1783,9 +1784,14 @@ struct LoadingLine: NSViewRepresentable {
         private let line = CALayer()
         private var watched: [NSKeyValueObservation] = []
         private weak var web: WKWebView?
-        /// What the bench reads: shown, and how far along.
+        /// The page's load the line is of (PageView.loadNumber).
+        private var load = 0
+        private var course = LoadingCourse()
+        /// What the bench reads: shown, and how far along by WebKit's word.
         private(set) var shown = false
         private(set) var fraction: Double = 0
+        private static let across = "transform.scale.x"
+        private static let lit = 0.9
         var tint: Color? {
             didSet { if tint != oldValue { paint() } }
         }
@@ -1794,9 +1800,9 @@ struct LoadingLine: NSViewRepresentable {
             super.init(frame: frame)
             wantsLayer = true
             paint()
-            line.opacity = 0
             line.anchorPoint = .zero
             layer?.addSublayer(line)
+            draw()
         }
 
         required init?(coder: NSCoder) { nil }
@@ -1820,53 +1826,130 @@ struct LoadingLine: NSViewRepresentable {
 
         func watch(_ next: WKWebView?) {
             guard next !== web || (next == nil && !watched.isEmpty) else { return }
+            if shown { (web as? PageView)?.lineLeft = course.place(at: CACurrentMediaTime()) }
             watched = []
             web = next
-            guard let next else { show(false, 0, animated: false); return }
-            let changed: (WKWebView) -> Void = { [weak self] web in
-                MainActor.assumeIsolated { self?.show(web.isLoading, web.estimatedProgress, animated: true) }
-            }
+            shown = false
+            fraction = 0
+            course = LoadingCourse()
+            draw()
+            guard let next else { return }
+            let changed: @Sendable () -> Void = { [weak self] in MainActor.assumeIsolated { self?.follow() } }
             watched = [
-                next.observe(\.estimatedProgress, options: [.new]) { web, _ in changed(web) },
-                next.observe(\.isLoading, options: [.new]) { web, _ in changed(web) },
+                next.observe(\.estimatedProgress, options: [.new]) { _, _ in changed() },
+                next.observe(\.isLoading, options: [.new]) { _, _ in changed() },
             ]
-            show(next.isLoading, next.estimatedProgress, animated: false)
+            if let page = next as? PageView {
+                watched += [
+                    page.observe(\.readable, options: [.new]) { _, _ in changed() },
+                    page.observe(\.loadNumber, options: [.new]) { _, _ in changed() },
+                ]
+            }
+            // A tab gone to while it loads: as far as its page has come at
+            // once, not run there from the left.
+            follow(from: max((next as? PageView)?.lineLeft ?? 0, next.estimatedProgress))
         }
 
-        override func layout() {
-            super.layout()
-            place(animated: false)
+        /// What the page says now, taken up. A load that has just begun
+        /// starts from the left, or `from` where it was already under way.
+        private func follow(from place: Double? = nil) {
+            guard let web else { return }
+            let page = web as? PageView
+            guard web.isLoading, page?.readable != true else {
+                if shown { end() }
+                return
+            }
+            let number = page?.loadNumber ?? 0
+            let begins = !shown || number != load
+            if begins {
+                shown = true
+                load = number
+                if let place { course.start(at: place) } else { course.start(stale: web.estimatedProgress) }
+            }
+            let seen = inSight
+            let goes = course.step(web.estimatedProgress, now: CACurrentMediaTime(),
+                                   runs: seen ? Motion.lineRuns : 0, creeps: seen ? Motion.lineCreeps : 0)
+            fraction = course.reached
+            if begins || goes { draw() }
         }
 
-        private func show(_ loading: Bool, _ progress: Double, animated: Bool) {
-            let was = shown
-            fraction = loading ? max(0.08, progress) : (was ? 1 : 0)
-            shown = loading
+        /// Run to the end, then fade, as a line that just stopped halfway
+        /// reads as a page that didn't come.
+        private func end() {
+            shown = false
+            fraction = 1
+            let seen = inSight
+            course.finish(now: CACurrentMediaTime(), runs: seen ? Motion.lineRuns : 0)
+            draw()
+            guard seen, let fade = Motion.through("opacity", from: LineView.lit, [
+                .init(to: LineView.lit, takes: Motion.lineRuns), .init(to: 0, takes: Motion.lineFades),
+            ]) else { return }
+            line.add(fade, forKey: "fade")
+        }
+
+        /// The course handed to the layer, in place of the one before.
+        private func draw() {
             CATransaction.begin()
-            // A new load starts from the left at once, not run back to it.
-            CATransaction.setDisableActions(!animated || (loading && !was))
-            CATransaction.setAnimationDuration(Motion.lineRuns)
-            place(animated: animated)
-            if loading {
-                line.opacity = 0.9
-            } else if was {
-                // Run to the end, then fade, as a line that just stopped
-                // halfway reads as a page that didn't come.
-                CATransaction.setCompletionBlock { [weak self] in
-                    guard let self, !self.shown else { return }
-                    CATransaction.begin()
-                    CATransaction.setAnimationDuration(Motion.lineFades)
-                    self.line.opacity = 0
-                    CATransaction.commit()
-                }
-            } else {
-                line.opacity = 0
+            CATransaction.setDisableActions(true)
+            line.removeAllAnimations()
+            line.opacity = shown ? Swift.Float(LineView.lit) : 0
+            line.setValue(course.end, forKeyPath: LineView.across)
+            if let move = Motion.through(LineView.across, from: course.from, course.legs) {
+                move.beginTime = line.convertTime(course.began, from: nil)
+                line.add(move, forKey: "run")
             }
             CATransaction.commit()
         }
 
-        private func place(animated: Bool) {
-            line.frame = CGRect(x: 0, y: 0, width: bounds.width * fraction, height: Metrics.loadingLine)
+        /// As wide as the page and scaled to how far along it is, so a
+        /// window made wider or narrower leaves its move as it was.
+        override func layout() {
+            super.layout()
+            CATransaction.begin()
+            CATransaction.setDisableActions(true)
+            line.bounds = CGRect(x: 0, y: 0, width: bounds.width, height: Metrics.loadingLine)
+            CATransaction.commit()
+        }
+
+        // MARK: nothing runs where nobody sees it
+
+        private var inSight: Bool {
+            window?.occlusionState.contains(.visible) == true && !isHiddenOrHasHiddenAncestor
+        }
+
+        override func viewDidMoveToWindow() {
+            super.viewDidMoveToWindow()
+            let seen = NSWindow.didChangeOcclusionStateNotification
+            NotificationCenter.default.removeObserver(self, name: seen, object: nil)
+            if let window { NotificationCenter.default.addObserver(self, selector: #selector(sightChanged), name: seen, object: window) }
+            sightChanged()
+        }
+
+        override func viewDidHide() {
+            super.viewDidHide()
+            sightChanged()
+        }
+
+        override func viewDidUnhide() {
+            super.viewDidUnhide()
+            sightChanged()
+        }
+
+        @objc private func sightChanged() {
+            if inSight { return follow() }
+            course.rest(now: CACurrentMediaTime())
+            draw()
+        }
+
+        // MARK: what the bench reads
+
+        /// Where the line really is on screen, how much of it shows, and
+        /// whether anything moves it: the presentation's word, not the
+        /// course's.
+        var drawn: (at: Double, opacity: Double, moves: Bool) {
+            let layer = line.presentation() ?? line
+            return ((layer.value(forKeyPath: LineView.across) as? NSNumber)?.doubleValue ?? 0,
+                    Double(layer.opacity), line.animationKeys()?.isEmpty == false)
         }
     }
 }
