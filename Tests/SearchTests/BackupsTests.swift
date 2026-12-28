@@ -281,6 +281,43 @@ final class BackupsTests: XCTestCase {
         window?.close()
     }
 
+    // MARK: - before sync merges
+
+    /// The three lists, once for each time they differ, and the last 30.
+    func testTheListsAreCopiedBeforeAMergeUnlessTheyAre() throws {
+        XCTAssertTrue(backups.beforeSync(now: noon(1)), "nothing there is nothing to lose")
+        XCTAssertEqual(names("synced"), [])
+        try put("spaces", "spaces.json", at: noon(1))
+        try put("pins", "pins.json", at: noon(1))
+        try put("tabs", "session.json", at: noon(1))
+        XCTAssertTrue(backups.beforeSync(now: noon(2)))
+        XCTAssertTrue(backups.beforeSync(now: noon(3)))
+        let stamp = Int(noon(2).timeIntervalSince1970 * 1000)
+        XCTAssertEqual(names("synced"), ["pins.\(stamp).json", "spaces.\(stamp).json"], "each once, and no tabs")
+        XCTAssertEqual(backups.copies(of: "pins.json").map { text($0) }, ["pins"], "found when pins.json doesn't read")
+
+        for n in 1...35 {
+            try put("pins \(n)", "pins.json", at: noon(3))
+            XCTAssertTrue(backups.beforeSync(now: noon(3).addingTimeInterval(Double(n))))
+        }
+        let pins = names("synced").filter { $0.hasPrefix("pins.") }
+        XCTAssertEqual(pins.count, 30)
+        XCTAssertEqual(copy("synced/\(pins.last!)"), "pins 35")
+        XCTAssertEqual(names("synced").filter { $0.hasPrefix("spaces.") }.count, 1, "one list's don't push out another's")
+
+        backups.wipe()
+        XCTAssertEqual(names("synced"), [], "cleared with the rest")
+    }
+
+    func testACopyBeforeAMergeThatFailsSaysSo() throws {
+        try XCTSkipIf(geteuid() == 0, "nothing is closed to root")
+        try put("pins", "pins.json")
+        try files.createDirectory(at: backups.folder, withIntermediateDirectories: true)
+        try close(backups.folder)
+        defer { open(backups.folder) }
+        XCTAssertFalse(backups.beforeSync())
+    }
+
     // MARK: - what comes back
 
     func testTheNewestCopyThatReadsIsTheOneTaken() throws {
@@ -451,6 +488,7 @@ final class BackupsTests: XCTestCase {
         try put("half", "Backups/latest/.session.json.writing", at: noon(9))
         try put("aside", "session.unreadable-1.json", at: noon(9))
         try put("aside", "windows.unreadable-2.json", at: noon(4))
+        try put("aside", "closed-windows.unreadable-1.json", at: noon(9))
         try put("cut", ".session.json.7.writing", at: noon(9))
         try put("being written", ".session.json.8.writing", at: noon(10))
         for name in ["history", "bookmarks", "downloads"] { try put("aside", "\(name).unreadable-1.json", at: noon(9)) }
@@ -496,6 +534,7 @@ final class BackupsTests: XCTestCase {
         for (range, since) in [(HistoryRange.all, Date.distantPast), (.lastHour, noon(12).addingTimeInterval(-3_600))] {
             let recent = noon(12).addingTimeInterval(-60)
             for name in ["history.unreadable-1.json", "archive.unreadable-1.json", "downloads.unreadable-1.json", "pins.unreadable-1.json",
+                         "closed-windows.unreadable-1.json",
                          "Backups/2026-12-12/pins.json", "Backups/shrunk/pins.1.json"] + kept {
                 try put("[]", name, at: recent, in: Store.folder)
             }
@@ -558,13 +597,15 @@ final class BackupsTests: XCTestCase {
         try put("row", "Backups/shrunk/session-\(space.uuidString).1.json", at: noon(4))
         try put("half \(space.uuidString) of it", "windows.unreadable-1.json", at: noon(4))
         try put("half of another", "windows.unreadable-2.json", at: noon(4))
+        try put("half \(profile.uuidString) of it", "closed-windows.unreadable-1.json", at: noon(4))
+        try put("half of another", "closed-windows.unreadable-2.json", at: noon(4))
         try put("history", "history-\(profile.uuidString).unreadable-1.json", at: noon(4))
         try put("history", "history.unreadable-1.json", at: noon(4))
 
         backups.forget([profile, space])
         XCTAssertEqual(all(), ["Backups/2026-12-01/spaces.json", "Backups/latest/spaces.json", "Backups/2026-12-06/pins.json",
                                "Backups/2026-12-05/session-\(other.uuidString).json", "session-\(other.uuidString).unreadable-1.json",
-                               "windows.unreadable-2.json", "history.unreadable-1.json"])
+                               "windows.unreadable-2.json", "closed-windows.unreadable-2.json", "history.unreadable-1.json"])
     }
 
     /// Through Settings' own delete: nothing under Backups names it after.

@@ -155,6 +155,127 @@ final class CloseTabsBelowTests: XCTestCase {
         }
     }
 
+    /// Close Other Tabs is one step, as Close Tabs Below is, and the groups
+    /// it emptied come back as they were: name, colour and place.
+    func testCloseOtherTabsIsOneStepAndBringsItsGroupsBack() {
+        withBrowser(count: 5) { browser, tabs in
+            browser.prefs.usesTabGroups = true
+            let work = browser.addTabGroup(containing: tabs[0])
+            browser.move(tabs[1], toGroup: work)
+            browser.renameTabGroup(work, to: "Work")
+            browser.setTabGroupColour(work, to: 2)
+            let reading = browser.addTabGroup(containing: tabs[2])
+            browser.move(tabs[3], toGroup: reading)
+            browser.renameTabGroup(reading, to: "Reading")
+            browser.select(tabs[4])
+
+            browser.closeOthers(but: tabs[4])
+            XCTAssertEqual(browser.tabs.map(\.id), [tabs[4].id])
+            XCTAssertTrue(browser.tabGroups.isEmpty)
+            XCTAssertEqual(browser.recentlyClosed.count, 1)
+            XCTAssertEqual(browser.reopenTitle, "Reopen 4 Closed Tabs")
+
+            browser.reopen()
+            XCTAssertEqual(browser.tabs.compactMap(\.address), tabs.compactMap(\.address))
+            XCTAssertEqual(browser.tabGroups.map(\.id), [work, reading])
+            XCTAssertEqual(browser.tabGroups.map(\.name), ["Work", "Reading"])
+            XCTAssertEqual(browser.tabGroups.map(\.colour), [2, nil])
+            XCTAssertEqual(browser.tabs.map(\.groupID), [work, work, reading, reading, nil])
+            XCTAssertEqual(browser.activeID, tabs[4].id)
+            XCTAssertTrue(browser.ghosts.isEmpty)
+        }
+    }
+
+    /// Asked for on a tab behind the one you are on: that one goes too, and
+    /// is in front again once they are back.
+    func testCloseOtherTabsBringsTheTabYouWereOnBackInFront() {
+        withBrowser { browser, tabs in
+            browser.select(tabs[1])
+            browser.closeOthers(but: tabs[3])
+            XCTAssertEqual(browser.activeID, tabs[3].id)
+            browser.reopen()
+            XCTAssertEqual(browser.tabs.compactMap(\.address), tabs.compactMap(\.address))
+            XCTAssertEqual(browser.active?.address, tabs[1].address)
+        }
+    }
+
+    func testCloseOtherTabsBringsASplitAndAGroupInAGroupBack() throws {
+        try withBrowser(count: 6) { browser, tabs in
+            browser.prefs.usesTabGroups = true
+            browser.prefs.splitView = true
+            let outer = browser.addTabGroup(containing: tabs[0])
+            let inner = browser.addTabGroup(containing: tabs[1])
+            browser.nestTabGroup(inner, into: outer)
+            browser.pair(tabs[4], with: tabs[3], onLeft: false)
+            browser.select(tabs[5])
+            let before = browser.tabs.compactMap(\.address)
+
+            browser.closeOthers(but: tabs[5])
+            XCTAssertEqual(browser.tabs.map(\.id), [tabs[5].id])
+            browser.reopen()
+            XCTAssertEqual(browser.tabs.compactMap(\.address), before)
+            XCTAssertEqual(browser.tabGroups.map(\.id), [outer, inner])
+            XCTAssertEqual(browser.tabGroups.map(\.parent), [nil, outer])
+            let half = try XCTUnwrap(browser.tabs.first { $0.address == tabs[3].address })
+            let pair = try XCTUnwrap(browser.split(for: half), "a pair again")
+            XCTAssertEqual(pair.tabs.compactMap { id in browser.tabs.first { $0.id == id }?.address },
+                           [tabs[3], tabs[4]].compactMap(\.address))
+        }
+    }
+
+    func testCloseOtherPickedTabsIsOneStep() {
+        withBrowser(count: 5) { browser, tabs in
+            let keep = [tabs[1], tabs[3]]
+            browser.select(tabs[1])
+            browser.closeOthers(but: keep)
+            XCTAssertEqual(browser.tabs.map(\.id), keep.map(\.id))
+            XCTAssertEqual(browser.recentlyClosed.count, 1)
+            XCTAssertEqual(browser.reopenTitle, "Reopen 3 Closed Tabs")
+
+            browser.reopen()
+            XCTAssertEqual(browser.tabs.compactMap(\.address), tabs.compactMap(\.address))
+            XCTAssertEqual(browser.activeID, tabs[1].id)
+        }
+    }
+
+    /// Every tab of a group picked and closed: one step before too, but
+    /// they came back loose, their group gone.
+    func testClosePickedTabsBringsTheirGroupBack() {
+        withBrowser { browser, tabs in
+            browser.prefs.usesTabGroups = true
+            let group = browser.addTabGroup(containing: tabs[0])
+            browser.move(tabs[1], toGroup: group)
+            browser.renameTabGroup(group, to: "Research")
+            browser.select(tabs[3])
+            browser.clearTabSelection()
+            for tab in tabs.prefix(2) { browser.extendTabSelection(to: tab, modifiers: .command) }
+            XCTAssertFalse(tabs.prefix(2).contains { browser.putsAway($0) }, "asleep, so closed rather than put away")
+
+            browser.closePickedTabs()
+            XCTAssertTrue(browser.tabGroups.isEmpty)
+            XCTAssertEqual(browser.recentlyClosed.count, 1)
+            browser.reopen()
+            XCTAssertEqual(browser.tabGroups.map(\.name), ["Research"])
+            XCTAssertEqual(browser.tabs.map(\.groupID), [group, group, nil, nil])
+        }
+    }
+
+    /// Close Both Pages on a pair that is a whole group, the same.
+    func testCloseBothPagesBringsTheirGroupBack() {
+        withBrowser { browser, tabs in
+            browser.prefs.usesTabGroups = true
+            browser.prefs.splitView = true
+            let group = browser.addTabGroup(containing: tabs[0])
+            browser.move(tabs[1], toGroup: group)
+            browser.pair(tabs[1], with: tabs[0], onLeft: false)
+            browser.closeSplit()
+            XCTAssertTrue(browser.tabGroups.isEmpty)
+            browser.reopen()
+            XCTAssertEqual(browser.tabGroups.map(\.id), [group])
+            XCTAssertEqual(browser.tabs.map(\.groupID), [group, group, nil, nil])
+        }
+    }
+
     func testClearAndCloseGroupKeepTheirBatchLabelsAndHistoryActions() throws {
         try withBrowser { browser, tabs in
             browser.prefs.usesTabGroups = true

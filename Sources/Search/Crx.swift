@@ -28,7 +28,7 @@ enum Crx {
             case .notCrx: return "What came back isn't a Chrome extension"
             case .unsignedOrWrong: return "The extension's signature doesn't hold up"
             case .unpack: return "The extension couldn't be unpacked"
-            case .theme: return "Chrome themes aren't supported in Lun. Colour a space from its menu › Colour… or in Settings › Appearance › This space's colour, or paint a new tab in Settings › Appearance › New tab"
+            case .theme: return "Chrome themes aren't supported in Lun. Colour a space from its menu › Colour… or in Settings › Appearance › This space's colour"
             }
         }
     }

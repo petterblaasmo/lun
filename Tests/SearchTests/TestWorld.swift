@@ -54,6 +54,9 @@ enum TestWorld {
             // none — so saving writes the windows open and nothing more.
             try? FileManager.default.removeItem(at: Store.file("windows.json"))
             Browsers.restoreOnce()
+            // Someone who knows what ⌘S does: its line, said once ever, would
+            // be up in whichever test folds first (FoldToldTests).
+            Store.settings.set(true, forKey: Browser.foldTold)
             KeptSettings.take()
             spacesAtStart = Spaces.read()
             settleShield()
@@ -88,6 +91,7 @@ enum TestWorld {
     ///   opened with them: five tabs asked for, nineteen in the row.
     /// - The pins, which every window of a space shows.
     /// - The Archive, which every tab a test closes goes into.
+    /// - The windows closed, for ⇧⌘T, and their file.
     /// - The spaces: spaces.json and Spaces.known. A test that wrote a
     ///   space before the home (ProfilesTests) had the next test's window
     ///   open in that space.
@@ -98,6 +102,8 @@ enum TestWorld {
     /// TEST_LEAKS=1 prints what each test had left changed, by name.
     @MainActor
     static func reset(after last: String?) {
+        // The Mac's text size as every test starts with it: the default.
+        MacTextSize.testSize = nil
         var left = KeptSettings.putBack().map { "setting \($0)" }
         // An agent's Lab or room left up by the last test, put away: the
         // next one's "nothing shown" checks count them, though they are
@@ -126,6 +132,10 @@ enum TestWorld {
         for space in Array(Pins.bySpace.keys) {
             Pins.forget(space)
             left.append("pins")
+        }
+        for profile in Set(Browsers.closed.map(\.profile)) {
+            Browsers.forgetClosed(of: profile, since: .distantPast)
+            left.append("closed windows")
         }
         // After the settings: how spaces.json reads depends on them.
         let startKnown = Dictionary(spacesAtStart.map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })

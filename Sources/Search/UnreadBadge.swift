@@ -78,6 +78,24 @@ extension View {
         }
         .animation(Motion.quick, value: count)
     }
+
+    /// The same, giving way to the tab's number while ⌘ is held: a count
+    /// over a number reads as part of it.
+    func unreadBadge(_ count: String?, icon: CGFloat, ring: Color?, under numbers: TabNumbers, of id: UUID) -> some View {
+        modifier(UnreadUnderNumber(numbers: numbers, id: id, count: count, icon: icon, ring: ring))
+    }
+}
+
+private struct UnreadUnderNumber: ViewModifier {
+    @ObservedObject var numbers: TabNumbers
+    let id: UUID
+    let count: String?
+    let icon: CGFloat
+    let ring: Color?
+
+    func body(content: Content) -> some View {
+        content.unreadBadge(numbers.shown[id] == nil ? count : nil, icon: icon, ring: ring)
+    }
 }
 
 extension Tab {

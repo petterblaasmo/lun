@@ -8,11 +8,12 @@ import SwiftUI
 //
 // A range takes what Lun's whole clear takes, for that time: the places
 // visited, their icons, the tabs in the Archive and where downloads came from.
-// What carries no time of its own — the searches learned from sites and
-// where links from other apps went — goes only with all of it. Cookies and
-// what sites keep are not history here, at any range: the whole clear never
-// signed you out either, which is Cookies and sign-ins' own row, worded so
-// nobody clears their bank's sign-in by clearing where they have been.
+// What carries no time of its own — the searches learned from sites, where
+// links from other apps went and the sites put in the side panel — goes only
+// with all of it. Cookies and what sites keep are not history here, at any
+// range: the whole clear never signed you out either, which is Cookies and
+// sign-ins' own row, worded so nobody clears their bank's sign-in by
+// clearing where they have been.
 
 enum HistoryRange: String, CaseIterable, Identifiable {
     case lastHour, today, todayAndYesterday, all

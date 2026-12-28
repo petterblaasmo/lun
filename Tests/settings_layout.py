@@ -71,7 +71,7 @@ RETIRED = {"toolbar.left", "glyph", "tabs.reading", "tabs.newAfterLast", "tabs.l
            "tabs.give", "motion.light", "tabs.popupWindows", "reader.follows", "commandbar", "downloads.button",
            # Links from other apps open in a tab.
            "links.little",
-           # One row height (51c2b6db).
+           # The Mac's own text size decides (MacTextSize): a note says so.
            "sidebar.roomy"}
 BEFORE = {k: v for k, v in BEFORE.items() if k not in RETIRED}
 
@@ -99,6 +99,8 @@ def case_reachable(t):
             t.ok(f"…and says {key} is always there", hit[0]["note"] and hit[0]["findOnly"], hit[0])
     t.ok("no key is left out of the rows", set(BEFORE) - {"auto.install"} <= keys, set(BEFORE) - keys)
     t.ok("no retired key is in a row", not (RETIRED & keys), RETIRED & keys)
+    hit = [i for i in settings(find="roomier")["found"] if i["id"] == "note.textSize"]
+    t.ok("“roomier” finds the note on the Mac's text size", bool(hit) and hit[0]["note"] and hit[0]["findOnly"], hit)
     # Every result names its section and group.
     found = settings(find="video")["found"]
     t.ok("results carry section and group", found and all(i["page"] and i["groupTitle"] for i in found), found)

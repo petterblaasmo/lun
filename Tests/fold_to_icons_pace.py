@@ -3,10 +3,10 @@
 
 Build first (`./build.sh`), then `python3 Tests/fold_to_icons_pace.py`. A
 hidden probe in a world of its own (split_view.py's harness) has three
-spaces of 25 tabs and "⌘S makes the column icons only" on, with Slide the
-column in and out; Bench "foldframes" stages its window far off every
-screen, where it is drawn at the display's pace and never seen, and presses
-⌘S ten times, timing every display frame.
+spaces of 25 tabs and "⌘S makes the column icons only" on; Bench
+"foldframes" stages its window far off every screen, where it is drawn at
+the display's pace and never seen, and presses ⌘S ten times, timing every
+display frame.
 
 Since 1.0.16 the column keeps every space's rows out of sight for a swipe
 (SideBar.others). ⌘S glides the column's width between icons and titles,
@@ -48,8 +48,8 @@ try:
     sv.launch()
     sv.cmd({"do": "resize", "width": 1280, "height": 820, "steps": 1})
     time.sleep(3)
-    sv.cmd({"do": "foldframes", "times": 2, "slides": True})  # staged, warmed up
-    a = sv.cmd({"do": "foldframes", "times": 10, "slides": True})
+    sv.cmd({"do": "foldframes", "times": 2})  # staged, warmed up
+    a = sv.cmd({"do": "foldframes", "times": 10})
     frame = 1000 / (a["hz"] or 60)
     presses = a["presses"]
     t.ok("staged off every screen", a["frame"][0] <= -10000, a["frame"])

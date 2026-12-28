@@ -559,20 +559,28 @@ final class IconColumnTests: XCTestCase {
         XCTAssertGreaterThan(joined, 0, "its cross is a minus there")
     }
 
-    /// The numbers under ⌘ come down the environment, as ContentView hands
-    /// them on.
-    func testTheShortcutNumbersBuildTheTiles() async throws {
+    /// The numbers under ⌘ watch it for themselves (TabNumbers), and no
+    /// tile is built for them; nor is a number for a press as short as ⌘C.
+    func testTheShortcutNumbersLeaveTheTilesAlone() async throws {
         let browser = makeBrowser(count: 6)
         let shows = browser.prefs.showsTabShortcuts
         browser.prefs.showsTabShortcuts = true
         defer { browser.prefs.showsTabShortcuts = shows }
-        _ = makeWindow(browser, root: Numbered(browser: browser))
+        _ = makeWindow(browser)
         try await settle()
-        let shown = try await built { browser.commandHeld = true }
-        XCTAssertEqual(browser.tabShortcutNumbers.count, 6)
-        XCTAssertGreaterThanOrEqual(shown, 6, "every tile wears its number")
-        let hidden = try await built { browser.commandHeld = false }
-        XCTAssertGreaterThanOrEqual(hidden, 6, "and its mark again")
+        let quick = try await built {
+            browser.tabNumbers.hold(true)
+            browser.tabNumbers.hold(false)
+        }
+        XCTAssertEqual(quick, 0)
+        XCTAssertEqual(Bench.bodies["tabNumber"] ?? 0, 0, "let go of before it could be read")
+        let shown = try await built { browser.tabNumbers.hold(true, after: 0) }
+        XCTAssertEqual(browser.tabNumbers.shown.count, 6)
+        XCTAssertEqual(shown, 0, "the tiles stay as they are")
+        XCTAssertGreaterThanOrEqual(Bench.bodies["tabNumber"] ?? 0, 6, "every tile wears its number")
+        let hidden = try await built { browser.tabNumbers.hold(false) }
+        XCTAssertEqual(hidden, 0)
+        XCTAssertGreaterThanOrEqual(Bench.bodies["tabNumber"] ?? 0, 6, "and its mark again")
     }
 
     func testTheHalfOfAPairTheKeysGoToBuildsItsTiles() async throws {
@@ -760,16 +768,6 @@ final class IconColumnTests: XCTestCase {
     }
 }
 
-/// The column with the shortcut numbers handed down, as ContentView does.
-private struct Numbered: View {
-    @ObservedObject var browser: Browser
-
-    var body: some View {
-        SideBar(browser: browser, prefs: browser.prefs)
-            .environment(\.tabShortcutNumbers, browser.tabShortcutNumbers)
-    }
-}
-
 /// One tile whose tab is swapped under it, as a change of space does.
 @MainActor
 private final class Shown: ObservableObject {
@@ -780,10 +778,9 @@ private final class Shown: ObservableObject {
 private struct OneTile: View {
     let browser: Browser
     @ObservedObject var shown: Shown
-    @Namespace private var pill
 
     var body: some View {
-        IconTile(browser: browser, prefs: browser.prefs, tab: shown.tab, live: false, pill: pill, close: {})
+        IconTile(browser: browser, prefs: browser.prefs, tab: shown.tab, live: false, close: {})
             .padding(10)
     }
 }

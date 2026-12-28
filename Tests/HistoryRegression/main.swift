@@ -444,6 +444,36 @@ private func testTitlesPathsAndSlipsFillWhatTheAddressLeaves() {
     Checks.expect(github.contains { $0.key == "github.com" }, "a known site with a slip should be offered, got \(github.map(\.key))")
 }
 
+@MainActor
+private func testTrailingSlashIsOnePage() {
+    Store.use("trailing-slash")
+    let history = History()
+    for _ in 0..<7 { history.record(url("https://slash.example.test/team/api"), title: "api") }
+    for _ in 0..<6 { history.record(url("https://slash.example.test/team/api/"), title: "api") }
+    let pages = traces(history, host: "slash.example.test").filter { $0.url.path() != "/" }
+    Checks.expect(pages.count == 1 && pages.first?.count == 13, "a path with and without its trailing slash should be one entry, got \(pages.map(\.key))")
+    Checks.expect(pages.first?.key == "https://slash.example.test/team/api", "the identity should leave the trailing slash out")
+    Checks.expect(pages.first?.url.absoluteString == "https://slash.example.test/team/api/", "the page should keep the address last visited")
+    let rows = history.suggestions(for: "api", limit: 10).filter { $0.url.host() == "slash.example.test" && $0.url.path() != "/" }
+    Checks.expect(rows.count == 1, "one page should be one suggestion row, got \(rows.map(\.key))")
+    Checks.expect(History.identity(for: url("https://slash.example.test/")) == History.identity(for: url("https://slash.example.test")),
+                  "the home page with and without its slash is one page")
+    history.record(url("https://slash.example.test/team/api?tab=1"), title: "")
+    history.record(url("https://slash.example.test/team/api/?tab=1"), title: "")
+    Checks.expect(traces(history, host: "slash.example.test").filter { $0.url.query() == "tab=1" }.count == 1, "the slash before a query is dropped too")
+
+    Store.use("legacy-trailing-slash")
+    let now = Date(timeIntervalSince1970: 1_700_000_000)
+    let legacy = [
+        LegacyVisit(url: "https://oldslash.example.test/team/api", key: "https://oldslash.example.test/team/api", title: "Repo", count: 7, last: now),
+        LegacyVisit(url: "https://oldslash.example.test/team/api/", key: "https://oldslash.example.test/team/api/", title: "", count: 6, last: now.addingTimeInterval(1)),
+    ]
+    do { try JSONEncoder().encode(legacy).write(to: Store.file("history.json")) } catch { fatalError("\(error)") }
+    let loaded = traces(loadedHistory(), host: "oldslash.example.test").filter { $0.url.path() != "/" }
+    Checks.expect(loaded.count == 1 && loaded.first?.count == 13 && loaded.first?.title == "Repo",
+                  "an older file with both spellings should merge them on load, got \(loaded.map { ($0.key, $0.count) })")
+}
+
 /// A title that keeps changing — an inbox counting its mail — waits for the
 /// next write instead of making one; the first title a page lands with doesn't.
 @MainActor
@@ -484,6 +514,7 @@ private struct HistoryRegression {
         testCompletionFinishesWWWSitesWithoutTheirWWW()
         testTitlesPathsAndSlipsFillWhatTheAddressLeaves()
         testTitleChurnWaitsForTheNextWrite()
+        testTrailingSlashIsOnePage()
 
         guard Checks.failures.isEmpty else {
             fputs("\(Checks.failures.count) History regression assertion(s) failed.\n", stderr)

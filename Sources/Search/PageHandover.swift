@@ -71,11 +71,11 @@ extension Browser {
     /// another window would break.
     func keeps(_ tab: Tab) -> Bool {
         if tab.bench || tab.shy || tab.agent || tab.agentWorking || tab.immersed || tab.floating { return true }
-        if floating == tab.id || pictured == tab.id || peekFrom == tab.id || editingTab == tab.id { return true }
+        if floating == tab.id || pictured == tab.id || peek(of: tab) != nil || editingTab == tab.id { return true }
         if let web = tab.built, web.fullscreenState != .notInFullscreen || Self.inspecting(web) { return true }
         if DevToolsPackages.busy(tab) { return true }
         if heldDialogs[tab.id]?.isEmpty == false || paneQuestions.contains(where: { $0.tab == tab.id })
-            || certificateAsks.contains(where: { $0.tab == tab.id }) || asks(tab) { return true }
+            || certificateAsks.contains(where: { $0.tab == tab.id }) || ShownQuestion.isUp(for: tab.id) || asks(tab) { return true }
         if finding, visibleTabIDs.contains(tab.id) { return true }
         if AgentControl.shared.knows(tab.id) || AgentWatch.shared.state(tab.id)["shown"] as? Bool == true { return true }
         return false

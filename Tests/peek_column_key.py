@@ -3,8 +3,8 @@
 
 Build first (`./build.sh`), then `python3 Tests/peek_column_key.py`. It uses
 the split suite's harness: started hidden, nothing brought forward,
-everything removed afterwards. Peek at Sidebar is given ⌃⌥⌘P in the saved
-shortcuts and pressed through the app's own key queue. With the column
+everything removed afterwards. Show Sidebar Briefly is given ⌃⌥⌘P in the
+saved shortcuts and pressed through the app's own key queue. With the column
 beside the page it does nothing. Folded, it brings the column out over the
 page, nothing docked, and it stays out until: the same key again, Esc, a
 click on the page (a click on the column keeps it), or a tab picked; the
@@ -40,6 +40,15 @@ def peek_key(): return press(35, "p", ["ctrl", "opt", "cmd"])
 def escape(): return press(53, "\x1b", [])
 def fold(on): sv.cmd({"do": "ui", "folded": on}); time.sleep(0.6)
 def view_menu(): return sv.cmd({"do": "menus"})["menus"].get("View", [])
+
+
+def lines():
+    """The View menu's two lines for the tabs: away for good, and for a look."""
+    menu = view_menu()
+    at = menu.index("Show Tabs in Sidebar") + 1
+    return menu[at:at + 2]
+
+
 def click(x, y): sv.sp("mouse", points=[[x, y], [x, y]]); time.sleep(0.6); return state()
 
 
@@ -63,10 +72,10 @@ try:
 
     fold(True)
     t.ok("folded: away", state() == AWAY, state())
-    t.ok("View menu: Peek at Sidebar", "Peek at Sidebar" in view_menu(), view_menu())
+    t.ok("View menu: Show Sidebar Briefly, under Show Sidebar", lines() == ["Show Sidebar", "Show Sidebar Briefly"], view_menu())
     s = peek_key()
     t.ok("the key brings it out over the page, nothing docked", s == OUT, s)
-    t.ok("View menu, held out: Put Sidebar Away", "Put Sidebar Away" in view_menu(), view_menu())
+    t.ok("View menu, held out: Hide Sidebar, under Show Sidebar", lines() == ["Show Sidebar", "Hide Sidebar"], view_menu())
     time.sleep(1.5)
     t.ok("and it stays out", state() == OUT, state())
     s = peek_key()
@@ -94,7 +103,7 @@ try:
     # The strip across the top, the same.
     sv.cmd({"do": "ui", "sidebar": False}); time.sleep(0.6)
     fold(True)
-    t.ok("strip: View menu says Peek at Tab Bar", "Peek at Tab Bar" in view_menu(), view_menu())
+    t.ok("strip: View menu says Show Tab Bar Briefly", lines() == ["Show Tab Bar", "Show Tab Bar Briefly"], view_menu())
     s = peek_key()
     t.ok("strip: the key brings it down over the page", s == OUT, s)
     s = click(400, 20)

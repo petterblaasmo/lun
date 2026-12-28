@@ -15,7 +15,7 @@ import Foundation
 
 enum Reader {
     /// The one look both kinds of reading share.
-    private static let light = "color-scheme:light;--r-ground:#fff;--r-ink:#171717;--r-quiet:#a3a3a3;"
+    private static let light = "color-scheme:light;--r-ground:#fff;--r-ink:#171717;--r-quiet:#6b6b6b;"
         + "--r-aside:#555;--r-rule:#e8e8e8;--r-code:#f5f5f5;--r-picture:none"
     private static let dark = "color-scheme:dark;--r-ground:#1c1c1c;--r-ink:#e0e0e0;--r-quiet:#8a8a8a;"
         + "--r-aside:#a8a8a8;--r-rule:#333;--r-code:#2a2a2a;--r-picture:brightness(.92)"

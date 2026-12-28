@@ -536,7 +536,7 @@ final class OneArchiveTests: XCTestCase {
 
     func testAnEmptyOneSaysWhatLandsThere() {
         let browser = window()
-        XCTAssertEqual(browser.archiveAwaits, "Tabs you close and groups you put away show here.")
+        XCTAssertEqual(browser.archiveAwaits, "Tabs you close and groups you archive show here.")
         Shared.prefs.usesTabGroups = false
         XCTAssertEqual(browser.archiveAwaits, "Tabs you close show here.")
         Shared.prefs.keepsHistory = false

@@ -200,6 +200,20 @@ final class PageHandoverTests: XCTestCase {
         XCTAssertFalse(trail(two).contains(live.id))
     }
 
+    /// The page went to sleep in the window it was last read in: this
+    /// window's own tab for it catches up (Browser.catchUp) with what it kept
+    /// beside its history too.
+    func testAWindowCatchingUpGetsWhatTheSleepingPageKept() async throws {
+        let (one, two, live, twin) = try await pair()
+        one.newTab()
+        live.sleep(picture: nil, session: .page("[\"kept\"]"), place: "[\"place\"]")
+        live.touch()
+        two.catchUp(twin)
+        XCTAssertTrue(twin.asleep)
+        XCTAssertNotNil(twin.sleepingSession)
+        XCTAssertEqual(twin.sleepingPlace, "[\"place\"]")
+    }
+
     func testTheWindowLookedAtTakesItAndTheOtherShowsTheCard() async throws {
         let (one, two, live, twin) = try await pair()
         XCTAssertTrue(one.visibleTabIDs.contains(live.id), "on screen in the first window")
@@ -283,6 +297,45 @@ final class PageHandoverTests: XCTestCase {
         XCTAssertNil(twin.elsewhere, "the card goes with the window that had the page")
         XCTAssertFalse(twin.asleep, "and the first window's own wakes, as before")
         XCTAssertTrue(one.active === twin)
+    }
+
+    /// `set URL of tab N of window 2`, with the page live in window 1: the
+    /// page itself goes, once, and window 2's row follows. Not a second copy
+    /// in window 2, with the one being read left where it was.
+    func testAScriptNamingTheTabInAnyWindowSendsItsLivePage() async throws {
+        let (one, two, live, twin) = try await pair()
+        let window = try XCTUnwrap(two.window)
+        let at = try XCTUnwrap(two.tabs.firstIndex { $0 === twin })
+        let web = try XCTUnwrap(live.built)
+        let rows = (one.tabs.map(\.id), two.tabs.map(\.id))
+
+        window.scriptTabs[at].setValue("https://focus.invalid/", forKey: "url")
+        XCTAssertEqual(live.address?.host(), "focus.invalid", "on screen in the first window, it goes there")
+        XCTAssertTrue(live.built === web, "in the page it has")
+        XCTAssertNil(twin.built, "and none is made here")
+
+        try await waitFor { twin.address?.host() == "focus.invalid" }
+        XCTAssertEqual(window.scriptTabs[at].url, "https://focus.invalid/", "a script reads the same in both")
+        XCTAssertTrue(twin.asleep)
+        XCTAssertNil(twin.built)
+        XCTAssertEqual(one.tabs.map(\.id), rows.0)
+        XCTAssertEqual(two.tabs.map(\.id), rows.1)
+    }
+
+    /// Asleep in every window, the tab wakes in the one the script named.
+    func testAScriptWakesATabAsleepInEveryWindowWhereItIsNamed() async throws {
+        let (one, two, live, twin) = try await pair()
+        one.newTab()
+        live.sleep(picture: nil)
+        let window = try XCTUnwrap(two.window)
+        let at = try XCTUnwrap(two.tabs.firstIndex { $0 === twin })
+        window.scriptTabs[at].setValue("https://focus.invalid/", forKey: "url")
+        XCTAssertFalse(twin.asleep)
+        XCTAssertEqual(twin.address?.host(), "focus.invalid")
+        try await waitFor { live.address?.host() == "focus.invalid" }
+        XCTAssertEqual(live.address?.host(), "focus.invalid")
+        XCTAssertTrue(live.asleep, "the other window's follows, asleep")
+        XCTAssertNil(live.built)
     }
 
     func testAPrivateWindowNeverShares() async throws {

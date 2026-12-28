@@ -24,6 +24,8 @@ would land wears its colour faded.
   carried to every line;
 - group: tab groups on, four tabs in a group and four loose under it,
   carried within it, into it and out of it;
+- tall: the same with 120 more tabs in the group above those four, so that
+  only what is in sight of it is drawn (SideBar.groupRows);
 - strip: eight tabs across the top.
 
 Checked, for every row carried to every other place:
@@ -44,7 +46,9 @@ landed off the gap shown (`gapMissed`) or off the place carried to
 another row moved in a frame while held, and the most any moved once let
 go (`settle`).
 
-`--groups` with tab groups on (loose); `--app PATH` runs another build.
+`--groups` with tab groups on (loose); `--text-size XL` with the Mac's text
+size larger, as Lun is told it (MacTextSize), so its taller rows are the ones
+carried; `--app PATH` runs another build.
 `--table FROM TO` prints the frames of one carry instead, after the carries
 of any `--first FROM TO`; `--out DIR` keeps
 the pictures; `--scale 2` pictures them at the screen's scale;
@@ -54,6 +58,8 @@ import argparse
 import json
 import os
 import sys
+import time
+import uuid
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
@@ -74,6 +80,7 @@ NAMES = ["one", "two", "three", "four", "five", "six", "seven", "eight"]
 OUT = Path(sv.SUPPORT) / "frames"
 SCALE = 1
 APPEARANCE = "light"
+TEXT_SIZE = ""
 # How far the hand goes each sixtieth of a second, in points: down the
 # column, and along the top, where a tab is three or four rows long.
 STEP = 2.5
@@ -99,6 +106,9 @@ class Kind:
 
     def prefs(self):
         return {"sidebar": True, "tabs.groups": self.groups}
+
+    def world(self):
+        """What the probe starts on, written before it does."""
 
     def make(self):
         made = [sv.page(n) for n in NAMES]
@@ -205,6 +215,30 @@ class Grouped(Kind):
         return made
 
 
+class Tall(Grouped):
+    name = "tall"
+
+    def world(self):
+        group = str(uuid.UUID(int=7)).upper()
+        tabs = [{"url": f"{sv.BASE}/more{n}", "title": f"more {n}", "groupID": group} for n in range(120)]
+        tabs += [{"url": f"{sv.BASE}/{name}", "title": name, **({"groupID": group} if n < 4 else {})}
+                 for n, name in enumerate(NAMES)]
+        os.makedirs(sv.SUPPORT, exist_ok=True)
+        with open(f"{sv.SUPPORT}/session.json", "w") as f:
+            json.dump({"tabs": tabs, "active": 120 + 5, "groups": [{"id": group, "name": "Reading", "collapsed": False}]}, f)
+
+    def make(self):
+        tabs = sv.cmd({"do": "tabs"})["tabs"][-len(NAMES):]
+        self.paint = {tab["id"]: n for n, tab in enumerate(tabs)}
+        made = list(self.paint)
+        # Each opened once, the one the window came up on last: a tab never
+        # opened is drawn faint, its mark too.
+        for id in made[:5] + made[6:] + [made[5]]:
+            sv.sp("select", id=id)
+            time.sleep(0.3)
+        return made
+
+
 class Strip(Kind):
     name = "strip"
     across = True
@@ -213,7 +247,7 @@ class Strip(Kind):
         return {"sidebar": False, "tabs.groups": False}
 
 
-KINDS = {k.name: k for k in (Kind, Pinned, Folders, Heads, Grouped, Strip)}
+KINDS = {k.name: k for k in (Kind, Pinned, Folders, Heads, Grouped, Tall, Strip)}
 
 
 def shoot(kind, path, frames, **req):
@@ -402,10 +436,14 @@ KIND = Kind()
 def start(kind):
     """The kind's rows made afresh, painted and read at rest."""
     sv.setup(**kind.prefs())
+    kind.world()
     sv.launch()
     # Made after the setup, which clears the world's folder it lies in.
     os.makedirs(OUT, exist_ok=True)
     kind.make()
+    if TEXT_SIZE:
+        sv.cmd({"do": "ui", "textSize": TEXT_SIZE})
+        time.sleep(0.8)
     kind.paint_all = sorted(set(kind.paint.values()) | set(kind.folders.values()))
     scale, order, at = at_rest(kind, "start")
     t.ok(f"{kind.name}: every row's mark is seen", len(order) == len(kind.paint_all), order)
@@ -413,7 +451,7 @@ def start(kind):
 
 
 def main():
-    global OUT, SCALE, APPEARANCE, KIND
+    global OUT, SCALE, APPEARANCE, TEXT_SIZE, KIND
     ap = argparse.ArgumentParser()
     ap.add_argument("--kind", default="loose", choices=sorted(KINDS))
     ap.add_argument("--table", nargs=2, type=int, metavar=("FROM", "TO"))
@@ -421,6 +459,7 @@ def main():
     ap.add_argument("--out")
     ap.add_argument("--scale", type=float, default=1)
     ap.add_argument("--appearance", default="light")
+    ap.add_argument("--text-size", default="", help="a word macOS has for one: L, XL, AX1…")
     ap.add_argument("--groups", action="store_true")
     ap.add_argument("--pairs", type=int, default=0)
     ap.add_argument("--app", help="another build of Lun.app, such as a copy of main's")
@@ -428,7 +467,7 @@ def main():
     if args.app:
         sv.APP = str(Path(args.app).resolve())
     OUT = Path(args.out) if args.out else OUT
-    SCALE, APPEARANCE = args.scale, args.appearance
+    SCALE, APPEARANCE, TEXT_SIZE = args.scale, args.appearance, args.text_size
     KIND = KINDS[args.kind](groups=args.groups)
     try:
         scale, order, rest = start(KIND)

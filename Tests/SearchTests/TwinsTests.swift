@@ -134,10 +134,19 @@ final class TwinsTests: XCTestCase {
         let saved = Store.settings.object(forKey: "tabs.mirror")
         defer { Store.settings.set(saved, forKey: "tabs.mirror") }
         Store.settings.removeObject(forKey: "tabs.mirror")
-        XCTAssertFalse(Preferences().mirrorsTabs)
-        // Lun's call: off, with no row (RetiredSettings).
-        XCTAssertNil(SettingsIndex.item("tabs.mirror"))
-        XCTAssertTrue(RetiredSettings.keys.contains("tabs.mirror"))
+        let prefs = Preferences()
+        XCTAssertFalse(prefs.mirrorsTabs)
+        // Its row is in the find field, and on its page only while it is
+        // on: what Set Up Like Arc turned on can be turned off there.
+        func drawn() -> Bool { SettingsIndex.items(in: "tabwindows", prefs).contains { $0.id == "tabs.mirror" } }
+        XCTAssertTrue(SettingsIndex.find("same tabs in every window").contains { $0.id == "tabs.mirror" })
+        XCTAssertFalse(drawn())
+        prefs.mirrorsTabs = true
+        XCTAssertTrue(drawn())
+        prefs.mirrorsTabs = false
+        XCTAssertFalse(drawn())
+        // And launch leaves it as it was chosen.
+        XCTAssertFalse(RetiredSettings.keys.contains("tabs.mirror"))
     }
 
     // MARK: - two windows

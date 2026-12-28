@@ -425,9 +425,12 @@ final class BringBackSpaceTests: XCTestCase {
     }
 
     /// With no room for the copy it is brought back from, a space stays, and
-    /// all that is in it. One deleted on another Mac goes.
+    /// all that is in it.
     func testASpaceThatCantBeKeptIsNotDeleted() throws {
         let (first, other) = fill(work)
+        // The question before it asks what would be kept, and the pins are
+        // written in the row's order with it.
+        XCTAssertNotNil(DeletedSpace.of(work, asked: first))
         let before = (first.spaces, sites(first), Pins.defs(work.id).map(\.id), PinFolders.folders(work.id).map(\.id))
         try files.createDirectory(at: Backups.own.folder, withIntermediateDirectories: true)
         for name in ["deleted", "removed"] {
@@ -445,8 +448,37 @@ final class BringBackSpaceTests: XCTestCase {
         XCTAssertEqual(Pins.defs(work.id).map(\.id), before.2)
         XCTAssertEqual(PinFolders.folders(work.id).map(\.id), before.3)
         XCTAssertTrue(Spaces.read().contains { $0.id == work.id })
+    }
+
+    /// One deleted on another Mac goes with no room for its copy too, which
+    /// is written once there is some.
+    func testTheCopyOfASpaceAnotherMacDeletedWaitsForRoom() throws {
+        try deletedElsewhereWithNoRoom { _ in }
+        let kept = try XCTUnwrap(Backups.own.deletedSpaces().first)
+        XCTAssertEqual(kept.name, "Work")
+        XCTAssertTrue(kept.bySync)
+        XCTAssertTrue(sites(try XCTUnwrap(DeletedSpace.read(kept.file)).row).contains("one"))
+        XCTAssertNil(Disk.unsaved())
+    }
+
+    func testACopyThatWaitsForRoomGoesWithTheHistory() throws {
+        try deletedElsewhereWithNoRoom { $0.clearHistory() }
+        XCTAssertEqual(Backups.own.deletedSpaces(), [])
+    }
+
+    private func deletedElsewhereWithNoRoom(_ meanwhile: (Browser) -> Void) throws {
+        let (first, _) = fill(work)
+        let removed = Backups.own.folder.appendingPathComponent("removed")
+        try files.createDirectory(at: Backups.own.folder, withIntermediateDirectories: true)
+        try? files.removeItem(at: removed)
+        try Data().write(to: removed)
         first.deleteSpace(work.id, bySync: true)
         XCTAssertFalse(first.spaces.contains { $0.id == work.id })
+        Disk.drain()
+        XCTAssertEqual(Backups.own.deletedSpaces(), [])
+        meanwhile(first)
+        try files.removeItem(at: removed)
+        Disk.drain()
     }
 
     /// Another profile's isn't this window's to bring back, and with Spaces
@@ -488,6 +520,64 @@ final class BringBackSpaceTests: XCTestCase {
         let had = try XCTUnwrap(DeletedSpace.read(kept.file))
         XCTAssertEqual(had.pins, pins)
         XCTAssertEqual(had.row.tabs.count, 9)
+    }
+
+    /// The first space goes as any other where Personal's home is another:
+    /// its tabs and pins were left behind, in no space and not kept.
+    func testTheFirstSpaceAnotherMacDeletedIsKept() throws {
+        Spaces.write([Space.first(), work])
+        Profiles.shared.rehome(Profile.personalID, to: work.id)
+        Session.write(now: true, space: Space.firstID, row)
+        Pins.adopt([Space.firstID: pins], in: [Space.firstID], shared: [], profile: Profile.personalID)
+        MacSide().adopt(spaces: [work], removing: true)
+        XCTAssertEqual(Spaces.read().map(\.id), [work.id])
+        let kept = try XCTUnwrap(Backups.own.deletedSpaces().first)
+        XCTAssertTrue(kept.bySync)
+        let had = try XCTUnwrap(DeletedSpace.read(kept.file))
+        XCTAssertEqual(had.pins, pins)
+        XCTAssertEqual(had.row.tabs.count, 9)
+        XCTAssertTrue(Session.read(space: Space.firstID).tabs.isEmpty, "none of them left in its file")
+        XCTAssertTrue(Pins.defs(Space.firstID).isEmpty)
+    }
+
+    /// This Mac's only space deleted on another one, and one made there in
+    /// the list: it goes as any does, and the home is the one that came. A
+    /// window doesn't delete the only space it has, so the home was left at
+    /// a space that was gone; Lun made the first anew, and sent it with no
+    /// pins over the one the other Macs had.
+    func testTheOnlySpaceHereGivesWayToTheOneThatCame() throws {
+        for open in [false, true] {
+            let only = Space(id: UUID(), name: "Only", colour: 3, sharesSignIns: true)
+            Pins.adopt([only.id: pins], in: [only.id], shared: [], profile: Profile.personalID)
+            Spaces.write([only])
+            Profiles.shared.rehome(Profile.personalID, to: only.id)
+            Session.write(now: true, space: only.id, Session.Shape(tabs: [tab("one")], active: 0))
+            let window = open ? self.open(Browser(record: nil)) : nil
+            let kept = Backups.own.deletedSpaces().count
+            // From before spaces could share sign-ins: it has its own.
+            let came = Space(id: UUID(), name: "Came", colour: 1)
+            MacSide().adopt(spaces: [came], removing: true)
+            XCTAssertEqual(Spaces.read().map(\.id), [came.id], "window: \(open)")
+            XCTAssertEqual(Spaces.home(of: Profile.personalID), came.id, "window: \(open)")
+            XCTAssertEqual(Spaces.read().first?.sharesSignIns, false, "it keeps the sign-ins it has: window \(open)")
+            XCTAssertEqual(Backups.own.deletedSpaces().count, kept + 1, "window: \(open)")
+            XCTAssertTrue(Pins.defs(only.id).isEmpty, "window: \(open)")
+            if let window {
+                XCTAssertEqual(window.spaces.map(\.id), [came.id])
+                XCTAssertEqual(window.spaceID, came.id)
+            }
+        }
+    }
+
+    /// The home is never taken from under this Mac, whatever a list says.
+    func testTheFirstSpaceStaysWhereItIsTheHome() {
+        Spaces.write([Space.first(), work])
+        Session.write(now: true, space: Space.firstID, row)
+        let kept = Backups.own.deletedSpaces().count
+        MacSide().adopt(spaces: [work], removing: true)
+        XCTAssertEqual(Backups.own.deletedSpaces().count, kept)
+        XCTAssertEqual(Session.read(space: Space.firstID).tabs.count, row.tabs.count)
+        Session.write(now: true, space: Space.firstID, Session.Shape(tabs: [], active: 0))
     }
 
     /// The folder's, in a profile with no window open; and deleting that

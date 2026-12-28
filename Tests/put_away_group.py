@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Put Group Away and back from the Archive (#1407), in a hidden probe.
+"""Archive Group and back from the Archive (#1407), in a hidden probe.
 
 Build first, then `python3 Tests/put_away_group.py` from a
 worktree. Two pages go into a group, one stays out. The group is put away
@@ -49,7 +49,7 @@ def main():
 
         x, y = under_tabs()
         m = sv.cmd({"do": "columnmenu", "x": x, "y": y})
-        t.ok("the column's menu has no list of them", "Put-Away Groups" not in m["items"], m["items"])
+        t.ok("the column's menu has no list of them", "Archived Groups" not in m["items"], m["items"])
 
         sv.quit(); sv.launch()
         t.ok("a relaunch keeps it put away", groups()["putAway"] == ["Trip"], groups())

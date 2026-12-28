@@ -46,7 +46,6 @@ final class DesignTokensTests: XCTestCase {
     func testAShadowIsAnElevation() throws {
         let own: [String: (shadows: Int, why: String)] = [
             "Fold.swift": (2, "the column slid out over the page: a side's shadow, not a card's, cast one way"),
-            "HomeStickers.swift": (1, "a sticker's die-cut edge, a filter inside its own drawing"),
             "UnreadBadge.swift": (1, "the unread badge: a point of shadow to lift it off an icon"),
             "BoostPanel.swift": (1, "a colour's dot on Boost's pad: a point of shadow to lift its white rim off the colours"),
             "Settings.swift": (1, "the switch's knob: an elevation's hairline is a pale rim round it in the dark"),
@@ -62,6 +61,12 @@ final class DesignTokensTests: XCTestCase {
         }
     }
 
+    /// The hand is told things in three taps, and Touch gives them all:
+    /// that is where they are kept apart and from coming too close.
+    func testATapIsTouchs() throws {
+        XCTAssertEqual(try lines(matching: "NSHapticFeedback"), [], "Touch.tap(.notch, .latch or .unlatch)")
+    }
+
     func testRedIsThePalettes() throws {
         XCTAssertEqual(try lines(matching: #"Color\.red\b|[(: ]\.red\b|Color\(nsColor: \.systemRed\)"#, except: ["Bench.swift"]), [],
                        "Palette.danger, .dangerRing or .recording")
@@ -72,20 +77,18 @@ final class DesignTokensTests: XCTestCase {
                        "Palette.ring, Palette.fill or Palette.drop")
     }
 
-    /// A new tab's site chips (HomeTiles.swift) lie on the Palette's greys:
-    /// a fill under the pointer or the keys, half of one at rest, and the
-    /// chip that adds a site fainter still, light and dark. Their fills
-    /// came typed by hand from upstream (3.5%, 2%, 7%).
-    func testTheChipsAreThePalettes() throws {
-        XCTAssertEqual(try lines(matching: #"Palette\.ink\.opacity\(0\.0(2|35|5)\)"#), [], "Palette.chip, .chipFaint or .fill")
+    /// A row under the pointer is the Palette's half fill, lighter than the
+    /// fill of the one picked, light and dark. Fills as faint as these came
+    /// typed by hand from upstream (3.5%, 2%, 7%).
+    func testTheFaintFillsAreThePalettes() throws {
+        XCTAssertEqual(try lines(matching: #"Palette\.ink\.opacity\(0\.0(2|35|5)\)"#), [], "Palette.chip or .fill")
         for dark in [false, true] {
             var alphas: [CGFloat] = []
             NSAppearance(named: dark ? .darkAqua : .aqua)!.performAsCurrentDrawingAppearance {
-                alphas = [Palette.NS.chipFaint, Palette.NS.chip, Palette.NS.fill].map { $0.usingColorSpace(.sRGB)?.alphaComponent ?? -1 }
+                alphas = [Palette.NS.chip, Palette.NS.fill].map { $0.usingColorSpace(.sRGB)?.alphaComponent ?? -1 }
             }
             XCTAssertGreaterThan(alphas[0], 0, dark ? "dark" : "light")
-            XCTAssertLessThan(alphas[0], alphas[1], "the Add chip fainter than a site's, \(dark ? "dark" : "light")")
-            XCTAssertLessThan(alphas[1], alphas[2], "a chip at rest lighter than under the pointer, \(dark ? "dark" : "light")")
+            XCTAssertLessThan(alphas[0], alphas[1], "a row under the pointer lighter than the one picked, \(dark ? "dark" : "light")")
         }
     }
 

@@ -23,8 +23,8 @@ import split_view as sv  # noqa: E402
 
 sv.use("column-menu")
 t = sv.T()
-COLUMN = ["New Tab", "Reopen Closed Tab", "Hide Sidebar", "Sidebar Settings…"]
-STRIP = ["New Tab", "Reopen Closed Tab", "Tab Settings…"]
+COLUMN = ["New Tab", "Reopen Closed Tab", "New Space…", "Hide Sidebar", "Sidebar Settings…"]
+STRIP = ["New Tab", "Reopen Closed Tab", "New Space…", "Tab Settings…"]
 
 
 def menu(x, y, **f): return sv.cmd({"do": "columnmenu", "x": x, "y": y, **f})
@@ -59,7 +59,7 @@ try:
 
     # A row keeps its own menu.
     rowmenus = [menu(x, y)["items"] for y in range(40, 200, 4)]
-    t.ok("a row keeps its own menu", any("Move to Group" in m for m in rowmenus), rowmenus[:3])
+    t.ok("a row keeps its own menu", any("Move to" in m for m in rowmenus), rowmenus[:3])
 
     # What its items do.
     m = menu(x, bottom - 120, pick="New Tab")

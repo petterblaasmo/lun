@@ -59,18 +59,94 @@ struct WindowRecord: Codable {
 
 /// The browser whose window is in front, for the menus and everything else
 /// that acts on "the" window. It passes on that browser's changes, so a menu
-/// item's state follows the window you are in.
+/// item's state follows the window you are in, and what the page in front
+/// changes in the menus (PageInMenus). A tab says that itself, not through
+/// its browser, and a page come to an empty tab had Share and Boost grey.
 @MainActor
 final class Front: ObservableObject {
     static let shared = Front()
     @Published private(set) var browser: Browser?
     private var relay: AnyCancellable?
 
+    /// The tab in front, watched, and what the menus were last drawn with
+    /// of its page.
+    private weak var tab: Tab?
+    private var page: AnyCancellable?
+    private var drawn: PageInMenus?
+    private var looking = false
+    private var opening: AnyCancellable?
+
+    init() {
+        // The rest of what greys an item says nothing as it changes: a tab
+        // that may sleep now, a page an agent has changed. It is looked at as
+        // the menu bar is used.
+        opening = NotificationCenter.default.publisher(for: NSMenu.didBeginTrackingNotification).sink { [weak self] note in
+            MainActor.assumeIsolated {
+                guard let menu = note.object as? NSMenu, menu === NSApp.mainMenu else { return }
+                self?.objectWillChange.send()
+            }
+        }
+    }
+
     func set(_ browser: Browser?) {
         guard browser !== self.browser else { return }
         self.browser = browser
-        relay = browser?.objectWillChange.sink { [weak self] _ in self?.objectWillChange.send() }
+        relay = browser?.objectWillChange.sink { [weak self] _ in
+            self?.objectWillChange.send()
+            self?.look()
+        }
+        look()
     }
+
+    /// The menus are being drawn, with the tab in front as it is now.
+    func menusDrawn() {
+        drawn = PageInMenus(browser?.active)
+    }
+
+    /// Once this turn is over, and what was about to change has: whether the
+    /// menus say something else of the tab in front than they were drawn
+    /// with. Most pages change nothing there, and draw nothing.
+    private func look() {
+        guard !looking else { return }
+        looking = true
+        DispatchQueue.main.async { [weak self] in
+            MainActor.assumeIsolated {
+                guard let self else { return }
+                self.looking = false
+                let front = self.browser?.active
+                if front !== self.tab || self.page == nil {
+                    self.tab = front
+                    self.page = front.map { tab in
+                        tab.objectWillChange.merge(with: tab.nav.objectWillChange).sink { [weak self] _ in self?.look() }
+                    }
+                }
+                if PageInMenus(front) != self.drawn { self.objectWillChange.send() }
+            }
+        }
+    }
+}
+
+/// What greys the menus' items about the tab in front, as far as a page
+/// changes it. Not a small window's page: that window takes the keys of the
+/// items about it itself (LittleWindow.commands), and greys them
+/// (LittleWindow.greying).
+private struct PageInMenus: Equatable {
+    var back = false, forward = false, asleep = false
+    /// Lun's own page in it, such as Settings: Find and the developer tools.
+    var own: InternalPage.Kind?
+    /// Its site, as asked for and as it came (Tab.pageAddress): Share, Print,
+    /// Copy Clean Link, Boost, Developer Mode.
+    var asked: String?, came: String?
+
+    @MainActor init(_ tab: Tab?) {
+        guard let tab else { return }
+        (back, forward, asleep) = (tab.canGoBack, tab.canGoForward, tab.asleep)
+        own = tab.page?.kind
+        asked = tab.address.map(Self.site)
+        came = tab.pageAddress.map(Self.site)
+    }
+
+    private static func site(_ url: URL) -> String { "\(url.scheme ?? "")://\(url.host ?? "")" }
 }
 
 extension NSWindow {
@@ -188,7 +264,7 @@ class WindowSlot: NSView {
     fileprivate var move: (() -> Void)?
 
     /// Whether its browser's live view is still to be made, as the slot
-    /// joins its window (`later`, the scene's below macOS 15: see
+    /// joins its window (`later`, the scene's below macOS 26: see
     /// SceneSlot.viewsAtOnce).
     private var viewDue: Bool
 
@@ -270,10 +346,13 @@ final class SceneSlot: WindowSlot {
     /// with no subgraph for the scene's next attribute: "attempting to
     /// create attribute with no subgraph", a trap at launch (#1370, upstream
     /// Search 659f6d0c). There it is made as the slot joins its window.
-    /// SEARCH_SCENE_VIEW_LATE takes that path on a later macOS, for probes.
+    /// macOS 15.0 traps the same way, in the same place (upstream's crash
+    /// reports, 7ae04f94), and which later 15 stopped doing it nobody
+    /// knows: every macOS before 26 takes the path 14 has run since.
+    /// SEARCH_SCENE_VIEW_LATE takes it on 26 and later too, for probes.
     static var viewsAtOnce: Bool {
         if Store.testing, ProcessInfo.processInfo.environment["SEARCH_SCENE_VIEW_LATE"] != nil { return false }
-        if #available(macOS 15, *) { return true }
+        if #available(macOS 26, *) { return true }
         return false
     }
 
@@ -304,8 +383,12 @@ enum Browsers {
     /// The window around each browser that isn't the scene's: kept, since
     /// AppKit only lends it.
     private static var frames: [ObjectIdentifier: NSWindow] = [:]
-    /// Windows closed while others were open, newest last, for ⇧⌘T.
-    private(set) static var closed: [(record: WindowRecord, at: Date, profile: UUID)] = []
+    /// Windows closed while others were open, newest last, for ⇧⌘T and
+    /// History (ClosedWindows.swift).
+    static var closed: [ClosedWindow] {
+        ClosedWindows.shared.load()
+        return ClosedWindows.shared.list
+    }
 
     /// SwiftUI's window's id, which is also the name its frame is kept
     /// under (#204); a test run's own.
@@ -919,6 +1002,7 @@ enum Browsers {
             // the paused pages are quiet, they can sleep too.
             let hushed = browser.hushShut()
             browser.sleepShut()
+            browser.letPanelPageGo()
             if !hushed.isEmpty {
                 DispatchQueue.main.asyncAfter(deadline: .now() + 2) { [weak browser] in browser?.sleepShut(again: false) }
             }
@@ -942,8 +1026,13 @@ enum Browsers {
         if owned { browser.leaveFiles() }
         if !browser.isPopup { lastSidebar = browser.sidebar }
         if remembered {
-            closed.append((record(of: browser, rows: true, keeping: true), Date(), browser.profileID))
-            if closed.count > 10 { closed.removeFirst(closed.count - 10) }
+            // Its profile's last: the files keep its rows, for the next one.
+            let last = owned && !all.contains {
+                $0 !== browser && $0.profileID == browser.profileID && !$0.isPopup && !$0.isPrivate
+            }
+            ClosedWindows.shared.add(ClosedWindow(record: record(of: browser, rows: true, keeping: true), at: Date(),
+                                                  profile: browser.profileID, inFiles: last ? true : nil,
+                                                  brief: !browser.prefs.keepsHistory))
         }
         all.removeAll { $0 === browser }
         // Its window's own frame, kept while fitted, goes with it.
@@ -994,51 +1083,56 @@ enum Browsers {
         window?.close()
     }
 
-    /// ⇧⌘T, when the last thing closed was a window rather than a tab: the
-    /// window comes back where it was, with its tabs, asleep until looked at.
-    static func reopenWindow() -> Bool {
-        guard let last = closed.popLast() else { return false }
-        let browser = Browser(record: last.record)
+    /// ⇧⌘T, when the last thing closed was a window rather than a tab, or
+    /// one picked in History (`id`): the window comes back where it was,
+    /// with its tabs, asleep until looked at.
+    @discardableResult
+    static func reopenWindow(_ id: UUID? = nil) -> Bool {
+        let going = ClosedWindows.shared.remove(id, merged: OneWindow.on)
+        guard let last = going.first else { return false }
+        func record(_ window: ClosedWindow) -> WindowRecord {
+            window.returning(spaces: Spaces.read(profile: window.profile))
+        }
+        let browser = Browser(record: record(last))
         open(browser, frame: last.record.rect)
         // The windows that were tucked behind it, back behind it.
         if OneWindow.on, let merge = last.record.merge {
             browser.mergeID = merge
-            while let sibling = closed.last, sibling.record.merge == merge {
-                closed.removeLast()
-                let tucked = Browser(record: sibling.record)
+            for sibling in going.dropFirst() {
+                let tucked = Browser(record: record(sibling))
                 tucked.mergeID = merge
                 tucked.tucked = true
                 open(tucked, frame: browser.window?.frame ?? sibling.record.rect)
             }
             OneWindow.tidy()
         }
-        save()
+        // Open on disk before it is no longer closed there.
+        save(now: true)
+        ClosedWindows.shared.write()
         return true
     }
 
     /// The windows closed at `since` or after, gone with their profile's
-    /// history (Browser.clearHistory). With `spaces`, only those spaces' rows
-    /// go: a window with other spaces' tabs in it still comes back with them.
+    /// history (Browser.clearHistory), on disk too; with `spaces`, only
+    /// those spaces' rows in them.
     static func forgetClosed(of profile: UUID, in spaces: Set<UUID>? = nil, since: Date) {
-        closed = closed.compactMap { window in
-            guard window.profile == profile, window.at >= since else { return window }
-            guard let spaces else { return nil }
-            let going = window.record.rows.filter { space, row in
-                !row.tabs.isEmpty && UUID(uuidString: space).map(spaces.contains) == true
-            }
-            guard !going.isEmpty else { return window }
-            var left = window
-            // Empty, not missing: a window that takes its profile's session
-            // files writes each row it has over them.
-            for space in going.keys { left.record.rows[space] = Session.Shape(tabs: [], active: 0) }
-            // More than pins, which are every window's anyway (see `fresh`).
-            return left.record.rows.values.contains { $0.tabs.contains { $0.pin == nil } } ? left : nil
-        }
+        ClosedWindows.shared.forget(of: profile, in: spaces, since: since)
     }
 
     /// When the newest closed window was closed, to weigh against the newest
-    /// closed tab.
-    static var lastClosedAt: Date? { closed.last?.at }
+    /// closed tab. Nil while the windows of earlier runs are still to be
+    /// read: those were all closed before any tab ⇧⌘T knows.
+    static var lastClosedAt: Date? { ClosedWindows.shared.list.last?.at }
+
+    /// Every window there is, and last time's that aren't brought back yet.
+    static var openIDs: Set<UUID> {
+        Set(all.map(\.record.id)).union(restored ? [] : read().map(\.id))
+    }
+
+    /// Whether a window has a profile's session files.
+    static func holdsFiles(of profile: UUID) -> Bool {
+        all.contains { $0.profileID == profile && $0.usesFiles && !$0.isPopup }
+    }
 
     // MARK: - saving
 
@@ -1121,11 +1215,15 @@ enum Browsers {
     /// `fresh`). Only the first line was kept before, and a group in a
     /// second window went with that window's loose tabs (#1368).
     static func startFresh() {
+        startedFresh = true
         let records = read()
         guard records.count > 1 else { return }
         let left = fresh(records)
         Disk.write(file, now: true, brisk: true) { try? JSONEncoder().encode(left) }
     }
+
+    /// Whether this launch cut the files down.
+    private(set) static var startedFresh = false
 
     /// windows.json as a fresh start leaves it: each window's rows cut down
     /// as the first window's files are (Session.fresh), its groups, their
@@ -1146,6 +1244,7 @@ enum Browsers {
         guard !restored else { return }
         restored = true
         restore()
+        ClosedWindows.shared.warm()
     }
     private static var restored = false
 

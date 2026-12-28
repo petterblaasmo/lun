@@ -102,7 +102,8 @@ struct BookmarksBar: View {
         return widths.count
     }
 
-    private var greys: Greys { page.map(Greys.on) ?? .white }
+    @Environment(\.colorSchemeContrast) private var contrast
+    private var greys: Greys { page.map { Greys.on($0, more: contrast == .increased) } ?? .white }
 
     var body: some View {
         let _ = Bench.count("bar")
@@ -642,7 +643,7 @@ struct SideBookmarks: View {
                     mark.frame(width: layout.sideRow, height: layout.sideRow)
                 } else {
                     HStack(spacing: 8) {
-                        mark.frame(width: 15)
+                        mark.frame(width: prefs.sideMark - 1)
                         Text(title)
                             .font(.system(size: prefs.sideTitle))
                             .lineLimit(1)
@@ -696,7 +697,7 @@ struct SideBookmarks: View {
                 // Letters or icons, as the tabs show them; a tile its icon,
                 // as on the bar.
                 Mark(icon: tile || prefs.glyph == .icons ? Favicons.shared.cached(for: node.address) : nil,
-                     letter: String((node.host ?? "•").prefix(1)).uppercased(), size: compact ? 16 : 15)
+                     letter: String((node.host ?? "•").prefix(1)).uppercased(), size: compact ? 16 : tile ? 15 : prefs.sideMark - 1)
             }
         }
     }

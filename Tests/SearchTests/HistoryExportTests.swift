@@ -2,7 +2,7 @@ import Foundation
 import XCTest
 @testable import Search
 
-/// File › Export History…, the Export… beside Clear…, and their way back:
+/// File › Export › History…, the Export… beside Clear…, and their way back:
 /// the history file written as Safari's export holds one, read again by the
 /// same reader Bring Things Over uses (see HistoryExport.swift). Made-up
 /// pages only.

@@ -90,7 +90,7 @@ struct DevFoot: View {
             view
                 .background(Palette.ground)
                 .clipShape(shape)
-                .overlay(shape.strokeBorder(Color.primary.opacity(CardEdge.edge), lineWidth: 1 / max(scale, 1)).allowsHitTesting(false))
+                .overlay(shape.strokeBorder(Palette.cardEdge, lineWidth: 1 / max(scale, 1)).allowsHitTesting(false))
                 .padding(.top, Metrics.cardGap)
                 .frame(height: DevPanel.height)
         } else {
