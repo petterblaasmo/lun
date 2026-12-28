@@ -57,7 +57,8 @@ final class NewSpaceFirstTests: XCTestCase {
         let row = (0..<count).map { number -> Tab in
             let tab = Tab(configuration: Web.configuration(space: browser.spaceID))
             browser.prepare(tab)
-            tab.restore(url: URL(string: "about:blank#\(number)")!, title: "\(number)")
+            // As a website's: a row's about:blank isn't saved (Browser.kept).
+            tab.restore(url: URL(string: "https://page.test/\(number)")!, title: "\(number)")
             return tab
         }
         let old = browser.tabs
@@ -198,7 +199,7 @@ final class NewSpaceFirstTests: XCTestCase {
         browser.pin(tabs[1], listed: false)
         browser.addSpace(named: "Work")
         try await Task.sleep(for: .milliseconds(100))
-        XCTAssertEqual(browser.tabs.filter { $0.everywhere }.map { $0.home?.absoluteString }, ["about:blank#1"])
+        XCTAssertEqual(browser.tabs.filter { $0.everywhere }.map { $0.home?.absoluteString }, ["https://page.test/1"])
         Pins.adopt([:], in: browser.spaces.map(\.id), shared: [], profile: browser.profileID)
     }
 }
