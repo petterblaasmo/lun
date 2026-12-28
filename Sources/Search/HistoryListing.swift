@@ -357,7 +357,7 @@ final class HistoryListing: ObservableObject {
         case .all:
             picking.pick.chooseAll(order)
         case .remove:
-            forget(Set(subject.map(\.key)))
+            remove(subject)
         case .letGo:
             if picking.pick.chosen.isEmpty { toSearch += 1 } else { picking.pick.letGo() }
         }

@@ -7,7 +7,8 @@ import SwiftUI
 // one at a time or all that are chosen.
 
 extension HistoryListing {
-    /// More tabs than this at once are asked about first.
+    /// More tabs than this at once are asked about first, and more pages
+    /// out of the history.
     static let many = 20
 
     /// A click on a page, or Return. Plain, it goes there in this tab, as in
@@ -78,6 +79,17 @@ extension HistoryListing {
         }
     }
 
+    /// Those pages out of the history. Many of them are asked about first:
+    /// ⌘A and Delete would take all that is listed, with no way back.
+    func remove(_ traces: [History.Trace]) {
+        let keys = Set(traces.map(\.key))
+        guard traces.count > Self.many else { return forget(keys) }
+        Ask.sure("Forget \(traces.count.formatted()) pages?", detail: "They leave your history. This can't be undone.",
+                 confirm: "Forget") { [weak self] in
+            self?.forget(keys)
+        }
+    }
+
     /// Everything from one site, asked first: it takes pages from the whole
     /// history, far more than the list shows.
     func askToForget(site: String) {
@@ -111,8 +123,9 @@ extension HistoryListing {
                 self?.bookmark(about)
             },
             .line,
-            .button(several ? "Forget \(about.count.formatted()) Pages" : "Forget This Page", destructive: true) { [weak self] in
-                self?.forget(Set(about.map(\.key)))
+            .button(several ? "Forget \(about.count.formatted()) Pages" + (about.count > Self.many ? "…" : "") : "Forget This Page",
+                    destructive: true) { [weak self] in
+                self?.remove(about)
             },
         ]
         // Where they are all of the one site: "this" would not say which.

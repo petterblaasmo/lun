@@ -209,7 +209,14 @@ final class HistoryListingTests: XCTestCase {
         let pages = StandInHistory.made(1_000)
         let listing = HistoryListing()
         await show(listing, of: pages)
+        defer { Ask.testing = nil }
+        Ask.testing = false
         listing.press(.all, rows: 10)
+        listing.press(.remove, rows: 10)
+        XCTAssertEqual(Ask.asked.last, "Forget 400 pages?")
+        XCTAssertEqual(pages.forgotten, [], "not before the answer")
+        XCTAssertEqual(listing.chosen.count, 400, "and after a no they are chosen still")
+        Ask.testing = true
         listing.press(.remove, rows: 10)
         XCTAssertFalse(listing.settled, "not “Nothing yet.” with six hundred to come")
         try await wait("the next stretch") { listing.order.count == 400 }
