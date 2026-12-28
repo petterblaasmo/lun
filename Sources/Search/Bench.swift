@@ -8352,13 +8352,41 @@ final class Bench {
                 answer(["error": "split pair needs id and with"])
                 return
             }
-            let side = request["side"] as? String ?? "left"
-            guard side == "left" || side == "right" else {
-                answer(["error": "split pair side must be left or right"])
+            guard let edge = TabSplit.Edge(rawValue: request["side"] as? String ?? "left") else {
+                answer(["error": "split pair side must be left, right, top or bottom"])
                 return
             }
-            browser.pair(dragged, with: target, onLeft: side == "left")
+            browser.pair(dragged, with: target, at: edge)
             reply()
+
+        case "carry":
+            // A tab ("id") carried over the page "with" and held there, as
+            // its row's drag tells TabDrag, "at" [x, y] of that page's size
+            // from its top left: which edges take it, and the one shown.
+            // "drop": let go there, as Carried does; else held until "off".
+            guard let carried = tab(), let window = browser.window else { answer(["error": "split carry needs id"]); return }
+            if request["off"] as? Bool == true {
+                TabDrag.shared.cancel()
+                _ = TabDrag.shared.finish(browser: browser, tab: carried)
+                TabDrag.testPointer = nil
+                return reply()
+            }
+            guard let web = tab("with")?.built, web.window === window, let at = request["at"] as? [Double], at.count == 2 else {
+                answer(["error": "split carry needs with, a page on screen, and at"]); return
+            }
+            let page = web.convert(web.bounds, to: nil)
+            TabDrag.testPointer = window.convertPoint(toScreen: NSPoint(x: page.minX + page.width * at[0], y: page.maxY - page.height * at[1]))
+            _ = TabDrag.shared.update(browser: browser, tab: carried, translation: .zero)
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) {
+                _ = TabDrag.shared.update(browser: browser, tab: carried, translation: .zero)
+                let edges = (TabDrag.shared.over?.edges ?? []).map(\.rawValue).sorted(), edge = TabDrag.shared.preview?.side.rawValue ?? ""
+                if request["drop"] as? Bool == true {
+                    let finished = TabDrag.shared.finish(browser: browser, tab: carried)
+                    TabDrag.testPointer = nil
+                    if case .stage(let target, let edge) = finished.drop { browser.pair(finished.source, with: target, at: edge) }
+                }
+                reply(["edges": edges, "edge": edge])
+            }
 
         case "focus", "select":
             guard let page = tab() else { answer(["error": "split focus needs id"]); return }
@@ -8600,6 +8628,7 @@ final class Bench {
             if page == nil { found.mouseExited(with: event) } else { found.mouseMoved(with: event) }
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) { reply() }
         case "swap": browser.swapSplit(); reply()
+        case "rotate": browser.rotateSplit(); reply()
         case "even": browser.evenSplit(); reply()
         case "scrollTogether": browser.toggleScrollTogether(); reply()
         case "closeBoth": browser.closeSplit(); reply()
