@@ -269,8 +269,8 @@ SDK="$(xcrun --sdk macosx --show-sdk-version)"
 vtool -set-build-version macos "$MINIMUM" "$SDK" -replace \
   -output "$APP/Contents/MacOS/$NAME.sdk" "$APP/Contents/MacOS/$NAME"
 mv "$APP/Contents/MacOS/$NAME.sdk" "$APP/Contents/MacOS/$NAME"
-# The AppleScript dictionary (Scripting.swift): read-only, tabs' addresses
-# and titles. The plist below points to it.
+# The AppleScript dictionary (Scripting.swift): the windows' tabs, their
+# addresses and titles. The plist below points to it.
 cp Search.sdef "$APP/Contents/Resources/"
 # Settings › About › Licences reads these; they have to come with every copy.
 cp LICENSE THIRD_PARTY_NOTICES.md "$APP/Contents/Resources/"
