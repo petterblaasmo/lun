@@ -153,6 +153,17 @@ final class SwipeLeanTests: XCTestCase {
         XCTAssertEqual(try seen(), 50...349)
     }
 
+    /// AppKit asks for the stage's ground again whenever it likes: it filled
+    /// the corners of a card, and the strip a page leans away from.
+    func testDrawnAgainTheStageFillsNoCorners() {
+        let stage = PaneStage(frame: CGRect(x: 0, y: 0, width: 800, height: 500))
+        stage.updateLayer()
+        XCTAssertEqual(stage.layer?.backgroundColor?.alpha, 1, "edge to edge")
+        stage.corner = 8
+        stage.updateLayer()
+        XCTAssertEqual(stage.layer?.backgroundColor?.alpha, 0, "as cards")
+    }
+
     /// With nothing to run down, it is as it was at once.
     func testBackInItsPlaceNothingIsLeftBehind() throws {
         let (stage, _, window) = staged()

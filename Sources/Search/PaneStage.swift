@@ -356,7 +356,15 @@ final class PaneStage: NSView {
     }
 
     override func updateLayer() {
-        layer?.backgroundColor = Palette.NS.ground.cgColor
+        layer?.backgroundColor = ownGround
+    }
+
+    /// Edge to edge the ground is the whole stage's, but while a page leans:
+    /// behind that one is the window's, and the pages beside it and what
+    /// parts them have theirs each. None behind cards, whose corners and
+    /// lean it would fill.
+    private var ownGround: CGColor {
+        corner > 0 || leaning ? NSColor.clear.cgColor : Palette.NS.ground.cgColor
     }
 
     // MARK: - what is shown
@@ -477,10 +485,7 @@ final class PaneStage: NSView {
         effectiveAppearance.performAsCurrentDrawingAppearance {
             let edge = NSColor.labelColor.withAlphaComponent(CardEdge.edge).cgColor
             let ground = Palette.NS.ground.cgColor
-            // Edge to edge the ground is the whole stage's, but while a page
-            // leans: behind that one is the window's, and the pages beside
-            // it and what parts them have theirs each.
-            layer?.backgroundColor = card || leaning ? NSColor.clear.cgColor : ground
+            layer?.backgroundColor = ownGround
             for line in dividers { line.layer?.backgroundColor = !card && leaning ? ground : nil }
             let hairline = 1 / max(1, window?.backingScaleFactor ?? 2)
             for slot in slots {
