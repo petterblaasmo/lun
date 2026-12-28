@@ -3,7 +3,7 @@
 hidden probe.
 
 Build first (`./build.sh`), then `/usr/bin/python3 Tests/agent_hardened.py`.
-From macOS 26.4. The web is this script's own server, asked for as
+From macOS 26.5. The web is this script's own server, asked for as
 `web.example` through a proxy only this script runs (as proxy_live.py does):
 a host that is no site on this Mac.
 
