@@ -1126,7 +1126,7 @@ struct BookmarkOutline: View {
         @State private var hovering = false
 
         var body: some View {
-            if Store.testing { Bench.bodies["bookmarkRow", default: 0] += 1 }
+            Bench.count("bookmarkRow")
             // A button, so the keyboard and VoiceOver can open it, and it
             // gives under the press; the drag that carries it is on the row
             // from outside, as it was.

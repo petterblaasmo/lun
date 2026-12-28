@@ -4249,11 +4249,9 @@ final class Browser: NSObject, ObservableObject {
             Shield.shared.enabled = prefs.shielded
             Shield.shared.compile()
             if #available(macOS 15.4, *) { Extensions.of(profileID).start(for: self) }
-            if prefs.bench {
-                Bench.shared.start(for: self)
-            } else if prefs.benchRefused {
-                announce("“Let a script drive Lun” was turned on outside Settings, and stays off")
-            }
+            #if BENCH
+            if prefs.bench { Bench.shared.start(for: self) }
+            #endif
             // Off and never turned off, it listens all the same, only for an
             // agent to ask, which turns it on if you allow it (dormant).
             if prefs.agents || !prefs.agentsTurnedOff { AgentControl.shared.start() }
@@ -4726,15 +4724,6 @@ final class Browser: NSObject, ObservableObject {
             .sink { [weak self] _ in
                 guard self?.prefs.look == .system else { return }
                 DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) { self?.relook() }
-            }
-            .store(in: &bag)
-
-        prefs.$bench
-            .dropFirst()
-            .sink { [weak self] on in
-                guard let self else { return }
-                if on { Bench.shared.start(for: self) } else { Bench.shared.stop() }
-                announce(on ? "Scripts can drive Lun — see ./bench" : "The bench is closed")
             }
             .store(in: &bag)
 

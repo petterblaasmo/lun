@@ -32,6 +32,7 @@ A build of your own is signed ad hoc: passkeys and iCloud sync need Apple's prov
 
 - Unit tests are in `Tests/SearchTests`. The whole suite takes about fifteen minutes; run the classes near what you changed, and say which in the pull request.
 - Scripts in `Tests/*.py` drive a hidden copy of the app through `./bench`: nothing appears on screen and your own data is not touched. Build first, then `python3 Tests/<name>.py`.
+- `./bench` is in dev builds only. The app people download has none of it: what the app itself calls of it is in `Sources/Search/BenchShared.swift`, and `Tests/ship_smoke.py` tries a build made as a release is.
 - A few tests are known to fail or to depend on the order they run in; they are listed in [issue 98](https://github.com/petterblaasmo/lun/issues/98). A pull request need not fix them, and should not add to them.
 
 ## Pull requests
@@ -46,7 +47,7 @@ A build of your own is signed ad hoc: passkeys and iCloud sync need Apple's prov
 
 - Colours, sizes, corners, shadows and motion come from `Sources/Search/Design.swift`: `Palette`, `Metrics`, `Radius`, `Elevation` (`.elevated`), `Motion`. No animation is written outside `Motion`, no shadow outside the elevations, and tests hold both.
 - A button gives under a press (`Gives`) and answers the pointer (`.hovers`). Text is 12 points or more.
-- A setting has to earn its place. Settings is 44 rows, which is as many as its test allows; a new behaviour is first a decision, and a switch only if people really differ. Switches that were retired are in `RetiredSettings.swift`.
+- A setting has to earn its place. Settings is 43 rows, which is as many as its test allows; a new behaviour is first a decision, and a switch only if people really differ. Switches that were retired are in `RetiredSettings.swift`.
 - Comments say why, not what.
 
 ## Licence

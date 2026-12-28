@@ -1,3 +1,4 @@
+#if BENCH
 import AppKit
 import QuartzCore
 
@@ -255,3 +256,4 @@ enum PaceFrames {
         return t(usage.ru_utime) + t(usage.ru_stime)
     }
 }
+#endif

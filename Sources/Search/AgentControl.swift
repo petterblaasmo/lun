@@ -5,9 +5,9 @@ import WebKit
 // A coding agent on this Mac — Claude Code, Codex — using the window you
 // already have open, when you let it.
 //
-// Off unless switched on in Settings, and the switch
-// leaves a mark in the keychain as the bench's does (SwitchMark): a setting
-// some other program wrote is put back to off at launch. On, Search listens
+// Off unless switched on in Settings, and the switch leaves a mark in the
+// keychain (SwitchMark): a setting some other program wrote is put back to
+// off at launch. On, Search listens
 // on a Unix socket, Agent/agent.sock in its own folder (or a short folder of
 // its own when that path is too long, AgentSocketPlace): the folder 0700 and
 // this user's, the socket 0600, and the other end checked for the same uid

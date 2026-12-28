@@ -1,3 +1,4 @@
+#if BENCH
 import AppKit
 import AuthenticationServices
 import Combine
@@ -6,10 +7,11 @@ import LunIcon
 import SwiftUI
 import WebKit
 
-// A way for a script on this Mac to drive the browser you already have open,
-// in tabs of its own, without ever taking the window from you.
+// A way for a script on this Mac to drive a test run of Lun, in tabs of its
+// own, without ever taking the window from you.
 //
-// Off unless switched on in Settings › General. On, the app listens on a Unix
+// In dev builds only (BENCH, see BenchShared.swift), and there only in a test
+// world whose settings say `bench` when it opens: then it listens on a Unix
 // socket in its own folder — readable by this user and nobody else, and the
 // other end is checked for the same uid before a word is read. One JSON
 // object per line in, one per line out, one request per connection. The
@@ -116,17 +118,6 @@ final class Bench {
         if hoverRowsShown[id] == 0 { hoverRows[id] = nil; hoverRowsShown[id] = nil }
     }
 
-    /// The key code of a letter on a US keyboard, which is what WebKit reads
-    /// alongside the characters; anything else goes as the space bar's.
-    static func keyCode(for character: Character) -> UInt16 {
-        let codes: [Character: UInt16] = [
-            "a": 0, "s": 1, "d": 2, "f": 3, "h": 4, "g": 5, "z": 6, "x": 7, "c": 8, "v": 9,
-            "b": 11, "q": 12, "w": 13, "e": 14, "r": 15, "y": 16, "t": 17, "o": 31, "u": 32,
-            "i": 34, "p": 35, "l": 37, "j": 38, "k": 40, "n": 45, "m": 46,
-        ]
-        return codes[Character(character.lowercased())] ?? 49
-    }
-
     /// Where the traffic lights are: each one's left edge and its centre's
     /// height from the top, in the window's points.
     static func lights(of window: NSWindow) -> [[Int]] {
@@ -137,28 +128,12 @@ final class Bench {
         }
     }
 
-    // MARK: - who switched it on
-
-    /// Whether the bench was switched on in Settings, by you. The setting
-    /// itself lives in the defaults, which any program you run can write; on
-    /// its own it opens nothing. The switch also leaves a mark in the
-    /// keychain — its data protection half, where only apps signed as Search
-    /// with its profile can read or write, under the app's own access group —
-    /// and without the mark the setting is put back to off at launch, with a
-    /// word about it. Test runs keep the setting alone: their worlds hold
-    /// nothing of yours, and scripts set them up with a defaults write.
-    @MainActor
-    enum Consent {
-        private static let mark = SwitchMark(service: "com.lunbrowser.lun.bench")
-        static var given: Bool { mark.given }
-        static func grant() { mark.grant() }
-        static func revoke() { mark.revoke() }
-    }
-
     // MARK: - starting and stopping
 
     func start(for browser: Browser) {
-        guard !running else { return }
+        // Never the Lun somebody uses, whatever its settings say: any
+        // program can write those.
+        guard Store.testing, !running else { return }
         self.browser = browser
         if Store.testing { Bench.watchScreens() }
         // Nor App Nap, which a test run behind other windows falls into.
@@ -6616,16 +6591,17 @@ final class Bench {
             }
 
         case "consent":
-            // The mark the Settings switch leaves (see Consent), in this test
-            // world's own account: given, then granted or revoked if asked.
+            // The mark the switch for coding agents leaves (SwitchMark), in
+            // this test world's own account: given, then granted or revoked
+            // if asked.
             guard Store.testing else { answer(["error": "consent only works on a --test run"]); return }
-            let before = Consent.given
+            let mark = Preferences.agentsMark, before = mark.given
             switch request["action"] as? String {
-            case "grant": Consent.grant()
-            case "revoke": Consent.revoke()
+            case "grant": mark.grant()
+            case "revoke": mark.revoke()
             default: break
             }
-            answer(["before": before, "after": Consent.given])
+            answer(["before": before, "after": mark.given])
 
         case "agree":
             // The questions a test run answers with their confirm button
@@ -8971,10 +8947,6 @@ final class Bench {
         return fits("…") ? "…" : ""
     }
 
-    static func short(_ tab: Tab) -> String {
-        String(tab.id.uuidString.prefix(8)).lowercased()
-    }
-
     /// The address field, wherever it is in the window.
     static func addressField(in view: NSView?) -> NSTextField? {
         guard let view else { return nil }
@@ -9357,3 +9329,4 @@ final class StandInLink: AppleLink {
     func send(_ message: [String: Any]) throws {}
     func stop() {}
 }
+#endif

@@ -10,6 +10,8 @@
 #                              claude/split-view-4a6927)
 #   SEARCH_FEATURE=name ./build.sh
 #                              the same, named Lun-name
+#   SEARCH_BENCH=0 ./build.sh  the same without the bench, as the app people
+#                              download is: for Tests/ship_smoke.py
 #   ./build.sh release dmg     + build/Lun.dmg, build/Lun.zip and
 #                                build/appcast.json, signed with Developer ID
 #                                if there is one in the keychain
@@ -95,6 +97,18 @@ esac
   echo "only what goes in a DMG has Lun's own identifier (./build.sh release dmg): a copy with it takes the links meant for the Lun in Applications" >&2
   exit 1
 }
+# The bench (Sources/Search/Bench.swift), which lets a script press any key and
+# read any page: in every dev build, and never in what goes in a DMG or a ZIP.
+# A debug build has it from Package.swift, so one of those is never packed;
+# this is what puts it in a dev build made as a release is. SEARCH_BENCH=0
+# leaves it out there: a release's own code, in an app that may be opened here.
+BENCH="${SEARCH_BENCH:-$DEV}"
+case "$BENCH" in 0|1) ;; *) echo "SEARCH_BENCH is 0 or 1, not “$SEARCH_BENCH”" >&2; exit 1 ;; esac
+[ "$BENCH" = 1 ] && [ "$DEV" = 0 ] && { echo "the bench never goes in a DMG" >&2; exit 1; }
+[ "$BENCH" = 0 ] && [ "$CONFIG" != "release" ] && [ "$STEP" != "devtools" ] && {
+  echo "a debug build always has the bench: ./build.sh release${2:+ $2} for one without it" >&2
+  exit 1
+}
 APPID="com.lunbrowser.lun"
 [ "$DEV" = 1 ] && APPID="com.lunbrowser.lun.dev"
 SHOWN="$NAME"
@@ -130,6 +144,7 @@ MINIMUM="14.0"
 # 0.41 ms either way, measured interleaved on 1.0.4 (27 Sep 2026).
 SWIFTFLAGS=(-c "$CONFIG" --arch "$ARCH")
 [ "$CONFIG" = "release" ] && SWIFTFLAGS+=(-Xswiftc -Osize)
+[ "$CONFIG" = "release" ] && [ "$BENCH" = 1 ] && SWIFTFLAGS+=(-Xswiftc -DBENCH)
 
 # Developer tools packages (DevToolsPackages.swift): never in the app, each
 # a bundle Search downloads when asked, built for this chip like the app

@@ -283,13 +283,13 @@ final class RetiredSettingsTests: XCTestCase {
                                                     "passwords.open", "privacy.forget", "clear.history", "clear.cookies",
                                                     "clear.cache", "contacts.fill"])
         XCTAssertEqual(rows[.about], ["updates.version", "updates.auto", "about.notes", "about.feedback", "about.licences",
-                                      "devtools", "bench", "sites.scripts"])
+                                      "devtools", "sites.scripts"])
         XCTAssertNil(SettingsIndex.item("arc.setup"))
     }
 
     func testDeveloperIsItsOwnCardOnAbout() {
         let developer = Set(SettingsIndex.items(in: SettingsIndex.developer).map(\.id))
-        XCTAssertEqual(developer, ["devtools", "bench", "sites.scripts"])
+        XCTAssertEqual(developer, ["devtools", "sites.scripts"])
         XCTAssertEqual(SettingsIndex.group(SettingsIndex.developer)?.page, .about)
         XCTAssertEqual(SettingsIndex.groups(of: .about).last?.id, SettingsIndex.developer, "at the bottom")
     }
@@ -388,6 +388,7 @@ final class RetiredSettingsTests: XCTestCase {
         // open in Little Lun (Zen's switch for the same thing), off unless
         // turned on. 44 with Run your own page scripts (from upstream's
         // #2019), off unless turned on, beside Developer's other switches.
-        XCTAssertLessThanOrEqual(drawn.count, 44)
+        // 43 without Let a script drive Lun: the bench is in dev builds only.
+        XCTAssertLessThanOrEqual(drawn.count, 43)
     }
 }

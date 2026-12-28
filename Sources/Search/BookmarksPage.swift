@@ -715,7 +715,7 @@ struct BookmarksPanel: View {
         let open: () -> Void
 
         var body: some View {
-            if Store.testing { Bench.bodies["bookmarkLine", default: 0] += 1 }
+            Bench.count("bookmarkLine")
             return RowButton(action: open) {
                 HStack(spacing: 12) {
                     RowIcon(url: node.address, size: 16)

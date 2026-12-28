@@ -13,7 +13,7 @@ metadata:
 
 # Search bench
 
-Search is a native Mac browser in this repo. Drive the running app with `./bench` from the repo root. `./bench help` is the command syntax. This file is how to use it without touching the browser a person has open.
+Search is a native Mac browser in this repo. Drive a test run of a dev build with `./bench` from the repo root. `./bench help` is the command syntax. The app people download has no bench: it is compiled into dev builds only (`BENCH`, `Sources/Search/BenchShared.swift`), and there it listens only in a test world.
 
 ## Which process
 
@@ -23,28 +23,25 @@ Every command goes to one world. Pass the same flag on every call.
 |---|---|---|
 | `--test` | World `test` | `~/Library/Application Support/Lun (test)/` |
 | `--world NAME` | World `NAME` (lowercase letters, digits, hyphens) | `~/Library/Application Support/Lun (NAME)/` |
-| none | The installed browser they actually use | `~/Library/Application Support/Lun/` |
 
-Use a test world for any work that changes chrome, installs or removes extensions, resizes, sends real key events, or selects a tab. A `swift build` binary under `.build/` is always world `test`, even with no `SEARCH_PROBE`. `./fresh.sh` launches `build/Lun.app` with `SEARCH_PROBE` set, which is also a test world.
+With neither, `./bench` stops and says so. It never reaches the browser they actually use. To use that one for them, connect as a coding agent (`lun mcp`, Settings › General › Coding agents).
 
-`select`, `key`, `resize`, and `ext-answer` fail on the installed browser. `--yes` skips an extension's install dialog only on a test run.
+A `swift build` binary under `.build/` is always world `test`, even with no `SEARCH_PROBE`. `./fresh.sh` launches `build/Lun.app` with `SEARCH_PROBE` set, which is also a test world.
 
-On the installed browser, only when they asked you to drive that window: `tabs`, `probe`, and page commands against bench tabs. Leave `ui`, `select`, `key`, `resize`, and every `ext-*` command for a test world unless they named that change on their own browser. `look` and `sidebar` are saved preferences.
+A build made with `SEARCH_BENCH=0 ./build.sh` has no bench either: it is what a release is, for `Tests/ship_smoke.py`.
 
 ## Get a test world listening
 
 One process per world. Quit a process only after its executable path is this repo's `build/Lun.app` or a `.build/` binary, or its environment contains `SEARCH_PROBE`. Leave `/Applications/Lun.app` alone. `killall`, quitting by the name Search, and `osascript` quit hit the installed app too: same bundle id, same process name. A `SEARCH_DEV=1 ./build.sh` build shows as `Search-<branch>` on a yellow icon in the Dock and ⌘Tab (see build.sh), but that name is only what people see: its process is still `Search`, so go by the executable path.
 
 1. `./bench --test tabs` (or `--world NAME`). A tab list means that world is listening. Do not launch another.
-2. If it prints `Search isn't listening`:
+2. If it prints `Lun (…) isn't listening`:
    - Nothing running for that world: `defaults write SUITE bench -bool true`, then `./fresh.sh again`. For a named world, `SEARCH_PROBE=NAME ./fresh.sh again`.
    - A test process is up but the socket is dead: write the default, terminate that pid, then `./fresh.sh again`. The switch is read at launch.
 3. Retry `./bench --test tabs` until it prints. Launch takes a moment.
 4. The suite is `com.lunbrowser.lun.test`, or `com.lunbrowser.lun.test.NAME` for a named world.
 
 `./fresh.sh` with no argument deletes that world's folder, settings suite, and WebKit store, then opens it. The suite delete clears the `bench` switch, so a wipe has to be followed by the defaults write, a quit of the process it just opened, and `./fresh.sh again`. Wipe only when they asked for a clean browser.
-
-If `./bench tabs` (no flag) is not listening, ask them to turn on **Settings › General › Let a script drive Search**. Do not write defaults for the installed app.
 
 `./fresh.sh` builds `build/Lun.app` when that bundle is missing. It opens a world
 whose `bench` switch is on, hidden, since a test run that comes to the front trips the
@@ -91,7 +88,7 @@ id=$(./bench --test open https://example.com)
 
 `probe` prints the window as JSON: panels (`settings`, `welcome`, `passwords`, `history`, `downloads`, `bookmarks`), whether the address field is open, modal title, `look`, `appearance`, the key window, every window's frame, and traffic-light positions. It also reports `sidebar`, `sidePosition` (`left` or `right`), `sideWidth`, and `activePageFrame` (`x`, `y`, `width`, `height` in points from the window's top-left) when the active page is in the main window. Use it for chrome. `shot` cannot see chrome.
 
-`ui KEY VALUE` changes chrome and answers `{"ok": true}`. On a test world unless they asked for it on theirs.
+`ui KEY VALUE` changes chrome and answers `{"ok": true}`.
 
 | Key | Value |
 |---|---|
@@ -136,10 +133,10 @@ Prefer it to shell calls when the client has it: the lease, the cleanup and the 
 
 The script exits non-zero and prints `error: …`. Trust that string.
 
-- `isn't listening` — the process is down, or the switch is off. See above.
+- `isn't listening` — the process is down, its settings didn't say `bench` when it opened, or it is a build without one. See above.
+- `bench drives test worlds only` — add `--test` or `--world NAME`.
 - `no tab` — the id is stale. Run `tabs`.
 - `not a bench tab` — `close` was aimed at their tab.
-- `only works on a --test run`, or `only in a test run` — `select`, `key`, `resize`, or `ext-answer` was aimed at the installed browser.
 - `no popup open` — `ext-press` that id, then shot or eval the popup.
 - `unknown command` — run `./bench help`. The script is ahead of this file.
 - `open needs a url` — the string was not an address. See the scheme rules above.
