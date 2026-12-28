@@ -2762,10 +2762,8 @@ final class Bench {
             }
             func step(_ n: Int) {
                 guard n <= steps else {
-                    if held {
-                        NotificationCenter.default.post(name: Bench.edgeHeld, object: nil)
-                        browser.prefs.sideWidth = CGFloat(to)
-                    }
+                    // Let go, the edge keeps the width itself.
+                    if held { NotificationCenter.default.post(name: Bench.edgeHeld, object: nil) }
                     DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) { look(nil) }
                     done { passes in answer(["passes": passes, "drawn": drawn]) }
                     return
