@@ -15,7 +15,8 @@ import SwiftUI
 // Never a private tab, which nothing keeps. Each profile has its own, as it
 // has its own history: a window lists only its profile's, and deleting a
 // profile, or clearing its history, empties it. With tabs never closing,
-// nothing is added and the menu doesn't offer it.
+// the menu doesn't offer it, unless it holds something: a coding agent's
+// plan you said yes to puts tabs here too (AgentArrange).
 
 /// One tab Search closed, as the archive keeps it.
 struct Archived: Codable, Identifiable, Equatable {
@@ -213,7 +214,7 @@ struct ArchivePanel: View {
 
     var body: some View {
         let listed = self.listed
-        Plate("Archived Tabs", line: "Tabs Lun put away because you left them alone. Each stays here for 30 days.", width: 600,
+        Plate("Archived Tabs", line: "Tabs Lun put away for you. Each stays here for 30 days.", width: 600,
               tools: AnyView(tools), close: { browser.archiving = false }) {
             if listed.isEmpty {
                 Nothing(hunt.isEmpty ? empty : "Nothing matches.")

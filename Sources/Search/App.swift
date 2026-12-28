@@ -609,8 +609,9 @@ struct SearchApp: App {
                     .shortcut("history.show")
                 Button("Downloads…") { browser.showDownloads(keyed: true) }
                     .shortcut("history.downloads")
-                // Only while tabs close by themselves (Closing.swift).
-                if browser.prefs.tabLife != .never {
+                // Only while tabs close by themselves (Closing.swift), or
+                // while a plan you said yes to has put some there.
+                if browser.prefs.tabLife != .never || !browser.archive.tabs.isEmpty {
                     Button("Archived Tabs…") { browser.archiving = true }
                         .shortcut("history.archive")
                 }
