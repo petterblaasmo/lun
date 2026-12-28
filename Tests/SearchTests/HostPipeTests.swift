@@ -8,6 +8,21 @@ final class HostPipeTests: XCTestCase {
     private var folder: URL!
     private var pids: [URL] = []
 
+    /// The first python3 on a Mac nobody has used it on yet takes seconds
+    /// (its stub looks for the developer tools, and every module is read
+    /// from a cold disk): once before the tests, which are about what comes
+    /// after a host has started.
+    override class func setUp() {
+        super.setUp()
+        let first = Process()
+        first.executableURL = URL(fileURLWithPath: "/usr/bin/python3")
+        first.arguments = ["-c", "import json, os, signal, struct, subprocess, sys, time"]
+        do {
+            try first.run()
+            first.waitUntilExit()
+        } catch { XCTFail("no python3 to be a host: \(error)") }
+    }
+
     override func setUpWithError() throws {
         // What happens as each runs out is the same after a shorter one.
         HostPipe.graces = (exit: 0.5, kill: 1)
