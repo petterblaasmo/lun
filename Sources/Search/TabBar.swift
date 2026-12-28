@@ -2481,6 +2481,7 @@ struct TabMenu: View {
         // The Mac's own share picker, AirDrop in it (Sharing.swift).
         if let link = tab.shareLink {
             ShareLink(item: link) { Text("Share…") }
+                .shortcut(key("file.share"))
         } else {
             Button("Share…") {}.disabled(true)
         }

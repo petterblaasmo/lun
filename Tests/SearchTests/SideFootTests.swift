@@ -139,18 +139,17 @@ final class SideFootTests: XCTestCase {
         XCTAssertEqual(SideBar.extensionsPlace(prefs.defaultLayout, width: 248, fullScreen: false), .foot)
     }
 
-    /// The column of icons has the Library's door too, among those its rows
-    /// stop short of, whatever else is hidden.
+    /// The column of icons has the Library's door, which stands for the
+    /// downloads and the bookmarks there too, as in the row.
     func testTheColumnOfIconsMakesRoomForTheLibrarysDoor() {
         let prefs = laidOut()
         prefs.sideIcons = true
         prefs.usesSpaces = false
-        prefs.alwaysShowsDownloads = false
+        prefs.alwaysShowsDownloads = true
         prefs.hidesExtensionsDoor = true
-        prefs.hidesBookmarksDoor = true
-        XCTAssertEqual(SideFoot.doors(prefs.defaultLayout, Fetches()), 1, "it alone")
         prefs.hidesBookmarksDoor = false
-        XCTAssertEqual(SideFoot.doors(prefs.defaultLayout, Fetches(), spaces: 3), 5, "with the bookmarks and a button per space")
+        XCTAssertEqual(SideFoot.doors(prefs.defaultLayout), 1, "it alone")
+        XCTAssertEqual(SideFoot.doors(prefs.defaultLayout, spaces: 3), 4, "and a button per space")
     }
 
     // MARK: - at the address
