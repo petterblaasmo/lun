@@ -62,6 +62,7 @@ final class DataPagesTabTests: XCTestCase {
         try await until { !DataPages.startsPretty(self.server.url("/answer.json"), shy: false) }
         try await go(tab, "/feed")
         XCTAssertEqual(tab.showsData, .xml)
+        XCTAssertFalse(SiteCard.reads(tab), "no Reading Mode in the site card: there is no article to find")
         let feed = try await saved(tab)
         XCTAssertEqual(feed.name, "feed.xml")
         XCTAssertEqual(feed.text, Self.feed)
@@ -72,6 +73,7 @@ final class DataPagesTabTests: XCTestCase {
         // An ordinary page is given nothing.
         try await go(tab, "/page")
         XCTAssertNil(tab.showsData)
+        XCTAssertTrue(SiteCard.reads(tab))
         let own = try await string(tab, "typeof window.__lunData + document.adoptedStyleSheets.length")
         XCTAssertEqual(own, "undefined0")
         let scripts = tab.web.configuration.userContentController.userScripts

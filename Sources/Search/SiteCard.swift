@@ -592,9 +592,10 @@ struct SiteCard: View {
     }
 
     /// Whether the card has the Reading Mode row: a page that came as a web
-    /// page, from the web or from a file. A PDF is laid out as it is.
+    /// page, from the web or from a file. A PDF is laid out as it is, and so
+    /// is a feed or JSON (DataPages.swift).
     static func reads(_ tab: Tab) -> Bool {
-        guard tab.isWeb, !tab.showingPDF else { return false }
+        guard tab.isWeb, !tab.showingPDF, tab.showsData == nil else { return false }
         return ["http", "https", "file"].contains(tab.pageAddress?.scheme?.lowercased())
     }
 
