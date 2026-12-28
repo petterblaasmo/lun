@@ -99,6 +99,8 @@ enum ScrolledPast {
           ears.abort();
           eye.disconnect();
           clearTimeout(timer);
+          // On its way out still, it looks once more as it lands (see out).
+          me.settle = function () {};
           window.__officePast = null;
         }
       };
