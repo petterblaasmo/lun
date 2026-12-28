@@ -73,6 +73,18 @@ final class PageWatchTests: XCTestCase {
         XCTAssertEqual(one.due, start + 15 * 60)
     }
 
+    func testItSaysWhenThePageLastOpened() {
+        var one = watch()
+        _ = one.take(.said("1 290 kr"), at: start + 900)
+        for look in 2...5 { _ = one.take(.failed, at: start + Double(look) * 86_400) }
+        XCTAssertEqual(one.opened, start + 900, "not when it was last tried")
+        XCTAssertEqual(one.state, "The page hasn’t opened since \((start + 900).formatted(.dateTime.day().month(.wide)))")
+        // Opened again, and closed again later: from the new time.
+        _ = one.take(.said("1 290 kr"), at: start + 6 * 86_400)
+        _ = one.take(.failed, at: start + 7 * 86_400)
+        XCTAssertEqual(one.opened, start + 6 * 86_400)
+    }
+
     func testTheEndOfALongPartCountsToo() {
         let long = String(repeating: "word ", count: 600)
         var one = watch(long + "old")

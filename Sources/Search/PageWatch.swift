@@ -46,6 +46,8 @@ struct PageWatch: Codable, Identifiable, Equatable {
     /// row that got no page.
     var misses = 0
     var failures = 0
+    /// When the page last came, while it doesn't.
+    var opened: Date?
     /// Told that the part is gone, or that the sign-in ran out: said once.
     var told = false
 
@@ -96,6 +98,7 @@ struct PageWatch: Codable, Identifiable, Equatable {
 
     /// What a look changed, and what of it is worth a notification.
     mutating func take(_ found: Found, at now: Date) -> News? {
+        if found == .failed, failures == 0 { opened = looked }
         looked = now
         switch found {
         case .failed:
@@ -280,6 +283,7 @@ final class PageWatches: ObservableObject {
                                   space: watch.space, signedIn: watch.signedIn, since: watch.since.addingTimeInterval(-seconds),
                                   said: watch.said, digest: watch.digest, looked: watch.looked.addingTimeInterval(-seconds))
             (older.changed, older.misses, older.failures, older.told) = (watch.changed, watch.misses, watch.failures, watch.told)
+            older.opened = watch.opened?.addingTimeInterval(-seconds)
             return older
         }
         plan()
@@ -364,7 +368,11 @@ extension PageWatch {
             Calendar.current.isDateInToday(date) ? "at \(date.formatted(date: .omitted, time: .shortened))"
                 : "on \(date.formatted(.dateTime.day().month(.wide)))"
         }
-        if failures > 1 { return "The page hasn’t opened since \(looked.formatted(date: .omitted, time: .shortened))" }
+        if failures > 1 {
+            let last = opened ?? looked
+            return "The page hasn’t opened since " + (Calendar.current.isDateInToday(last) ? last.formatted(date: .omitted, time: .shortened)
+                : last.formatted(.dateTime.day().month(.wide)))
+        }
         if told { return signedIn ? "Not found; you may be signed out" : "No longer on the page" }
         if let changed { return "Changed \(when(changed))" }
         return "The same \(when(looked))"
