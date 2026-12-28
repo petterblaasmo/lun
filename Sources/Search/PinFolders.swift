@@ -586,13 +586,19 @@ enum PinFolders {
         bySpace = read(file)
     }
 
-    /// A file's folders. One that isn't a list by space at all reads as
-    /// none, and is set aside rather than written over by the next folder
-    /// made (Store.quarantine).
+    /// Read again from the file, as the next launch does: a test's.
+    static func readAgain() {
+        loaded = false
+        load()
+    }
+
+    /// A file's folders. One that isn't a list by space at all, or can't be
+    /// read, reads as none, and is set aside rather than written over by the
+    /// next folder made (Store.read).
     nonisolated static func read(_ file: URL) -> [UUID: [PinFolder]] {
-        guard let data = try? Data(contentsOf: file) else { return [:] }
-        if (try? JSONSerialization.jsonObject(with: data)) as? [String: Any] == nil { Store.quarantine(file) }
-        return decode(data)
+        Store.read(file) { data in
+            (try? JSONSerialization.jsonObject(with: data)) is [String: Any] ? decode(data) : nil
+        } ?? [:]
     }
 
     /// A space's folders as they now are, kept and passed to the other

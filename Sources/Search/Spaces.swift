@@ -170,11 +170,24 @@ enum Spaces {
 
     private static var file: URL { Store.file("spaces.json") }
 
+    /// The list as spaces.json has it, empty when there is none. One that
+    /// doesn't read is set aside (Store.read): the other spaces' tabs, pins
+    /// and sign-ins are still on this Mac, and that list is the way back to
+    /// them. Held where it is, nothing is written, and the list as last
+    /// changed in this run is the one there is.
+    private static func saved() -> [Space] {
+        if let unwritten, Store.held(file) { return unwritten }
+        unwritten = nil
+        return Store.read(file) { try? JSONDecoder().decode([Space].self, from: $0) } ?? []
+    }
+    /// What `write` was given while spaces.json is held.
+    nonisolated(unsafe) private static var unwritten: [Space]?
+
     /// Every space of every profile, in the order the user arranged them —
     /// made on the spot if there is no list yet. The first space is the
     /// profile's home, not necessarily the leftmost one: it can be moved.
     static func read() -> [Space] {
-        let saved = (try? Data(contentsOf: file)).flatMap { try? JSONDecoder().decode([Space].self, from: $0) } ?? []
+        let saved = saved()
         guard !saved.isEmpty else { return [Space.first()] }
         var foundHome = false
         var spaces = saved.compactMap { space -> Space? in
@@ -203,7 +216,7 @@ enum Spaces {
     /// One profile's spaces in their saved order: what a window of that
     /// profile shows, and all it shows.
     static func read(profile: UUID) -> [Space] {
-        let saved = (try? Data(contentsOf: file)).flatMap { try? JSONDecoder().decode([Space].self, from: $0) } ?? []
+        let saved = saved()
         let mine = read().filter { $0.profileID == profile }
         guard !keepsOrder(in: saved) else { return mine }
         let home = home(of: profile, or: mine.first?.id)
@@ -235,15 +248,11 @@ enum Spaces {
     /// The whole list, every profile's spaces.
     static func write(_ spaces: [Space]) {
         guard let data = try? JSONEncoder().encode(spaces) else { return }
-        // A list that didn't read was read as the first space alone. It is
-        // set aside before this one takes its place: the other spaces'
-        // tabs, pins and sign-ins are still on this Mac, and that list is
-        // the way back to them.
-        if let old = try? Data(contentsOf: file), (try? JSONDecoder().decode([Space].self, from: old)) == nil {
-            Store.quarantine(file)
-        }
-        try? FileManager.default.createDirectory(at: file.deletingLastPathComponent(), withIntermediateDirectories: true)
-        try? data.write(to: file, options: .atomic)
+        // Read before it is written over, by a caller that hasn't: one that
+        // doesn't read is then set aside, or held.
+        _ = saved()
+        Disk.write(file, now: true) { data }
+        unwritten = Store.held(file) ? spaces : nil
         MainActor.assumeIsolated {
             known = Dictionary(spaces.map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
             lastRead = [:]
@@ -1317,8 +1326,16 @@ extension Browser {
     /// the profile can go, its home included, as in Arc: the next one in
     /// the order becomes the home, signed in where it was. A space signed
     /// in with the others has no store of its own, so nothing is erased.
-    func deleteSpace(_ id: UUID) {
+    /// Its tabs and pins can be brought back for a while (see
+    /// BringBackSpace.swift). `bySync`: it was deleted on another Mac.
+    func deleteSpace(_ id: UUID, bySync: Bool = false) {
         guard canDeleteSpace(id) else { return }
+        // First of all, with everything still in it. Not to be kept, it isn't
+        // deleted: the question said it could be brought back. One deleted
+        // on another Mac goes all the same.
+        if let space = spaces.first(where: { $0.id == id }), !DeletedSpace.keep(space, asked: self, bySync: bySync), !bySync {
+            return announce("“\(space.name)” wasn't deleted: a copy of it couldn't be saved")
+        }
         // Asked before the list changes: whether its store is its own or
         // the profile's, which stays.
         let shared = !Spaces.ownsStore(id)
@@ -1344,6 +1361,8 @@ extension Browser {
         // Gone from the other windows too: their rows there, and the space
         // itself if one was showing it (the list's change moves it).
         for other in Browsers.all where other !== self { other.forget(space: id) }
+        // And from the windows closed: its tabs don't come back with them.
+        Browsers.forgetClosed(of: profileID, in: [id], since: .distantPast)
         Pins.forget(id)
         // A space signed in with the others has nothing of its own to erase:
         // its cookies are theirs.
@@ -2364,8 +2383,7 @@ enum SpaceMenu {
             let own = Spaces.ownsStore(here.id)
             menu.addItem(item("Delete “\(here.name)”…") {
                 Ask.sure("Delete “\(here.name)”?",
-                         detail: own ? "Its tabs close, and its cookies and sign-ins are erased from this Mac. History and bookmarks stay."
-                                     : "Its tabs and pins close. Your sign-ins, history and bookmarks stay.",
+                         detail: DeletedSpace.warning(own: own, kept: DeletedSpace.of(here, asked: browser) != nil),
                          confirm: "Delete") {
                     browser.deleteSpace(here.id)
                 }

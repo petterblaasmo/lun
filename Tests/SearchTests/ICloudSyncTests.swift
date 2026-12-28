@@ -106,6 +106,9 @@ final class ICloudSyncTests: XCTestCase {
         /// Nil: still being read from its file.
         var places: [DeviceHistory.Place]? = []
         func history() -> [DeviceHistory.Place]? { places }
+        /// Its lists are an older copy's: said once.
+        var behind = false
+        func misread() -> Bool { defer { behind = false }; return behind }
     }
 
     private var defaults: UserDefaults!
@@ -1167,6 +1170,43 @@ final class ICloudSyncTests: XCTestCase {
         XCTAssertEqual(other.pins(work.id), workPins)
         sync.turnOff()
         theirs.turnOff()
+    }
+
+    /// spaces.json and pins.json back from an older copy (Backups): not
+    /// empty, so nothing about them says they didn't read, and all that was
+    /// added since would go up as deleted. It comes back instead.
+    func testListsBackFromAnOlderCopyDeleteNothingAddedSince() async throws {
+        let work = Space(id: UUID(), name: "Work", colour: 2), play = Space(id: UUID(), name: "Play", colour: 4)
+        let old = pin("o", "https://old.example/"), new = pin("n", "https://new.example/")
+        let folder = PinFolder(id: UUID(), name: "New")
+        let agreed = ["spaces": json([Space.first(), work, play]), pinsKey(work.id): json([old, new]),
+                      ICloudMerge.foldersKey(work.id): json([ICloudMerge.CloudFolder(id: folder.id, name: "New")])]
+        let file = try keptLedger(agreed)
+        let mac = FakeMac(), engine = FakeEngine()
+        mac.spaceList = [Space.first(), work]
+        mac.pinList[work.id] = [old]
+        mac.behind = true
+        let sync = launched(mac, engine, ledger: file)
+        XCTAssertEqual(mac.spaceList.map(\.id), [first, work.id, play.id])
+        XCTAssertEqual(mac.pins(work.id).map(\.id), [old.id, new.id])
+        XCTAssertEqual(mac.pinFolders(work.id).map(\.id), [folder.id])
+        await until { engine.fetches > 0 }
+        sync.publish()
+        XCTAssertEqual(engine.saved.filter { $0 == "spaces" || $0.hasPrefix("pins.") || $0.hasPrefix("pinfolders.") }, [])
+        sync.turnOff()
+
+        // The same lists read as they are: what they lack was deleted here.
+        let chosen = FakeMac(), its = FakeEngine()
+        chosen.spaceList = [Space.first(), work]
+        chosen.pinList[work.id] = [old]
+        chosen.folderList[work.id] = [folder]
+        let other = launched(chosen, its, ledger: try keptLedger(agreed))
+        XCTAssertEqual(chosen.spaceList.map(\.id), [first, work.id])
+        await until { its.fetches > 0 }
+        other.publish()
+        XCTAssertTrue(its.saved.contains("spaces"))
+        XCTAssertTrue(its.saved.contains(pinsKey(work.id)))
+        other.turnOff()
     }
 
     /// The last bookmark deleted, the last other space closed and the last

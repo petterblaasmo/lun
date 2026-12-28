@@ -18,6 +18,9 @@ struct SearchApp: App {
     @ObservedObject private var icloud = ICloudSync.shared
     /// Only for History's Put-Away Groups (PutAwayGroups.swift).
     @ObservedObject private var putAway = PutAwayGroups.shared
+    /// Only for the windows in History's Recently Closed, and File's Reopen
+    /// Closed Window (ClosedWindows.swift).
+    @ObservedObject private var closedWindows = ClosedWindows.shared
     /// Links from other apps, and the Dock icon.
     @NSApplicationDelegateAdaptor(Links.self) private var links
 
@@ -133,7 +136,9 @@ struct SearchApp: App {
                     .shortcut("file.newPrivateTab")
                 Button(browser.reopenTitle) { browser.reopen() }
                     .shortcut("file.reopen")
-                    .disabled(browser.ghosts.isEmpty && Browsers.lastClosedAt == nil)
+                    .disabled(!browser.hasClosed)
+                // A space deleted lately (BringBackSpace.swift).
+                BringBackSpaceMenu(browser: browser, shows: browser.showsSpaces && !browser.isPopup)
                 Divider()
                 Button("Open Address…") { browser.edit() }
                     .shortcut("file.openAddress")
@@ -547,15 +552,10 @@ struct SearchApp: App {
                 Section("Recently Visited") {
                     RecentlyVisited(browser: browser, menu: browser.recentMenu)
                 }
-                if !browser.ghosts.isEmpty {
+                let closed = browser.closedLines
+                if !closed.isEmpty {
                     Section("Recently Closed") {
-                        ForEach(browser.recentlyClosed.prefix(10)) { ghost in
-                            Button {
-                                browser.reopen(ghost)
-                            } label: {
-                                MenuLine(title: browser.closedTitle(for: ghost), url: ghost.url)
-                            }
-                        }
+                        ForEach(closed) { ClosedRow(browser: browser, line: $0) }
                     }
                 }
                 // Groups put away from the space in front (#1407).
@@ -1319,6 +1319,8 @@ struct ContentView: View {
                 hint("Click anything to hide it   ⌥-click all like it   ↑↓ wider, narrower   ⌘Z undo   esc done")
                     .transition(.bar(.bottom))
             }
+            // Under the rest, which come and go over it.
+            if fullscreenTab == nil { SavingLine() }
         }
         .padding(.bottom, 30)
         .modifier(OverFoot(browser: browser))
@@ -3084,6 +3086,30 @@ private struct RecentlyVisited: View {
                 browser.open(trace.url, foreground: true)
             } label: {
                 MenuLine(title: trace.title.isEmpty ? Address.withoutWWW(trace.address) : trace.title, url: trace.url)
+            }
+        }
+    }
+}
+
+/// A line of History › Recently Closed: a tab or a bulk close, back in this
+/// window, or a window of its own.
+private struct ClosedRow: View {
+    let browser: Browser
+    let line: Browser.ClosedLine
+
+    var body: some View {
+        switch line {
+        case .tab(let ghost):
+            Button {
+                browser.reopen(ghost)
+            } label: {
+                MenuLine(title: browser.closedTitle(for: ghost), url: ghost.url)
+            }
+        case .window(let window):
+            Button {
+                Browsers.reopenWindow(window.id)
+            } label: {
+                if let page = window.page { MenuLine(title: window.title, url: page) } else { Text(window.title) }
             }
         }
     }

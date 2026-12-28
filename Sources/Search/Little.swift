@@ -931,7 +931,12 @@ struct LittleView: View {
                 }
         }
         .background(Palette.frame)
-        .overlay(alignment: .bottom) { if let note { LittleToast(note: note) } }
+        .overlay(alignment: .bottom) {
+            VStack(spacing: 0) {
+                if let note { LittleToast(note: note) }
+                SavingLine().padding(.bottom, 24)
+            }
+        }
         .ignoresSafeArea()
     }
 
@@ -1048,7 +1053,7 @@ final class LittleFile: ObservableObject {
     func began(_ download: WKDownload) {
         self.download = download
         let asked = download.originalRequest?.url?.lastPathComponent ?? ""
-        name = asked.isEmpty || asked == "/" ? "A file" : asked
+        name = asked.isEmpty || asked == "/" ? "A file" : DownloadNames.clean(asked)
         state = .coming
     }
 

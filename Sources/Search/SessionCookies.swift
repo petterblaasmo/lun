@@ -144,7 +144,8 @@ struct CookiePolls: Equatable {
 /// long to wait before the next try: 5 s, then twice as long each time,
 /// five minutes at most. A disk that stays full doesn't have the store read
 /// every few seconds for as long as Lun runs; one write that works, or
-/// the store forgotten, starts over (#700).
+/// the store forgotten, starts over (#700). Lun's other files wait the same
+/// way (Disk).
 struct CookieWriteRetries: Equatable {
     static let first: TimeInterval = 5
     static let most: TimeInterval = 300
