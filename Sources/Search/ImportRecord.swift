@@ -17,7 +17,7 @@ struct ImportRecord: Codable, Equatable {
     /// takeArc). Absent in a record from before they were kept.
     var spaces: Int?
     var pinned: Int?
-    /// Its open tabs that came with them, the ones put into Archived Tabs
+    /// Its open tabs that came with them, the ones put into the Archive
     /// among them.
     var tabs: Int?
     /// Which profile here each of its own became, by its folder ("Profile

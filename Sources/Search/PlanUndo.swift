@@ -2,7 +2,7 @@ import Foundation
 
 // A coding agent's plan you said yes to (AgentArrange), taken back in one
 // step: every group, name and place as it was, and the tabs it put into
-// Archived Tabs open again. It moves more than a drag does, and you look the
+// the Archive open again. It moves more than a drag does, and you look the
 // row over before you know whether you like it, so ⌘Z keeps it for longer
 // than a close or a move (Browser.lastMove): ten minutes, whatever you click
 // or type meanwhile and whatever Settings › Tabs › ⌘Z says. A close or a
@@ -147,8 +147,10 @@ extension Browser {
             return group
         } + tabGroups.filter { !had.contains($0.id) && !made.contains($0.id) }
 
-        if let batch = plan.batch, !plan.away.isEmpty { plan.follow(reopen(batch: batch, kept: plan.away).mapValues(\.id)) }
+        // The archive first: reopening takes the pages out of it too, and then
+        // what they had pushed out would stay out.
         if let step = plan.archive { archive.undo(step) }
+        if let batch = plan.batch, !plan.away.isEmpty { plan.follow(reopen(batch: batch, kept: plan.away).mapValues(\.id)) }
         for tab in tabs {
             if let was = plan.before.places[tab.id] {
                 tab.groupID = was.group

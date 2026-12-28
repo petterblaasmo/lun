@@ -16,8 +16,6 @@ struct SearchApp: App {
     @ObservedObject private var profiles = Profiles.shared
     /// Only for History's tabs on your other devices (Sync with iCloud).
     @ObservedObject private var icloud = ICloudSync.shared
-    /// Only for History's Archived Groups (PutAwayGroups.swift).
-    @ObservedObject private var putAway = PutAwayGroups.shared
     /// Only for the windows in History's Recently Closed, and File's Reopen
     /// Closed Window (ClosedWindows.swift).
     @ObservedObject private var closedWindows = ClosedWindows.shared
@@ -413,6 +411,13 @@ struct SearchApp: App {
                     .shortcut("tabs.next")
                 Button("Previous Tab") { run("tabs.previous") }
                     .shortcut("tabs.previous")
+                // A small window has no row to go back along.
+                Button("Previous Visited Tab") { browser.jumpTab(back: true) }
+                    .shortcut("tabs.visitedBack")
+                    .disabled(little != nil || !browser.canJumpTab(back: true))
+                Button("Next Visited Tab") { browser.jumpTab(back: false) }
+                    .shortcut("tabs.visitedForward")
+                    .disabled(little != nil || !browser.canJumpTab(back: false))
                 Button("Move Tab Up") { browser.nudgeTab(-1) }
                     .shortcut("tabs.moveUp")
                     .disabled(browser.active == nil)
@@ -572,15 +577,6 @@ struct SearchApp: App {
                         ForEach(closed) { ClosedRow(browser: browser, line: $0) }
                     }
                 }
-                // Groups put away from the space in front (#1407).
-                let kept = browser.prefs.usesTabGroups && !browser.isPrivate ? putAway.kept(in: browser.spaceID) : []
-                if !kept.isEmpty {
-                    Section("Archived Groups") {
-                        ForEach(kept) { group in
-                            Button(group.name) { browser.bringBack(group.id) }
-                        }
-                    }
-                }
                 // As Safari's iCloud Tabs: what is open on your iPhone and
                 // other Macs, a menu each, opened here only when picked.
                 if icloud.on, !icloud.devices.isEmpty {
@@ -616,12 +612,10 @@ struct SearchApp: App {
                     .shortcut("history.show")
                 Button("Downloads…") { browser.showDownloads(keyed: true) }
                     .shortcut("history.downloads")
-                // Only while tabs close by themselves (Closing.swift), or
-                // an import or a plan you said yes to has put some there.
-                if browser.offersArchive {
-                    Button("Archived Tabs…") { browser.archiving = true }
-                        .shortcut("history.archive")
-                }
+                // The tabs that closed and the groups put away (Archive.swift):
+                // there as History and Downloads are, with something in it or not.
+                Button("Archive…") { browser.archiving = true }
+                    .shortcut("history.archive")
                 Divider()
                 Button("Clear Browsing Data…") { browser.clearBrowsingData() }
                     .shortcut("history.clearData")
@@ -2580,6 +2574,9 @@ struct ContentView: View {
                 withAnimation(Motion.glide) { browser.makingSpace = false }
                 return true
             }
+            // Pages chosen in History, while its list has the keys: let go of
+            // here, or in full screen the press would count towards leaving.
+            if (event.window?.firstResponder as? HistoryKeys.Catch)?.letGo() == true { return true }
             if browser.suggestionShown != nil {
                 browser.dropChoice()
                 return true
@@ -2742,7 +2739,6 @@ struct ContentView: View {
                 if Command.split.contains(command.id), !browser.prefs.splitView { return false }
                 if Command.dusk.contains(command.id),
                    !Command.duskListed(command.id, darkensPages: browser.prefs.darkensPages, tab: browser.active) { return false }
-                if Command.archive.contains(command.id), !browser.offersArchive { return false }
                 if Command.capture.contains(command.id), !browser.prefs.capturesPages { return false }
                 if Command.styles.contains(command.id), BoostDoor.host(for: browser.active) == nil { return false }
                 // An arrow the text system uses moves the caret, whichever

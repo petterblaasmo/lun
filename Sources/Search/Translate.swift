@@ -968,7 +968,7 @@ extension Tab {
     /// A page has come in: translated if it's in a language you always
     /// translate, or if it's the one this tab had translated as it slept.
     func translateIfWanted() {
-        guard PageTranslator.enabled, translator == nil, let web = built, let url = pageAddress,
+        guard PageTranslator.enabled, translator == nil, showsData == nil, let web = built, let url = pageAddress,
               ["http", "https", "file"].contains(url.scheme?.lowercased() ?? "") else { return }
         if let wake = translateOnWake {
             translateOnWake = nil

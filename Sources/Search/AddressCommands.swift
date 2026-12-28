@@ -118,13 +118,13 @@ enum AddressCommand: Equatable {
     static func near(_ typed: String, in browser: Browser) -> AddressCommand? {
         let needle = typed.trimmingCharacters(in: .whitespaces).lowercased()
         guard needle.count >= 3, matching(needle, in: browser) == nil else { return nil }
-        let letters = Array(needle.utf8)
+        let word = Fuzzy.Word(needle)
         let available = allCases.filter { $0.available(in: browser) }
         // Closest match first, then the order above.
         let tests: [(String) -> Bool] = [
             { $0.hasPrefix(needle) || $0.split(separator: " ").contains { $0.hasPrefix(needle) } },
             { $0.split(separator: " ").contains { Fuzzy.abbreviates(needle, $0) } },
-            { Fuzzy.nearly(letters, in: $0) },
+            { Fuzzy.nearly(word, in: $0) },
         ]
         for test in tests {
             if let found = available.first(where: { $0.aliases.contains(where: test) }) { return found }
@@ -150,6 +150,7 @@ enum AddressCommand: Equatable {
         "view.style": "boost css", "view.developerMode": "dev localhost cache inspector",
         "view.agentNotes": "point comment feedback claude code",
         "view.clearSiteData": "cookies storage reset", "view.look": "light theme appearance",
+        "history.archive": "archived closed tabs put away groups",
         // Its name until it opened a window (#352).
         "file.newPrivateTab": "tab incognito",
         // Names that changed, for whoever learned the old one.
@@ -170,7 +171,6 @@ enum AddressCommand: Equatable {
             if [lying ? "tabs.focusLeftPane" : "tabs.focusUpperPane", lying ? "tabs.focusRightPane" : "tabs.focusLowerPane"].contains(id) { return false }
         }
         if Command.dusk.contains(id), !Command.duskListed(id, darkensPages: prefs.darkensPages, tab: browser.active) { return false }
-        if Command.archive.contains(id), !browser.offersArchive { return false }
         if Command.capture.contains(id), !prefs.capturesPages { return false }
         if Command.styles.contains(id), BoostDoor.host(for: browser.active) == nil { return false }
         if id == "view.sitePanel", !browser.canToggleSitePanel { return false }
@@ -182,6 +182,8 @@ enum AddressCommand: Equatable {
         if id == "view.clearSiteData", !browser.canClearSiteData { return false }
         if id == "tabs.backHistory", !Rewind.any(back: true, in: browser) { return false }
         if id == "tabs.forwardHistory", !Rewind.any(back: false, in: browser) { return false }
+        if id == "tabs.visitedBack", !browser.canJumpTab(back: true) { return false }
+        if id == "tabs.visitedForward", !browser.canJumpTab(back: false) { return false }
         if id == "view.foldGroups", !browser.canFoldAllGroups { return false }
         if id == "view.unfoldGroups", !browser.canUnfoldAllGroups { return false }
         if needsPage.contains(id), browser.active?.isWeb != true { return false }

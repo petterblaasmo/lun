@@ -1117,9 +1117,9 @@ final class Preferences: ObservableObject {
     @Published var readsTwins: Bool {
         didSet { store.set(readsTwins, forKey: "reader.twins") }
     }
-    /// Reading mode goes dark with the window, with a light/dark/window
-    /// switch in its corner (see ReaderLook). On unless turned off; off, the
-    /// article is white, as it always was.
+    /// Reading mode goes dark with the window, with its ground, its letters
+    /// and their size chosen in its corner (see ReaderLook). On unless turned
+    /// off; off, the article is white, as it always was.
     @Published var readerFollowsLook: Bool {
         didSet { store.set(readerFollowsLook, forKey: "reader.follows") }
     }

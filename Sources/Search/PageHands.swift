@@ -101,6 +101,9 @@ enum PageScripts {
         !/^(checkbox|radio|submit|button|reset|image|file|range|color|hidden)$/i.test(el.type || 'text');
     }
     function wanted(el) {
+      // The folds of a feed or JSON that Lun draws (DataPages.swift): one
+      // for every other line, all open, and nothing of the page's.
+      if (globalThis.__lunData && el.localName === 'summary') return null;
       var r = role(el);
       if (ROLES[r]) return r;
       var ti = el.getAttribute('tabindex');
@@ -168,7 +171,8 @@ enum PageScripts {
         });
         if (el.disabled || el.getAttribute('aria-disabled') === 'true') n.disabled = true;
         if (el.readOnly) n.readonly = true;
-        if (el.tagName === 'A' && el.href) n.href = String(el.href).slice(0, 300);
+        // By localName: an XML document's names are not in capitals.
+        if (el.localName === 'a' && el.href && typeof el.href === 'string') n.href = String(el.href).slice(0, 300);
         if (el.getRootNode() !== document) n.shadow = true;
         n.box = [Math.round(r.left), Math.round(r.top), Math.round(r.width), Math.round(r.height)];
         n.inView = r.bottom > 0 && r.right > 0 && r.top < vh && r.left < vw;

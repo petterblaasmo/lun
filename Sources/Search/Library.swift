@@ -4,15 +4,16 @@ import SwiftUI
 import UniformTypeIdentifiers
 
 // The Library, as Arc's (#1236, upstream Search #2213): what you fetched and
-// what Lun put away, as the page before the column's first space. Two
+// what left the column, as the page before the column's first space. Two
 // fingers sideways past that space bring it, following the fingers as a
 // space does (SpaceSwipe), and so does the door at the column's foot, from
 // any space. The column of icons is too narrow for it: there it hangs off
 // its door, over the page, as the bookmarks list does (LibraryHang).
 // Nothing new is kept for it: the files are the downloads list
-// (Loot.kept) and whatever else lies in the Downloads folder, the tabs are
-// the archive's (Archive). The Downloads page and Archived Tabs are still
-// where each is managed; this is the place to find one again quickly.
+// (Loot.kept) and whatever else lies in the Downloads folder, the closed
+// tabs are the archive's (Archive) and the groups PutAwayGroups'. The
+// Downloads and Archive pages are still where each is managed; this is the
+// place to find one again quickly.
 
 /// The Library's places, along its top.
 enum LibraryPlace: String, CaseIterable, Identifiable {
@@ -20,7 +21,7 @@ enum LibraryPlace: String, CaseIterable, Identifiable {
     case downloads
     /// The pictures and films among the files, large.
     case media
-    /// The tabs Lun put away (Archive.swift).
+    /// The tabs that closed and the groups put away (Archive.swift).
     case archive
 
     var id: Self { self }
@@ -348,6 +349,7 @@ struct LibraryPanel: View {
     @ObservedObject var browser: Browser
     @ObservedObject var loot: Loot
     @ObservedObject var archive: Archive
+    @ObservedObject private var away = PutAwayGroups.shared
 
     /// The downloads list and the folder, read when it comes in and again
     /// as the list changes.
@@ -658,27 +660,26 @@ struct LibraryPanel: View {
 
     // MARK: - archive
 
+    /// What left the column: the tabs that closed, yours and Lun's, and the
+    /// groups put away, a day at a time.
     private var archived: some View {
-        let listed = archive.listed(matching: hunt)
+        let days = ArchiveDay.all(browser.archiveLines(archive, matching: hunt))
         return Group {
-            if listed.isEmpty {
-                Nothing(!hunt.isEmpty ? "Nothing matches."
-                        : browser.prefs.tabLife.interval == nil ? "Tabs never close by themselves (Settings › Tabs & Spaces)."
-                        : "Tabs Lun closes for you land here.")
+            if days.isEmpty {
+                Nothing(hunt.isEmpty ? browser.archiveAwaits : "Nothing matches.")
             } else {
                 LazyVStack(alignment: .leading, spacing: 0) {
-                    ForEach(listed) { tab in
-                        TabRow(tab: tab) {
-                            browser.reopen(tab)
-                            close()
-                        }
-                        .contextMenu {
-                            Button("Open Again") {
-                                browser.reopen(tab)
-                                close()
-                            }
-                            Divider()
-                            Button("Remove") { archive.remove(tab.id) }
+                    ForEach(days) { day in
+                        Text(day.title)
+                            .font(.system(size: 12, weight: .semibold))
+                            .foregroundStyle(Palette.muted)
+                            .lineLimit(1)
+                            .padding(.horizontal, 8)
+                            .padding(.top, day.id == days.first?.id ? 4 : 12)
+                            .padding(.bottom, 4)
+                            .accessibilityAddTraits(.isHeader)
+                        ForEach(day.lines) { line in
+                            ArchiveRow(line: line, back: { back(line) }, remove: { browser.letGo(line, from: archive) })
                         }
                     }
                 }
@@ -686,30 +687,44 @@ struct LibraryPanel: View {
         }
     }
 
-    /// A tab put away: its site's icon, its title, its site and when.
-    private struct TabRow: View {
-        let tab: Archived
-        let open: () -> Void
+    /// A line opened again, and the tabs back to see it among.
+    private func back(_ line: ArchiveLine) {
+        browser.bringBack(line)
+        close()
+    }
+
+    /// A tab that closed or a group put away: its sign, its name, and under
+    /// it its site or how much it holds, and when; or that Lun closed it,
+    /// which you may not have seen.
+    private struct ArchiveRow: View {
+        let line: ArchiveLine
+        let back: () -> Void
+        let remove: () -> Void
 
         var body: some View {
-            RowButton(ground: true, action: open) {
+            RowButton(ground: true, action: back) {
                 HStack(spacing: 10) {
-                    RowIcon(url: tab.url, size: 16)
+                    ArchiveSign(line: line)
                         .frame(width: 24, height: 24)
                     VStack(alignment: .leading, spacing: 1) {
-                        FadingLine(text: tab.label)
+                        FadingLine(text: line.label)
                             .font(.system(size: 13))
                             .foregroundStyle(Palette.ink)
-                        Text("\(tab.site) · \(When.said(tab.closed))")
-                            .font(.system(size: 12))
-                            .foregroundStyle(Palette.muted)
-                            .lineLimit(1)
+                        HStack(spacing: 4) {
+                            // The site gives way first, at its end.
+                            Text(line.about).lineLimit(1).truncationMode(.tail)
+                            Text("· \(line.byLun ? "Closed by Lun" : When.clock(line.at))").fixedSize()
+                        }
+                        .font(.system(size: 12))
+                        .foregroundStyle(Palette.muted)
                     }
                 }
                 .padding(.horizontal, 8)
                 .frame(height: 40)
             }
-            .help("Open again in this space")
+            .accessibilityAction(named: "Remove", remove)
+            .contextMenu { ArchiveMenu(line: line, back: back, remove: remove) }
+            .help(line.help)
         }
     }
 }

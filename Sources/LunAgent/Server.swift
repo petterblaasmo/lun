@@ -599,7 +599,7 @@ final class MCPServer {
                  + "tabs (dev: true, looking: true for the one in front), which you may use, if they let you use their dev servers. "
                  + "If you see all their tabs, each of theirs also says what arrange_tabs needs: its group, pinned: true, a name they "
                  + "gave it, split_with (the tabs beside it, which go together or not at all), left_alone (why it stays whatever "
-                 + "you plan) and not_archived (why it can't go into Archived Tabs).",
+                 + "you plan) and not_archived (why it can't go into the Archive).",
              schema: ["type": "object", "properties": [String: Any]()],
              run: passing("tabs", [])),
         Tool(name: "arrange_tabs",
@@ -607,7 +607,7 @@ final class MCPServer {
                  + "shows. Lun shows them the plan and waits; nothing moves until they say yes, and then all of it is done in one "
                  + "step that ⌘Z takes back. Call list_tabs first, and send the whole plan in one call: groups (tabs into a "
                  + "group, in order; a name that is already a group there adds to it, or puts its tabs in that order), rename (a short name for a tab's row, only where its "
-                 + "title says little) and archive (out of the way, kept under History › Archived Tabs). Leave out the tabs that are "
+                 + "title says little) and archive (out of the way, kept under History › Archive). Leave out the tabs that are "
                  + "fine where they are. There is no closing. Needs their “Let it see my open tabs”. The tab in front, pins, tabs "
                  + "playing sound or on a call and tabs with something filled in stay, and left says which and why. "
                  + "waiting_for_person: call again with the same plan; declined: they said no.",
@@ -624,7 +624,7 @@ final class MCPServer {
                      "type": "object", "properties": ["page": ["type": "string"], "name": ["type": "string"]],
                      "required": ["page", "name"],
                  ] as [String: Any]] as [String: Any],
-                 "archive": ["type": "array", "items": ["type": "string"], "description": "Page handles to put into Archived Tabs"],
+                 "archive": ["type": "array", "items": ["type": "string"], "description": "Page handles to put into the Archive"],
              ] as [String: Any]],
              run: passing("arrange", ["groups", "rename", "archive"], patience: 60)),
         Tool(name: "open_tab",

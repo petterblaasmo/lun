@@ -136,6 +136,8 @@ private struct LoadedHistory: Sendable {
     var weights: [String: Double] = [:]
     var visitedHosts: Set<String> = []
     var cleaned = false
+    /// The same places as the long history has them.
+    var pages: [LongHistory.Page] = []
 }
 
 // Quitting may need the result before the main queue gets its turn. The work
@@ -152,6 +154,11 @@ private final class HistoryLoad: @unchecked Sendable {
         loaded = result
         lock.unlock()
         group.leave()
+    }
+
+    /// Waited for without holding anything up.
+    func done() async {
+        await withCheckedContinuation { told in group.notify(queue: .global(qos: .userInitiated)) { told.resume() } }
     }
 
     func result() -> LoadedHistory {
@@ -206,10 +213,15 @@ final class History: ObservableObject {
     private var recentCache: [Trace]?
     /// Something in memory the file doesn't have yet.
     private var owed = false
+    /// When the long history last had all of `visits` laid in: at launch, and
+    /// once a day after it, which is also when pages older than a year go.
+    private var laidIn = Date()
+    /// How many times something was forgotten.
+    private var clears = 0
     /// A write waiting out `save`'s pause.
     private var pausing = false
     /// Visits counted at most: far more than anyone makes, and room to add.
-    static let mostVisits = 1_000_000_000
+    nonisolated static let mostVisits = 1_000_000_000
     /// Places kept: in the file, and in memory once a session has run long
     /// enough to be cut (see `prune`).
     nonisolated static let cap = 2_000
@@ -217,7 +229,7 @@ final class History: ObservableObject {
     /// busy day's browsing sorts the history once every few hundred pages
     /// and not once for each. Also how many of the newest places the cut
     /// keeps whatever they score.
-    static let slack = 250
+    nonisolated static let slack = 250
     /// These are derived once when a visit enters memory. Suggestions run on
     /// every keystroke, so neither URL parsing nor address formatting belongs
     /// in that loop.
@@ -234,6 +246,9 @@ final class History: ObservableObject {
     /// Its file: history.json for Personal, one of its own for each other
     /// profile (see Profiles.swift).
     private let fileName: String
+    /// Every page of the last year, past the 2,000 places here: a file of
+    /// its own, asked by the History page (HistoryPages.swift).
+    let long: LongHistory
     /// Its profile deleted: nothing more is written.
     private var retired = false
     private var loading: HistoryLoad?
@@ -247,12 +262,27 @@ final class History: ObservableObject {
 
     init(file: String = "history.json", read: @escaping @Sendable (URL) -> Data? = { try? Data(contentsOf: $0) }) {
         fileName = file
+        long = LongHistory(file: LongHistory.file(beside: Store.file(file).standardizedFileURL),
+                           copy: { keep in keep ? Backups.own.keepOnce(file) : Backups.own.dropDays(of: file) },
+                           gone: { History.forgetIcons(of: $0) })
+        long.anew = { [weak self] in
+            DispatchQueue.main.async { if let self, self.loaded { self.long.hand(.catchUp(self.pages)) } }
+        }
         load(read: read)
+    }
+
+    /// The files of a history not opened in this run, gone: its profile or
+    /// its space was deleted.
+    static func remove(_ name: String) {
+        Disk.remove(Store.file(name))
+        LongHistory.remove(LongHistory.file(beside: Store.file(name)))
+        Backups.own.dropDays(of: name)
     }
 
     /// Its profile deleted: emptied, its file removed, and nothing written again.
     func retire() {
         retired = true
+        long.retire()
         visits = [:]
         pageText = [:]
         weights = [:]
@@ -297,16 +327,19 @@ final class History: ObservableObject {
         return parts.url
     }
 
-    private static func isWeb(_ url: URL) -> Bool {
+    nonisolated private static func isWeb(_ url: URL) -> Bool {
         ["http", "https"].contains(url.scheme?.lowercased() ?? "")
     }
 
+    /// Without the place on the page.
+    nonisolated static func shown(_ url: URL) -> URL {
+        guard var parts = URLComponents(url: url, resolvingAgainstBaseURL: false) else { return url }
+        parts.fragment = nil
+        return parts.url ?? url
+    }
+
     nonisolated private static func pageText(for url: URL, title: String = "") -> PageText {
-        var shownURL = url
-        if var parts = URLComponents(url: url, resolvingAgainstBaseURL: false) {
-            parts.fragment = nil
-            shownURL = parts.url ?? url
-        }
+        let shownURL = shown(url)
         let address = Address.editable(shownURL)
         let searchable = stripped(address)
         let host = (shownURL.host()?.lowercased() ?? "")
@@ -356,6 +389,37 @@ final class History: ObservableObject {
         Double(visit.count) * exp(visit.last.timeIntervalSince(epoch) / History.fading)
     }
 
+    /// A page as the long history keeps it.
+    nonisolated private static func page(_ visit: Visit, _ text: PageText, title: String? = nil) -> LongHistory.Page {
+        LongHistory.Page(key: visit.key, url: visit.url, title: title ?? visit.title, site: text.host, findable: text.findable,
+                         door: text.homepage, count: visit.count, last: visit.last)
+    }
+
+    /// The places here, but for the front pages nobody opened: those are
+    /// only counted under (`record`), and are no visit.
+    var pages: [LongHistory.Page] { History.pages(visits, pageText) }
+
+    nonisolated private static func pages(_ visits: [String: Visit], _ text: [String: PageText]) -> [LongHistory.Page] {
+        visits.values.compactMap { visit in
+            text[visit.key].flatMap { $0.homepage && visit.title.isEmpty ? nil : page(visit, $0) }
+        }
+    }
+
+    /// To the long history, once this one is read: what comes before that is
+    /// done over then (`loaded`).
+    private func hand(_ change: LongHistory.Change, within wait: Double = 0.3) {
+        if loading == nil { long.hand(change, within: wait) }
+    }
+
+    /// The icons of pages gone from the long history, a few at a time: a day
+    /// cleared can be thousands of them.
+    nonisolated private static func forgetIcons(of urls: [URL]) {
+        for start in stride(from: 0, to: urls.count, by: 200) {
+            let some = Array(urls[start..<min(start + 200, urls.count)])
+            DispatchQueue.main.async { MainActor.assumeIsolated { some.forEach(Favicons.shared.forget) } }
+        }
+    }
+
     private func credit(_ text: PageText, by weight: Double) {
         for prefix in text.trail {
             let had = weights[prefix] ?? 0
@@ -365,15 +429,6 @@ final class History: ObservableObject {
             // anyone's: left in, every address ever visited keeps a key here.
             weights[prefix] = now > had * 1e-9 ? now : nil
         }
-    }
-
-    private func forgetText(for key: String) {
-        if let old = pageText[key] { credit(old, by: -old.weight) }
-        let host = pageText.removeValue(forKey: key)?.host
-        guard let host, !host.isEmpty,
-              !pageText.values.contains(where: { $0.host == host })
-        else { return }
-        visitedHosts.remove(host)
     }
 
     nonisolated private static func homepage(of url: URL) -> URL? {
@@ -425,7 +480,18 @@ final class History: ObservableObject {
                 last: now
             )
         }
-        if let seen = visits[key] { remember(seen, url: url) }
+        if let seen = visits[key] {
+            remember(seen, url: url)
+            if let text = pageText[key] {
+                var once = History.page(seen, text)
+                once.count = 1
+                hand(.visit(once))
+            }
+        }
+        if abs(laidIn.timeIntervalSinceNow) > 86_400 {
+            laidIn = Date()
+            hand(.catchUp(pages), within: 1)
+        }
         prune()
         save()
     }
@@ -464,6 +530,12 @@ final class History: ObservableObject {
     /// you switch, the field already knows you.
     func take(_ url: URL, title: String, count: Int, last: Date) {
         if loading != nil { duringLoad.append { $0.take(url, title: title, count: count, last: last) } }
+        hold(url, title: title, count: count, last: last)
+        if loading == nil, let page = Place(url: url, title: title, count: count, last: last).page { hand(.take([page])) }
+    }
+
+    /// Among the places here alone.
+    private func hold(_ url: URL, title: String, count: Int, last: Date) {
         guard History.isWeb(url), let url = History.kept(url) else { return }
         let key = History.identity(for: url)
         guard !key.isEmpty else { return }
@@ -486,6 +558,74 @@ final class History: ObservableObject {
 
     /// After a batch of `take`s.
     func settle() { save() }
+
+    /// Somewhere another browser has been, and how often.
+    struct Place: Sendable {
+        let url: URL
+        let title: String
+        let count: Int
+        let last: Date
+
+        /// As the long history keeps it; nil for what isn't on the web.
+        var page: LongHistory.Page? {
+            guard History.isWeb(url), let url = History.kept(url) else { return nil }
+            let key = History.identity(for: url)
+            let visit = Visit(url: url.absoluteString, key: key, title: title, count: min(max(count, 0), History.mostVisits), last: last)
+            return key.isEmpty ? nil : History.page(visit, History.pageText(for: url, title: title))
+        }
+
+        /// The places worth bringing of a browser's: a year of them, or the
+        /// last few thousand when they go further back. Newest first.
+        static func worth(_ places: [Place], fewest: Int = LongHistory.fewest, now: Date = Date()) -> [Place] {
+            let year = LongHistory.yearAgo(now)
+            let sorted = places.sorted { $0.last > $1.last }
+            let end = sorted.indices.first { $0 >= fewest && sorted[$0].last < year } ?? sorted.count
+            return Array(sorted[..<end])
+        }
+
+        /// How many that would be, by how many each profile has in all and of
+        /// the last year.
+        static func worth(_ counts: [[Int]], fewest: Int = LongHistory.fewest) -> Int {
+            func sum(_ column: Int) -> Int { counts.reduce(0) { $0 + ($1.indices.contains(column) ? $1[column] : 0) } }
+            return max(min(fewest, sum(0)), sum(1))
+        }
+    }
+
+    /// A whole history from another browser, however long: all of it to the
+    /// long history, and among the places here the newest and the most
+    /// visited, as `prune` would leave them. Says how many it took.
+    @discardableResult
+    func take(_ places: [Place]) async -> Int {
+        await ready()
+        let (all, best) = await Task.detached(priority: .userInitiated) {
+            let all = Place.worth(places)
+            guard all.count > History.cap else { return (all, all) }
+            let now = Date()
+            func score(_ place: Place) -> Double { Double(place.count) * exp(-max(0, now.timeIntervalSince(place.last)) / History.fading) }
+            let rest = all.dropFirst(History.slack).map { (place: $0, score: score($0)) }.sorted { $0.score > $1.score }
+            return (all, all.prefix(History.slack) + rest.prefix(History.cap - History.slack).map(\.place))
+        }.value
+        hand(.bring(all))
+        let before = clears
+        for (at, place) in best.enumerated() {
+            hold(place.url, title: place.title, count: place.count, last: place.last)
+            // The window goes on meanwhile, and in it a clear can come: the
+            // rest was handed over before it, and goes with it.
+            if at % 100 == 99 { await Task.yield() }
+            if clears != before { break }
+        }
+        settle()
+        // Said to have come once it is in the file: 100,000 take a few seconds.
+        await long.ask(()) { _ in }
+        return all.count
+    }
+
+    /// Read from its file, without holding anything up.
+    func ready() async {
+        guard let loading else { return }
+        await loading.done()
+        loaded(loading)
+    }
 
     /// `run` once this history is read from its file: now, if it is.
     private func whenLoaded(_ run: @escaping (History) -> Void) {
@@ -526,6 +666,7 @@ final class History: ObservableObject {
                 : trace
         }
         remember(seen)
+        if let text = pageText[key] { hand(.titles([key: History.page(seen, text)]), within: first ? 0.3 : .infinity) }
         // Only the title a page lands with is written at once. One that keeps
         // changing after it — an inbox counting its mail — would rewrite the
         // whole file each time, so it waits for the next visit's write, or
@@ -539,6 +680,8 @@ final class History: ObservableObject {
         pageText = [:]
         weights = [:]
         visitedHosts = []
+        clears += 1
+        hand(.clear, within: 0)
         save()
         NotificationCenter.default.post(name: History.cleared, object: self, userInfo: ["since": Date.distantPast])
     }
@@ -550,11 +693,39 @@ final class History: ObservableObject {
     /// time, which is what the clearing is for. Its icon goes with it, as
     /// forgetting one line takes it.
     func forget(since: Date) {
-        if loading != nil { duringLoad.append { $0.forget(since: since) } }
         // Said even when nothing here was that new: another device's places
         // from then go too (ICloudSync.historyCleared).
         NotificationCenter.default.post(name: History.cleared, object: self, userInfo: ["since": since])
-        let going = visits.values.filter { $0.last >= since }
+        forget(from: since, until: .distantFuture)
+    }
+
+    /// The places last visited from `since` up to `until`.
+    func forget(from since: Date, until: Date) {
+        if loading != nil { duringLoad.append { $0.forget(from: since, until: until) } }
+        hand(.between(since, until), within: 0)
+        drop(Set(visits.values.lazy.filter { $0.last >= since && $0.last < until }.map(\.key)))
+    }
+
+    /// Those pages gone.
+    func forget(keys: Set<String>) {
+        if loading != nil { duringLoad.append { $0.forget(keys: keys) } }
+        hand(.forget(keys), within: 0)
+        drop(keys)
+    }
+
+    /// Everything from one site gone, by its host without www, the visits
+    /// counted for its front page too.
+    func forget(site: String) {
+        if loading != nil { duringLoad.append { $0.forget(site: site) } }
+        hand(.site(site), within: 0)
+        drop(Set(pageText.lazy.filter { $0.value.host == site }.map(\.key)))
+    }
+
+    /// Out of the places here, each with its icon, which is a trace of the
+    /// visit too.
+    private func drop(_ keys: Set<String>) {
+        clears += 1
+        let going = keys.compactMap { visits[$0] }
         guard !going.isEmpty else { return }
         for visit in going {
             if let url = URL(string: visit.url) { Favicons.shared.forget(url) }
@@ -563,9 +734,8 @@ final class History: ObservableObject {
         // The hosts once, as in `prune`, and what is left put in place once,
         // when the rest agrees with it: taken out one by one, each page had
         // every window told and the hosts of all the others gone through.
-        let gone = Set(going.map(\.key))
         visitedHosts = Set(pageText.values.lazy.map(\.host).filter { !$0.isEmpty })
-        visits = visits.filter { !gone.contains($0.key) }
+        visits = visits.filter { !keys.contains($0.key) }
         save()
     }
 
@@ -583,7 +753,8 @@ final class History: ObservableObject {
     }
 
     func everything(matching typed: String = "") -> [Trace] {
-        let needle = typed.trimmingCharacters(in: .whitespaces).lowercased()
+        // Every word, in any order, as bookmarks and archived tabs are found.
+        let words = HistoryQuery.words(typed).map { Array($0.utf8) }
         return visits.values
             // Every visit to a page also credits its domain, so the address
             // field can offer the front door. Those credits have no title of
@@ -593,9 +764,8 @@ final class History: ObservableObject {
                 !(visit.title.isEmpty && pageText[visit.key]?.homepage == true)
             }
             .filter {
-                needle.isEmpty
-                    || pageText[$0.key]?.findable.contains(needle) == true
-                    || $0.title.lowercased().contains(needle)
+                // `findable` has the title in it, lowercased.
+                words.isEmpty || pageText[$0.key].map { History.holds(words, $0.findable) } == true
             }
             .sorted { $0.last > $1.last }
             .compactMap { visit in
@@ -612,14 +782,7 @@ final class History: ObservableObject {
             }
     }
 
-    func forget(_ key: String) {
-        if loading != nil { duringLoad.append { $0.forget(key) } }
-        // Its page's icon is a trace of the visit too.
-        if let url = visits[key].flatMap({ URL(string: $0.url) }) { Favicons.shared.forget(url) }
-        visits[key] = nil
-        forgetText(for: key)
-        save()
-    }
+    func forget(_ key: String) { forget(keys: [key]) }
 
     /// The last eight places, newest first; worked out again only once the
     /// history has changed.
@@ -698,14 +861,16 @@ final class History: ObservableObject {
             known(site, fit)
         }
 
-        // Room left: a typo (#762), fit 1. Slowest, so only then, from three letters.
-        guard best.count < limit, needle.count >= 3 else { return best.map(\.0) }
+        // Room left: a typo (#762), fit 1. Slowest, so only then, and only
+        // with a word long enough to be forgiven one.
+        let typed = needle.split(whereSeparator: \.isWhitespace).map { Fuzzy.Word($0) }
+        guard best.count < limit, typed.contains(where: { $0.typos > 0 }) else { return best.map(\.0) }
         for (key, text) in pageText {
-            guard Fuzzy.match(words, in: text.findable) == 0, let visit = visits[key] else { continue }
+            guard Fuzzy.match(typed, in: text.findable) == 0, let visit = visits[key] else { continue }
             visited(visit, text, 1)
         }
         for site in History.knownText where !visitedHosts.contains(site.host) {
-            guard Fuzzy.match(words, in: site.findable) == 0 else { continue }
+            guard Fuzzy.match(typed, in: site.findable) == 0 else { continue }
             known(site, 1)
         }
 
@@ -874,6 +1039,7 @@ final class History: ObservableObject {
             result.pageText[visit.key] = text
             if !text.host.isEmpty { result.visitedHosts.insert(text.host) }
         }
+        result.pages = pages(loaded, result.pageText)
         return result
     }
 
@@ -887,6 +1053,8 @@ final class History: ObservableObject {
         weights = result.weights
         visitedHosts = result.visitedHosts
         visits = result.visits
+        // A moment later: the first window has better use for the Mac now.
+        long.hand(.catchUp(result.pages), within: 1)
         // Mutations are also shown as they happen; replaying them over the
         // file keeps their order, including a clear followed by a new visit.
         let pending = duringLoad
@@ -958,6 +1126,7 @@ final class History: ObservableObject {
     func flush() {
         if let loading { loaded(loading) }
         write(now: true)
+        long.flush()
     }
 
     /// Whatever the file holds, read in now if it is still being read: for

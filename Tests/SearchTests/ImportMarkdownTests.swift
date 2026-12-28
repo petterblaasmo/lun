@@ -372,7 +372,7 @@ final class ImportMarkdownTests: XCTestCase {
         defer { browser.archive.clear() }
         let pages = (0..<120).map { "- https://page\($0).example/\n" }.joined()
         let took = await browser.takeFile(try file("Arc Data Export.md", "# Reading\n\n## Favorites\n" + pages), as: .spaces)
-        XCTAssertEqual(took.said, "1 new space, 50 pins, 50 tabs, 20 older in Archived Tabs")
+        XCTAssertEqual(took.said, "1 new space, 50 pins, 50 tabs, 20 older in the Archive")
         XCTAssertEqual(browser.archive.tabs.count, 20)
     }
 

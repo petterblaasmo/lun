@@ -7,7 +7,7 @@ import SwiftUI
 // History's own Clear… has it beside its Clear button.
 //
 // A range takes what Lun's whole clear takes, for that time: the places
-// visited, their icons, the tabs Lun put away and where downloads came from.
+// visited, their icons, the tabs in the Archive and where downloads came from.
 // What carries no time of its own — the searches learned from sites, where
 // links from other apps went and the sites put in the side panel — goes only
 // with all of it. Cookies and what sites keep are not history here, at any

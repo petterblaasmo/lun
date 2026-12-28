@@ -7637,17 +7637,14 @@ enum ExtensionShims {
                 ?? Date().addingTimeInterval(-24 * 3600)
             let end = (spec["endTime"] as? Double).map { Date(timeIntervalSince1970: $0 / 1000) } ?? .distantFuture
             let limit = spec["maxResults"] as? Int ?? 100
-            return browser.history.everything(matching: text)
-                .filter { $0.last >= start && $0.last <= end }
-                .sorted { $0.last > $1.last }
-                .prefix(limit)
-                .map(visit)
+            // Up to and with the end, and all of it for 0, as Chrome has it.
+            return await browser.history.page(HistoryQuery(text, since: start, until: end.addingTimeInterval(0.001)),
+                                              limit: limit > 0 ? min(limit, 1_000_000) : 1_000_000).traces.map(visit)
         case "history.getVisits":
             let url = (first as? [String: Any])?["url"] as? String ?? ""
-            return browser.history.everything().filter { $0.url.absoluteString == url }.map { trace in
-                ["id": trace.key, "visitId": "1", "visitTime": trace.last.timeIntervalSince1970 * 1000,
-                 "referringVisitId": "0", "transition": "link"]
-            }
+            guard let url = URL(string: url), let trace = await browser.history.page(at: url) else { return [] }
+            return [["id": trace.key, "visitId": "1", "visitTime": trace.last.timeIntervalSince1970 * 1000,
+                     "referringVisitId": "0", "transition": "link"]]
         case "history.addUrl":
             if browser.prefs.keepsHistory, let url = ((first as? [String: Any])?["url"] as? String).flatMap(URL.init(string:)) {
                 browser.history.record(url, title: "")
@@ -7655,17 +7652,13 @@ enum ExtensionShims {
             return nil
         case "history.deleteUrl":
             let url = (first as? [String: Any])?["url"] as? String ?? ""
-            for trace in browser.history.everything() where trace.url.absoluteString == url {
-                browser.history.forget(trace.key)
-            }
+            if let url = URL(string: url) { browser.history.forget(History.identity(for: url)) }
             return nil
         case "history.deleteRange":
             let spec = first as? [String: Any] ?? [:]
             let start = Date(timeIntervalSince1970: (spec["startTime"] as? Double ?? 0) / 1000)
             let end = Date(timeIntervalSince1970: (spec["endTime"] as? Double ?? 0) / 1000)
-            for trace in browser.history.everything() where trace.last >= start && trace.last <= end {
-                browser.history.forget(trace.key)
-            }
+            browser.history.forget(from: start, until: end.addingTimeInterval(0.001))
             Backups.wipe(of: browser.profileID, since: start)
             return nil
         case "history.deleteAll":
@@ -8703,7 +8696,7 @@ enum ExtensionShims {
             }
         }
         if what["history"] == true, origins == nil {
-            for trace in browser.history.everything() where trace.last >= since { browser.history.forget(trace.key) }
+            browser.history.forget(since: since)
             Shared.forgetDownloadAddresses()
             Backups.wipe(of: browser.profileID, since: since)
         }
@@ -9139,10 +9132,10 @@ enum ExtensionAuth {
         // The popup, when the answer came in one, goes with the flow's tab:
         // left behind, it would hold a redirect that never loads.
         watches.removeValue(forKey: key)?.invalidate()
-        if from.id != entry.tab { browser.close(from) }
+        if from.id != entry.tab { browser.close(from, by: nil) }
         // The flow's tab, in whichever window it is now.
         for home in Browsers.all {
-            if let tab = home.tabs.first(where: { $0.id == entry.tab }) { home.close(tab) }
+            if let tab = home.tabs.first(where: { $0.id == entry.tab }) { home.close(tab, by: nil) }
         }
         return true
     }

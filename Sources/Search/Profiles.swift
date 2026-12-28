@@ -237,9 +237,8 @@ final class Profiles: ObservableObject {
         Archive.forget(profile: id)
         Browsers.forgetClosed(of: id, since: .distantPast)
         // Never opened this run: their files go all the same.
-        for name in ["history-\(id.uuidString).json", "bookmarks-\(id.uuidString).json"] {
-            Disk.remove(Store.file(name))
-        }
+        History.remove("history-\(id.uuidString).json")
+        Disk.remove(Store.file("bookmarks-\(id.uuidString).json"))
         Shared.forgetDownloadAddresses()
         Store.settings.removeObject(forKey: "space.current.\(id.uuidString)")
         list.removeAll { $0.id == id }

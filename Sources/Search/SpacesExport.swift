@@ -404,7 +404,7 @@ extension Browser {
         func count(_ n: Int, _ one: String) -> String { n == 1 ? "1 \(one)" : "\(n.formatted()) \(one)s" }
         return took.isEmpty ? "Those spaces were all here already"
             : "\(count(took.spaces, "new space")), \(count(took.pins, "pin")), \(count(took.tabs + took.open, "tab"))"
-                + (took.archived == 0 ? "" : ", \(took.archived.formatted()) older in Archived Tabs")
+                + (took.archived == 0 ? "" : ", \(took.archived.formatted()) older in the Archive")
     }
 }
 

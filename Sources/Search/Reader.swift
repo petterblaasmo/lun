@@ -1,4 +1,4 @@
-import SwiftUI
+import Foundation
 
 // Reading mode: the article, and nothing that was arranged around it.
 //
@@ -15,26 +15,51 @@ import SwiftUI
 
 enum Reader {
     /// The one look both kinds of reading share.
+    private static let light = "color-scheme:light;--r-ground:#fff;--r-ink:#171717;--r-quiet:#6b6b6b;"
+        + "--r-aside:#555;--r-rule:#e8e8e8;--r-code:#f5f5f5;--r-picture:none"
     private static let dark = "color-scheme:dark;--r-ground:#1c1c1c;--r-ink:#e0e0e0;--r-quiet:#8a8a8a;"
         + "--r-aside:#a8a8a8;--r-rule:#333;--r-code:#2a2a2a;--r-picture:brightness(.92)"
+    /// Warm paper: a brown ink rather than a black one, every grey of it at
+    /// 4.5 to 1 or more on the ground, and the ink on a code block's too
+    /// (ReaderLookTests counts them).
+    private static let paper = "color-scheme:light;--r-ground:#f8f1e3;--r-ink:#3a2f22;--r-quiet:#756550;"
+        + "--r-aside:#655643;--r-rule:#e4d8c0;--r-code:#efe5d0;--r-picture:none"
+    /// On paper from a printer: black on white whatever is worn on screen.
+    private static let printed = "color-scheme:light;--r-ground:#fff;--r-ink:#000;--r-quiet:#555;"
+        + "--r-aside:#333;--r-rule:#ccc;--r-code:#f5f5f5;--r-picture:none"
 
-    static let sheet = [
-        // Light, or dark as the window is or as chosen in the corner
-        // (ReaderLook puts it on <html>, which the reader keeps). The dark
+    /// Lengths that grow with the text: `pixels` at its usual 18. What is
+    /// small already never goes under 12 (`floor`).
+    private static func grown(_ pixels: Int, floor: Bool = false) -> String {
+        let length = "calc(\(pixels)px*var(--r-scale))"
+        return floor ? "max(12px,\(length))" : length
+    }
+
+    static let sheet = rules.joined()
+
+    private static let rules: [String] = [
+        // Light, or dark as the window is, or as chosen in the corner
+        // (`wear` puts it on <html>, which the reader keeps). The dark
         // ground is the window's own (Palette.ground); the text a shade
-        // softer than Palette.ink, there being a lot of it. The quiet grey
-        // is a caption's and the site's, at 12 and 13 px: over 4.5:1 on
-        // either ground (ReadableGreysTests).
-        ":root{color-scheme:light;--r-ground:#fff;--r-ink:#171717;--r-quiet:#6b6b6b;",
-        "--r-aside:#555;--r-rule:#e8e8e8;--r-code:#f5f5f5;--r-picture:none}",
-        "@media (prefers-color-scheme:dark){:root:not([data-office-look=light]){" + dark + "}}",
-        ":root[data-office-look=dark]{" + dark + "}",
+        // softer than Palette.ink, there being a lot of it.
+        ":root{\(light);--r-scale:1;--r-face:ui-serif,Georgia,\"Times New Roman\",serif}",
+        "@media (prefers-color-scheme:dark){:root:not([data-office-look=light],[data-office-look=paper]){\(dark)}}",
+        ":root[data-office-look=dark]{\(dark)}",
+        ":root[data-office-look=paper]{\(paper)}",
+        ":root[data-office-face=sans]{--r-face:-apple-system,BlinkMacSystemFont,sans-serif}",
+        sizes.map { ":root[data-office-size=\"\($0)\"]{--r-scale:calc(\($0)/\(usualSize))}" }.joined(),
         "html,body{background:var(--r-ground) !important;margin:0 !important;padding:0 !important}",
-        "#office-reader{max-width:38em;margin:0 auto;padding:72px 24px 160px;",
-        "font:400 18px/1.72 ui-serif,Georgia,\"Times New Roman\",serif;color:var(--r-ink)}",
-        "#office-reader h1{font:600 30px/1.24 -apple-system,BlinkMacSystemFont,sans-serif;",
+        // As wide as 38 letters of its text, so the lines hold as many words
+        // at every size. The room at the right is for the button in the
+        // corner (ReaderLook), which text would otherwise pass under in a
+        // narrow window or one half of a split; at the left a narrow page
+        // gets some of it back.
+        "#office-reader{max-width:38em;margin:0 auto;padding:72px \(room)px 160px clamp(24px,6vw,\(room)px);",
+        "overflow-wrap:break-word;",
+        "font:400 \(grown(usualSize))/1.72 var(--r-face);color:var(--r-ink)}",
+        "#office-reader h1{font:600 \(grown(30))/1.24 -apple-system,BlinkMacSystemFont,sans-serif;",
         "margin:0 0 8px;letter-spacing:-0.01em}",
-        "#office-reader .office-from{font:400 12px/1 -apple-system,sans-serif;color:var(--r-quiet);",
+        "#office-reader .office-from{font:400 \(grown(12, floor: true))/1 -apple-system,sans-serif;color:var(--r-quiet);",
         "margin:0 0 40px;text-transform:uppercase;letter-spacing:.06em}",
         // Pretty: no word left alone on a paragraph's last line, where WebKit
         // knows how (it drops the declaration where it doesn't).
@@ -47,21 +72,28 @@ enum Reader {
         "#office-reader svg{max-width:100%}",
         "#office-reader iframe.office-chart{aspect-ratio:auto}",
         "#office-reader figure{margin:1.8em 0}",
-        "#office-reader figcaption{font:400 13px/1.5 -apple-system,sans-serif;",
+        "#office-reader figcaption{font:400 \(grown(13, floor: true))/1.5 -apple-system,sans-serif;",
         "color:var(--r-quiet);margin-top:.6em}",
         // A caption and its credit, which the site's own layout kept apart.
         "#office-reader figcaption > * + *{margin-left:.35em}",
         // The byline and a summary, quieter than the text.
-        "#office-reader .office-above{font:400 14px/1.55 -apple-system,sans-serif;",
+        "#office-reader .office-above{font:400 \(grown(14, floor: true))/1.55 -apple-system,sans-serif;",
         "color:var(--r-aside);margin:0 0 1.6em}",
         "#office-reader .office-above ul{padding-left:1.2em}",
         "#office-reader .office-above h2{margin:.4em 0}",
         "#office-reader a{color:var(--r-ink);text-underline-offset:3px}",
-        "#office-reader h2,#office-reader h3{font:600 20px/1.3 -apple-system,sans-serif;",
+        "#office-reader h2,#office-reader h3{font:600 \(grown(20))/1.3 -apple-system,sans-serif;",
         "margin:2em 0 .6em}",
-        "#office-reader h4,#office-reader h5,#office-reader h6{font:600 16px/1.4 -apple-system,sans-serif;",
+        // In a narrow window a heading's long word can be wider than the page
+        // at the larger sizes. It is hyphenated where the page says its
+        // language, rather than cut between any two letters; a word that
+        // isn't long goes to the next line whole.
+        "@media (max-width:700px){#office-reader h1,#office-reader h2,#office-reader h3{",
+        "-webkit-hyphens:auto;hyphens:auto;-webkit-hyphenate-limit-before:6;-webkit-hyphenate-limit-after:6}}",
+        "#office-reader h4,#office-reader h5,#office-reader h6{font:600 \(grown(16))/1.4 -apple-system,sans-serif;",
         "margin:1.8em 0 .5em}",
-        "#office-reader pre,#office-reader code,#office-reader kbd{font-family:ui-monospace,monospace;font-size:14px}",
+        "#office-reader pre,#office-reader code,#office-reader kbd{font-family:ui-monospace,monospace;",
+        "font-size:\(grown(14, floor: true))}",
         "#office-reader pre{background:var(--r-code);padding:14px;border-radius:8px;overflow:auto}",
         "#office-reader blockquote{margin:1.6em 0;padding-left:1.2em;",
         "border-left:2px solid var(--r-rule);color:var(--r-aside)}",
@@ -76,22 +108,48 @@ enum Reader {
         "#office-reader li>ul,#office-reader li>ol{margin-bottom:0}",
         "#office-reader hr{border:0;border-top:1px solid var(--r-rule);margin:2.4em 0}",
         "#office-reader .office-wide{overflow-x:auto;margin:1.6em 0}",
-        "#office-reader table{border-collapse:collapse;font:400 15px/1.5 -apple-system,sans-serif}",
+        "#office-reader table{border-collapse:collapse;font:400 \(grown(15, floor: true))/1.5 -apple-system,sans-serif}",
         "#office-reader th,#office-reader td{border-bottom:1px solid var(--r-rule);padding:8px 12px 8px 0;",
         "text-align:left;vertical-align:top}",
         "#office-reader th{font-weight:600}",
-        "#office-reader .office-part{font:600 16px/1.4 -apple-system,sans-serif;margin:1.8em 0 .5em}",
+        "#office-reader .office-part{font:600 \(grown(16))/1.4 -apple-system,sans-serif;margin:1.8em 0 .5em}",
         "#office-reader details{margin:0 0 1.35em}",
         "#office-reader summary{cursor:pointer}",
         // A mermaid block, drawn twice (Diagrams.swift): the one in the
-        // page's look shows.
+        // page's look shows. On warm paper that is the light one with the
+        // paper let through its whites, which needs no third drawing.
         "#office-reader .office-diagram{overflow-x:auto;text-align:center}",
         ".office-diagram-dark{display:none}",
-        "@media (prefers-color-scheme:dark){:root:not([data-office-look=light]) .office-diagram-light{display:none}",
-        ":root:not([data-office-look=light]) .office-diagram-dark{display:block}}",
+        "@media (prefers-color-scheme:dark){",
+        ":root:not([data-office-look=light],[data-office-look=paper]) .office-diagram-light{display:none}",
+        ":root:not([data-office-look=light],[data-office-look=paper]) .office-diagram-dark{display:block}}",
         ":root[data-office-look=dark] .office-diagram-light{display:none}",
         ":root[data-office-look=dark] .office-diagram-dark{display:block}",
-    ].joined()
+        ":root[data-office-look=paper] .office-diagram{mix-blend-mode:multiply}",
+        // Last, and said three times over to count for more than any look.
+        "@media print{:root:root:root{\(printed)}",
+        "#office-reader{padding:0 24px}",
+        ":root:root:root .office-diagram{mix-blend-mode:normal}",
+        ":root:root:root .office-diagram-light{display:block}",
+        ":root:root:root .office-diagram-dark{display:none}}",
+    ]
+
+    /// Puts what an article wears on <html>, which the reader keeps, so it
+    /// holds for the article and goes when the page does: `look` (Ground),
+    /// `face` (Face) and `size`, each named for the sheet's own rules.
+    private static let wearing = """
+    function wear(look, face, size) {
+      var root = document.documentElement;
+      function put(name, value) {
+        if (value) root.setAttribute('data-office-' + name, value);
+        else root.removeAttribute('data-office-' + name);
+      }
+      put('look', look === 'system' ? '' : look);
+      put('face', face);
+      put('size', size);
+    }
+
+    """
 
     /// Puts the reading page in place of the page: the title, where it's
     /// from, and what to read. Called with the sheet, since a script only
@@ -105,12 +163,13 @@ enum Reader {
     /// once, as reading mode opens; a page that adds a sheet back later keeps
     /// it, because a watcher that took it away again would fight any
     /// extension (Dark Reader, Stylus) that puts its own back, forever.
-    static let present = """
+    static let present = wearing + """
     function present(wrap, title, from, sheet) {
-      // Light unless reading mode follows the window (`readerLook`, when given).
-      var chosen = typeof readerLook === 'string' ? readerLook : 'light';
-      if (chosen === 'system') document.documentElement.removeAttribute('data-office-look');
-      else document.documentElement.setAttribute('data-office-look', chosen);
+      // Light unless reading mode follows the window (`readerLook`, when
+      // given), in the usual letters unless others were chosen.
+      wear(typeof readerLook === 'string' ? readerLook : 'light',
+           typeof readerFace === 'string' ? readerFace : '',
+           typeof readerSize === 'number' ? readerSize : '');
       var theirs = document.querySelectorAll('style, link[rel~="stylesheet" i]');
       for (var i = 0; i < theirs.length; i++) {
         if ((theirs[i].id || '').indexOf('office-') !== 0) theirs[i].remove();
@@ -463,6 +522,17 @@ enum Reader {
       if (own && own.textContent.replace(/\\s+/g, ' ').trim().toLowerCase() ===
           title.replace(/\\s+/g, ' ').toLowerCase()) own.remove();
 
+      // A table too wide for the page scrolls in a box of its own, as those
+      // written in markdown do, rather than take the whole article sideways.
+      var tables = wrap.querySelectorAll('table');
+      for (var w = 0; w < tables.length; w++) {
+        if (tables[w].parentElement.closest('table')) continue;
+        var wide = document.createElement('div');
+        wide.className = 'office-wide';
+        tables[w].parentElement.replaceChild(wide, tables[w]);
+        wide.appendChild(tables[w]);
+      }
+
       present(wrap, title, location.host.replace(/^www\\./, ''), sheet);
       return 'read';
     """
@@ -569,56 +639,119 @@ enum Reader {
     return 'read';
     """
 
-    /// Light, dark, or as the window is: chosen on an article, and kept for
-    /// the next one. Light whenever reading mode doesn't follow the window.
-    static var look: Look {
-        get {
-            // On unless turned off (Drice, 25 Nov 2026), as Preferences reads it.
-            guard Store.settings.object(forKey: "reader.follows") as? Bool ?? true else { return .light }
-            return Store.settings.string(forKey: "reader.look").flatMap(Look.init) ?? .system
+    // MARK: - what an article wears
+
+    /// What it lies on. `system` follows the window.
+    enum Ground: String, CaseIterable {
+        case light, paper, dark, system
+
+        var title: String {
+            switch self {
+            case .light: return "Light"
+            case .paper: return "Paper"
+            case .dark: return "Dark"
+            case .system: return "As the window is"
+            }
         }
-        set { Store.settings.set(newValue.rawValue, forKey: "reader.look") }
+
+        var symbol: String {
+            switch self {
+            case .light: return "sun.max"
+            case .paper: return "scroll"
+            case .dark: return "moon"
+            case .system: return "circle.lefthalf.filled"
+            }
+        }
     }
 
-    /// Puts a look on the page. It is on <html>, which the reader keeps, so
-    /// it holds for the article and goes when the page does.
-    static func apply(_ look: Look) -> String {
-        look == .system
-            ? "document.documentElement.removeAttribute('data-office-look');"
-            : "document.documentElement.setAttribute('data-office-look','\(look.rawValue)');"
-    }
-}
+    /// The letters its text is set in.
+    enum Face: String, CaseIterable {
+        case serif, sans
 
-/// The article's own light and dark, in its corner while it is up, with
-/// reading mode following the window (Settings › General). Quiet until the
-/// pointer comes to it.
-struct ReaderLook: View {
-    let tab: Tab
-    @State private var look = Reader.look
-    @State private var hovering = false
-    @Environment(\.colorScheme) private var window
-
-    var body: some View {
-        // The track every other choice of a few has (Segmented), with a
-        // symbol for each look: the third hand-made copy of it had no
-        // answer to the pointer or the press.
-        Segmented(options: Look.allCases.map { ($0, $0 == .light ? "sun.max" : $0 == .dark ? "moon" : "circle.lefthalf.filled") },
-                  selection: Binding(get: { look }, set: { each in
-                      look = each
-                      Reader.look = each
-                      tab.built?.evaluateJavaScript(Reader.apply(each))
-                  }),
-                  symbols: { $0 == .system ? "As the window is" : $0.title })
-        .background(Palette.ground, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
-        // In the article's colours, which may not be the window's.
-        .environment(\.colorScheme, look == .dark ? .dark : look == .light ? .light : window)
-        .opacity(hovering ? 1 : 0.55)
-        .onHover { hovering = $0 }
-        .animation(Motion.quick, value: hovering)
-        .animation(Motion.quick, value: look)
-        .padding(14)
-        // An article read in another tab may have been given another look
-        // since: the one kept is the one it wears when it comes back.
-        .onAppear { tab.built?.evaluateJavaScript(Reader.apply(look)) }
+        var title: String { self == .serif ? "Serif" : "Sans" }
     }
+
+    /// How large its text can be, in pixels, headings and code after it.
+    static let sizes = [14, 16, 18, 20, 22, 25, 28, 32]
+    static let usualSize = 18
+    /// Kept clear at the right of the text, for the button in the corner:
+    /// its margin, its width and a little air (ReaderLook).
+    static let room = 52
+
+    static let lookKey = "reader.look", faceKey = "reader.face", sizeKey = "reader.size"
+
+    /// Chosen on an article, and kept for every one after it, in the next
+    /// launch too. Light whenever reading mode doesn't follow the window.
+    static var look: Ground {
+        // On unless turned off (Drice, 25 Nov 2026), as Preferences reads it.
+        guard Store.settings.object(forKey: "reader.follows") as? Bool ?? true else { return .light }
+        return Store.settings.string(forKey: lookKey).flatMap(Ground.init) ?? .system
+    }
+    static var face: Face { Store.settings.string(forKey: faceKey).flatMap(Face.init) ?? .serif }
+    static var size: Int { (Store.settings.object(forKey: sizeKey) as? Int).map(step) ?? usualSize }
+
+    /// A size there is a step for: a line written by hand, or by a Lun with
+    /// other steps, is taken for the nearest.
+    static func step(_ size: Int) -> Int {
+        sizes.min { abs($0 - size) < abs($1 - size) } ?? usualSize
+    }
+
+    /// `size` this many steps larger, or smaller, and no further than the
+    /// last of them.
+    static func size(_ size: Int, steps: Int) -> Int {
+        let at = (sizes.firstIndex(of: step(size)) ?? 0) + steps
+        return sizes[min(max(at, 0), sizes.count - 1)]
+    }
+
+    /// What is worn now, as `script`, `show` and `change` take it.
+    static var worn: [String: Any] {
+        ["readerLook": look.rawValue, "readerFace": face.rawValue, "readerSize": size]
+    }
+
+    /// Puts what is worn now on an article already up (`worn`), in Search's
+    /// own world. The article stays as it is, and so does your place in it:
+    /// larger letters push everything further down, so the letter at the top
+    /// of the window is found first and put back where it was. The same one
+    /// is held while you haven't scrolled, or one press after another would
+    /// walk up the page a line at a time.
+    static let change = wearing + """
+    var reader = document.getElementById('office-reader');
+    if (!reader) return;
+
+    function top(place) { return place.getBoundingClientRect().top; }
+    // The first thing with a place of its own at the head of the window: a
+    // letter, or a picture or a rule where there is no text.
+    function first() {
+      var left = reader.getBoundingClientRect().left + parseFloat(getComputedStyle(reader).paddingLeft) + 2;
+      for (var y = 2; y < window.innerHeight; y += 12) {
+        var at = document.caretRangeFromPoint(left, y);
+        var node = at && at.startContainer;
+        if (!node || !reader.contains(node)) continue;
+        if (node.nodeType === Node.TEXT_NODE) {
+          var from = node.data.slice(at.startOffset).search(/\\S/);
+          if (from < 0) continue;
+          var letter = document.createRange();
+          letter.setStart(node, at.startOffset + from);
+          letter.setEnd(node, at.startOffset + from + 1);
+          return letter;
+        }
+        var thing = node.childNodes[at.startOffset];
+        if (thing && thing.nodeType === Node.ELEMENT_NODE && thing.getClientRects().length) return thing;
+      }
+      return null;
+    }
+
+    var held = window.officeHeld;
+    if (window.scrollY <= 0) held = null;
+    else if (!held || Math.abs(held.y - window.scrollY) >= 1) {
+      var place = first();
+      held = place && { place: place, top: top(place) };
+    }
+    wear(readerLook, readerFace, readerSize);
+    if (held) {
+      window.scrollBy({ top: top(held.place) - held.top, behavior: 'instant' });
+      held.y = window.scrollY;
+    }
+    window.officeHeld = held;
+    """
 }
