@@ -18,4 +18,15 @@ final class HeldRoomTests: XCTestCase {
         let laid = CGSize(width: Metrics.sideMin, height: 52)
         XCTAssertNil(ContentView.heldRoom(laid: laid))
     }
+
+    /// Where the edge gives past its narrowest, the page is laid out for
+    /// that too, at the start, and not again as it gets there.
+    func testWhatTheEdgeGivesIsCountedFromTheStart() {
+        let least = Metrics.sideMin - SideBar.giveReach
+        for width in [Metrics.sideMin, Metrics.side, Metrics.sideMax] {
+            XCTAssertEqual(ContentView.heldRoom(laid: CGSize(width: width, height: 52), least: least),
+                           CGSize(width: least, height: 52), "taken at \(width)")
+        }
+        XCTAssertNil(ContentView.heldRoom(laid: CGSize(width: least, height: 52), least: least))
+    }
 }

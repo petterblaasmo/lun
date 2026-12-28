@@ -507,10 +507,16 @@ struct TrackSlide<Track: View>: View {
     var editing: (Bool) -> Void = { _ in }
     /// What VoiceOver says the amount is.
     var spoken: (Double) -> String = { "\(Int(($0 * 100).rounded())) percent" }
+    /// What the hand is told as it pulls the amount from one place to the
+    /// next. Asked for the pull alone: not for the press, which can put the
+    /// knob anywhere, nor for VoiceOver's steps or a value set from outside.
+    var felt: @MainActor (Double, Double) -> Touch? = { _, _ in nil }
     /// The track's face, given how far along it the knob's middle is.
     @ViewBuilder var track: (CGFloat) -> Track
 
     @State private var held = false
+    /// Where the hand last had it, as it pulled.
+    @State private var last: Double?
     @Environment(\.isEnabled) private var enabled
 
     var body: some View {
@@ -536,10 +542,14 @@ struct TrackSlide<Track: View>: View {
                         held = true
                         editing(true)
                     }
-                    value = Self.value(at: pull.location.x, width: box.size.width)
+                    let now = Self.value(at: pull.location.x, width: box.size.width)
+                    if let last, let touch = felt(last, now) { Touch.tap(touch) }
+                    last = now
+                    value = now
                 }
                 .onEnded { _ in
                     held = false
+                    last = nil
                     editing(false)
                 })
         }
@@ -568,6 +578,21 @@ struct TrackSlide<Track: View>: View {
 enum TrackSlides {
     static let knob: CGFloat = 16
     static let height: CGFloat = 10
+}
+
+extension SpaceStrength {
+    /// What the hand is told as it pulls the dial from `was` to `now`: a
+    /// strength with a name as the knob lands on it or passes it, and the
+    /// dial's top, as far as the colour goes.
+    static func felt(from was: Double, to now: Double) -> Touch? {
+        let was = SpaceStrength(snapping: was).level, now = SpaceStrength(snapping: now).level
+        guard now != was else { return nil }
+        if now == most.level { return .latch }
+        let met = StrengthStep.allCases.contains { step in
+            now > was ? was < step.level && step.level <= now : now <= step.level && step.level < was
+        }
+        return met ? .notch : nil
+    }
 }
 
 /// The grain's track: specks that grow coarser from its start to its end,
@@ -629,6 +654,23 @@ struct StrengthTrack: View, Equatable {
             Palette.fill
             colours
                 .mask(LinearGradient(colors: [Color.black.opacity(0.1), Color.black], startPoint: .leading, endPoint: .trailing))
+            if look != nil { Named().fill(Palette.ink.opacity(0.3)) }
+        }
+    }
+
+    /// The strengths with names along the track, where the knob's middle
+    /// stands on each: seen where the hand feels them. Not the faintest,
+    /// which is the track's own end.
+    private struct Named: Shape {
+        static let dot: CGFloat = 3
+
+        func path(in rect: CGRect) -> Path {
+            var path = Path()
+            for step in StrengthStep.allCases where step.level > 0 {
+                let x = rect.minX + TrackSlides.knob / 2 + (rect.width - TrackSlides.knob) * step.level
+                path.addEllipse(in: CGRect(x: x - Self.dot / 2, y: rect.midY - Self.dot / 2, width: Self.dot, height: Self.dot))
+            }
+            return path
         }
     }
 
