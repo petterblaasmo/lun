@@ -9504,11 +9504,14 @@ final class Browser: NSObject, ObservableObject {
     /// File › Save Page As…: the page with its pictures and styles in one
     /// web archive, as Safari's Save As makes it. It opens again in Search
     /// or Safari, offline too. A PDF open in the tab is saved as a PDF, as
-    /// Export as PDF… does: its archive held only the viewer (#1414).
+    /// Export as PDF… does: its archive held only the viewer (#1414). A
+    /// feed, XML or JSON is saved as the file it is.
     func savePage(in key: NSWindow? = NSApp.keyWindow) {
         let tab = filed(in: key)
         guard tab?.showsPDF != true else { return exportPDF(in: key) }
-        askWhereToSave(tab, as: .webArchive, ending: "webarchive") { [weak self] tab, file in
+        let data = tab?.showsData
+        askWhereToSave(tab, as: data?.type ?? .webArchive, ending: data?.ending ?? "webarchive",
+                       named: data.map { DataPages.name(of: tab?.pageAddress, $0) }) { [weak self] tab, file in
             self?.savePage(tab, to: file)
         }
     }
@@ -9536,7 +9539,8 @@ final class Browser: NSObject, ObservableObject {
 
     /// The save panel for a page, named after its title (or its site), in
     /// Downloads.
-    private func askWhereToSave(_ tab: Tab?, as type: UTType, ending: String, then save: @escaping (Tab, URL) -> Void) {
+    private func askWhereToSave(_ tab: Tab?, as type: UTType, ending: String, named: String? = nil,
+                                then save: @escaping (Tab, URL) -> Void) {
         guard let tab, tab.isWeb, let window = tab.web.window ?? self.window else { return }
         let panel = NSSavePanel()
         panel.allowedContentTypes = [type]
@@ -9545,7 +9549,7 @@ final class Browser: NSObject, ObservableObject {
         let stem = (title.isEmpty ? tab.pageAddress?.host() ?? "Page" : title)
             .replacingOccurrences(of: "/", with: "-")
             .replacingOccurrences(of: ":", with: "-")
-        panel.nameFieldStringValue = stem.lowercased().hasSuffix(".\(ending)") ? stem : stem + ".\(ending)"
+        panel.nameFieldStringValue = named ?? (stem.lowercased().hasSuffix(".\(ending)") ? stem : stem + ".\(ending)")
         panel.directoryURL = downloadsFolder
         panel.beginSheetModal(for: window) { answer in
             guard answer == .OK, let file = panel.url else { return }
@@ -9602,13 +9606,17 @@ final class Browser: NSObject, ObservableObject {
     /// filled in it. WebKit gives them outside its public framework, so it is
     /// asked first; nil from one that doesn't, or for what isn't a PDF.
     static func shownPDF(in tab: Tab, then give: @escaping (Data?) -> Void) {
+        sent(in: tab) { give($0?.prefix(1024).range(of: Data("%PDF".utf8)) == nil ? nil : $0) }
+    }
+
+    /// The bytes of the document a tab shows, as they came.
+    private static func sent(in tab: Tab, then give: @escaping (Data?) -> Void) {
         let web = tab.web
         let ask = NSSelectorFromString("_getMainResourceDataWithCompletionHandler:")
         guard web.responds(to: ask) else { return give(nil) }
         typealias Ask = @convention(c) (AnyObject, Selector, @escaping @convention(block) (NSData?, NSError?) -> Void) -> Void
         unsafeBitCast(web.method(for: ask), to: Ask.self)(web, ask) { data, _ in
-            let bytes = data as Data?
-            give(bytes?.prefix(1024).range(of: Data("%PDF".utf8)) == nil ? nil : bytes)
+            give(data as Data?)
         }
     }
 
@@ -9645,6 +9653,16 @@ final class Browser: NSObject, ObservableObject {
         }
         // Where it was saved from goes with the file, but not a private tab's.
         let page = tab.shy || !tab.web.configuration.websiteDataStore.isPersistent ? nil : tab.web.url
+        // An archive of a feed or JSON held Lun's drawing of it.
+        if let data = tab.showsData {
+            let file = file.pathExtension.lowercased() != "webarchive" ? file
+                : Browser.free(DataPages.name(of: tab.web.url, data), in: file.deletingLastPathComponent())
+            return Browser.sent(in: tab) { [weak self] bytes in
+                guard let self else { finished?(false); return }
+                keep(bytes.map { .success($0) } ?? .failure(CocoaError(.fileReadUnknown)), at: file,
+                     failed: "Couldn't save page", marked: true, from: page, finished: finished)
+            }
+        }
         tab.web.createWebArchiveData { [weak self] result in
             guard let self else { finished?(false); return }
             keep(result, at: file, failed: "Couldn't save page", marked: true, from: page, finished: finished)
@@ -11660,10 +11678,11 @@ final class Browser: NSObject, ObservableObject {
     /// with nothing in it.
     func duskLook(_ tab: Tab) {
         guard let web = tab.built, let url = web.url, let host = Dusk.host(of: url),
-              Dusk.shared.unsure(host), !tab.dusked else { return }
+              Dusk.shared.unsure(host), !tab.dusked, tab.showsData == nil else { return }
         Dusk.look(at: web) { [weak self, weak tab] dark in
             MainActor.assumeIsolated {
-                guard let self, let tab, let dark, tab.built === web, web.url == url, Dusk.shared.unsure(host) else { return }
+                guard let self, let tab, let dark, tab.built === web, web.url == url, tab.showsData == nil,
+                      Dusk.shared.unsure(host) else { return }
                 tab.duskNative = dark
                 // A private tab remembers nothing, not even this.
                 if !tab.shy { Dusk.shared.saw(host, dark: dark) }
@@ -11994,6 +12013,7 @@ extension Browser: WKNavigationDelegate, WKUIDelegate {
         // for the site, until something else re-armed it (idea 1142).
         if action.targetFrame?.isMainFrame ?? true, let tab = popupTab(for: webView) {
             let host = curtain.host(of: url)
+            tab.drawsData = nil
             tab.arm(hiding: curtain.css(on: host), to: url)
             // And the blocker, on or off for where it is going.
             Shield.shared.tune(tab.contentController ?? webView.configuration.userContentController, for: host)
@@ -12537,6 +12557,13 @@ extension Browser: WKNavigationDelegate, WKUIDelegate {
                 }
             }
             return
+        }
+        // A feed, XML or JSON gets the script that draws it, here where its
+        // type is known and it is still to come (see DataPages.swift).
+        if response.canShowMIMEType, response.isForMainFrame, let tab = popupTab(for: webView),
+           let start = DataPages.start(for: response.response, shy: tab.shy, agent: tab.agent) {
+            tab.drawsData = start
+            tab.arm(hiding: curtain.css(on: curtain.host(of: response.response.url)), to: response.response.url)
         }
         decisionHandler(response.canShowMIMEType ? .allow : .download)
     }

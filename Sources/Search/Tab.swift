@@ -43,7 +43,7 @@ enum Web {
     @MainActor static func release(_ controller: WKUserContentController) {
         for name in [ScrollRelay.name, VeilRelay.name, FormRelay.name, ImageRelay.name, MediaKeys.name,
                      StoreRelay.name, PasskeyRelay.name, MiddleRelay.name, IconRelay.name, PopupGestureRelay.name, DuskRelay.name,
-                     TranslateRelay.name, PageDrafts.name, MeetPiPRelay.name, CardRelay.name] {
+                     TranslateRelay.name, PageDrafts.name, MeetPiPRelay.name, CardRelay.name, DataRelay.name] {
             controller.removeScriptMessageHandler(forName: name, contentWorld: world)
             controller.removeScriptMessageHandler(forName: name, contentWorld: .page)
         }
@@ -567,6 +567,7 @@ final class Tab: ObservableObject, Identifiable, HandsKeysBack {
         documentGeneration &+= 1
         brokeOff = false
         if showingPDF { showingPDF = false }
+        showsData = nil
         lastHeard = nil
         built?.draftFrames.removeAll()
         popupGesture.clear()
@@ -696,7 +697,7 @@ final class Tab: ObservableObject, Identifiable, HandsKeysBack {
     /// restoring the HTML gives you a page that looks right and does nothing,
     /// because every listener the page had was thrown away with it.
     func toggleReader(_ done: @escaping (Bool) -> Void) {
-        guard isWeb else {
+        guard isWeb, showsData == nil else {
             done(false)
             return
         }
@@ -939,6 +940,13 @@ final class Tab: ObservableObject, Identifiable, HandsKeysBack {
     @Published var dusked = false
     /// What the page measured: true, dark by itself; nil, not yet measured.
     var duskNative: Bool?
+    /// The page is a feed, XML or JSON that Lun draws, as it said (see
+    /// DataPages.swift): it has light and dark colours of its own, nothing
+    /// for Reading Mode or a translation, and is saved as the file it is.
+    var showsData: DataPages.Kind?
+    /// What the document on its way is to be drawn as, from its answer until
+    /// the tab goes somewhere else (see Browser's decidePolicyFor).
+    var drawsData: DataPages.Start?
     /// The page's frames that asked whether it is darkened, to be told
     /// when that changes. Let go of with the page (see Browser's
     /// decidePolicyFor).
@@ -1066,6 +1074,7 @@ final class Tab: ObservableObject, Identifiable, HandsKeysBack {
     private let iconChanges = IconRelay()
     private let middles = MiddleRelay()
     private let dusk = DuskRelay()
+    private let data = DataRelay()
     private let meetPiP = MeetPiPRelay()
     /// Google Meet's own little window (MeetPiP.swift): the page gave
     /// mediaSession the handler Chrome calls on a tab switch; it asked for
@@ -1581,6 +1590,7 @@ final class Tab: ObservableObject, Identifiable, HandsKeysBack {
         controller.add(hovered, contentWorld: .defaultClient, name: HoveredLink.name)
         controller.add(middles, contentWorld: Web.world, name: MiddleRelay.name)
         controller.add(dusk, contentWorld: Web.world, name: DuskRelay.name)
+        controller.add(data, contentWorld: Web.world, name: DataRelay.name)
         controller.add(translateRelay, contentWorld: Web.world, name: TranslateRelay.name)
         meetPiP.tab = self
         controller.add(meetPiP, contentWorld: Web.world, name: MeetPiPRelay.name)
@@ -1689,6 +1699,7 @@ final class Tab: ObservableObject, Identifiable, HandsKeysBack {
         iconChanges.tab = self
         middles.tab = self
         dusk.tab = self
+        data.tab = self
         translateRelay.tab = self
         ears.watch(web) { [weak self] on in self?.heard(on) }
         return web
@@ -1761,6 +1772,13 @@ final class Tab: ObservableObject, Identifiable, HandsKeysBack {
         func add(_ source: String, _ time: WKUserScriptInjectionTime, mainFrameOnly: Bool, in world: WKContentWorld,
                  line: UInt = #line) {
             scripts.append(Armed.script(source, time, mainFrameOnly: mainFrameOnly, in: world, line: line))
+        }
+        // Only a feed, XML or JSON (see DataPages.swift). First of all, so
+        // that Dusk's finds the page has its own dark colours, and the rest
+        // find the page as it is drawn.
+        if let drawsData {
+            add(DataPages.script(drawsData), .atDocumentStart, mainFrameOnly: true, in: Web.world)
+            add(DataPages.end, .atDocumentEnd, mainFrameOnly: true, in: Web.world)
         }
         add(PopupGestureRelay.script, .atDocumentStart, mainFrameOnly: false, in: Web.world)
         add(ScrollRelay.script, .atDocumentEnd, mainFrameOnly: true, in: Web.world)

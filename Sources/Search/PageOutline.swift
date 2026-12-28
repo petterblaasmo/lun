@@ -49,8 +49,8 @@ extension PageScripts {
       var TAGS = { HEADER: 'banner', NAV: 'nav', MAIN: 'main', ASIDE: 'aside', FOOTER: 'footer', FORM: 'form', DIALOG: 'dialog', SEARCH: 'search' };
       var LANDS = { banner: 'banner', navigation: 'nav', main: 'main', complementary: 'aside', contentinfo: 'footer',
         form: 'form', search: 'search', dialog: 'dialog', alertdialog: 'dialog', region: 'region' };
-      var BLOCK = /^(P|DIV|LI|TR|TD|TH|DD|DT|SECTION|ARTICLE|BLOCKQUOTE|PRE|FIGCAPTION|BR|HR|TABLE|UL|OL|DL|FORM|HEADER|FOOTER|NAV|ASIDE|MAIN)$/;
-      var SKIP = /^(SCRIPT|STYLE|NOSCRIPT|TEMPLATE|HEAD|META|LINK)$/;
+      var BLOCK = /^(P|DIV|LI|TR|TD|TH|DD|DT|SECTION|ARTICLE|BLOCKQUOTE|PRE|FIGCAPTION|BR|HR|TABLE|UL|OL|DL|FORM|HEADER|FOOTER|NAV|ASIDE|MAIN)$/i;
+      var SKIP = /^(SCRIPT|STYLE|NOSCRIPT|TEMPLATE|HEAD|META|LINK)$/i;
       var LIMIT = 60000, visited = 0;
 
       // Cut short without splitting a character in two: half of one is a
@@ -162,7 +162,8 @@ extension PageScripts {
         if (el.checked || el.getAttribute('aria-checked') === 'true' || el.getAttribute('aria-selected') === 'true') line += ' checked';
         if (el.getAttribute('aria-expanded') === 'false') line += ' collapsed';
         if (el.disabled || el.getAttribute('aria-disabled') === 'true') line += ' disabled';
-        if (el.tagName === 'A') {
+        // By localName: an XML document's names are not in capitals.
+        if (el.localName === 'a' && typeof el.href === 'string') {
           var to = el.href;
           if (to.indexOf(location.origin) === 0) to = to.slice(location.origin.length);
           line += ' → ' + trim(flat(to), 60);
@@ -303,7 +304,7 @@ extension PageScripts {
 
         // Closed: its words are in the page all the same, and
         // read_section gives them.
-        if (el.tagName === 'DETAILS' && !el.open) {
+        if (el.localName === 'details' && !el.open) {
           var summary = el.querySelector('summary');
           n = node('collapsed', summary ? cut(summary.innerText, 80) : 'details', el);
           adopt(n, n.label);
@@ -353,7 +354,8 @@ extension PageScripts {
           return;
         }
 
-        if (!inside && el.matches(PRESS)) {
+        // Not the folds of a feed or JSON that Lun draws (DataPages.swift).
+        if (!inside && el.matches(PRESS) && !(globalThis.__lunData && el.localName === 'summary')) {
           var r = el.getBoundingClientRect();
           if (r.width >= 1 && r.height >= 1) {
             top()[family(kind(el))]++;

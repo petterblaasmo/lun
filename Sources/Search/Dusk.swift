@@ -237,6 +237,8 @@ final class Dusk: ObservableObject {
     static let script = #"""
     function (config) {
       if (window.__officeDusk) { window.__officeDusk.update(config); return; }
+      // A feed or JSON that Lun draws, in the light or dark it asks for (DataPages.swift).
+      if (window.__lunData) return;
       if (!config.on) return;
       // A frame darkens its own document, since nothing outside it can:
       // but only while the page around it is darkened, which Search tells
