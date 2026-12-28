@@ -74,21 +74,16 @@ enum Palette {
 }
 
 /// The app's motion (Motion in its Design.swift), as far as the panels use
-/// it. The two switches are the app's own, asked of it each time something
-/// moves: with Reduce animations on in its Settings, or the Mac's Reduce
-/// Motion, nothing here travels either. An app from before it could say
-/// leaves the Mac's setting alone to go by. Every curve the panels move on
-/// is written here and nowhere else, as the app's are in its own (a test
-/// holds both); each is nil when nothing should move.
+/// it. Whether anything should move is the app's to say, asked of it each
+/// time something does: under the Mac's Reduce Motion nothing here travels
+/// either. An app from before it could say leaves the Mac's setting alone to
+/// go by. Every curve the panels move on is written here and nowhere else,
+/// as the app's are in its own (a test holds both); each is nil when
+/// nothing should move.
 enum Motion {
     static var reduced: Bool {
         MainActor.assumeIsolated { DevHost.host?.reducesMotion }
             ?? NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
-    }
-
-    /// Not even a fade: Reduce animations in the app's Settings.
-    static var instant: Bool {
-        MainActor.assumeIsolated { DevHost.host?.stillsMotion } ?? false
     }
 
     /// Hover, and small things appearing: the app's quick.
@@ -110,7 +105,7 @@ enum Motion {
 
     /// A changed declaration's yellow fading. A fade, so the Mac's Reduce
     /// Motion keeps it.
-    static var flash: Animation? { instant ? nil : .easeOut(duration: 0.4) }
+    static var flash: Animation? { .easeOut(duration: 0.4) }
 }
 
 /// The arrow over a sheet's dimmed ground (Search's CursorGround).

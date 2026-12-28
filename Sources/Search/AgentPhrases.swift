@@ -50,6 +50,7 @@ enum AgentPhrases {
         case "not_allowed": "Not allowed"
         case "asleep": "The page was asleep"
         case "no_tab", "no_window": "The page was gone"
+        case "nothing_to_arrange": "There was nothing to arrange"
         case "no_dialog": "There was no dialog"
         case "no_chooser": "There was no file chooser"
         case "not_in_folder", "no_folder": "Not in its folder"
@@ -79,6 +80,7 @@ enum AgentPhrases {
         func say(_ now: String, _ then: String) -> String { done ? then : now }
         switch name(step.verb) {
         case "list_tabs": return say("Looking at your tabs", "Looked at your tabs")
+        case "arrange_tabs": return say("Asking to arrange your tabs", "Arranged your tabs")
         case "dev_context": return say("Looking at your dev tabs", "Looked at your dev tabs")
         case "list_profiles": return say("Checking your profiles", "Checked your profiles")
         case "open_tab": return place.isEmpty ? say("Opening a page", "Opened a page") : say("Opening \(place)", "Opened \(place)")

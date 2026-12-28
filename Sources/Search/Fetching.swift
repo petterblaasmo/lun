@@ -21,12 +21,23 @@ final class FetchEntry: ObservableObject, Identifiable, ComingIn {
     }
 
     let id = UUID()
+    /// What an extension knows it by, and the file after it (Keep.number).
+    /// Nil for a private one, which no extension is told of.
+    var number: Int?
+    /// The profile it was asked for in: its extensions hear of it.
+    var profile: UUID?
+    let started = Date()
     @Published private(set) var state: State = .downloading
     @Published private(set) var name: String
     @Published private(set) var fraction: Double?
     @Published private(set) var completedBytes: Int64 = 0
     @Published private(set) var totalBytes: Int64 = 0
     @Published private(set) var errorDescription: String?
+    /// What it failed with, for what an extension is told (interruption).
+    private(set) var failure: Error?
+    /// Failed, but about to be asked for again without you (see
+    /// Browser.asksAgain, movesAfterRefusal): not yet the end of it.
+    @Published var goesOn = false
     /// Still downloading, but nothing has come in for `stallAfter`: a
     /// server gone quiet or a connection dropped without an error, which
     /// WebKit can take minutes to give up on. Only the row's word changes.
@@ -135,6 +146,8 @@ final class FetchEntry: ObservableObject, Identifiable, ComingIn {
         pendingStop = nil
         resumeData = nil
         errorDescription = nil
+        failure = nil
+        if goesOn { goesOn = false }
         state = .downloading
         self.operationID = UUID()
         watchForStall()
@@ -273,6 +286,7 @@ final class FetchEntry: ObservableObject, Identifiable, ComingIn {
         // file would only fail again: Retry starts it fresh instead.
         self.resumeData = Self.failedWritingFile(error) ? nil : resumeData
         errorDescription = Self.reason(for: error)
+        failure = error
         state = .failed
     }
 
@@ -484,7 +498,11 @@ final class Fetches: ObservableObject {
             made.download = download
             made.listed = listed
             follow(made)
-            if listed { entries.append(made) }
+            if listed {
+                made.number = Loot.nextNumber()
+                made.profile = owner.profileID
+                entries.append(made)
+            }
             entry = made
             started += 1
         }

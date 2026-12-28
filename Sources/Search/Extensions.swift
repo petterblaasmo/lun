@@ -125,6 +125,12 @@ final class Extensions: NSObject, ObservableObject {
             })
         },
         soon: { work in DispatchQueue.main.async { MainActor.assumeIsolated { work() } } })
+    /// This profile's downloads, for its extensions that listen.
+    lazy var downloadWatch = DownloadWatch(
+        read: { [weak self] in self.map { ExtensionDownload.going(for: $0) } ?? [] },
+        kept: { ExtensionDownload.kept($0) },
+        soon: { work in DispatchQueue.main.async { MainActor.assumeIsolated { work() } } },
+        signals: { DownloadWatch.signals($0) })
     var askedDownloads: [URL: String] = [:]
     var ownDownloads: [String: Set<String>] = [:]
     private var startingUp = false
@@ -162,6 +168,9 @@ final class Extensions: NSObject, ObservableObject {
     /// is switched off. Settings › Extensions shows it in place of a row
     /// that looked like any other (#1208).
     @Published private(set) var notStarted: [String: String] = [:]
+    /// The ones Lun has stopped restarting (see standsDown), with the line
+    /// their row in Settings › Extensions says it in.
+    @Published private(set) var stoodDown: [String: String] = [:]
 
     /// Something an extension's button or its row shows changed outside
     /// this file (where it runs, ExtensionSiteAccess.swift).
@@ -366,6 +375,7 @@ final class Extensions: NSObject, ObservableObject {
         recovery.attach(views.userContentController)
         ExtensionCapture.mockDevices(views.preferences)
         Web.backspaceStays(views.preferences)
+        SoundBuffer.keepShort(views.preferences)
         configuration.webViewConfiguration = views
         controller = WKWebExtensionController(configuration: configuration)
         controllerMade = Date()
@@ -390,14 +400,17 @@ final class Extensions: NSObject, ObservableObject {
                 guard let self, !retired else { return }
                 await forgetWorkersIfChanged()
                 await forgetLeftOver()
-                // One after another, a moment apart: started all at once, WebKit
-                // fails some of their workers and never tries them again.
-                let enabled = installed.filter(\.enabled)
+                // One after another, each once the worker before it is up:
+                // started all at once, WebKit fails some of their workers and
+                // never tries them again.
+                let enabled = await wantedFirst(installed.filter(\.enabled))
                 for (n, item) in enabled.enumerated() {
+                    // Installed or switched on since, and so loaded already:
+                    // WebKit refuses a second at the same address, and one
+                    // that runs was then listed as not started.
+                    guard contexts[item.id] == nil, loadTickets[item.id] == nil else { continue }
                     await load(item)
-                    if n < enabled.count - 1, contexts[item.id]?.webExtension.hasBackgroundContent == true {
-                        try? await Task.sleep(for: .milliseconds(400))
-                    }
+                    if n < enabled.count - 1 { await settle(item.id) }
                 }
                 guard !retired else { return }
                 markStarted()
@@ -412,6 +425,46 @@ final class Extensions: NSObject, ObservableObject {
         // for, and waited a second or so for a window that doesn't show
         // while the page it restored loaded without its extensions (#199).
         if NSApp.isHidden { begin() } else { Links.onceShown(begin) }
+    }
+
+    /// The order they start in: what you would miss first, first. A password
+    /// manager, those with a script for a page on screen now, those with a
+    /// button showing, then the rest, each as installed. With eight of them
+    /// the last one was ready seconds after the window.
+    private func wantedFirst(_ items: [Installed]) async -> [Installed] {
+        let pages = browsers.flatMap { browser in
+            browser.tabs.filter { browser.visibleTabIDs.contains($0.id) }.compactMap(\.pageAddress)
+        }
+        let access = Dictionary(items.map { ($0.id, siteAccess($0.id)) }, uniquingKeysWith: { first, _ in first })
+        let folders = items.map { ($0.id, package($0.id)) }
+        // Their manifests are read away from the main thread.
+        let here = await Task.detached(priority: .userInitiated) {
+            Set(folders.filter { id, folder in
+                let seen = pages.filter { page in page.host().map { access[id]?.covers($0) ?? true } ?? false }
+                guard !seen.isEmpty, let data = try? Data(contentsOf: folder.appendingPathComponent("manifest.json")),
+                      let manifest = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else { return false }
+                return seen.contains { ExtensionPageScript.mayScript($0, manifest: manifest, hasScripting: false) }
+            }.map(\.0))
+        }.value
+        let managers = Set(items.filter { SiteAccess.needsEverySite(name: $0.name, said: settings(for: $0.id)) }.map(\.id))
+        return Extensions.wantedFirst(items, managers: managers, here: here)
+    }
+
+    nonisolated static func wantedFirst(_ items: [Installed], managers: Set<String>, here: Set<String>) -> [Installed] {
+        let groups = Dictionary(grouping: items) { item in
+            if managers.contains(item.id) { return 0 }
+            if here.contains(item.id) { return 1 }
+            return item.pinned == true ? 2 : 3
+        }
+        return groups.sorted { $0.key < $1.key }.flatMap(\.value)
+    }
+
+    /// Waits for the worker WebKit is starting for this one to be up, or to
+    /// have failed; no longer than the pause every one of them used to take
+    /// in full, up or not.
+    private func settle(_ id: String) async {
+        guard let context = contexts[id], context.webExtension.hasBackgroundContent else { return }
+        _ = await Extensions.startBackground(of: context, within: 0.4)
     }
 
     /// Whether a page loaded now would miss extensions still to load.
@@ -1040,6 +1093,9 @@ final class Extensions: NSObject, ObservableObject {
         Store.network()
         let ticket = loadTickets[item.id, default: 0] + 1
         loadTickets[item.id] = ticket
+        // Loaded by someone (launch, switched on, Reload): its fresh starts
+        // are counted from nothing again.
+        restarts[item.id] = nil
         if let forgetting = forgetting[item.id] { await forgetting.value }
         // The shim this build of Search carries, in place of whatever the
         // build that installed it carried — away from the main thread: the
@@ -1057,7 +1113,7 @@ final class Extensions: NSObject, ObservableObject {
         let generation = recovery.generation(for: item.id)
         try? await Task.detached(priority: .userInitiated) { try ExtensionShims.prepare(folder, workerGeneration: generation) }.value
         do {
-            let found = try await WKWebExtension(resourceBaseURL: package(item.id))
+            let found = try await WKWebExtension.read(package(item.id))
             // Switched off, removed, or loaded again while this one waited
             // (or before its task began): unload had nothing to take away
             // yet, so this one stands down.
@@ -1086,8 +1142,9 @@ final class Extensions: NSObject, ObservableObject {
             if found.requestedPermissions.contains(.declarativeNetRequest) {
                 context.setPermissionStatus(.grantedExplicitly, for: .declarativeNetRequestWithHostAccess)
             }
-            // Every site it asked for, unless "Runs on" says fewer.
-            Extensions.grantSites(context, as: siteAccess(item.id))
+            // Every site it asked for, unless "Runs on" says fewer, and what
+            // you gave it since, as Chrome keeps it.
+            ExtensionOptionalGrants.restore(context, access: siteAccess(item.id), in: defaults)
             clickGrants[item.id] = nil
             // Its own sign-in address, https://<id>.chromiumapp.org, which
             // is never loaded (see ExtensionAuth.handOver). WebKit shows an
@@ -1105,7 +1162,7 @@ final class Extensions: NSObject, ObservableObject {
             // A page already up that it lists gets its chrome.runtime now,
             // ahead of the scripts WebKit runs there as it loads (#288).
             ExtensionExternal.arriving(item.id, manifest: found.manifest, owner: self)
-            do { try controller.load(context) }
+            do { try controller.take(context) }
             catch { undoRecovery(); throw error }
             watch(context)
             if contexts[item.id] == nil, loadsThisRun.contains(item.id) { loadedBefore.insert(item.id); installing.remove(item.id) }
@@ -1122,7 +1179,7 @@ final class Extensions: NSObject, ObservableObject {
             actionsChanged += 1
             return true
         } catch {
-            NSLog("Extensions: couldn't load %@: %@", item.id, error.localizedDescription)
+            NSLog("Extensions: couldn't load %@: %@", item.id, Extensions.text(of: error))
             failed(item.id, ticket: ticket, because: error)
             return false
         }
@@ -1174,20 +1231,18 @@ final class Extensions: NSObject, ObservableObject {
 
     /// WebKit's error in a line: the manifest problem it names, where it
     /// names one, rather than its general "couldn't be loaded".
-    static func reason(_ error: Error) -> String {
-        let error = error as NSError
-        let under = (error.userInfo[NSUnderlyingErrorKey] as? NSError)?.localizedDescription
-        let text = [error.localizedDescription, under].compactMap { $0 }.filter { !$0.isEmpty }
-        return text.isEmpty ? "unknown error" : text.joined(separator: " ")
+    nonisolated static func reason(_ error: Error) -> String {
+        let said = [text(of: error), underlying(error)].compactMap { $0 }.filter { !$0.isEmpty }
+        return said.isEmpty ? "unknown error" : said.joined(separator: " ")
     }
 
     @discardableResult
     private func unload(_ id: String, replacingContext: Bool = true) -> Bool {
         loadTickets[id, default: 0] += 1
         notStarted[id] = nil
+        stoodDown[id] = nil
         guard let context = contexts[id] else { return false }
-        var unloaded = false
-        do { try controller.unload(context); unloaded = true } catch {}
+        let unloaded = controller.letGo(context)
         // All paths retire the same endpoint: recovery, reload, disable and
         // remove. Complete observers before their views are closed, too.
         if unloaded { recovery.restarted(id, replacingContext: replacingContext) }
@@ -1267,7 +1322,7 @@ final class Extensions: NSObject, ObservableObject {
             try ExtensionShims.prepare(staged, fresh: true)
             try await admit(staged, as: id, fromStore: true, finalFolder: package(id), confirm: false)
         } catch {
-            browser?.announce(error.localizedDescription)
+            browser?.announce(Extensions.text(of: error))
         }
     }
 
@@ -1291,7 +1346,7 @@ final class Extensions: NSObject, ObservableObject {
             try ExtensionShims.prepare(staged, fresh: true)
             try await admit(staged, as: id, fromStore: true, finalFolder: target, confirm: confirm || !Store.testing)
         } catch {
-            browser?.announce(error.localizedDescription)
+            browser?.announce(Extensions.text(of: error))
         }
     }
 
@@ -1330,7 +1385,7 @@ final class Extensions: NSObject, ObservableObject {
                 try ExtensionShims.prepare(staged, fresh: true)
                 try await admit(staged, as: id, fromStore: false, finalFolder: package(id), confirm: confirm || !Store.testing, source: source, fromApp: fromApp)
             } catch {
-                browser?.announce("Couldn't install the extension: \(error.localizedDescription)")
+                browser?.announce("Couldn't install the extension: \(Extensions.text(of: error))")
             }
         }
     }
@@ -1375,7 +1430,7 @@ final class Extensions: NSObject, ObservableObject {
                 }
             }
             let resource = staged ?? target
-            let found = try? await WKWebExtension(resourceBaseURL: resource)
+            let found = try? await WKWebExtension.read(resource)
             if found == nil, staged != nil {
                 browser?.announce("\(original.name) wasn't reloaded — its manifest couldn't be read")
                 return
@@ -1402,6 +1457,7 @@ final class Extensions: NSObject, ObservableObject {
                     browser?.announce("Couldn't replace \(original.name): \(error.localizedDescription)")
                     return
                 }
+                forgetInstall(id)
             }
             unload(id)
             errors[id] = nil
@@ -1418,9 +1474,16 @@ final class Extensions: NSObject, ObservableObject {
     }
 
     /// An extension whose worker won't start again: unloaded and loaded,
-    /// as a relaunch would — at most once a minute, so one that can never
-    /// start doesn't go round in circles.
-    private var revived: [String: Date] = [:]
+    /// as a relaunch would — never twice within a minute, later turns
+    /// further apart, and only so many in a row, so one that can never
+    /// start doesn't go round in circles (see ExtensionWorkerRestarts).
+    private var restarts: [String: ExtensionWorkerRestarts] = [:]
+    /// Extensions whose worker Lun is asking WebKit to start right now,
+    /// when it last did so because WebKit said a start failed, and the ones
+    /// that came up when asked.
+    private var checking: Set<String> = []
+    private var checkedAt: [String: Date] = [:]
+    private var cameUp: Set<String> = []
     private var reloading: Set<String> = []
     /// Recent failed native messages, per extension and host.
     private var failures: [String: [Date]] = [:]
@@ -1450,6 +1513,22 @@ final class Extensions: NSObject, ObservableObject {
     func installReason(_ id: String) -> String? {
         if installing.remove(id) != nil { return "install" }
         return loadedBefore.contains(id) ? "update" : nil
+    }
+
+    /// The version whose worker has been through the service worker's own
+    /// `install`, kept across launches: WebKit says it at every start, and
+    /// the shim lets it by once for each version, as in Chrome. An unpacked
+    /// one hears it again after a Reload, as there.
+    func wentThroughInstall(_ id: String, version: String) -> Bool {
+        defaults.string(forKey: "extensions.workerInstalled.\(id)") == version
+    }
+
+    func noteInstall(_ id: String, version: String) {
+        defaults.set(version, forKey: "extensions.workerInstalled.\(id)")
+    }
+
+    private func forgetInstall(_ id: String) {
+        defaults.removeObject(forKey: "extensions.workerInstalled.\(id)")
     }
 
     /// Session rules the shim keeps as dynamic ones (see "Session rules,
@@ -1484,13 +1563,35 @@ final class Extensions: NSObject, ObservableObject {
         }
     }
 
+    /// Takes the extension up afresh now if its turn has come; otherwise
+    /// its turn is kept and taken up then (see ExtensionWorkerRestarts) —
+    /// a request inside the minute used to be dropped, and nothing asked
+    /// again. `checkFirst`: when the turn comes, ask WebKit to start the
+    /// worker first and restart only if that fails, as it may have come
+    /// back on its own meanwhile. Not for a worker that stopped answering
+    /// though WebKit believes it runs: WebKit says it started at once.
+    /// Answers whether it is restarted now.
     @discardableResult
-    func revive(_ id: String, because reason: String) -> Bool {
+    func revive(_ id: String, because reason: String, checkFirst: Bool = true) -> Bool {
         guard let item = installed.first(where: { $0.id == id }), item.enabled,
-              let context = contexts[id],
-              Date().timeIntervalSince(revived[id] ?? .distantPast) > 60 else { return false }
+              let context = contexts[id] else { return false }
+        var state = restarts[id] ?? ExtensionWorkerRestarts()
+        let decision = state.ask(at: Date())
+        restarts[id] = state
+        switch decision {
+        case .now:
+            break
+        case .later(let turn):
+            later(id, context, at: turn, because: reason, checkFirst: checkFirst)
+            return false
+        case .giveUp:
+            noteError("stopped restarting the extension after \(ExtensionWorkerRestarts.limit) tries in a row (\(reason)): switch it off and on, or quit and reopen Lun", for: id)
+            standsDown(id, "It keeps stopping. Lun restarted it \(ExtensionWorkerRestarts.limit) times, and it didn’t stay running. Switch it off and on to try again.")
+            return false
+        case .waiting, .stopped:
+            return false
+        }
         let popup = ExtensionPopup.shared.owner === self && ExtensionPopup.shared.extensionID == id ? ExtensionPopup.shared.view?.url : nil
-        revived[id] = Date()
         // chrome.storage.session lives for the browser's session, and Chrome
         // never empties it when it restarts a worker. WebKit empties it with
         // the unload below, so a restart Lun made itself signed Dashlane
@@ -1517,7 +1618,7 @@ final class Extensions: NSObject, ObservableObject {
         do {
             loadedBefore.insert(id)
             installing.remove(id)
-            try controller.load(context)
+            try controller.take(context)
             contexts[id] = context
             if let kept, !kept.isEmpty {
                 Task { await Extensions.restoreSessionStorage(kept, in: context) }
@@ -1526,6 +1627,18 @@ final class Extensions: NSObject, ObservableObject {
             watch(context)
             ShortcutStore.shared.adopt(context, id: id)
             actionsChanged += 1
+            // Whether the fresh start took: a worker that still won't start
+            // asks for the next turn. Asked again once it has had time to
+            // prove itself: running then begins the count of fresh starts
+            // again (ExtensionWorkerRestarts.healthy).
+            // Weak: a removed or switched-off extension's context isn't
+            // kept alive ten minutes by its follow-up.
+            for delay in [15, ExtensionWorkerRestarts.healthy + 5] {
+                DispatchQueue.main.asyncAfter(deadline: .now() + delay) { [weak self, weak context] in
+                    guard let self, let context, self.contexts[id] === context, context.isLoaded else { return }
+                    self.check(id, context, because: "its worker didn't start after a restart")
+                }
+            }
             if let popup {
                 Task { [weak self] in
                     guard let self, self.contexts[id] === context, context.isLoaded else { return }
@@ -1536,7 +1649,72 @@ final class Extensions: NSObject, ObservableObject {
             if contexts[id] == nil, !context.isLoaded {
                 recovery.unregister(id)
             }
-            noteError("couldn't reload the extension: \(error.localizedDescription)", for: id)
+            noteError("couldn't reload the extension: \(Extensions.text(of: error))", for: id)
+        }
+    }
+
+    /// A turn handed out by ExtensionWorkerRestarts, taken up when it comes
+    /// (a second late, so it is never early by the clock that set it). The
+    /// timer's clock stands still while the Mac sleeps, so it can only come
+    /// late; should the wall clock have been set back meanwhile, it waits
+    /// again rather than ask early and find its turn still "waiting".
+    private func later(_ id: String, _ context: WKWebExtensionContext, at turn: Date, because reason: String, checkFirst: Bool) {
+        DispatchQueue.main.asyncAfter(deadline: .now() + max(0, turn.timeIntervalSinceNow) + 1) { [weak self, weak context] in
+            guard let self, let context, self.contexts[id] === context, context.isLoaded,
+                  self.restarts[id]?.isPending(turn) == true else { return }
+            if turn.timeIntervalSinceNow > 0 {
+                self.later(id, context, at: turn, because: reason, checkFirst: checkFirst)
+                return
+            }
+            if checkFirst { self.check(id, context, because: reason) }
+            else { self.revive(id, because: reason, checkFirst: false) }
+        }
+    }
+
+    /// Asks WebKit to start the extension's worker: one that starts is
+    /// noted as running, one that doesn't is taken up afresh (or gets its
+    /// turn). One question at a time per extension.
+    private func check(_ id: String, _ context: WKWebExtensionContext, because reason: String) {
+        guard context.webExtension.hasBackgroundContent, checking.insert(id).inserted else { return }
+        Task { [weak self] in
+            let error = await Extensions.startBackground(of: context)
+            guard let self else { return }
+            self.checking.remove(id)
+            guard self.contexts[id] === context, context.isLoaded else { return }
+            if error == nil {
+                self.cameUp.insert(id)
+                self.workerStarted(id)
+            } else {
+                self.cameUp.remove(id)
+                self.revive(id, because: reason)
+            }
+        }
+    }
+
+    /// Its worker started when asked: a turn still waiting isn't needed.
+    func workerStarted(_ id: String) {
+        restarts[id]?.started(at: Date())
+    }
+
+    /// Lun has stopped helping an extension, and says so on its row in
+    /// Settings › Extensions until it is loaded again, or taken away.
+    func standsDown(_ id: String, _ line: String) {
+        stoodDown[id] = line
+    }
+
+    /// Asks WebKit to start an extension's worker, and what it answered:
+    /// nil once it runs. WebKit never calls back after some failed starts;
+    /// eight seconds without an answer counts as a failure.
+    static func startBackground(of context: WKWebExtensionContext, within limit: TimeInterval = 8) async -> Error? {
+        await withCheckedContinuation { done in
+            var finished = false
+            let finish: (Error?) -> Void = { result in
+                guard !finished else { return }
+                finished = true
+                done.resume(returning: result)
+            }
+            context.loadBackgroundContent { error in MainActor.assumeIsolated { finish(error) } }
+            DispatchQueue.main.asyncAfter(deadline: .now() + limit) { finish(ExtensionShims.Unsupported(what: "no answer from WebKit")) }
         }
     }
 
@@ -1602,12 +1780,39 @@ final class Extensions: NSObject, ObservableObject {
         }
     }
 
+    /// What an error says. One WebKit gives for a manifest it can't read is
+    /// a WKNSError as well, and is read as those are.
+    nonisolated static func text(of error: Error) -> String {
+        guard let own = webKits(error) else { return error.localizedDescription }
+        return errors(in: [own] as NSArray).first?.text ?? ""
+    }
+
+    /// What the error under it says, where it names one.
+    nonisolated private static func underlying(_ error: Error) -> String? {
+        guard let own = webKits(error) else {
+            return ((error as NSError).userInfo[NSUnderlyingErrorKey] as? NSError)?.localizedDescription
+        }
+        let info = own.value(forKey: "userInfo") as? NSDictionary
+        return errors(in: [info?[NSUnderlyingErrorKey] as Any] as NSArray).first?.text
+    }
+
+    /// The object itself, for one of WebKit's. An `Error` that came from
+    /// Objective-C is a pointer to it, so this reads it and converts nothing.
+    nonisolated private static func webKits(_ error: Error) -> AnyObject? {
+        let object = unsafeBitCast(error, to: AnyObject.self)
+        guard let kind = object_getClass(object), NSStringFromClass(kind) == "WKNSError" else { return nil }
+        return object
+    }
+
     /// WebKit records a worker that failed to start as an error on its
     /// context, and then doesn't try again: the extension would be dead
     /// until someone noticed. It is taken up afresh as soon as that shows.
     private var errorWatchers: [String: NSObjectProtocol] = [:]
+    /// What it is given or gives back while it runs, written down.
+    private var grantWatchers: [String: ExtensionOptionalGrants.Watch] = [:]
     private func watch(_ context: WKWebExtensionContext) {
         let id = context.uniqueIdentifier
+        grantWatchers[id] = ExtensionOptionalGrants.Watch(context, owner: self)
         if let old = errorWatchers[id] { NotificationCenter.default.removeObserver(old) }
         errorWatchers[id] = NotificationCenter.default.addObserver(forName: WKWebExtensionContext.errorsDidUpdateNotification, object: context, queue: .main) { [weak self, weak context] _ in
             MainActor.assumeIsolated {
@@ -1616,9 +1821,25 @@ final class Extensions: NSObject, ObservableObject {
                     $0.domain == WKWebExtensionContext.errorDomain && $0.code == WKWebExtensionContext.Error.backgroundContentFailedToLoad.rawValue
                 }
                 guard failed else { return }
-                DispatchQueue.main.asyncAfter(deadline: .now() + 2) { [weak self] in
+                // WebKit's own start failed. Lun asks for one more start a
+                // moment later; only if that fails too — two failed starts
+                // in a row — is the extension taken up afresh. WebKit can
+                // also succeed on a later try by itself, and every later
+                // update of the list still holds the old error, so that is
+                // asked at most every half minute. One that came up when it
+                // was asked and fails again within that is asked about when
+                // the half minute is over, once: dropped, nothing else might
+                // ask again.
+                let since = Date().timeIntervalSince(self.checkedAt[id] ?? .distantPast)
+                var wait = 2.0
+                if since < 30 {
+                    guard self.cameUp.remove(id) != nil else { return }
+                    wait = max(wait, 30 - since)
+                }
+                self.checkedAt[id] = Date()
+                DispatchQueue.main.asyncAfter(deadline: .now() + wait) { [weak self] in
                     guard let self, self.contexts[id] === context else { return }
-                    self.revive(id, because: "its worker failed to start")
+                    self.check(id, context, because: "its worker failed to start")
                 }
             }
         }
@@ -1688,7 +1909,7 @@ final class Extensions: NSObject, ObservableObject {
     /// loads it. On no, nothing is left behind.
     private func admit(_ staged: URL, as id: String, fromStore: Bool, finalFolder: URL, confirm: Bool = true, source: URL? = nil, fromApp: String? = nil) async throws {
         guard !Crx.isTheme(staged) else { throw Crx.Refused.theme }
-        let found = try await WKWebExtension(resourceBaseURL: staged)
+        let found = try await WKWebExtension.read(staged)
         let name = found.displayName ?? id
         let wants = Extensions.describe(found, in: staged)
         guard !retired else { return }
@@ -1743,6 +1964,8 @@ final class Extensions: NSObject, ObservableObject {
         errors[id] = nil
         setSettings([:], for: id)
         defaults.removeObject(forKey: "extensions.granted.\(id)")
+        ExtensionOptionalGrants.forget(id, in: defaults)
+        grantWatchers[id] = nil
         loadsThisRun.remove(id)
         loadedBefore.remove(id)
         installing.remove(id)
@@ -1751,6 +1974,7 @@ final class Extensions: NSObject, ObservableObject {
         SiteAccess.forget(id, in: defaults)
         clickGrants[id] = nil
         defaults.removeObject(forKey: "extensions.kept.\(id)")
+        forgetInstall(id)
         ExtensionPopup.forget(id)
         if pinnedOrder.contains(id) { pinnedOrder.removeAll { $0 == id } }
         installed.removeAll { $0.id == id }
@@ -1760,7 +1984,11 @@ final class Extensions: NSObject, ObservableObject {
         var left = defaults.stringArray(forKey: Extensions.forgettingKey) ?? []
         if !left.contains(id) { left.append(id) }
         defaults.set(left, forKey: Extensions.forgettingKey)
-        forgetting[id] = Task { if await forgetData(of: id) { forgotten(id) } }
+        // Removed again while the first is still clearing: loading waited for
+        // it, so it covers this too, and WebKit takes one stand-in at a time.
+        if forgetting[id] == nil {
+            forgetting[id] = Task { if await forgetData(of: id) { forgotten(id) } }
+        }
     }
 
     /// Ids whose data is still to clear, kept until it is: a quit or a crash
@@ -1812,11 +2040,11 @@ final class Extensions: NSObject, ObservableObject {
         do {
             try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
             try Data(#"{"manifest_version": 3, "name": "Lun", "version": "1"}"#.utf8).write(to: folder.appendingPathComponent("manifest.json"))
-            let standIn = WKWebExtensionContext(for: try await WKWebExtension(resourceBaseURL: folder))
+            let standIn = WKWebExtensionContext(for: try await WKWebExtension.read(folder))
             standIn.uniqueIdentifier = id
             standIn.baseURL = base
-            try controller.load(standIn)
-            defer { try? controller.unload(standIn) }
+            try controller.take(standIn)
+            defer { controller.letGo(standIn) }
             guard let configuration = standIn.webViewConfiguration else { return false }
             let page = HiddenPage(configuration)
             guard await page.loadBlank(at: base) else {
@@ -1826,7 +2054,7 @@ final class Extensions: NSObject, ObservableObject {
             _ = try await page.web.callAsyncJavaScript(Extensions.forgetScript, contentWorld: .defaultClient)
             return true
         } catch {
-            NSLog("Extensions: couldn't clear what %@ kept: %@", id, error.localizedDescription)
+            NSLog("Extensions: couldn't clear what %@ kept: %@", id, Extensions.text(of: error))
             return false
         }
     }
@@ -1955,6 +2183,27 @@ final class Extensions: NSObject, ObservableObject {
         return now.timeIntervalSince(checked ?? .distantPast) > checkEvery
     }
 
+    /// Whether a version comes after the one installed, as Chrome orders
+    /// them: numbers with dots between, compared one by one, a part left out
+    /// counting as 0 (1.10 comes after 1.9, and 1.2.0 is 1.2). What isn't
+    /// written that way is never newer; Chrome takes no such version.
+    nonisolated static func newer(_ version: String, than installed: String) -> Bool {
+        func parts(_ text: String) -> [Int]? {
+            let parts = text.split(separator: ".", omittingEmptySubsequences: false).map { part in
+                part.allSatisfy { ("0"..."9").contains($0) } ? Int(part) : nil
+            }
+            return parts.contains(nil) ? nil : parts.compactMap { $0 }
+        }
+        guard let new = parts(version) else { return false }
+        // Written down as "?" for one that named no version.
+        guard let old = parts(installed) else { return true }
+        for index in 0..<max(new.count, old.count) {
+            let (a, b) = (index < new.count ? new[index] : 0, index < old.count ? old[index] : 0)
+            if a != b { return a > b }
+        }
+        return false
+    }
+
     /// Once a day, the store is asked whether anything installed from it has
     /// a newer version; if so it is fetched, checked and swapped in. One that
     /// asks for more than it was installed with is asked about first. The day
@@ -2022,10 +2271,11 @@ final class Extensions: NSObject, ObservableObject {
                 .map({ String(xml[$0]) })
         else { return false }
         // noupdate, or an error about this one (gone from the store): an answer.
+        // So is an older version: a developer's own way back is a higher number.
         guard check.contains("status=\"ok\""),
               let version = check.range(of: #"\bversion="([^"]+)""#, options: .regularExpression)
                 .map({ String(check[$0].dropFirst(9).dropLast()) }),
-              version != item.version
+              Extensions.newer(version, than: item.version)
         else {
             setHeld(item.id, nil)
             return true
@@ -2037,9 +2287,16 @@ final class Extensions: NSObject, ObservableObject {
             let zip = try Crx.verifiedZip(try await Crx.fetch(item.id), id: item.id)
             try Crx.unpack(zip, into: staged)
             try ExtensionShims.prepare(staged, fresh: true)
-            let found = try await WKWebExtension(resourceBaseURL: staged)
+            let found = try await WKWebExtension.read(staged)
             guard let current = installed.first(where: { $0.id == item.id }), current.fromStore,
                   current.version == item.version else { return true }
+            // What came, by its own manifest: the store's word for it isn't
+            // what would run.
+            guard Extensions.newer(found.version ?? "", than: current.version) else {
+                NSLog("Extensions: update of %@ is %@, not newer than %@", item.id, found.version ?? "?", current.version)
+                setHeld(item.id, nil)
+                return true
+            }
             // Everything it could do, sites included, against what it was
             // allowed when it was added or last asked about.
             let wants = Set(Extensions.grants(found, in: staged))
@@ -2059,14 +2316,14 @@ final class Extensions: NSObject, ObservableObject {
                         return
                     }
                     do { try await swapIn(item, staged: staged, found: found, version: version, wants: wants, permissions: current.permissions) }
-                    catch { NSLog("Extensions: update of %@ failed: %@", item.id, error.localizedDescription) }
+                    catch { NSLog("Extensions: update of %@ failed: %@", item.id, Extensions.text(of: error)) }
                 }
                 return true
             }
             try await swapIn(item, staged: staged, found: found, version: version, wants: wants, permissions: current.permissions)
             return true
         } catch {
-            NSLog("Extensions: update of %@ failed: %@", item.id, error.localizedDescription)
+            NSLog("Extensions: update of %@ failed: %@", item.id, Extensions.text(of: error))
             return false
         }
     }
@@ -2149,9 +2406,14 @@ final class Extensions: NSObject, ObservableObject {
 
     /// The sites its manifest names, granted as it loads: never one for
     /// extension pages, another's or all of them, nor for files on this Mac
-    /// (see `fence`, which is set after).
-    static func grantSites(_ context: WKWebExtensionContext) {
-        for pattern in fewest(context.webExtension.allRequestedMatchPatterns.filter { !withheld($0) }) {
+    /// (see `fence`, which is set after). `given`: the optional ones you have
+    /// said yes to since (ExtensionOptionalGrants). One for every website is
+    /// granted beside the sites the manifest names, never in their place:
+    /// given back, it leaves them (see "permissions.removeWebsites").
+    static func grantSites(_ context: WKWebExtensionContext, given: [WKWebExtension.MatchPattern] = []) {
+        let asked = context.webExtension.allRequestedMatchPatterns.filter { !withheld($0) }
+        let named = given.filter { !reachesEveryWebsite($0) }
+        for pattern in fewest(asked + named) + fewest(given.filter(reachesEveryWebsite)) {
             context.setPermissionStatus(.grantedExplicitly, for: pattern)
         }
     }
@@ -2198,8 +2460,8 @@ final class Extensions: NSObject, ObservableObject {
     /// it holds reaches them already, for chrome.permissions.getAll: Chrome
     /// names every one, and WebKit only those granted. As far as "Runs on"
     /// and its clicks let it, one scheme at a time, as they were granted
-    /// before #1393. Not a pattern for every website: WebKit names those
-    /// from the manifest itself.
+    /// before #1393, and the optional ones you gave it since. Not a pattern
+    /// for every website: WebKit names those from the manifest itself.
     func leftOut(_ context: WKWebExtensionContext) -> [String] {
         let id = context.uniqueIdentifier
         let asked = context.webExtension.allRequestedMatchPatterns
@@ -2211,8 +2473,10 @@ final class Extensions: NSObject, ObservableObject {
         case .click: break
         }
         sites += (clickGrants[id] ?? [:]).values.flatMap { SiteAccess.narrowed(asked, on: $0.host, subdomains: false) }
+        // Each on its own: they came one yes at a time.
+        let given = access.restricted ? [] : ExtensionOptionalGrants.sites(context, in: defaults)
         let held = Array(context.grantedPermissionMatchPatterns.keys)
-        return Dictionary(grouping: sites) { $0.scheme ?? "" }.values.flatMap(Extensions.fewest).filter { site in
+        return (Dictionary(grouping: sites) { $0.scheme ?? "" }.values.flatMap(Extensions.fewest) + given).filter { site in
             !Extensions.reachesEveryWebsite(site) && !held.contains { $0.string == site.string }
                 && !Extensions.fewest(held + [site]).contains { $0.string == site.string }
         }.map(\.string)
@@ -2524,7 +2788,8 @@ final class Extensions: NSObject, ObservableObject {
     /// For the bench, in a test run only: answer every question this way
     /// instead of asking. Nil asks.
     var answerForTests: Bool?
-    /// What was asked, for the bench.
+    /// What was asked, for the bench: kept in a test run only, as nothing
+    /// else reads it and it would grow until you quit.
     private(set) var asked: [String] = []
 
     /// One question at a time, as a sheet on the browser's window. An alert
@@ -2535,7 +2800,7 @@ final class Extensions: NSObject, ObservableObject {
         let before = question
         let task = Task { @MainActor [weak self] () -> Bool in
             _ = await before?.value
-            self?.asked.append(title)
+            if Store.testing { self?.asked.append(title) }
             if Store.testing, let answer = self?.answerForTests { return answer }
             // An update asked while nobody may be reading: Return is No's.
             let question = Question(title, detail: detail, confirm: yes, cancel: no, returnCancels: updating, icon: icon)
@@ -2664,9 +2929,9 @@ final class Extensions: NSObject, ObservableObject {
     }
 
     /// When you last clicked each extension's button or its line in the
-    /// menu: a permissions.request made from that click is one you asked
-    /// for, even once WebKit no longer sees the click (see
-    /// ExtensionShims, "permissions.afterClick").
+    /// menu, or pressed a key it registered: a permissions.request made from
+    /// that click is one you asked for, even once WebKit no longer sees the
+    /// click (see ExtensionShims, "permissions.afterClick").
     static var clicked: [String: Date] = [:]
     /// The same, kept: permissions.request uses up `clicked`, and a
     /// recording started from the button counts it for a minute (see
@@ -2725,9 +2990,9 @@ final class Extensions: NSObject, ObservableObject {
         if let page = tab?.tab { grantClick(context, on: page) }
         if let tab { context.userGesturePerformed(in: tab) }
         // An extension that asked for its button to open its side panel,
-        // with one turned on over this tab.
-        if ExtensionShims.panelOnClick.contains(scoped(id)), context.action(for: tab)?.presentsPopup != true,
-           ExtensionShims.openPanel(context, owner: self) {
+        // with one turned on over this tab: the panel, before any popup, as
+        // Chrome decides it.
+        if ExtensionShims.panelOnClick.contains(scoped(id)), ExtensionShims.openPanel(context, owner: self) {
             return
         }
         // A popup is opened here, straight away. Left to WebKit, it builds
@@ -2795,7 +3060,9 @@ final class Extensions: NSObject, ObservableObject {
 
     /// A keystroke an extension registered for.
     func take(_ event: NSEvent) -> Bool {
-        for context in contexts.values where context.command(for: event) != nil {
+        for (id, context) in contexts where context.command(for: event) != nil {
+            // As much a press as one of its button, and as Chrome counts it.
+            Extensions.clicked[scoped(id)] = Date()
             return context.performCommand(for: event)
         }
         return false
@@ -2969,7 +3236,8 @@ extension Extensions: WKWebExtensionControllerDelegate {
         // never asks there: the extension has the sites its manifest named,
         // the page it was clicked on (activeTab), and the ones it asked for
         // through permissions.request. So neither does Search.
-        asked.append("(refused) \(extensionContext.webExtension.displayName ?? "?") → \(Set(urls.compactMap { $0.host() }).sorted().joined(separator: ", "))")
+        // For the bench alone: an extension reaches for a site often.
+        if Store.testing { asked.append("(refused) \(extensionContext.webExtension.displayName ?? "?") → \(Set(urls.compactMap { $0.host() }).sorted().joined(separator: ", "))") }
         return ([], nil)
     }
 
@@ -3043,10 +3311,10 @@ extension Extensions: WKWebExtensionControllerDelegate {
             return
         }
         if port.applicationIdentifier == ExtensionSocket.name {
-            ExtensionSocket.connect(port, from: extensionContext.uniqueIdentifier)
+            ExtensionSocket.connect(port, from: extensionContext)
             return
         }
-        if [ExtensionWatch.groupsPort, ExtensionWatch.idlePort, ExtensionWatch.panelPort].contains(port.applicationIdentifier) {
+        if [ExtensionWatch.groupsPort, ExtensionWatch.idlePort, ExtensionWatch.panelPort, ExtensionWatch.downloadsPort].contains(port.applicationIdentifier) {
             try ExtensionWatch.connect(port, from: extensionContext, owner: self)
             return
         }
@@ -3061,6 +3329,68 @@ extension Extensions: WKWebExtensionControllerDelegate {
             throw ExtensionNative.Refused(why: "Access to native messaging requires the nativeMessaging permission.")
         }
         try ExtensionNative.connect(port, from: id, scope: scoped(id))
+    }
+}
+
+/// Reading, loading and unloading without WebKit's own error. On macOS 26.7
+/// the one it hands back when it refuses can't be used, on Intel Macs at
+/// least: whatever it was asked ended Lun (a bad pointer, 0x4). So it is never
+/// touched, and why WebKit refused is worked out here.
+@available(macOS 15.4, *)
+extension WKWebExtension {
+    /// The extension in a folder.
+    static func read(_ folder: URL) async throws -> WKWebExtension {
+        // The error is a bare address here: Swift would hold on to an NSError.
+        typealias Done = @convention(block) (WKWebExtension?, UnsafeRawPointer?) -> Void
+        typealias Ask = @convention(c) (AnyObject, Selector, NSURL, @escaping Done) -> Void
+        let selector = NSSelectorFromString("extensionWithResourceBaseURL:completionHandler:")
+        let found: WKWebExtension? = await withCheckedContinuation { given in
+            unsafeBitCast(method(for: selector), to: Ask.self)(self, selector, folder as NSURL) { found, _ in given.resume(returning: found) }
+        }
+        guard let found else { throw WKWebExtensionController.Refused(why: whyNot(folder)) }
+        return found
+    }
+
+    /// What is wrong with a manifest WebKit wouldn't read.
+    private static func whyNot(_ folder: URL) -> String {
+        guard let data = try? Data(contentsOf: folder.appendingPathComponent("manifest.json")) else { return "It has no manifest.json that can be read." }
+        do {
+            return try JSONSerialization.jsonObject(with: data) is [String: Any] ? "WebKit couldn't read its manifest.json." : "Its manifest.json isn't a JSON object."
+        } catch {
+            let place = (error as NSError).userInfo[NSDebugDescriptionErrorKey] as? String
+            return ["Its manifest.json isn't valid JSON.", place].compactMap { $0 }.joined(separator: " ")
+        }
+    }
+}
+
+@available(macOS 15.4, *)
+extension WKWebExtensionController {
+    struct Refused: LocalizedError {
+        let why: String
+        var errorDescription: String? { why }
+    }
+
+    func take(_ context: WKWebExtensionContext) throws {
+        guard !extensionContexts.contains(context) else { throw Refused(why: "It is loaded already.") }
+        let origin = Self.origin(context.baseURL)
+        guard !extensionContexts.contains(where: { Self.origin($0.baseURL) == origin }) else {
+            throw Refused(why: "Another extension is loaded at the same address.")
+        }
+        guard quietly("loadExtensionContext:error:", context) else { throw Refused(why: "WebKit refused to load it.") }
+    }
+
+    /// False when it wasn't loaded here.
+    @discardableResult
+    func letGo(_ context: WKWebExtensionContext) -> Bool {
+        extensionContexts.contains(context) && quietly("unloadExtensionContext:error:", context)
+    }
+
+    private static func origin(_ url: URL) -> String { "\(url.scheme ?? "")://\(url.host() ?? "")".lowercased() }
+
+    private func quietly(_ name: String, _ context: WKWebExtensionContext) -> Bool {
+        typealias Ask = @convention(c) (AnyObject, Selector, AnyObject, UnsafeMutableRawPointer?) -> Bool
+        let selector = NSSelectorFromString(name)
+        return unsafeBitCast(method(for: selector), to: Ask.self)(self, selector, context, nil)
     }
 }
 

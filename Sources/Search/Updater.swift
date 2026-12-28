@@ -173,6 +173,9 @@ final class Updater: ObservableObject {
     nonisolated static let fresh: TimeInterval = 5 * 60
     /// How often a Lun left open looks on its own.
     nonisolated static let beat: TimeInterval = 15 * 60
+    /// `beat` in words. Settings says it, and the README's row for a newer
+    /// Lun is held to it (UpdatePaceTests).
+    nonisolated static var pace: String { "every \(Int(beat / 60)) minutes" }
     /// After the Mac wakes, a moment for the network to come back first.
     nonisolated static let afterWake: TimeInterval = 10
 

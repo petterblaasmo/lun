@@ -231,6 +231,8 @@ final class Sync: ObservableObject {
         timer = Timer.scheduledTimer(withTimeInterval: 30, repeats: true) { [weak self] _ in
             MainActor.assumeIsolated { self?.pass() }
         }
+        // Slack, so macOS can wake for this and others at once.
+        timer?.tolerance = 3
         schedule(after: 1)
     }
 

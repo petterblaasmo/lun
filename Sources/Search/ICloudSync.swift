@@ -1013,6 +1013,8 @@ final class ICloudSync: ObservableObject {
                 if self.ticks % 10 == 0 { self.refresh() } else { self.publish() }
             }
         }
+        // Slack, so macOS can wake for this and others at once.
+        timer?.tolerance = 3
         // Joined before (a relaunch): what changed meanwhile, both ways.
         // Otherwise the first fetch, then the merge.
         detach { sync in

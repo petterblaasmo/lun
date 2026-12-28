@@ -44,7 +44,9 @@ One record type, `Item`. Its record name says what it holds:
 
 Fields of every `Item`:
 
-- `encryptedValues["data"]`: `Data`, the JSON. End-to-end encrypted.
+- `encryptedValues["data"]`: `Data`, the JSON. End-to-end encrypted once the
+  person has Advanced Data Protection on. Without it, Apple holds the keys
+  ([Apple](https://support.apple.com/102651)).
 - `at`: `Date`, when the device that wrote it changed it. Not encrypted;
   it says nothing about the content.
 

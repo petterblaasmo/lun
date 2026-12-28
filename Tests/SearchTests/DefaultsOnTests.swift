@@ -16,7 +16,7 @@ final class DefaultsOnTests: XCTestCase {
 
     static let keys = ["tabs.undoReopens", "video.keys", "tabs.popupWindows", "tabs.frontBeside",
                        "tabs.swipeBackCloses", "wheel.smooth", "reader.follows", "pages.capture", "sites.styles",
-                       "home.grid", Motion.lightKey, "pins.folders", "commandbar",
+                       Motion.lightKey, "pins.folders", "commandbar",
                        "sidebar.player", "tabs.pinCounts", "links.little"]
     /// Still off unless turned on. The loading line was on from 25 Nov
     /// 2026 until 27 Nov (221e0ba7): it showed by itself.
@@ -37,7 +37,6 @@ final class DefaultsOnTests: XCTestCase {
          "reader.follows": prefs.readerFollowsLook,
          "pages.capture": prefs.capturesPages,
          "sites.styles": prefs.sitesStyles && SiteStyles.shared.on,
-         "home.grid": prefs.homeGrid,
          Motion.lightKey: prefs.lightMotion,
          "pins.folders": prefs.pinFolders,
          "commandbar": prefs.commandBar,

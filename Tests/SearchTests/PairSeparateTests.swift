@@ -7,13 +7,15 @@ import XCTest
 /// (#883): the hand at rest over another tab dims the half that stays, and
 /// only then does letting go take the other half out. Hosted as
 /// PinDragTests does, in a borderless window far off every screen; the hand
-/// is told to TabDrag through `testPointer`, since the mouse is elsewhere.
+/// is told to TabDrag through `testPointer`, since the mouse is elsewhere,
+/// and how long it rests through `testClock`.
 @MainActor
 final class PairSeparateTests: XCTestCase {
     private var browsers: [Browser] = []
     private var windows: [NSWindow] = []
     private var restorePreferences: (() -> Void)?
     private var activationPolicy: NSApplication.ActivationPolicy?
+    private let clock = HandClock()
 
     override class func setUp() {
         TestWorld.enter()
@@ -30,6 +32,7 @@ final class PairSeparateTests: XCTestCase {
 
     override func tearDown() async throws {
         TabDrag.testPointer = nil
+        TabDrag.testClock = nil
         for window in windows { window.contentView = nil; window.close() }
         for browser in browsers { browser.window = nil; browser.closeAll() }
         restorePreferences?()
@@ -57,7 +60,7 @@ final class PairSeparateTests: XCTestCase {
     func testAtRestOverAnotherTabShowsItThenSeparates() async throws {
         let (browser, t, window) = try await setUpColumn()
         try await carry(from: 94, to: 106, in: window)
-        try await Task.sleep(for: .milliseconds(500))
+        try await rest()
         XCTAssertEqual(PairSeparation.shared.leaving, t[2].id, "the half held is the one leaving")
         try await send(.leftMouseUp, at: 106, in: window)
         try await settle()
@@ -68,7 +71,7 @@ final class PairSeparateTests: XCTestCase {
     func testBackOverItsOwnPlaceTakesTheSeparationBack() async throws {
         let (browser, t, window) = try await setUpColumn()
         try await carry(from: 94, to: 106, in: window)
-        try await Task.sleep(for: .milliseconds(500))
+        try await rest()
         XCTAssertEqual(PairSeparation.shared.leaving, t[2].id)
         for y in stride(from: CGFloat(102), through: 90, by: -4) {
             try await send(.leftMouseDragged, at: y, in: window)
@@ -100,7 +103,7 @@ final class PairSeparateTests: XCTestCase {
 
         // The next carry is its own, not the cancelled one.
         try await carry(from: 94, to: 106, in: window)
-        try await Task.sleep(for: .milliseconds(500))
+        try await rest()
         XCTAssertEqual(PairSeparation.shared.leaving, t[2].id)
         try await send(.leftMouseUp, at: 106, in: window)
         try await settle()
@@ -119,7 +122,8 @@ final class PairSeparateTests: XCTestCase {
         }
         try await carry(from: 94, to: 106, in: window)
         try shoot("carried")
-        try await Task.sleep(for: .milliseconds(500))
+        try await rest()
+        try await settle()
         try shoot("shown")
         try await send(.leftMouseUp, at: 106, in: window)
         try await settle()
@@ -129,6 +133,7 @@ final class PairSeparateTests: XCTestCase {
     // MARK: - helpers
 
     private func setUpColumn() async throws -> (Browser, [Search.Tab], NSWindow) {
+        TabDrag.testClock = clock
         _ = NSApplication.shared
         activationPolicy = NSApp.activationPolicy()
         NSApp.setActivationPolicy(.prohibited)
@@ -164,13 +169,21 @@ final class PairSeparateTests: XCTestCase {
         return (browser, t, window)
     }
 
-    /// Down at `from`, then a hand's pace to `to`: 4 points a move, so it
-    /// never reads as at rest on the way.
+    /// Down at `from`, then a hand's pace to `to`: 4 points a move, twenty
+    /// in the time a separation waits for, so it never reads as at rest.
     private func carry(from: CGFloat, to: CGFloat, in window: NSWindow) async throws {
         try await send(.leftMouseDown, at: from, in: window)
         for y in stride(from: from + 4, through: to, by: 4) {
+            clock.pass(TabDrag.parting / 5)
             try await send(.leftMouseDragged, at: y, in: window)
         }
+    }
+
+    /// Still for longer than a separation waits for, once the column has
+    /// heard the last move.
+    private func rest() async throws {
+        try await settle()
+        clock.pass(TabDrag.parting + 0.25)
     }
 
     private func settle() async throws {
