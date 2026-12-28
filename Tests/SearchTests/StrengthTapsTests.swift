@@ -39,10 +39,14 @@ final class StrengthTapsTests: XCTestCase {
         // top once.
         var taps: [Touch] = []
         let way = stride(from: 0.0, through: 1, by: 0.004).map { min($0, 1) } + [1]
-        for (was, now) in zip(way, way.dropFirst()) { SpaceStrength.felt(from: was, to: now).map { taps.append($0) } }
+        for (was, now) in zip(way, way.dropFirst()) {
+            if let touch = SpaceStrength.felt(from: was, to: now) { taps.append(touch) }
+        }
         XCTAssertEqual(taps, [.notch, .notch, .latch])
         taps = []
-        for (now, was) in zip(way, way.dropFirst()).reversed() { SpaceStrength.felt(from: was, to: now).map { taps.append($0) } }
+        for (now, was) in zip(way, way.dropFirst()).reversed() {
+            if let touch = SpaceStrength.felt(from: was, to: now) { taps.append(touch) }
+        }
         XCTAssertEqual(taps, [.notch, .notch, .notch], "Vivid, Rich and Subtle")
     }
 
