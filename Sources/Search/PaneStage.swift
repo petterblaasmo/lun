@@ -43,6 +43,7 @@ struct PaneStageView: NSViewRepresentable {
         stage.corner = corner
         stage.joined = joined
         stage.immersedID = immersed
+        stage.tint = context.environment.spaceTint
         stage.onCommit = commit
         stage.onFocus = focus
         stage.onFrames = frames
@@ -80,6 +81,10 @@ final class PaneStage: NSView {
             for slot in slots { slot.joined = joined }
             needsLayout = true
         }
+    }
+    /// The space's colour (StageView.tint).
+    var tint: Color? {
+        didSet { if tint != oldValue { for slot in slots { slot.tint = tint } } }
     }
     /// The ground under each page's card, a layer of the stage's own behind
     /// the page — never the page's, which is cut to its corners. It cast a
@@ -461,6 +466,7 @@ final class PaneStage: NSView {
             let slot = StageView()
             slot.corner = corner
             slot.joined = joined
+            slot.tint = tint
             addSubview(slot, positioned: .below, relativeTo: divider)
             slots.append(slot)
             let shadow = CALayer()

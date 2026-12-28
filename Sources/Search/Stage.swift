@@ -370,6 +370,7 @@ struct WebStage: NSViewRepresentable {
 
     func updateNSView(_ view: StageView, context: Context) {
         view.corner = corner
+        view.tint = context.environment.spaceTint
         view.show(page)
     }
 }
@@ -1011,6 +1012,13 @@ final class StageView: NSView {
     /// is open, never by this.
     private static let docks = NSMapTable<NSView, NSView>.weakToWeakObjects()
 
+    /// The space's colour, for the glow under a page with nothing to show
+    /// yet (Hearth).
+    var tint: Color? {
+        didSet { if tint != oldValue { hearth?.look() } }
+    }
+    private var hearth: HearthKeeper? { (wanted as? PageView)?.hearth }
+
     /// Round, as the page's card is (see CardEdge): the web view is cut to
     /// the corners by this view's own layer, which a clip of SwiftUI's isn't
     /// always carried down to.
@@ -1298,6 +1306,7 @@ final class StageView: NSView {
 
         clearUnwanted()
         placeWanted()
+        hearth?.look()
     }
 
     /// Anything here that isn't wanted, out. Only ever what is actually
@@ -1329,6 +1338,7 @@ final class StageView: NSView {
             // Once home it is put away as any tab behind is (see the
             // fullscreenState watch in Tab.build).
             if Self.isPlaceholder(view) { continue }
+            if let glow = view as? Hearth, glow === hearth?.glow { continue }
             if let cover = view as? FoldCover, cover === pinned.ghost || pinned.covers.contains(cover) { continue }
             if let page = view as? WKWebView, page.fullscreenState != .notInFullscreen { continue }
             // Unseen, and still drawn: WebKit asks whether its view is in a

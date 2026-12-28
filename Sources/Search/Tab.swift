@@ -1546,6 +1546,7 @@ final class Tab: ObservableObject, Identifiable, HandsKeysBack {
         }
         web.holdForFirstFrame()
         painted = !web.unpainted
+        if web.unpainted { web.hearth = HearthKeeper(web, of: self) }
         // Pages follow the appearance of the window they are drawn in, and the
         // window follows Settings › Appearance — so a site that honours
         // prefers-color-scheme goes dark with the frame, and not otherwise.
@@ -4478,6 +4479,10 @@ final class PageView: WKWebView {
     /// so a fresh view starts unseen, over the window's own ground, and comes
     /// in once WebKit says there is something on it worth seeing.
     var unpainted: Bool { firstFrame != .shown }
+    /// Laid out, and on its way to the window (showFirstFrame).
+    var arriving: Bool { firstFrame == .presenting }
+    /// The glow under the page until then (Hearth.swift).
+    var hearth: HearthKeeper?
 
     private enum FirstFrame { case shown, held, presenting }
     private var firstFrame = FirstFrame.shown
@@ -4510,6 +4515,7 @@ final class PageView: WKWebView {
                 context.duration = Motion.duration(.reveal)
                 self.animator().alphaValue = 1
             }
+            self.hearth?.drawn()
         }
     }
 
