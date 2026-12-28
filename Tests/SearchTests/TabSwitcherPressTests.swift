@@ -255,12 +255,16 @@ final class TabSwitcherPressTests: XCTestCase {
             if switcher.fading {
                 XCTAssertTrue(onPanel && beside, "Fading, a click is the page's: \(onPanel), \(beside)")
             }
-            // The first frame of the fade is still whole, and a busy Mac may
-            // draw no other for a while: looked at until one is seen going.
-            // Once it has been, the next time round raises it sooner.
-            while switcher.fading, !seen.going {
-                if differs(try drawn(), up, in: panel) > 0 { seen.going = true } else { try await pause(8) }
+            // The first frame of the fade is still whole, so it is pictured
+            // until it is over, and looked at after: telling two pictures
+            // apart takes a slow Mac longer than the whole fade. Seen going
+            // once, it is raised again sooner the next time round.
+            var going: [NSBitmapImageRep] = []
+            while switcher.fading, !seen.going, going.count < 12 {
+                going.append(try drawn())
+                try await pause(8)
             }
+            if going.contains(where: { differs($0, up, in: panel) > 0 }) { seen.going = true }
 
             let fading = switcher.fading
             raise(from: ids[2])
