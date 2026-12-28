@@ -90,6 +90,7 @@ final class ScrolledPastTests: XCTestCase {
         try await withFilm { browser, tab, _ in
             try await self.scroll(tab, to: 2000)
             try await self.waitFor { browser.scrolledOut }
+            browser.webView(tab.web, hasVideoInPictureInPictureDidChange: true)
             // Its cross: the video is inline again, and WebKit says so.
             _ = try await self.inPage(tab, "document.querySelector('video').webkitPresentationMode = 'inline'; true;")
             browser.webView(tab.web, hasVideoInPictureInPictureDidChange: false)
@@ -102,6 +103,7 @@ final class ScrolledPastTests: XCTestCase {
         }
     }
 
+    /// Still on its way out here, which is when it stands at the page's edge.
     func testItsOwnButtonShowsItsTabAndGoesToTheVideo() async throws {
         try await withFilm { browser, tab, other in
             try await self.scroll(tab, to: 2000)
