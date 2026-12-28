@@ -7,9 +7,10 @@ import Foundation
 /// behind however well a test clears it. Its emptied file comes back in
 /// ~/Library/Preferences, written by the settings service some seconds after
 /// the test is over: 20,000 of them lay there on 28 Dec 2026. And the
-/// service keeps a folder open for every suite it was ever asked for, 512 in
-/// all for every app on the Mac; past that, no app can read or save its
-/// settings. SettingsSuitesTests holds the tests to this one.
+/// service opens a folder for a suite it is asked for, and has 512 places
+/// for every app on the Mac. It lets go of them again, but that day it
+/// didn't, and no app could open new settings until it was restarted.
+/// SettingsSuitesTests holds the tests to this one.
 ///
 /// Three methods and the store is nearly whole: Foundation's typed getters
 /// and setters go through them, so a number read as a string or a file's
