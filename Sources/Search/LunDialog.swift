@@ -49,6 +49,11 @@ final class Question: ObservableObject {
     let icon: NSImage?
     let fields: [Field]
     let check: String?
+    /// A second way to say yes, at the row's start. Only a click takes it:
+    /// Return stays `confirm`'s.
+    let other: String?
+    /// The yes was `other`'s.
+    private(set) var tookOther = false
 
     @Published var texts: [String]
     @Published var choice: Choice?
@@ -61,7 +66,8 @@ final class Question: ObservableObject {
 
     init(_ title: String, detail: String? = nil, confirm: String, cancel: String? = "Cancel",
          destructive: Bool = false, returnCancels: Bool = false, icon: NSImage? = nil,
-         fields: [Field] = [], choice: Choice? = nil, check: String? = nil, aside: Aside? = nil) {
+         fields: [Field] = [], choice: Choice? = nil, check: String? = nil, aside: Aside? = nil,
+         other: String? = nil) {
         self.title = title
         self.detail = detail
         self.aside = aside
@@ -72,6 +78,7 @@ final class Question: ObservableObject {
         self.icon = icon
         self.fields = fields
         self.check = check
+        self.other = other
         self.texts = fields.map(\.initial)
         self.choice = choice
     }
@@ -84,6 +91,12 @@ final class Question: ObservableObject {
 
     /// Escape: cancelled, or for something said, read.
     func pressEscape() { answer(cancel == nil) }
+
+    func pressOther() {
+        guard answered == nil else { return }
+        tookOther = true
+        answer(true)
+    }
 
     func answer(_ ok: Bool) {
         guard answered == nil else { return }
@@ -211,6 +224,8 @@ struct QuestionCard: View {
     @FocusState private var focus: Int?
 
     static let width: CGFloat = 360
+    /// With a third button: at 360 the longest of them lost its last word.
+    static let wide: CGFloat = 400
 
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
@@ -240,7 +255,7 @@ struct QuestionCard: View {
                 }
             }
             if let aside = question.aside {
-                TextLink(aside.title, underlined: true, size: 13) {
+                TextLink(aside.title, size: 13) {
                     if let sheet = question.window { aside.show(sheet) }
                 }
             }
@@ -256,6 +271,9 @@ struct QuestionCard: View {
                 Ticked(check, on: $question.checked)
             }
             HStack(spacing: 8) {
+                if let other = question.other {
+                    Pill(other, large: true) { question.pressOther() }
+                }
                 Spacer(minLength: 0)
                 if let cancel = question.cancel {
                     Pill(cancel, filled: question.returnCancels, large: true) { question.answer(false) }
@@ -270,7 +288,7 @@ struct QuestionCard: View {
             }
         }
         .padding(18)
-        .frame(width: Self.width)
+        .frame(width: question.other == nil ? Self.width : Self.wide)
         .elevated(.float, in: RoundedRectangle(cornerRadius: Radius.panel, style: .continuous))
         .padding(QuestionSheet.shadowRoom)
         .onAppear {

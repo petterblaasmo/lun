@@ -142,6 +142,9 @@ final class QuestionDrawnTests: XCTestCase {
                                      detail: CertificateTrouble.selfMade.says + " Someone could be reading what you send. Continue only if you know why it looks like this.",
                                      confirm: "Continue Anyway", cancel: "Go Back", destructive: true, returnCancels: true,
                                      aside: .init(title: "Show Certificate") { _ in })),
+            ("download-again", SameDownload.question(about: Keep(name: "fjordkart-2026.pdf", from: "kart.example",
+                                                                 path: "/made-up/Downloads/fjordkart-2026.pdf",
+                                                                 date: Date(timeIntervalSinceNow: -90_000)))),
             ("page-alert", Question("kart.example", detail: "Your changes are saved.", confirm: "OK", cancel: nil)),
         ]
         for dark in [false, true] {

@@ -395,19 +395,27 @@ final class FormRelay: NSObject, WKScriptMessageHandler {
       // input or a change. Only their passwords are offered a place in the
       // keychain. A box the page filled by itself — a masked key or secret
       // shown on a dashboard — never is, whatever button is pressed near it.
-      var touched = new WeakSet(), lastTyped = null;
+      var touched = new WeakSet(), lastTyped = weakly(null);
       // The box its name is in, and how long the password typed is.
-      var typedFor = null, typedLong = 0;
+      var typedFor = weakly(null), typedLong = 0;
       function touch(box) {
         try {
           if (!box) return;
           touched.add(box);
           typedLong = box.value.length;
-          if (box === lastTyped) return;
-          lastTyped = box;
+          if (box === lastTyped()) return;
+          lastTyped = weakly(box);
           var both = framed ? null : pair(box);
-          typedFor = both && both.pass === box ? both.user : null;
+          typedFor = weakly(both && both.pass === box ? both.user : null);
         } catch (e) {}
+      }
+      // A box remembered from one moment to the next is held weakly: one
+      // held here outlived the form it was sent with, words and all, and
+      // the page counted as holding something typed for good (PageDrafts).
+      // Null for no box, undefined for one that is gone.
+      function weakly(box) {
+        var ref = box ? new WeakRef(box) : null;
+        return function () { return ref && ref.deref(); };
       }
       // The box itself, inside an open shadow root too: the event's target
       // is only its host from out here. The path is asked for only then:
@@ -831,7 +839,7 @@ final class FormRelay: NSObject, WKScriptMessageHandler {
       }
       // The box a code was last offered under: a click on the list can take
       // the caret out of it.
-      var codeAt = null;
+      var codeAt = weakly(null);
 
       // A payment card's boxes (CardRelay.core), looked at only with Cards
       // and addresses saved in Lun on (__officeCards, set by Tab).
@@ -1180,7 +1188,7 @@ final class FormRelay: NSObject, WKScriptMessageHandler {
           var frame = inFrame();
           if (frame === false) return false;
           if (frame) return frame.code(value);
-          var box = codeBox(active()) ? active() : codeAt;
+          var box = codeBox(active()) ? active() : codeAt();
           if (!box || !box.isConnected || !codeBox(box)) return false;
           var row = cells(box);
           if (!row) { keepSecret(box); put(box, value); return true; }
@@ -1254,7 +1262,8 @@ final class FormRelay: NSObject, WKScriptMessageHandler {
         // Only a password that was typed or filled in: one the page put
         // there by itself is not a sign-in going out. The one last typed in
         // goes with its own name, not a sign-up form's above it.
-        if (lastTyped && lastTyped.isConnected && lastTyped !== both.pass) both = pair(lastTyped) || both;
+        var last = lastTyped();
+        if (last && last.isConnected && last !== both.pass) both = pair(last) || both;
         if (!both.pass.value || !touched.has(both.pass)) return false;
         say(both.user ? both.user.value : '', both.pass.value);
         return true;
@@ -1276,9 +1285,9 @@ final class FormRelay: NSObject, WKScriptMessageHandler {
         // Which form it is, for the question before an agent's goes out
         // (PageScripts.sending).
         globalThis.__searchLeaving = new WeakRef(e.target);
-        var pass = lastTyped;
+        var pass = lastTyped(), name = typedFor();
         if (!pass || !pass.value || pass.value.length !== typedLong || formOf(pass) !== e.target) return;
-        taken = { user: typedFor && typedFor.isConnected ? typedFor.value : '', password: pass.value };
+        taken = { user: name && name.isConnected ? name.value : '', password: pass.value };
         clearTimeout(forgetting);
         forgetting = setTimeout(function () { taken = null; }, 5000);
       }, true);
@@ -1385,7 +1394,7 @@ final class FormRelay: NSObject, WKScriptMessageHandler {
       // form keeps the list from coming back under the boxes it just
       // filled, not under every box after it on the page. Within one form,
       // from the name to the password, it stays away.
-      var hungFrom = null;
+      var hungFrom = weakly(null);
       // A box the page says takes a passkey: autocomplete="username webauthn".
       function forPasskeys(el) {
         return !!(el && (el.tagName || '').toLowerCase() === 'input' &&
@@ -1393,7 +1402,7 @@ final class FormRelay: NSObject, WKScriptMessageHandler {
       }
       // What the box the caret is in was judged to be: judged again when the
       // caret moves, not on every frame of a scroll, which only moves it.
-      var judged = { el: null, verdict: null, named: false, typed: '', code: false, sure: false, contact: null, card: null };
+      var judged = { el: weakly(null), verdict: null, named: false, typed: '', code: false, sure: false, contact: null, card: null };
       // What is typed in a sign-in's name box is said to the browser, for
       // the accounts under it to narrow to. A password never is, so any box
       // a password may be in counts as a secret here, whatever it looks like
@@ -1432,7 +1441,7 @@ final class FormRelay: NSObject, WKScriptMessageHandler {
       // Asked again before every word about it: one box can be the name step
       // and then the password step without the caret leaving it.
       function stillNamed() {
-        if (judged.named && secretBox(judged.el)) { judged.named = false; judged.typed = ''; }
+        if (judged.named && secretBox(judged.el())) { judged.named = false; judged.typed = ''; }
         return judged.named;
       }
       // Where a frame's boxes are on the page: its frames' places added up.
@@ -1457,7 +1466,7 @@ final class FormRelay: NSObject, WKScriptMessageHandler {
         }
         // The boxes are only looked for with the caret in one: this runs on
         // every frame of every scroll, and looking goes through the whole page.
-        if (scrolled !== true || judged.el !== el) {
+        if (scrolled !== true || judged.el() !== el) {
           var seen = judge(el);
           var coded = !seen && codeBox(el);
           // A sign-in frame of another origin: its sign-in boxes alone.
@@ -1467,10 +1476,10 @@ final class FormRelay: NSObject, WKScriptMessageHandler {
           // only a keystroke changes it (the input listener below), not a
           // click in the box or the page's own writing.
           var named = nameOf(el, seen);
-          var had = !named ? '' : judged.el === el && judged.named ? judged.typed : String(el.value || '');
-          judged = { el: el, verdict: seen, named: named, typed: had, code: coded, sure: coded && saysCode(el), card: card,
+          var had = !named ? '' : judged.el() === el && judged.named ? judged.typed : String(el.value || '');
+          judged = { el: weakly(el), verdict: seen, named: named, typed: had, code: coded, sure: coded && saysCode(el), card: card,
                      contact: !seen && !coded && !card && !remote && window.__officeContacts === true ? contactBox(el) : null };
-          if (coded) codeAt = el;
+          if (coded) codeAt = weakly(el);
         }
         var verdict = judged.verdict;
         var code = judged.code;
@@ -1502,10 +1511,12 @@ final class FormRelay: NSObject, WKScriptMessageHandler {
         var now = typing + (rect ? ' ' + passwords + ' ' + name + ' ' + wide + ' ' + code + ' ' + contact + ' ' + card + ' ' + rect.x + ' ' + rect.y + ' ' + rect.w + ' ' + rect.h + ' ' + typed : '');
         if (scrolled === true && now === said) return;
         said = now;
-        if (rect && hungFrom && hungFrom !== el && contactScope(hungFrom) !== contactScope(el)) {
+        // One that is gone since was in another form too.
+        var from = hungFrom();
+        if (rect && from !== null && from !== el && (!from || contactScope(from) !== contactScope(el))) {
           window.webkit.messageHandlers.officeForms.postMessage({ kind: 'focus', typing: typing, rect: null });
         }
-        hungFrom = rect ? el : null;
+        hungFrom = weakly(rect ? el : null);
         window.webkit.messageHandlers.officeForms.postMessage({
           kind: 'focus',
           typing: typing,
@@ -1559,11 +1570,11 @@ final class FormRelay: NSObject, WKScriptMessageHandler {
       // this runs before the page's own listeners, and a page that makes the
       // box its password's on the first letter would have that letter said.
       document.addEventListener('input', function (e) {
-        if (!e.isTrusted || !judged.named || boxOf(e) !== judged.el) return;
-        var el = judged.el;
+        if (!e.isTrusted || !judged.named || boxOf(e) !== judged.el()) return;
+        var el = judged.el();
         if (!stillNamed()) { caret(true); return; }
         setTimeout(function () {
-          if (judged.el !== el) return;
+          if (judged.el() !== el) return;
           if (stillNamed()) judged.typed = String(el.value || '');
           caret(true);
         }, 120);

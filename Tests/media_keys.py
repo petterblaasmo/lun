@@ -77,6 +77,23 @@ try:
     t.ok("played after a while: Search has the keys again", keys())
     t.ok("played after a while: nor of its unmute", ev("window.__heard") == 0)
 
+    # Held, then given its next source, as a playlist in a tab behind does:
+    # its sound is back before it plays, and the page isn't told. One that
+    # doesn't play is held again, or a page could take the keys from Music by
+    # changing a source.
+    audio("a.pause(), 1"); time.sleep(KEEP + 2)
+    was = audio("a.muted")
+    audio("a.src = a.src, 1"); time.sleep(1)
+    t.ok("held, on to its next source: its sound back before it plays", was is True and audio("a.paused && !a.muted") is True)
+    for _ in range(KEEP + 10):
+        if audio("a.muted") is True: break
+        time.sleep(1)
+    time.sleep(1)
+    t.ok("…that never plays: held again, and the keys go back", audio("a.paused && a.muted") is True and not keys())
+    audio("a.src = a.src, 1"); time.sleep(1); audio("a.play(), 1"); time.sleep(1.5)
+    t.ok("held, on to its next source: the page isn't told", ev("window.__heard") == 0)
+    t.ok("…and played: still playing, with its sound and the keys", audio("!a.paused && !a.muted") is True and keys())
+
     # Held, then taken out of the page and played there: its sound back.
     audio("a.pause(), 1"); time.sleep(KEEP + 2)
     audio("window.__a = a, a.remove(), 1"); time.sleep(0.5)

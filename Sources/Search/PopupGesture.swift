@@ -269,7 +269,7 @@ final class PopupGestureRelay: NSObject, WKScriptMessageHandler {
     }
 
     @MainActor static var userScript: WKUserScript {
-        WKUserScript(source: script, injectionTime: .atDocumentStart, forMainFrameOnly: false, in: Web.world)
+        Armed.script(script, .atDocumentStart, mainFrameOnly: false, in: Web.world)
     }
 
     // Extension pages share a controller, so its most recently installed

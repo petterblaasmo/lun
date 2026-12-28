@@ -414,8 +414,20 @@ def main():
         shot, err = a.tool("screenshot", page=x.get("page"))
         about = json.loads(next((c["text"] for c in shot if c["type"] == "text"), "{}")) if not err else {}
         t.ok("M2: the password, the frame and the closed root blacked out", about.get("blackedOut") == 3, about)
+        # Signed in as you, a frame's inside stays its own; in a headless
+        # page, where nothing is yours, find_in_page looks in it too.
+        found, err = a.tool("find_in_page", page=x.get("page"), words="inside")
+        t.ok("find_in_page: a live page's frames aren't read", not err and "nothing on the page says" in found.get("found", "")
+             and "in the frame" not in found.get("found", ""), found)
         a.tool("close_tab", page=x.get("page"))
         a.tool("close_tab", page=perm)
+        x, err = a.tool("open_tab", url=f"{BASE}/frames")
+        found, err = a.tool("find_in_page", page=x.get("page"), words="inside")
+        t.ok("find_in_page: a headless page's frames are looked in", not err and 'in the frame: "inside"' in found.get("found", "")
+             and "nothing on the page says" not in found.get("found", ""), found)
+        found, err = a.tool("find_in_page", page=x.get("page"), words="nowhere")
+        t.ok("find_in_page: and words in none are said to be nowhere", not err and "nothing on the page says" in found.get("found", ""), found)
+        a.tool("close_tab", page=x.get("page"))
 
         # ---- L6: the bench never reaches an agent's tab
         agent_tab = next((p["id"] for p in agents().get("listed", []) if p["asYou"]), "")

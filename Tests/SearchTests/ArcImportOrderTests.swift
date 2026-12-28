@@ -84,13 +84,34 @@ final class ArcImportOrderTests: XCTestCase {
             case .item: return "?"
             }
         }
-        XCTAssertEqual(drawn, [
+        let arcs = [
             "Mine", "Swifty", "HyloNew",
             "PullRequests/", "  PR1", "  PR2", "  PR3",
             "Swift", "HyloOld",
             "Solvers/", "  Z3", "  Theory/", "    SMT",
             "Parsers/", "  Memo", "  TreeSitter",
-        ])
+        ]
+        XCTAssertEqual(drawn, arcs)
+
+        // So does the column, which has tabs for the pins: the files alone
+        // had it right while every folder was drawn above the loose pages.
+        func column(_ row: [Search.Tab]) -> [String] {
+            Browser.pinRowLines(row.filter(\.listed), folders: folders, showing: nil).map { line in
+                switch line {
+                case .folder(let folder, let depth): String(repeating: "  ", count: depth) + folder.name + "/"
+                case .pin(let tab, let depth): String(repeating: "  ", count: depth) + (tab.pinID.flatMap { titles[$0] } ?? "?")
+                case .item: "?"
+                }
+            }
+        }
+        // (Not listedPins, which has none while the tabs are across the top.)
+        XCTAssertEqual(column(browser.tabs.filter { $0.pin != nil }), arcs)
+        // And at the next launch, with new tabs for the same pins.
+        let next = browser.reconcilePins([], space: browser.spaceID)
+        XCTAssertEqual(column(next), arcs)
+        XCTAssertEqual(next.filter(\.listed).compactMap { $0.pinID.flatMap { titles[$0] } },
+                       arcs.filter { !$0.hasSuffix("/") }.map { $0.trimmingCharacters(in: .whitespaces) }, "the row in the order drawn")
+        for tab in next { tab.close() }
         // Arc's Swifty, already a row here, made no pin: no folder keeps it.
         let ids = Set(rows.map(\.id))
         XCTAssertTrue(folders.allSatisfy { ($0.pinsAbove ?? []).allSatisfy(ids.contains) }, "\(folders)")

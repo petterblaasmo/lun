@@ -44,7 +44,9 @@ One record type, `Item`. Its record name says what it holds:
 
 Fields of every `Item`:
 
-- `encryptedValues["data"]`: `Data`, the JSON. End-to-end encrypted.
+- `encryptedValues["data"]`: `Data`, the JSON. End-to-end encrypted once the
+  person has Advanced Data Protection on. Without it, Apple holds the keys
+  ([Apple](https://support.apple.com/102651)).
 - `at`: `Date`, when the device that wrote it changed it. Not encrypted;
   it says nothing about the content.
 
@@ -208,6 +210,8 @@ hold rows and other folders. Which folder a pin is in is the pin's own
   on one side keeps that change, and one changed on both is the newer
   list's. When that differs from the list that came, it goes up, stamped
   now. The record's shape is unchanged; the iPhone never writes `spaces`.
+  A deleted space brought back on the Mac (File › Bring Back a Space) is a
+  new one: it, its pins and its pin folders have new `id`s.
 - **`bookmarks` merges bookmark by bookmark (Mac; the iPhone should).** Taking
   the latest list whole let a phone that had lost its own clear every other
   device's with the one page it bookmarked next (#1743). A list from another
@@ -280,7 +284,10 @@ hold rows and other folders. Which folder a pin is in is the pin's own
   that finds nothing of its own where the record, as it last read or wrote
   it, has something (a new install's empty store, a file it couldn't read)
   didn't remove it: it takes the record's before it sends anything, as a
-  device joining does. Nothing is stamped like anything else, so sent by
+  device joining does. So does one whose spaces, pins or folders didn't
+  read and are back as an older copy on it had them (the Mac's
+  `Backups`): that list isn't nothing, and is no more what it last had.
+  Nothing is stamped like anything else, so sent by
   mistake it is the latest and clears that record everywhere, and for
   `spaces` every Mac then deletes the spaces it no longer lists, their tabs
   and sign-ins with them; nothing in the record can tell the devices that

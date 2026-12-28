@@ -4,7 +4,8 @@
 Build first (`./build.sh`), then `python3 Tests/side_panel.py [PICTURES]`.
 It runs in a world of its own with split_view.py's harness: started hidden,
 everything removed afterwards. The extensions are folders made here: one
-with a panel, one whose panel page is missing.
+with a panel, one whose panel page is missing, one with a panel and a popup,
+one with a popup alone.
 
 Where the panel sits: with the page as a card, a card of its own on the side
 away from the column, after the same gap; edge to edge (the switch off, the
@@ -37,15 +38,18 @@ PICTURES = sys.argv[1] if len(sys.argv) > 1 else None
 work = Path(tempfile.mkdtemp(prefix="search-sidepanel-"))
 
 
-def make(name, panel, pages=()):
+def make(name, panel, pages=(), popup=None):
     folder = work / name.replace(" ", "")
     folder.mkdir()
-    (folder / "manifest.json").write_text(json.dumps({
+    action = {"default_title": name}
+    if popup: action["default_popup"] = popup
+    manifest = {
         "manifest_version": 3, "name": name, "version": "1.0",
         "permissions": ["sidePanel", "tabs"],
-        "action": {"default_title": name},
-        "side_panel": {"default_path": panel},
-    }))
+        "action": action,
+    }
+    if panel: manifest["side_panel"] = {"default_path": panel}
+    (folder / "manifest.json").write_text(json.dumps(manifest))
     for file, body in pages:
         (folder / file).write_text(body)
     return str(folder)
@@ -154,11 +158,21 @@ def press(ext):
 def up(): return panel()["shown"]
 
 
+def popup(ext):
+    """The title of the extension's popup, or None when none is open."""
+    try: return sv.cmd({"do": "ext-popup", "id": ext["id"]}).get("value")
+    except RuntimeError: return None
+
+
 def main():
     t = sv.T()
     if PICTURES: os.makedirs(PICTURES, exist_ok=True)
     good = make("Panel One", "panel.html", [("panel.html", PANEL), ("page.html", "<!doctype html><title>own</title>")])
     broken = make("Panel Gone", "missing.html", [("page.html", "<!doctype html><title>own</title>")])
+    files = [("popup.html", "<!doctype html><title>pop</title><body style='width:200px;height:100px'>Popup"),
+             ("page.html", "<!doctype html><title>own</title>")]
+    popped = make("Panel Popup", "panel.html", [("panel.html", PANEL), *files], popup="popup.html")
+    without = make("Popup Alone", None, files, popup="popup.html")
     try:
         # The window's layouts, one page and a pair.
         for split in (False, True):
@@ -399,6 +413,40 @@ def main():
             t.ok("off until clicked: and opens it again", up() and panel()["content"]["url"].endswith("/work.html"), panel())
             panel("close"); time.sleep(0.4)
             sv.cmd({"do": "ext-remove", "id": later["id"]}); time.sleep(0.6)
+
+            # Tailchrome's way: a popup in the manifest, and the panel asked
+            # for on a press. As in Chrome, the panel comes first; asked for
+            # no more, or turned off, the press is the popup's again.
+            both = add(popped, "Panel Popup")
+            page3 = sv.cmd({"do": "ext-page", "id": both["id"], "path": "page.html"})["id"]; time.sleep(1.0)
+            def asks(id, js):
+                sv.cmd({"do": "eval", "id": id, "js": f"chrome.sidePanel.{js}; 1"}); time.sleep(0.6)
+                sv.sp("select", id=a); time.sleep(0.5)
+            asks(page3, "setPanelBehavior({openPanelOnActionClick: true})")
+            press(both)
+            st = panel()
+            t.ok("popup too: the press opens the panel, not the popup",
+                 st["shown"] and st["content"]["url"].endswith("/panel.html") and popup(both) is None, (st, popup(both)))
+            press(both)
+            t.ok("popup too: the press again closes it, and opens no popup", not up() and popup(both) is None, (panel(), popup(both)))
+            asks(page3, "setOptions({enabled: false})")
+            press(both)
+            t.ok("popup too: the panel turned off, the press opens the popup", not up() and popup(both) == "pop", (panel(), popup(both)))
+            press(both)
+            asks(page3, "setOptions({enabled: true})")
+            asks(page3, "setPanelBehavior({openPanelOnActionClick: false})")
+            press(both)
+            t.ok("popup too: not asked for, the press opens the popup", not up() and popup(both) == "pop", (panel(), popup(both)))
+            press(both)
+            sv.cmd({"do": "ext-remove", "id": both["id"]}); time.sleep(0.6)
+            # Asked for with no panel to open: the popup, as ever.
+            alone = add(without, "Popup Alone")
+            page4 = sv.cmd({"do": "ext-page", "id": alone["id"], "path": "page.html"})["id"]; time.sleep(1.0)
+            asks(page4, "setPanelBehavior({openPanelOnActionClick: true})")
+            press(alone)
+            t.ok("popup alone: asked for a panel it hasn't got, the press opens the popup", not up() and popup(alone) == "pop", (panel(), popup(alone)))
+            press(alone)
+            sv.cmd({"do": "ext-remove", "id": alone["id"]}); time.sleep(0.6)
 
             # The width, as left: kept within 300–640.
             sv.quit()

@@ -346,6 +346,50 @@ final class SpaceProxyTests: XCTestCase {
         XCTAssertEqual(proxy.effective(route: work)?.allowFailover, false, "one that can't be reached fails")
     }
 
+    // MARK: - an extension's own requests
+
+    /// What an extension asks for goes the way of the store whose cookies go
+    /// with it, and with that not known, its own profile's: never with no
+    /// route, which went around a space's proxy with the space's sign-in.
+    func testAnExtensionsRequestsGoTheWayOfTheStoreOrItsProfile() throws {
+        guard #available(macOS 15.4, *) else { throw XCTSkip("extensions need macOS 15.4") }
+        let proxy = BrowserProxy.shared
+        let profile = UUID(), space = SpaceProxy.key(space: UUID())
+        let spaces = WKWebsiteDataStore(forIdentifier: UUID()), unattached = WKWebsiteDataStore.nonPersistent()
+        proxy.attach(spaces, route: space)
+        XCTAssertEqual(ExtensionFetch.route(for: spaces, profile: profile), space)
+        XCTAssertEqual(ExtensionFetch.route(for: nil, profile: profile), SpaceProxy.key(profile: profile))
+        XCTAssertEqual(ExtensionFetch.route(for: unattached, profile: profile), SpaceProxy.key(profile: profile))
+    }
+
+    /// With a proxy on a space and nothing in Settings, both of an
+    /// extension's ways out from here take it, and a socket's kept session
+    /// is made again when it changes.
+    func testAnExtensionsFetchAndSocketTakeTheRoute() throws {
+        guard #available(macOS 15.4, *) else { throw XCTSkip("extensions need macOS 15.4") }
+        let proxy = BrowserProxy.shared
+        let work = SpaceProxy.key(space: UUID()), direct = SpaceProxy.key(space: UUID()), plain = SpaceProxy.key(space: UUID())
+        defer {
+            proxy.forget(route: work)
+            proxy.forget(route: direct)
+        }
+        XCTAssertNil(proxy.effective(), "nothing in Settings")
+        try proxy.setRoute(.custom(socks), for: work)
+        try proxy.setRoute(.direct, for: direct)
+        XCTAssertEqual(ExtensionFetch.configuration(route: work).proxyConfigurations.count, 1)
+        XCTAssertTrue(ExtensionFetch.configuration(route: direct).proxyConfigurations.isEmpty)
+        XCTAssertTrue(ExtensionFetch.configuration(route: plain).proxyConfigurations.isEmpty)
+
+        let works = ExtensionSocket.session(route: work)
+        XCTAssertEqual(works.configuration.proxyConfigurations.count, 1)
+        XCTAssertTrue(ExtensionSocket.session(route: work) === works, "kept for the next socket")
+        XCTAssertFalse(ExtensionSocket.session(route: plain) === works)
+        XCTAssertTrue(ExtensionSocket.session(route: plain).configuration.proxyConfigurations.isEmpty)
+        try proxy.setRoute(.direct, for: work)
+        XCTAssertFalse(ExtensionSocket.session(route: work) === works, "never the old way after a change")
+        XCTAssertTrue(ExtensionSocket.session(route: work).configuration.proxyConfigurations.isEmpty)
+    }
+
     // MARK: - never synced
 
     func testNothingOfARouteGoesInTheSpacesListOrToICloud() throws {

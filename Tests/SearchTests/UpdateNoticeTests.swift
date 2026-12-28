@@ -65,6 +65,18 @@ final class UpdateNoticeTests: XCTestCase {
         XCTAssertEqual(UpdateNotice.popupTitle(.waiting, version: "0.1.3"), "Lun 0.1.3 is out")
     }
 
+    /// On a call the quiet card shows and the popup waits, its build still
+    /// unanswered: it comes after.
+    func testThePopupWaitsForACall() {
+        for stage in [Updater.Stage.ready(release(500)), .waiting(release(500))] {
+            XCTAssertNil(UpdateNotice.popup(stage, on: true, hidden: 0, answered: 0, onCall: true))
+            XCTAssertEqual(UpdateNotice.shown(stage, on: true, hidden: 0)?.build, 500, "the quiet card meanwhile")
+            XCTAssertEqual(UpdateNotice.popup(stage, on: true, hidden: 0, answered: 0, onCall: false)?.release.build, 500)
+            XCTAssertNil(UpdateNotice.popup(stage, on: true, hidden: 0, answered: 500, onCall: false), "answered before the call")
+            XCTAssertNil(UpdateNotice.popup(stage, on: true, hidden: 500, answered: 0, onCall: false), "the card put away on the call")
+        }
+    }
+
     func testOnByDefaultAndInSettings() throws {
         // Always on in Lun: no row for it, and its key is put aside.
         XCTAssertNil(SettingsIndex.items.first { $0.id == "updates.notice" })
@@ -184,7 +196,8 @@ final class UpdateNoticeTests: XCTestCase {
     }
 
     /// The bubble the first time: in the column in place of the quiet card,
-    /// and the quiet card once answered. Light and dark. Never over a page:
+    /// and the quiet card once answered, or for as long as a tab is on a
+    /// call. Light and dark. Never over a page:
     /// nothing draws it but the column (UpdateNoticeRow).
     func testTheBubbleComesFirst() async throws {
         _ = NSApplication.shared
@@ -192,7 +205,9 @@ final class UpdateNoticeTests: XCTestCase {
         let updater = Updater.shared
         let before = (prefs.defaultSidebar, prefs.sidePosition, prefs.showsUpdateReady, prefs.updateHiddenBuild, updater.poppedBuild,
                       prefs.sideHides)
+        let calls = Calls.shared, grace = calls.grace
         restore = {
+            calls.grace = grace
             (prefs.defaultSidebar, prefs.sidePosition, prefs.showsUpdateReady, prefs.updateHiddenBuild) = (before.0, before.1, before.2, before.3)
             updater.answerPopup(before.4)
             prefs.sideHides = before.5
@@ -202,6 +217,9 @@ final class UpdateNoticeTests: XCTestCase {
         prefs.showsUpdateReady = true
         prefs.updateHiddenBuild = 0
         updater.answerPopup(0)
+        // No wait after a call here, nor after one another test left.
+        calls.grace = .zero
+        _ = calls.hold()
         let browser = Browser(record: WindowRecord())
         browsers.append(browser)
         browser.welcoming = false
@@ -220,6 +238,12 @@ final class UpdateNoticeTests: XCTestCase {
             let quiet = try await picture(column, "bubble-answered-\(look)")
             XCTAssertGreaterThan(differs(bubble, quiet, rows: band..<(400 - 36)), 40, "\(look): the bubble, then the quiet card")
             updater.answerPopup(0)
+            var call = [calls.hold()]
+            let during = try await picture(column, "bubble-on-a-call-\(look)")
+            XCTAssertLessThan(differs(quiet, during, rows: band..<(400 - 36)), 40, "\(look): the quiet card on a call")
+            call.removeAll()
+            let after = try await picture(column, "bubble-after-the-call-\(look)")
+            XCTAssertLessThan(differs(bubble, after, rows: band..<(400 - 36)), 40, "\(look): the bubble once it's over")
             close(column)
 
         }

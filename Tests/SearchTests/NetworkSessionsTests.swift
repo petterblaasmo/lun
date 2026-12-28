@@ -26,13 +26,11 @@ final class NetworkSessionsTests: XCTestCase {
     /// Stamped with the browser's way, no space's: asked for no page.
     private let routeless: [String: Excuse] = [
         "Proxy.swift": .init(1, "ProxyNetwork.session, for the ones under it"),
-        "OptIn.swift": .init(1, "the sign-up form, and whether the changelog is out: Lun's own site"),
+        "WhatsNew.swift": .init(1, "whether the changelog is out: Lun's own site"),
         "DevToolsPackages.swift": .init(1, "a package's download, from Lun's own feed"),
         "Crx.swift": .init(1, "an extension from the Web Store, which every space shares"),
         "Extensions.swift": .init(1, "the Web Store's list of updates"),
         "Updater.swift": .init(2, "Lun's own updates"),
-        "ExtensionFetch.swift": .init(1, "to go its space's way in a change of its own (extension-space-proxy)"),
-        "ExtensionSocket.swift": .init(1, "the same"),
     ]
 
     /// Ways to the network that take no configuration to stamp.

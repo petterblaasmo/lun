@@ -9,6 +9,9 @@ import XCTest
 /// columnPlan). Moved on every step, each crossing published the whole
 /// window and laid it out again. Nothing is published now. Hosted as
 /// RowCarryTests does, in a borderless window far off every screen.
+///
+/// The hand never rests: its clock stands still (HandClock). By the Mac's, a
+/// slow one had it lie across a row long enough to make a split of the two.
 @MainActor
 final class ColumnDragPaceTests: XCTestCase {
     private var browsers: [Browser] = []
@@ -23,7 +26,13 @@ final class ColumnDragPaceTests: XCTestCase {
         super.setUp()
     }
 
+    override func setUp() async throws {
+        try await super.setUp()
+        TabDrag.testClock = HandClock()
+    }
+
     override func tearDown() async throws {
+        TabDrag.testClock = nil
         bag.removeAll()
         for window in windows { window.contentView = nil; window.close() }
         for browser in browsers { browser.closeAll() }
@@ -178,9 +187,6 @@ final class ColumnDragPaceTests: XCTestCase {
     /// not a gap's two points lower.
     func testCarryingTheFirstRowMovesNoOtherButTheOnePassed() async throws {
         let browser = makeBrowser(tabs: 4)
-        // It rests half across the row it passed: on a slow Mac long enough
-        // for letting go to make a split of the two.
-        browser.prefs.splitView = false
         let t = browser.tabs
         browser.select(t[0])
         let window = makeWindow(browser, height: 300)
@@ -216,15 +222,13 @@ final class ColumnDragPaceTests: XCTestCase {
         let before = tops(browser)
         let step = browser.layout.sideRow + 2
         var y = step + step / 2
-        // Down past the row under it, to the place after it, quickly: not
-        // resting across it, where letting go would make a split.
+        // Down past the row under it, to the place after it.
         try await send(.leftMouseDown, at: point(y: y, in: window), in: window)
         for _ in 0..<6 {
             y += step * 1.4 / 6
             try await send(.leftMouseDragged, at: point(y: y, in: window), in: window, pause: 5)
         }
-        // Drawn, and not long enough for a pair's half to come apart.
-        try await Task.sleep(for: .milliseconds(100))
+        try await settle()
         let held = tops(browser)
         let ghost = try XCTUnwrap(SideBar.planned.first { $0.id == AnyHashable("ghost") }, "a gap is shown")
         XCTAssertEqual(ghost.height, browser.layout.sideRow * 2, "two rows tall")

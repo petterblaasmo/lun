@@ -848,7 +848,22 @@ struct DownloadsPanel: View {
         }
 
         var body: some View {
-            if onPage { line } else { block }
+            Group {
+                if onPage { line } else { block }
+            }
+            .background { wash }
+        }
+
+        /// Asked for again while it comes in: this one. The wash the rows
+        /// under it have when they are chosen or pointed at (RowButton).
+        private var wash: some View {
+            // The downloads card keeps its rows in from its edge itself.
+            let onCard = side < 14
+            return RoundedRectangle(cornerRadius: onPage || onCard ? Radius.card : Radius.row, style: .continuous)
+                .fill(entry.lit ? (onPage ? Palette.wash : Palette.fillHover) : .clear)
+                .padding(.horizontal, onPage || onCard ? 0 : RowButton<EmptyView, EmptyView>.inset)
+                .padding(.vertical, onPage ? 0 : 2)
+                .animation(entry.lit ? Motion.quick : Motion.dissolve, value: entry.lit)
         }
 
         /// On the page: the file's icon, its name, how far it has come in

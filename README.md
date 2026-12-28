@@ -39,7 +39,7 @@ On screen there are the tabs and the page, and nothing else. Lun runs on WebKit,
     <td width="50%" valign="top">
       <picture>
         <source media="(prefers-color-scheme: dark)" srcset="docs/images/newtab-dark.png">
-        <img src="docs/images/newtab-light.png" alt="A new tab: one card with the address field and a recent place">
+        <img src="docs/images/newtab-light.png" alt="A new tab: one card with the address field and recent places">
       </picture>
       <p><strong>A new tab is one card.</strong><br>Type an address or a search, or pick up where you were. Nothing else asks for your attention.</p>
     </td>
@@ -62,9 +62,9 @@ On screen there are the tabs and the page, and nothing else. Lun runs on WebKit,
     <td width="50%" valign="top">
       <picture>
         <source media="(prefers-color-scheme: dark)" srcset="docs/images/settings-dark.png">
-        <img src="docs/images/settings-light.png" alt="Settings, opening on three rows">
+        <img src="docs/images/settings-light.png" alt="Settings, open on Tabs &amp; Spaces, with every row on the page in view">
       </picture>
-      <p><strong>Settings you can read in a minute.</strong><br>Each page opens on the few rows most people come for. The rest is one press away, and there is not much of it.</p>
+      <p><strong>Settings you can read in a minute.</strong><br>Eight pages, and each one shows all it has at once. Every row says in one line what it does, and the search field finds any of them.</p>
     </td>
   </tr>
   <tr>
@@ -109,9 +109,9 @@ Or with [Homebrew](https://github.com/petterblaasmo/homebrew-tap), which picks t
 brew install petterblaasmo/tap/lun
 ```
 
-**Used Arc?** It closed on 22 December 2026, but its files are still on your Mac, and Lun reads them there without Arc having to open. On first launch Lun offers to bring over Arc's spaces and pins, in Arc's order and with their folders, its open tabs, bookmarks, history and passwords, and Set up like Arc lays Lun out the way Arc was. [What comes over, and what does not yet](https://lunbrowser.com/arc).
+**Used Arc?** It closed on 22 December 2026, but its files are still on your Mac, and Lun reads them there without Arc having to open. The first launch offers Arc's spaces, with their pins and folders in Arc's order and their open tabs, its Boosts without their scripts, and its passwords, bookmarks and history. Past that already? File › Bring Things Over… has the same, and takes the file Arc's own export made. Set Up Like Arc, in both places, lays Lun out the way Arc was. [What comes over, and what does not yet](https://lunbrowser.com/arc).
 
-It is early: version 0.6.14. Expect rough edges, and [say what you find](https://github.com/petterblaasmo/lun/issues/new/choose).
+What to know about version 0.6.14: passkeys and Apple Passwords wait on Apple, Sync with iCloud is new and still unproven between two Macs, and the Intel build has only been run translated. [What 1.0 waits for](https://lunbrowser.com/about#one) is a short list. If you find something else, [say so](https://github.com/petterblaasmo/lun/issues/new/choose).
 
 ## A few keys
 
@@ -145,7 +145,9 @@ Without the plugin, `claude mcp add --scope user lun -- /Applications/Lun.app/Co
 
 | | Needs |
 |---|---|
-| Passkeys | An Apple provisioning profile ([#130](https://github.com/petterblaasmo/lun/issues/130)) |
+| Passkeys | Apple's permission for browsers, asked for and not answered yet ([#130](https://github.com/petterblaasmo/lun/issues/130)) |
+| Accounts and codes from Apple Passwords | The same permission |
+| Apple Pay on websites | A permission from Apple too, one it doesn't document ([#1603](https://github.com/petterblaasmo/lun/issues/1603)) |
 
 ## Building it
 
@@ -171,7 +173,17 @@ A build of your own is signed ad hoc, so passkeys and iCloud sync stay off.
 | History, bookmarks, tabs | `~/Library/Application Support/Lun/` |
 | Cookies and site data | WebKit's store for the app |
 
-Lun has no server of its own: no account and no telemetry. Sync with iCloud is off until you turn it on, and then keeps tabs, pins, spaces and bookmarks in your own iCloud, where nobody else can read them. By itself it only checks this repository's releases for a newer Lun, and the Chrome Web Store for newer versions of the extensions you installed. WebKit warns about fraudulent sites, as in Safari: macOS checks the pages you open with Google Safe Browsing and Apple, who get something worked out from the address, not the address itself.
+Lun has no server of its own: no account and no telemetry. Sync with iCloud is off until you turn it on. Then tabs, pins, spaces, bookmarks, a few settings and the last 500 places in this Mac's history go to your own iCloud. Nobody who makes Lun can read them there, and with Advanced Data Protection on for your Apple Account, neither can Apple.
+
+The main things Lun asks for by itself:
+
+| What | From | When |
+|---|---|---|
+| A newer Lun | GitHub, this repository's releases | When Lun opens, every 15 minutes while it is open, and when you come back to it or the Mac wakes, if it has been a few minutes |
+| The changelog | lunbrowser.com | When Lun opens after an update, until the changelog has your version. Then it opens once, in a tab |
+| Newer versions of your extensions | The Chrome Web Store | About once a day, once you have one from there |
+
+There is a little more, such as sites' icons, Handoff and live folders. The [privacy page](https://lunbrowser.com/privacy) has the whole list, which of them you can turn off, and what WebKit and macOS do underneath, such as the check for fraudulent sites.
 
 ## Contributing
 
@@ -180,5 +192,7 @@ Bugs, ideas and pull requests are welcome: see [CONTRIBUTING.md](CONTRIBUTING.md
 ## License
 
 MIT, see [LICENSE](LICENSE). Third-party parts are in [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
+
+Lun began in November 2026 as a fork of [Search](https://github.com/driceroland/Search) by Office Commun, also MIT, and still takes fixes from it. Thank you to everyone who works on Search: without it there would be no Lun.
 
 [![As seen on Open Source Alternatives](https://www.opensourcealternatives.to/badge-osa.svg)](https://www.opensourcealternatives.to)

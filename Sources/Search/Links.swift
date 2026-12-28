@@ -74,6 +74,9 @@ final class Links: NSObject, NSApplicationDelegate {
     /// Whether a download is coming in, the one time Quit asks first.
     @MainActor static var downloading: () -> Bool = { Shared.fetches.downloading }
 
+    /// What can't be saved, and so goes with a quit: Quit says so too.
+    @MainActor static var unsaved: () -> Disk.Trouble? = { Disk.unsaved() }
+
     /// The user's Quit command (⌘Q or Quit Lun) always asks, so a stray ⌘Q
     /// beside ⌘W doesn't close the browser: Lun decides, where a switch
     /// asked every time or never (RetiredSettings). Updater and system
@@ -82,12 +85,14 @@ final class Links: NSObject, NSApplicationDelegate {
         guard !askingToQuit else { return false }
         askingToQuit = true
         defer { askingToQuit = false }
-        guard downloading() else {
+        let losses = [unsaved()?.loss, downloading() ? "A download is still coming in. Quitting stops it." : nil].compactMap { $0 }
+        guard !losses.isEmpty else {
             return Question("Quit Lun?", detail: "Your windows and tabs open again next time.",
                             confirm: "Quit").run()
         }
-        // Return and Escape both keep Lun open: only a click on Quit stops the download.
-        return Question("Quit Lun?", detail: "A download is still coming in. Quitting stops it.",
+        // Return and Escape both keep Lun open: only a click on Quit stops
+        // the download, or lets go of what isn't saved.
+        return Question("Quit Lun?", detail: losses.joined(separator: " "),
                         confirm: "Quit", destructive: true, returnCancels: true).run()
     }
 
@@ -149,6 +154,9 @@ final class Links: NSObject, NSApplicationDelegate {
         Disk.drain()
         // And a change iCloud hasn't been offered yet (see ICloudSync.flush).
         ICloudSync.shared.flush()
+        // No picture of a page is left behind: a sleeping tab's was for
+        // waking it, and next time it wakes without.
+        KeptPicture.clear(now: true)
         // No app an extension started stays running once Lun has gone,
         // as with Chrome (idea 1549).
         if #available(macOS 15.4, *) { ExtensionNative.stopAll() }
@@ -200,11 +208,15 @@ final class Links: NSObject, NSApplicationDelegate {
         // macOS 15.4, but on 14 the first update check can beat it.
         MainActor.assumeIsolated { PerfLog.install(); _ = BrowserProxy.shared }
         Links.watchForTrouble()
+        // Sleeping tabs' pictures a run that didn't end well left behind.
+        KeptPicture.clearLeft()
         NSAppleEventManager.shared().setEventHandler(
             self, andSelector: #selector(handle(getURL:reply:)),
             forEventClass: AEEventClass(kInternetEventClass), andEventID: AEEventID(kAEGetURL)
         )
         Links.watchShowing()
+        // Which app you were in, for a small window opened over it.
+        MainActor.assumeIsolated { StayBehind.start() }
         // A test run takes no links from outside (see handle), so it is
         // handed one this way to launch with, taken where the Apple Event
         // would be (Tests/little_window.py).
@@ -245,7 +257,10 @@ final class Links: NSObject, NSApplicationDelegate {
         // What an import left in the temporary folder when Search stopped
         // in the middle of it — a Safari export's passwords in the clear
         // among it — goes (Security).
-        DispatchQueue.global(qos: .utility).async { ImportFile.sweepScratch() }
+        DispatchQueue.global(qos: .utility).async {
+            ImportFile.sweepScratch()
+            Disk.clearLeftovers(in: Store.folder)
+        }
         Trim.start()
         MainActor.assumeIsolated {
             Store.networkOnFirstInput()
@@ -260,6 +275,9 @@ final class Links: NSObject, NSApplicationDelegate {
             FullScreenReturn.start()
             // The Mac's screenshots in Downloads, once asked for (Screenshots.swift).
             if Shared.prefs.screenshotsInDownloads { Screenshots.shared.watch(true) }
+            // A week to try Lun as the default browser, and what is asked
+            // after it (DefaultForAWeek.swift).
+            DefaultForAWeek.shared.start()
         }
         let plain = notification.userInfo?[NSApplication.launchIsDefaultUserInfoKey] as? Bool ?? true
         if !plain {
@@ -517,14 +535,16 @@ final class Links: NSObject, NSApplicationDelegate {
     /// A link in the space chosen for it (see LinkChooser), with that
     /// space's sign-ins from its first request: in a small window, or a tab
     /// of a window showing that space. False when the space is gone or no
-    /// window can show it: it opens nowhere else.
+    /// window can show it: it opens nowhere else. `over`: the app it was
+    /// clicked in, for a small window over it, as the link found it: asked
+    /// once the space is chosen, that is too long ago to tell.
     @MainActor
-    static func open(_ url: URL, in space: UUID, little: Bool) -> Bool {
+    static func open(_ url: URL, in space: UUID, little: Bool, over: StayBehind.Over? = nil) -> Bool {
         if little {
             guard let profile = Spaces.known[space]?.profileID else { return false }
             let front = Browsers.frontBrowser
             let browser = front.profileID == profile ? front : Browsers.outOfSight(profile: profile)
-            LittleWindow.show(url, for: browser, space: space)
+            LittleWindow.show(url, for: browser, space: space, over: over)
             return true
         }
         guard let browser = Browsers.window(showing: space) else { return false }
@@ -583,6 +603,7 @@ final class Links: NSObject, NSApplicationDelegate {
     static func comeForward(lookedAt: Bool = false, showing browser: Browser? = nil) {
         // Never a test run's: a probe started hidden stays off every screen.
         guard live || (lookedAt && !Launcher.benchDriven) else { return }
+        StayBehind.forget()
         if let window = browser?.window {
             pending = window
             pendingSince = Date()
@@ -600,22 +621,25 @@ final class Links: NSObject, NSApplicationDelegate {
         }
     }
 
-    /// Lun in front with only `window` forward: a small window over the app
-    /// a link came from. NSApp's activation brings every window the app has
+    /// Lun in front with only `window` forward: a small window that isn't
+    /// left over the app you are in (StayBehind), or what such a one needs
+    /// Lun in front for. NSApp's activation brings every window the app has
     /// (the browser's came up behind the small one); NSRunningApplication's,
     /// without activateAllWindows, only the key and main window, which this
-    /// one is made.
+    /// one is made. Nil: whichever has the keys, a sheet of it included, left
+    /// with them.
     @MainActor
-    static func comeForward(alone window: NSWindow) {
+    static func comeForward(alone window: NSWindow?) {
         guard live else { return }
+        StayBehind.forget()
         func forward() {
-            window.makeKeyAndOrderFront(nil)
-            window.makeMain()
+            window?.makeKeyAndOrderFront(nil)
+            window?.makeMain()
         }
         NSRunningApplication.current.activate(options: [])
         forward()
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.25) {
-            guard !NSApp.isActive, window.isVisible else { return }
+            guard !NSApp.isActive, window?.isVisible != false else { return }
             NSRunningApplication.current.activate(options: [.activateIgnoringOtherApps])
             forward()
         }
@@ -730,7 +754,7 @@ final class Links: NSObject, NSApplicationDelegate {
         keepWindowsAway()
         // The space and sign-ins of the window in front, on screen or not.
         let browser = asked.flatMap { !$0.isPopup ? $0 : nil } ?? Browsers.frontBrowser
-        LittleWindow.show(url, for: browser, from: pid, typed: asked != nil)
+        LittleWindow.show(url, for: browser, from: pid, over: StayBehind.over, typed: asked != nil)
     }
 
     /// The browser's windows kept away for a link that launched the app, as
@@ -759,7 +783,7 @@ final class Links: NSObject, NSApplicationDelegate {
     private static func goToOpen(_ url: URL) -> Bool {
         if let little = LittleWindow.all.last(where: { Browser.samePage(url, $0.tab.address) }) {
             log.notice("link already open in a small window")
-            little.front()
+            little.front(over: StayBehind.over)
             return true
         }
         let all = Browsers.all
@@ -994,16 +1018,24 @@ final class Links: NSObject, NSApplicationDelegate {
 
     private static let probe = URL(string: "https://example.com")!
 
+    /// The app links from other apps go to now.
+    static var opener: URL? { NSWorkspace.shared.urlForApplication(toOpen: probe) }
+
     /// True when this app is where links from other apps go.
     static var isDefault: Bool {
-        guard let handler = NSWorkspace.shared.urlForApplication(toOpen: probe) else { return false }
+        guard let handler = opener else { return false }
         return handler.standardizedFileURL == Bundle.main.bundleURL.standardizedFileURL
     }
 
-    /// Asks macOS to send http and https here. The system puts up its own
-    /// confirmation; the answer arrives through `done`, on the main thread.
-    static func becomeDefault(_ done: @escaping (Bool) -> Void) {
-        let app = Bundle.main.bundleURL
+    /// Asks macOS to send http and https here.
+    static func becomeDefault(_ done: @escaping (Bool) -> Void) { makeDefault(Bundle.main.bundleURL, done) }
+
+    /// Asks macOS to send http and https to `app`. The system puts up its
+    /// own confirmation; the answer arrives through `done`, on the main
+    /// thread. Never from a test run, whichever button was pressed: the
+    /// dialog and the default browser are the real Mac's.
+    static func makeDefault(_ app: URL, _ done: @escaping (Bool) -> Void) {
+        guard !Store.testing else { done(false); return }
         let group = DispatchGroup()
         var worked = true
         for scheme in ["http", "https"] {

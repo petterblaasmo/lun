@@ -303,9 +303,16 @@ enum ProxyNetwork {
     /// For the places that reached for `URLSession.shared`, which takes no
     /// configuration at all and so could never be proxied. One session, made
     /// again when the proxy changes.
+    ///
+    /// No cookies: GitHub answers the look for a newer Lun with an ID that
+    /// lasts a year, and the default configuration would hand it back at
+    /// every look after.
     static var session: URLSession {
         kept("shared") {
             let configuration = URLSessionConfiguration.default
+            configuration.httpCookieStorage = nil
+            configuration.httpShouldSetCookies = false
+            configuration.httpCookieAcceptPolicy = .never
             stamp(configuration)
             return URLSession(configuration: configuration)
         }

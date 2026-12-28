@@ -75,6 +75,8 @@ extension Browser {
     /// link's first page does.
     func leaveFraud(_ webView: WKWebView) {
         if peekTab?.built === webView { return closePeek() }
+        // A peek waiting on a tab that isn't in front.
+        if let waiting = allPeekPages.first(where: { $0.built === webView }), closeParkedPeek(waiting) { return }
         if let little = LittleWindow.all.first(where: { $0.tab.built === webView }) { return little.close() }
         guard let tab = tabs.first(where: { $0.built === webView }) else {
             // In none of them, and still on screen: an empty page rather

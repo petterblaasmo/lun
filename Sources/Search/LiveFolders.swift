@@ -37,6 +37,8 @@ enum LiveFolders {
         timer = Timer.scheduledTimer(withTimeInterval: every, repeats: true) { _ in
             MainActor.assumeIsolated { refreshAll() }
         }
+        // Slack, so macOS can wake for this and others at once.
+        timer?.tolerance = every / 10
         DispatchQueue.main.asyncAfter(deadline: .now() + 5) { refreshAll() }
     }
 

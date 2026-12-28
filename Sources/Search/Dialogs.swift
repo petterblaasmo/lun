@@ -185,7 +185,7 @@ extension Browser {
     /// (see peekInFront) waits the same way, until it is in front again.
     @discardableResult
     func ask(from webView: WKWebView, show: @escaping () -> Void, drop: @escaping () -> Void) -> HeldQuestion? {
-        let known = tabs + parkedTabs + [peekTab].compactMap { $0 }
+        let known = tabs + parkedTabs + allPeekPages
         // Questions from tabs that have gone some other way than close(_:).
         for id in heldDialogs.keys where !known.contains(where: { $0.id == id }) {
             heldDialogs.removeValue(forKey: id)?.forEach { $0.dismiss() }
@@ -241,7 +241,7 @@ extension Browser {
     /// The WebKit processes of the pages on a call (Tab.onCall), in every
     /// window: a page opened from another window's tab can share its process.
     private static var callProcesses: [pid_t] {
-        let tabs = Browsers.all.flatMap { $0.tabs + $0.parkedTabs + [$0.peekTab].compactMap { $0 } }
+        let tabs = Browsers.all.flatMap { $0.tabs + $0.parkedTabs + $0.allPeekPages }
         return (tabs + LittleWindow.all.map(\.tab)).filter(\.onCall).compactMap { $0.built.flatMap(Stuck.process) }
     }
 
@@ -653,6 +653,7 @@ extension Browser {
 
     private func pageProcessEnded(_ webView: WKWebView, _ end: PageEnd) {
         cancelDisplay(for: webView)
+        pictureEnded(webView)
         if let asking = certificateTab(for: webView) { dropCertificateAsks(for: asking.id) }
         // A peek's and another space's page too (popupTab), not only the
         // row's and the small windows': those stayed white (#1561).
