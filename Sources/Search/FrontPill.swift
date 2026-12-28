@@ -6,7 +6,6 @@ import SwiftUI
 /// the list is scrolled and what its rows' heights add up to, each time the
 /// scroll moves; only the pill watches it, and it is told only when the
 /// answer changes, so a scroll draws nothing for it.
-@MainActor
 final class FrontSign: ObservableObject {
     /// A run of the list, down it.
     struct Span: Equatable {
@@ -44,7 +43,7 @@ final class FrontSign: ObservableObject {
 
     /// The scroll moved: by the hand, unless the column has just sent it to
     /// the tab in front (sent) and it is still on its way there.
-    func scrolled(to top: CGFloat, room: CGFloat, in space: UUID, now: TimeInterval = ProcessInfo.processInfo.systemUptime) {
+    @MainActor func scrolled(to top: CGFloat, room: CGFloat, in space: UUID, now: TimeInterval = ProcessInfo.processInfo.systemUptime) {
         self.top = top
         self.room = room
         // Another space's rows come into the same scroll, on their own tab.
@@ -66,20 +65,20 @@ final class FrontSign: ObservableObject {
 
     /// The rows changed under a list that stands still: gone if the tab is
     /// in sight now, or at the other end. Never brought by it.
-    func settle() {
+    @MainActor func settle() {
         if edge != nil { show(FrontSign.edge(places, top: top, room: room)) }
     }
 
     /// The column scrolls to the tab in front.
-    func sent(now: TimeInterval = ProcessInfo.processInfo.systemUptime) {
+    @MainActor func sent(now: TimeInterval = ProcessInfo.processInfo.systemUptime) {
         ownUntil = now + Motion.glideRested
         away = .infinity
         leave()
     }
 
-    func leave() { show(nil) }
+    @MainActor func leave() { show(nil) }
 
-    private func show(_ next: VerticalEdge?) {
+    @MainActor private func show(_ next: VerticalEdge?) {
         guard next != edge else { return }
         withAnimation(Motion.settle) { edge = next }
     }
@@ -87,7 +86,7 @@ final class FrontSign: ObservableObject {
     /// Past which end of the list the tab in front is, all of it, with
     /// `room` of it in sight from `top`. Nil too where the pill would lie on
     /// the New Tab row, and in a list too short to give any of itself up.
-    static func edge(_ places: Places, top: CGFloat, room: CGFloat) -> VerticalEdge? {
+    @MainActor static func edge(_ places: Places, top: CGFloat, room: CGFloat) -> VerticalEdge? {
         guard let front = places.front, room.isFinite, room >= 4 * FrontPill.reach else { return nil }
         let edge: VerticalEdge
         if front.end <= top { edge = .top } else if front.y >= top + room { edge = .bottom } else { return nil }
@@ -96,7 +95,7 @@ final class FrontSign: ObservableObject {
         return edge
     }
 
-    private static func away(_ places: Places, top: CGFloat, room: CGFloat) -> CGFloat {
+    @MainActor private static func away(_ places: Places, top: CGFloat, room: CGFloat) -> CGFloat {
         guard let front = places.front else { return 0 }
         return max(top - front.end, front.y - (top + room), 0)
     }
