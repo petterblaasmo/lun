@@ -40,6 +40,7 @@ ASKED = []
 
 # Three tracks and what the page says of each. Red, green and blue covers,
 # the one in reach never the largest: that is a blob, for the page alone.
+# Each page's have addresses of their own, as Lun keeps the ones it has had.
 PLAYER = """<!doctype html><meta charset=utf-8><title>Fjell Radio</title><body><script>
 var tracks = [['Nattog', 'Ada Vik', 'red'], ['Morild', 'Bo Lie', 'green'], ['Tindesang', 'Cato Moe', 'blue']];
 var at = 0, calls = [], reach = REACH;
@@ -49,9 +50,9 @@ function play(n) {
   a.play().then(function () { calls.push('ok'); }, function (e) { calls.push(e.name); });
   navigator.mediaSession.metadata = new MediaMetadata({ title: tracks[at][0], artist: tracks[at][1], artwork: [
     { src: 'blob:' + location.origin + '/nothing', sizes: '1024x1024', type: 'image/png' },
-    { src: '/' + tracks[at][2] + '.png?16', sizes: '16x16', type: 'image/png' },
-    { src: '/' + tracks[at][2] + '.png?96', sizes: '96x96', type: 'image/png' },
-    { src: '/' + tracks[at][2] + '.png?512', sizes: '512x512', type: 'image/png' }] });
+    { src: '/' + tracks[at][2] + '.png?WHERE16', sizes: '16x16', type: 'image/png' },
+    { src: '/' + tracks[at][2] + '.png?WHERE96', sizes: '96x96', type: 'image/png' },
+    { src: '/' + tracks[at][2] + '.png?WHERE512', sizes: '512x512', type: 'image/png' }] });
 }
 navigator.mediaSession.setActionHandler('nexttrack', function (d) {
   calls.push(d.action + (navigator.userActivation && navigator.userActivation.isActive ? ' by hand' : '')); play(at + 1); });
@@ -65,7 +66,8 @@ VIDEO = """<!doctype html><meta charset=utf-8><title>film</title><style>body{mar
 class H(BaseHTTPRequestHandler):
     def do_GET(self):
         path = urlparse(self.path).path
-        page = {"/reach": PLAYER.replace("REACH", "true"), "/apart": PLAYER.replace("REACH", "false"),
+        page = {"/reach": PLAYER.replace("REACH", "true").replace("WHERE", "reach"),
+                "/apart": PLAYER.replace("REACH", "false").replace("WHERE", "apart"),
                 "/plain": PLAIN, "/film": VIDEO}.get(path)
         name = path.strip("/")
         if page is None and name in FILES:
@@ -196,8 +198,9 @@ def flashes():
     select(other)
     t.ok("only sound: its row comes", until(lambda: player()["tabs"] == [sound], within=4), player())
     row = player()["rows"][0] if "rows" in player() else {}
-    t.ok("only sound: the tab's own title and icon, no buttons",
-         row.get("title") == "Only sound" and row.get("artist") == "" and row.get("cover") == "" and row.get("takes") == [], row)
+    # No title from the page: the row has the tab's.
+    t.ok("only sound: nothing of a track, no buttons",
+         row.get("title") == "" and row.get("artist") == "" and row.get("cover") == "" and row.get("takes") == [], row)
     sv.sp("close", id=sound)
     return other
 
@@ -223,7 +226,7 @@ def shows(id, title, artist, colour, within=8):
 def covers():
     """The covers Lun asked for. WebKit asks too, for the system's own Now
     Playing: the largest, with the page's cookies."""
-    return [one for one in ASKED if not one[0].endswith("?512")]
+    return [one for one in ASKED if not one[0].endswith("512")]
 
 
 def calls(id): return sv.ev(id, "calls.join()") or ""
@@ -236,7 +239,7 @@ def tracks(path, other):
     select(other)
     t.ok(f"{path}: the page's own title, artist and cover", shows(id, "Nattog", "Ada Vik", "red"), player())
     t.ok(f"{path}: Next and Previous, as the page takes both", row(id).get("takes") == ["nexttrack", "previoustrack"], row(id))
-    t.ok(f"{path}: the cover asked for once, the smallest that does, with no cookie", covers() == [("/red.png?96", None)], ASKED)
+    t.ok(f"{path}: the cover asked for once, the smallest that does, with no cookie", covers() == [(f"/red.png?{path}96", None)], ASKED)
 
     # Behind another tab. The row stays through the quiet between the two.
     seen, _ = watch(lambda: player(act="next"), seconds=4)
@@ -245,7 +248,7 @@ def tracks(path, other):
     t.ok(f"{path}: its row never went", len(seen) > 20 and all(id in tabs for _, tabs in seen), [at for at, tabs in seen if id not in tabs][:5])
     player(act="previous")
     t.ok(f"{path}: Previous", shows(id, "Nattog", "Ada Vik", "red") and "previoustrack" in calls(id), [player(), calls(id)])
-    t.ok(f"{path}: a cover it has had is not asked for again", covers() == [("/red.png?96", None), ("/green.png?96", None)], ASKED)
+    t.ok(f"{path}: a cover it has had is not asked for again", covers() == [(f"/red.png?{path}96", None), (f"/green.png?{path}96", None)], ASKED)
 
     # Paused from the row, WebKit holds its media: Next plays the next one.
     until(lambda: tab(id).get("noisy"), within=6)
