@@ -2832,10 +2832,8 @@ final class Bench {
             }
             func step(_ n: Int) {
                 guard n <= steps else {
-                    if held {
-                        NotificationCenter.default.post(name: Bench.edgeHeld, object: nil)
-                        browser.prefs.sideWidth = CGFloat(to)
-                    }
+                    // Let go, the edge keeps the width itself.
+                    if held { NotificationCenter.default.post(name: Bench.edgeHeld, object: nil) }
                     DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) { look(nil) }
                     done { passes in answer(["passes": passes, "drawn": drawn]) }
                     return
@@ -10069,6 +10067,11 @@ extension Bench {
             if let browser { pass["shown"] = browser.spaceSwipe == 0 }
             // The space the column has taken by the end of the pass.
             if let browser { pass["space"] = browser.space.name }
+            // From where to where the page in front stands in its window.
+            if let web = browser?.active?.web, web.window != nil {
+                let frame = web.convert(web.bounds, to: nil)
+                pass["page"] = [Double(frame.minX), Double(frame.maxX)]
+            }
             passes.append(pass)
             rows = built
             woke = 0

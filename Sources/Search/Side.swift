@@ -48,6 +48,12 @@ struct SideBar: View {
     /// it is let go: written on every step, each one was a write to the
     /// settings and a change heard by every window and all that is in it.
     @State private var live: CGFloat?
+    /// How far past its widest or narrowest the held edge stands
+    /// (EdgeGive.swift): `live` stays the limit.
+    @State private var give: CGFloat = 0
+    /// Which of the edge's ways back is the last.
+    @State private var easing = 0
+    @Environment(\.displayScale) private var displayScale
     /// The width while the edge is held, nil once it is let go, for the page
     /// beside the column to follow (see HeldEdges).
     var onDrag: (CGFloat?) -> Void = { _ in }
@@ -593,9 +599,9 @@ struct SideBar: View {
         // Bench "edgetime": the edge held at a width, or let go (nil).
         .onReceive(NotificationCenter.default.publisher(for: Bench.edgeHeld)) { note in
             guard Store.testing else { return }
-            live = note.object as? CGFloat
-            grabbed = live == nil ? nil : grabbed ?? layout.columnWidth
-            onDrag(live)
+            guard let wanted = note.object as? CGFloat else { return letGo() }
+            if grabbed == nil { grabbed = layout.columnWidth }
+            pull(to: wanted)
         }
         .onChange(of: doorsUp) { was, _ in
             // Where they were drawn, kept from here on: left to doorsUp,
@@ -613,24 +619,24 @@ struct SideBar: View {
         .environment(\.greys, greys)
         .environment(\.spaceTint, browser.washSpace.tint)
         .frame(width: width)
+        // What the edge gives past the limits is margin, drawn and not laid
+        // out: wider, the rows stay at the window's side; narrower, their
+        // icons stay whole and what is cut is past the titles' ends.
+        .frame(width: width + give, alignment: give > 0 && onRight ? .trailing : .leading)
         .frame(maxHeight: .infinity)
         // ⌘S to icons only while the edge is held takes the edge away, and
         // its gesture ends without onEnded: let go of the held width too.
         .onChange(of: icons) { _, now in
             // Narrowed to the strip by the edge itself: still held.
             guard now, live != nil, !strip else { return }
-            live = nil
-            grabbed = nil
-            onDrag(nil)
+            freeEdge()
         }
         // Gone while the edge is held (hidden, or the pane changed), the
         // gesture never ends: let go of the held width, or the page stays
         // laid out at it until the next pull.
         .onDisappear {
             guard live != nil else { return }
-            live = nil
-            grabbed = nil
-            onDrag(nil)
+            freeEdge()
         }
         // Rows on their way to or from another space stay in the column.
         .clipped()
@@ -730,40 +736,70 @@ struct SideBar: View {
                     // the strip's own width would need a long one.
                     if grabbed == nil { grabbed = strip ? Metrics.narrowLine - SideBar.stripPull : layout.columnWidth }
                     let delta = onRight ? -across : across
-                    let wanted = (grabbed ?? layout.columnWidth) + delta
-                    let held = SideBar.held(wanted, narrows: prefs.narrowsToIcons)
-                    if held.narrow != prefs.narrowed, prefs.narrowsToIcons {
-                        Touch.tap(held.narrow ? .latch : .unlatch)
-                        // The strip comes and goes on the column's own
-                        // glide: its width, the rows and the foot with
-                        // it. Set at once, the column went from the least
-                        // width to the strip in a frame while the pointer
-                        // was still pulling it.
-                        withAnimation(Motion.glide) {
-                            prefs.narrowed = held.narrow
-                            live = held.width
-                            onDrag(live)
-                        }
-                    } else {
-                        // As its usual width takes hold, not while it holds.
-                        if held.width == Metrics.side, (live ?? layout.columnWidth) != Metrics.side { Touch.tap(.notch) }
-                        live = held.width
-                        onDrag(live)
-                    }
+                    pull(to: (grabbed ?? layout.columnWidth) + delta)
                 },
-                ended: {
-                    if let live { prefs.sideWidth = live }
-                    live = nil
-                    grabbed = nil
-                    onDrag(nil)
-                },
+                ended: letGo,
                 twice: {
+                    // Still on its way back from a pull: from here instead.
+                    if live != nil { freeEdge() }
                     withAnimation(Motion.settle) {
                         prefs.narrowed = false
                         prefs.sideWidth = Metrics.side
                     }
                 }))
             .animation(Motion.quick, value: onEdge)
+    }
+
+    /// The edge held where it would make the column `wanted` wide.
+    private func pull(to wanted: CGFloat) {
+        let held = SideBar.held(wanted, narrows: prefs.narrowsToIcons)
+        if held.narrow != prefs.narrowed, prefs.narrowsToIcons {
+            Touch.tap(held.narrow ? .latch : .unlatch)
+            // The strip comes and goes on the column's own
+            // glide: its width, the rows and the foot with
+            // it. Set at once, the column went from the least
+            // width to the strip in a frame while the pointer
+            // was still pulling it.
+            withAnimation(Motion.glide) {
+                prefs.narrowed = held.narrow
+                live = held.width
+                give = 0
+                onDrag(live)
+            }
+        } else {
+            // As its usual width or a limit takes hold, not while it holds.
+            if SideBar.tells(from: live ?? layout.columnWidth, to: held.width, narrows: prefs.narrowsToIcons) { Touch.tap(.notch) }
+            live = held.width
+            give = SideBar.give(wanted, narrows: prefs.narrowsToIcons, scale: displayScale)
+            onDrag(live.map { $0 + give })
+        }
+    }
+
+    /// The edge let go: the width kept, never past the limits. Held past one,
+    /// it comes back to it first. The page and the other spaces' rows wait
+    /// for that, laid out again only once nothing moves.
+    private func letGo() {
+        if let live { prefs.sideWidth = live }
+        grabbed = nil
+        guard let live, give != 0 else { return freeEdge() }
+        easing += 1
+        let mine = easing
+        withAnimation(Motion.glide, completionCriteria: .logicallyComplete) {
+            give = 0
+            onDrag(live)
+        } completion: {
+            // Not taken again on its way back.
+            guard mine == easing, grabbed == nil else { return }
+            freeEdge()
+        }
+    }
+
+    /// Nothing holds the edge any more.
+    private func freeEdge() {
+        live = nil
+        give = 0
+        grabbed = nil
+        onDrag(nil)
     }
 
     // MARK: - the spaces, as pages

@@ -1268,7 +1268,9 @@ struct ContentView: View {
         // the panel changed its width on the way in. Asked all the same, for
         // a resize to reach this.
         guard across >= 0, windowRoom.size.width > 0 else { return asked }
-        let left = windowRoom.size.width - chrome.width - farGap * 2 - 320
+        // Not less for what the column's edge gives: the page would be laid
+        // out again for it.
+        let left = windowRoom.size.width - (chrome.width - edges.given) - farGap * 2 - 320
         return max(240, min(asked, left))
     }
 
@@ -1346,9 +1348,11 @@ struct ContentView: View {
     /// The room the page is laid out to leave while the column's edge is
     /// held, given the one it is laid out to now: the narrowest column's,
     /// once, or nil where it already is. The edge never holds the column
-    /// narrower: past the line it narrows to icons, which lets it go.
-    static func heldRoom(laid: CGSize) -> CGSize? {
-        laid.width > Metrics.sideMin ? CGSize(width: Metrics.sideMin, height: laid.height) : nil
+    /// narrower than `least`, what it gives past its narrowest counted
+    /// (SideBar.leastDrawn): past the line it narrows to icons, which lets
+    /// it go.
+    static func heldRoom(laid: CGSize, least: CGFloat = Metrics.sideMin) -> CGSize? {
+        laid.width > least ? CGSize(width: least, height: laid.height) : nil
     }
 
     private var sideOnRight: Bool {
@@ -1371,7 +1375,11 @@ struct ContentView: View {
         if foldHeld { return }
         if edges.side != nil, new.height == (room ?? old).height, new.width > Metrics.cardGap {
             if room == nil { withTransaction(still) { room = old } }
-            guard let held = ContentView.heldRoom(laid: roomed) else { return }
+            // Taken at its widest and pulled on, the page needs no more room
+            // than it has: it isn't laid out at all.
+            guard new.width < Metrics.sideMax,
+                  let held = ContentView.heldRoom(laid: roomed, least: SideBar.leastDrawn(narrows: browser.prefs.narrowsToIcons))
+            else { return }
             withTransaction(still) { room = held }
             return
         }
@@ -2051,7 +2059,8 @@ struct ContentView: View {
         let edges = self.edges
         Lights.keep(window, centreX: { window in
             browser.sidebar && browser.prefs.sidePosition == .right && !browser.lightsAtRow
-                ? window.frame.width - (edges.side ?? browser.layout.columnWidth) + Lights.centreX
+                // At the limit while the edge gives past it, as the rows are.
+                ? window.frame.width - (edges.side.map { $0 - edges.given } ?? browser.layout.columnWidth) + Lights.centreX
                 : Lights.centreX
         }, vertical: { _ in browser.layout.iconColumn && !browser.lightsAtRow }, drop: { _ in
             browser.columnFloats ? Metrics.cardGap : 0
