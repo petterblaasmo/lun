@@ -136,8 +136,10 @@ private struct LoadedHistory: Sendable {
     var weights: [String: Double] = [:]
     var visitedHosts: Set<String> = []
     var cleaned = false
-    /// The same places as the long history has them.
+    /// The same places as the long history has them, and which file they
+    /// are from (LongHistory.mark); nil when they aren't quite what it says.
     var pages: [LongHistory.Page] = []
+    var mark: String?
 }
 
 // Quitting may need the result before the main queue gets its turn. The work
@@ -1009,8 +1011,9 @@ final class History: ObservableObject {
         var result = LoadedHistory()
         // There and not readable, it is set aside or held (Store.read), not
         // taken for no history and written over at the next visit.
-        guard let list = Store.read(file, { try? JSONDecoder().decode([Visit].self, from: $0) },
-                                    from: { try read($0) ?? Data(contentsOf: $0) }) else { return result }
+        guard let (list, mark) = Store.read(file, { data in
+            (try? JSONDecoder().decode([Visit].self, from: data)).map { ($0, LongHistory.mark(data)) }
+        }, from: { try read($0) ?? Data(contentsOf: $0) }) else { return result }
         // Keys written by an older Search can meet under the new rule:
         // they are merged, never trusted to be unique.
         var loaded = Dictionary(list.map { saved in
@@ -1040,6 +1043,7 @@ final class History: ObservableObject {
             if !text.host.isEmpty { result.visitedHosts.insert(text.host) }
         }
         result.pages = pages(loaded, result.pageText)
+        if !result.cleaned { result.mark = mark }
         return result
     }
 
@@ -1054,7 +1058,7 @@ final class History: ObservableObject {
         visitedHosts = result.visitedHosts
         visits = result.visits
         // A moment later: the first window has better use for the Mac now.
-        long.hand(.catchUp(result.pages), within: 1)
+        long.hand(.catchUp(result.pages, mark: result.mark), within: 1)
         // Mutations are also shown as they happen; replaying them over the
         // file keeps their order, including a clear followed by a new visit.
         let pending = duringLoad
@@ -1146,10 +1150,13 @@ final class History: ObservableObject {
         // been visited least and longest ago. Memory also keeps its newest
         // places through a session (see `prune`), so the file cuts to the cap
         // by score on its own.
-        let snapshot = visits
+        let snapshot = visits, long = long
         Disk.write(file, now: now) {
             let list = Array(snapshot.values.sorted { History.score($0, now: date) > History.score($1, now: date) }.prefix(History.cap))
-            return try? JSONEncoder().encode(list)
+            let data = try? JSONEncoder().encode(list)
+            // Every one of them was handed to the long history as it came.
+            if let data { long.holds(LongHistory.mark(data)) }
+            return data
         }
     }
 
