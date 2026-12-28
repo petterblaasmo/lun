@@ -68,12 +68,13 @@ final class RetiredSettingsTests: XCTestCase {
         XCTAssertEqual(store.object(forKey: RetiredSettings.aside("tabs.give")) as? Bool, false)
         XCTAssertNil(store.object(forKey: RetiredSettings.aside("commandbar")))
 
-        // The column's slow slide was fixed on for a day: off again, so
-        // ⌘S is as quick as it was.
-        XCTAssertNil(Motion.slide(out: true))
-        store.set(true, forKey: Motion.slidesKey)
+        // The column's slow slide was fixed on for a day, and is gone from
+        // Lun: an "on" from then is left where it is and read by nothing.
+        store.set(true, forKey: "sidebar.slides")
         RetiredSettings.settle(store)
-        XCTAssertNil(store.object(forKey: Motion.slidesKey))
+        XCTAssertEqual(store.object(forKey: "sidebar.slides") as? Bool, true)
+        XCTAssertNil(store.object(forKey: RetiredSettings.aside("sidebar.slides")))
+        XCTAssertNil(SettingsIndex.item("sidebar.slides"))
 
         // Little Lun's switch is back, off unless asked for: a choice made
         // is no longer put aside.

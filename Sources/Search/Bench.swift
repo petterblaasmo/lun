@@ -2478,7 +2478,7 @@ final class Bench {
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.7) {
                 for observer in [wake, sleep].compactMap({ $0 }) { CFRunLoopRemoveObserver(CFRunLoopGetMain(), observer, .commonModes) }
                 answer(["folded": browser.folded, "pageBefore": before, "passes": passes, "lights": lights ?? NSNull(),
-                        "slides": browser.prefs.slidesColumn, "covers": Bench.foldCovers,
+                        "covers": Bench.foldCovers,
                         "coveredAfter": Self.covers(web)])
             }
 

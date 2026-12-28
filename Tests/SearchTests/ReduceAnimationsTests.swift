@@ -172,9 +172,6 @@ final class ReduceAnimationsTests: XCTestCase {
 
     /// The window's buttons go with the column on the column's own numbers.
     func testTheWindowsButtonsMoveOnTheColumnsSpring() throws {
-        let slides = Store.settings.object(forKey: Motion.slidesKey)
-        defer { Store.settings.set(slides, forKey: Motion.slidesKey) }
-        Store.settings.set(false, forKey: Motion.slidesKey)
         for out in [true, false] {
             let fold = Motion.fold(out: out)
             let spring = try XCTUnwrap(Motion.folding(out: out, keyPath: "transform.translation.x") as? CASpringAnimation)
@@ -182,10 +179,6 @@ final class ReduceAnimationsTests: XCTestCase {
             XCTAssertEqual(spring.stiffness, pow(2 * .pi / fold.response, 2), accuracy: 0.001)
             XCTAssertEqual(spring.damping, 4 * .pi * fold.damping / fold.response, accuracy: 0.001)
         }
-        Store.settings.set(true, forKey: Motion.slidesKey)
-        let eased = Motion.folding(out: false, keyPath: "transform.translation.x")
-        XCTAssertFalse(eased is CASpringAnimation)
-        XCTAssertEqual(eased.duration, 0.22)
     }
 
     /// A developer tools package is told the two switches, so its panels

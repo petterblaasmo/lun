@@ -1155,18 +1155,16 @@ enum Motion {
     /// little past it.
     static var columnAway: TimeInterval {
         if fadesColumn { return fade }
-        if reduced { return 0 }
-        return slide(out: false) ?? 0.2
+        return reduced ? 0 : 0.2
     }
 
-    /// When ⌘S's slide looks done: the slide's length, or once the spring
-    /// (Motion.docking) has its last frames behind it. A page too slow to be
-    /// laid out as it goes (PageRide) is laid out at its own size then. At
-    /// the spring's response alone, laying it out took a frame or three from
+    /// When ⌘S's slide looks done: once the spring (Motion.docking) has its
+    /// last frames behind it. A page too slow to be laid out as it goes
+    /// (PageRide) is laid out at its own size then. At the spring's response
+    /// alone, laying it out took a frame or three from
     /// the slide's last points (35 to 42 ms once a press on heavy pages).
     static func foldRested(out: Bool) -> TimeInterval {
-        if let slide = slide(out: out) { return slide + 0.03 }
-        return dockResponse * 1.5
+        dockResponse * 1.5
     }
 
     /// ⌘S putting the column away or back beside the page. Longer than its
@@ -1178,30 +1176,14 @@ enum Motion {
     static let dockResponse: Double = 0.26
 
     static func docking(out: Bool) -> Animation? {
-        if reduced { return nil }
-        if slide(out: out) != nil { return folding(out: out) }
-        return .spring(response: dockResponse, dampingFraction: 1)
+        reduced ? nil : .spring(response: dockResponse, dampingFraction: 1)
     }
 
     static func folding(out: Bool) -> Animation? {
         if reduced { return nil }
-        if let slide = slide(out: out) {
-            return out ? .easeOut(duration: slide) : .easeIn(duration: slide)
-        }
         let spring = fold(out: out)
         return .spring(response: spring.response, dampingFraction: spring.damping)
     }
-
-    /// Settings › Appearance › Slide the column in and out: the column comes
-    /// out on an ease-out and goes back on an ease-in, over this long, as
-    /// Arc's does, rather than on the short springs above. Nil when off.
-    /// Read at the moment it moves, as `light` is.
-    static func slide(out: Bool) -> TimeInterval? {
-        guard Store.settings.bool(forKey: slidesKey) else { return nil }
-        return out ? 0.26 : 0.22
-    }
-
-    nonisolated static let slidesKey = "sidebar.slides"
 
     /// Where Settings' "Page makes room for the sidebar" is kept
     /// (Preferences.sideMakesRoom).
@@ -1220,15 +1202,8 @@ enum Motion {
     static let fade: TimeInterval = 0.2
 
     /// Motion.folding in Core Animation's terms, for the window's buttons,
-    /// which a layer carries along with the column (Fold.slide): the eased
-    /// slide where Settings asks for one, else the same spring.
+    /// which a layer carries along with the column (Fold.slide).
     static func folding(out: Bool, keyPath: String) -> CABasicAnimation {
-        if let slide = slide(out: out) {
-            let eased = CABasicAnimation(keyPath: keyPath)
-            eased.timingFunction = CAMediaTimingFunction(name: out ? .easeOut : .easeIn)
-            eased.duration = slide
-            return eased
-        }
         let fold = fold(out: out)
         let spring = CASpringAnimation(keyPath: keyPath)
         spring.mass = 1

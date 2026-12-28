@@ -34,14 +34,13 @@ enum FoldFrames {
         let span = request["span"] as? Double ?? 0.6
         let rest = request["rest"] as? Double ?? 0.35
         let steps = request["steps"] as? [String] ?? ["fold"]
-        if let slides = request["slides"] as? Bool { browser.prefs.slidesColumn = slides }
         guard stage(window) else { answer(["error": "the window would have shown"]); return }
         // Half a second for WebKit and the column to draw where they now are.
         later(0.5) {
             var presses: [[String: Any]] = []
             @MainActor func press(_ n: Int) {
                 guard n < times else {
-                    answer(["presses": presses, "slides": browser.prefs.slidesColumn,
+                    answer(["presses": presses,
                             "hz": window.screen?.maximumFramesPerSecond ?? NSScreen.main?.maximumFramesPerSecond ?? 0,
                             "frame": [Int(window.frame.minX), Int(window.frame.minY), Int(window.frame.width), Int(window.frame.height)],
                             "atRest": census(window)])

@@ -38,7 +38,7 @@ enum RetiredSettings {
         // From before.
         "address.width", "glyph", "news.updates", "news.iphone",
         // Always on (see `fixed`).
-        "downloads.open", "sidebar.slides", "sidebar.narrowIcons", "sidebar.player",
+        "downloads.open", "sidebar.narrowIcons", "sidebar.player",
         "tabs.pinCounts", "tabs.give", "motion.light", "tabs.frontBeside", "tabs.swipeBackCloses",
         "tabs.undoReopens", "tabs.popupWindows", "links.little.tabs", "reader.follows", "video.keys",
         "pins.folders", "field.window", "newtab.arc", "commandbar", "privacy.httpsFirst",
@@ -177,11 +177,7 @@ enum RetiredSettings {
         "keys.backspaceBack", "swipe.history", "update.notice",
         "scrollbars.fade", "tabs.highContrast", "motion.instant", "pins.linksNewTab", "launcher.little",
         "address.width",
-        // Fixed on for a day, then back to off: ⌘S and the window's edge
-        // move the column on its short springs, which is how it was liked.
-        // Put aside like the rest, so the day it was on is undone too.
-        "sidebar.slides",
-        // Fixed on for a day too, then back to off: a site with no HTTPS
+        // Fixed on for a day, then back to off: a site with no HTTPS
         // took five seconds or more to load, or never did, while the
         // attempt over HTTPS ran out (info.cern.ch stayed blank through a
         // reload). WebKit still upgrades the hosts it knows have HTTPS.
