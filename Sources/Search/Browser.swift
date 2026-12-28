@@ -12336,6 +12336,8 @@ extension Browser: WKNavigationDelegate, WKUIDelegate {
         if opener.agent {
             let tab = Tab(bench: true, configuration: configuration)
             tab.agent = true
+            // In its opener's store: signed in as you if that is.
+            tab.asYou = opener.asYou
             tab.opener = from
             if clicked { opener.popupGesture.opened(tab.id) }
             prepare(tab)
