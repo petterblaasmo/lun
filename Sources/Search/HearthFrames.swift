@@ -71,7 +71,8 @@ enum HearthFrames {
     }
 
     private static func seen(_ view: NSView) -> Double {
-        guard let layer = view.layer, !view.isHiddenOrHasHiddenAncestor else { return 0 }
-        return Double((layer.presentation() ?? layer).opacity)
+        // Nothing presented: put in this turn, and not on screen yet.
+        guard let layer = view.layer?.presentation(), !view.isHiddenOrHasHiddenAncestor else { return 0 }
+        return Double(layer.opacity)
     }
 }

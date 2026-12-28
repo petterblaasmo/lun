@@ -62,7 +62,9 @@ class Held(BaseHTTPRequestHandler):
         self.wfile.flush()
         if path.startswith("/headers"): time.sleep(HELD)
         try:
-            self.wfile.write(page)
+            # A short beginning of a page WebKit keeps to itself until the
+            # rest has come: this one is long enough to be drawn at once.
+            self.wfile.write(page + (WORDS * 60).encode() if path == "/drawn" else page)
             self.wfile.flush()
             if path == "/drawn":
                 time.sleep(HELD)
@@ -195,18 +197,25 @@ def small_window():
 
 
 def breath():
-    def breathes(): return [p["breathes"] for p in hearth()["pages"] if p["up"]]
+    def breathes():
+        """Of the page in front, once its glow is up."""
+        until = time.time() + 1.2
+        while time.time() < until:
+            up = [p["breathes"] for p in hearth()["pages"] if p["up"]]
+            if up: return up
+            time.sleep(0.05)
+        return []
     sv.sp("open", url=BASE + "/silent-behind")
-    time.sleep(0.8)
-    t.ok("in a window nobody looks at, it holds still", breathes() == [False], breathes())
+    now = breathes()
+    t.ok("in a window nobody looks at, it holds still", now == [False], now)
     hearth(looked=True)
     sv.sp("open", url=BASE + "/silent-looked")
-    time.sleep(0.8)
-    t.ok("looked at, it breathes", breathes() == [True], breathes())
+    now = breathes()
+    t.ok("looked at, it breathes", now == [True], now)
     hearth(reduceMotion=True)
     sv.sp("open", url=BASE + "/silent-still")
-    time.sleep(0.6)
-    t.ok("under Reduce Motion it is there and still", breathes() == [False], breathes())
+    now = breathes()
+    t.ok("under Reduce Motion it is there and still", now == [False], now)
 
 
 def from_last_time():
