@@ -32,7 +32,7 @@ struct OtherBrowsers {
         apps = choices.sorted { $0.name.localizedStandardCompare($1.name) == .orderedAscending }
     }
 
-    private func open(_ app: App) {
+    fileprivate func open(_ app: App) {
         // A probe writes the choice down and starts nothing.
         if getenv("SEARCH_PROBE") != nil {
             Browser.handedOff.append("browser: \(app.id) \(url.absoluteString)")
@@ -43,15 +43,7 @@ struct OtherBrowsers {
 
     // MARK: - in the menus
 
-    private static let title = "Open in Another Browser"
-
-    var menu: some View {
-        Menu(Self.title) {
-            ForEach(apps) { app in
-                Button(app.name) { open(app) }
-            }
-        }
-    }
+    fileprivate static let title = "Open in Another Browser"
 
     /// Among a bookmark's lines, nothing or one.
     static func entries(_ url: URL, in browser: Browser) -> [BookmarkActions.Entry] {
@@ -100,8 +92,8 @@ struct OtherBrowsers {
 /// macOS has answered which browsers there are.
 struct OtherBrowsersMenu: View {
     private let tab: Tab?
-    // Kept beside the tab: a tab gone to another page is the same tab, and
-    // the File menu would go on offering the page before.
+    // Kept beside the tab: an empty tab gone to a page is the same tab, and
+    // the File menu would go on without the line.
     private let url: URL?
     @ObservedObject private var installed = InstalledBrowsers.shared
 
@@ -111,7 +103,15 @@ struct OtherBrowsersMenu: View {
     }
 
     var body: some View {
-        if let browsers = OtherBrowsers(url, from: tab) { browsers.menu }
+        if let browsers = OtherBrowsers(url, from: tab) {
+            Menu(OtherBrowsers.title) {
+                ForEach(browsers.apps) { app in
+                    // The page there is when it is chosen: the menu bar isn't
+                    // drawn again for every page a tab goes on to.
+                    Button(app.name) { OtherBrowsers(tab?.address, from: tab)?.open(app) }
+                }
+            }
+        }
     }
 }
 

@@ -152,7 +152,7 @@ def other_browsers():
     sv.ev(a, "location.href = '/after'")
     time.sleep(1)
     st = do("choose", name="Safari")
-    t.ok("…and the next page's once the tab has gone on",
+    t.ok("…and the page the tab has gone on to, once it has",
          st["handedOff"][-1:] == [f"browser: com.apple.Safari {sv.BASE}/after"], st["handedOff"])
 
     shy = sv.cmd({"do": "open", "url": f"{sv.BASE}/shy", "private": True})["id"]
