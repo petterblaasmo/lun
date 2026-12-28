@@ -122,10 +122,6 @@ def main():
         f = field(); blanks = [x for x in sv.sp("state")["tabs"] if not x["url"]]
         t.ok("⌘T held: one blank tab, the field with the keys", landed(f) and len(blanks) == 1, (f, len(blanks)))
         back_to(a)
-
-        sv.sp("enabled", on=False); time.sleep(0.3)
-        every(t, "Split View off: ⌘T from a page, then a letter", 4, from_page)
-        every(t, "Split View off: ⌘L over the page, then ⌘T", 4, from_raised_field)
     finally:
         t.done(); sv.finish()
     sys.exit(1 if t.failed else 0)

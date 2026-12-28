@@ -120,6 +120,18 @@ enum SyncMerge {
         return prune(merge([mine] + theirs), now: now)
     }
 
+    /// What this Mac has (`found`), when its spaces, pins or folders are back
+    /// from an older copy or didn't read at all (Store.misread): what it last
+    /// agreed stands wherever the two differ, and nothing it lacks was
+    /// deleted here. What only it has stays, unless it was agreed gone. The
+    /// bookmarks and the settings are other files, and go as ever.
+    static func agreed(_ found: [String: String], base: [String: SyncEntry]) -> [String: String] {
+        func apart(_ key: String) -> Bool { ["bm:", "kids:", "set:"].contains { key.hasPrefix($0) } }
+        var out = found.filter { apart($0.key) || base[$0.key] == nil }
+        for (key, entry) in base where !apart(key) { out[key] = entry.v }
+        return out
+    }
+
     /// The kinds of item whose vanishing all at once is not taken as their
     /// deletion (see `stamp`), and how many there must have been.
     static let wholeKinds = ["bm:", "kids:", "pin:", "order:pins:", "title:pin:", "space:", "pinfolder:"]

@@ -9,7 +9,7 @@ import WebKit
 // Network, Application, Performance, Memory, CSS overview, Coverage and
 // Issues, with Lighthouse, the Recorder and the device toolbar (Shared/).
 // With this package the one View › Developer uses, ⌥⌘I, ⌥⌘J and ⌥⌘C open
-// it; View › Web Inspector is still WebKit's own.
+// it; View › Developer › Web Inspector is still WebKit's own.
 //
 // What a page can see of it, and what it can't:
 //   - The panels read the page through WebKit's inspector, the one Web

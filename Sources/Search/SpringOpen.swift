@@ -202,7 +202,7 @@ final class SpringOpen: ObservableObject {
         case .pinFolder(let id):
             PinFolderHeading.fold(id, in: browser)
         }
-        NSHapticFeedbackManager.defaultPerformer.perform(.alignment, performanceTime: .now)
+        Touch.tap(.notch)
         if case .tab = place { return }
         opened.append((place, front))
         if watching == nil { watching = Hand.whenUp { [weak self] in self?.end() } }

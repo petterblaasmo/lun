@@ -108,11 +108,12 @@ struct GroupHeading: View {
 
     private var editing: Bool { !inMap && browser.editingGroupID == group.id }
 
-    /// Soft grey by default; full ink with Settings › Appearance › Tabs ›
-    /// High contrast text, as a tab's title is.
+    /// The ground's soft grey, as a tab's title is, so a space's Vivid colour
+    /// leaves it over 4.5:1 where the opaque grey fell under 4; full ink with
+    /// Settings › Appearance › Tabs › High contrast text.
     private func titleColour(hovering: Bool) -> Color {
         if browser.prefs.highContrastText { return Palette.ink }
-        return hovering ? Palette.ink : Palette.muted
+        return hovering ? Palette.ink : greys.muted
     }
 
     /// Its height in the column, a little under a tab's.
@@ -169,13 +170,13 @@ struct GroupHeading: View {
     private var short: some View {
         shortFace
         .contentShape(RoundedRectangle(cornerRadius: 6, style: .continuous))
-        .onTapGesture { withAnimation(Motion.settle) { browser.toggleTabGroup(group.id) } }
+        .onTapGesture(perform: fold)
+        .help(group.collapsed ? "\(group.name) — folded" : group.name)
+        .modifier(SpokenHeading(name: group.name, folded: group.collapsed, fold: fold))
         .modifier(GroupHeadingShared(browser: browser, group: group, dragSpace: dragSpace, dropping: $dropping,
                                      height: Self.compactHeight))
         .onHover { hovering = $0 }
         .hoverGround(hovering)
-        .help(group.collapsed ? "\(group.name) — folded" : group.name)
-        .accessibilityLabel(group.name)
         // Rename Group: no room for the name here, so it is typed beside.
         .popover(isPresented: Binding(get: { editing }, set: { if !$0 { browser.editingGroupID = nil } }),
                  hangingFrom: browser.prefs.sidePosition == .right ? .leading : .trailing) {
@@ -199,14 +200,14 @@ struct GroupHeading: View {
             if editing {
                 TextField("Group name", text: $draft)
                     .textFieldStyle(.plain)
-                    .font(.system(size: 12.5, weight: .medium))
+                    .font(.system(size: horizontal ? 12.5 : browser.prefs.sideTitle - 0.5, weight: .medium))
                     .frame(width: horizontal ? max(60, Self.width(for: group.name) - 20) : nil)
                     .focused($focused)
                     .onSubmit(commit)
                     .onExitCommand { browser.editingGroupID = nil }
             } else {
                 Text(group.name)
-                    .font(.system(size: horizontal ? 12.5 : 12, weight: horizontal ? .medium : .regular))
+                    .font(.system(size: horizontal ? 12.5 : browser.prefs.sideTitle - 1, weight: horizontal ? .medium : .regular))
                     .lineLimit(1)
                     .truncationMode(.tail)
             }
@@ -235,7 +236,8 @@ struct GroupHeading: View {
     private var long: some View {
         longFace
         .contentShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
-        .onTapGesture { if !editing { withAnimation(Motion.settle) { browser.toggleTabGroup(group.id) } } }
+        .onTapGesture { if !editing { fold() } }
+        .modifier(SpokenHeading(name: group.name, folded: group.collapsed, editing: editing, fold: fold))
         .modifier(GroupHeadingShared(browser: browser, group: group, dragSpace: dragSpace, dropping: $dropping,
                                      horizontal: horizontal, height: horizontal ? 28 : Self.height))
         .onHover { hovering = $0 }
@@ -252,6 +254,11 @@ struct GroupHeading: View {
                 DispatchQueue.main.async { focused = true }
             }
         }
+    }
+
+    /// A click on the heading, and what it answers VoiceOver with.
+    private func fold() {
+        withAnimation(Motion.settle) { browser.toggleTabGroup(group.id) }
     }
 
     private func commit() {
@@ -493,9 +500,13 @@ private struct GroupHeadingShared: ViewModifier {
                 }
                 Divider()
                 Button("Ungroup Tabs") { browser.removeTabGroup(group.id) }
+                // Its pages pinned, in a folder of its name among the rows.
+                if browser.canKeepAsFolder(group.id) {
+                    Button("Keep as Folder") { withAnimation(Motion.settle) { browser.keepAsFolder(group.id) } }
+                }
                 // Out of the row with its pages let go, kept to bring back
-                // from Put-Away Groups (#1407).
-                Button("Put Group Away") { browser.putGroupAway(group.id) }
+                // from Archived Groups (#1407).
+                Button("Archive Group") { browser.putGroupAway(group.id) }
                 Button("Close Group") { browser.closeTabGroup(group.id) }
             }
             .popover(isPresented: $choosingColour,

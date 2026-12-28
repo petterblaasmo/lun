@@ -11,7 +11,9 @@ import Foundation
 // prints are kept under the same key as read_page's, as one read: touch
 // works on them, and the next read of either kind ends them. A secret
 // field's value never leaves the page (the shared `secret`), and a
-// frame's inside is not read, as read_page doesn't read one.
+// frame's inside is not read, as read_page doesn't read one. Only
+// find_in_page looks in them, in an agent's own headless pages, by asking
+// each frame for itself (AgentControl.soughtInFrames).
 //
 // The page becomes a tree of sections. A section is a landmark (nav, main,
 // a form, a dialog…), a heading and what follows it up to the next heading
@@ -25,7 +27,9 @@ extension PageScripts {
     /// mark (what brackets an element's number in the text, for the caller
     /// to turn into a handle; the page can't know it), exact (depth levels
     /// and no more, however little they say), keeps (how many reads' handles
-    /// go on working).
+    /// go on working), framed (this is a frame of the page: a seek gives only
+    /// the places, with nothing numbered), elsewhere (a frame had the words,
+    /// so the page doesn't say that nothing has).
     static func outline(key: String, snap: Int, options: [String: Any]) -> String {
         call(outlineBody, [key, snap, options])
     }
@@ -145,16 +149,18 @@ extension PageScripts {
       // list touch works on.
       var printed = [];
       function ref(el) {
+        if (o.framed) return '';
         var at = printed.indexOf(el);
         if (at < 0) { at = printed.length; printed.push(el); }
         return '[\u0001' + mark + at + '\u0002]';
       }
       function where(el) {
+        if (o.framed) return '';
         var r = el.getBoundingClientRect();
         return r.bottom < 0 ? ' ↑' : r.top > high ? ' ↓' : '';
       }
       function control(el) {
-        var k = kind(el), line = ref(el) + ' ' + k + ' "' + called(el) + '"';
+        var k = kind(el), line = (ref(el) + ' ' + k).trim() + ' "' + called(el) + '"';
         if (/^(INPUT|TEXTAREA|SELECT)$/.test(el.tagName) && !/^(checkbox|radio|submit|button|reset|image)$/i.test(el.type || '')) {
           if (secret(el)) line += el.value ? ' (secret, filled)' : ' (secret, empty)';
           else line += ' =' + JSON.stringify(cut(el.value, 40));
@@ -604,7 +610,7 @@ extension PageScripts {
         return JSON.stringify({ text: head + '\n' + parts.join('\n\n') });
       }
 
-      var attn = attend();
+      var attn = o.framed ? [] : attend();
       var said = printed.slice();
       var tail = [];
       function finish(body) {
@@ -617,8 +623,10 @@ extension PageScripts {
       }
 
       if (mode === 'seek') {
+        // Not on screen, a frame says nothing.
+        if (o.framed && (wide <= 1 || high <= 1)) matches = [];
         matches.forEach(function (m) {
-          var at = '§' + m.n.id;
+          var at = o.framed ? 'in the frame' + (location.host ? ' from ' + location.host : '') + ':' : '§' + m.n.id;
           if (m.el) return line(at + ' ' + control(m.el));
           if (m.head) return line(at + ' heading "' + cut(m.t, 80) + '"');
           var i = Math.max(0, m.t.toLowerCase().indexOf(want));
@@ -626,7 +634,8 @@ extension PageScripts {
             cut(m.t.slice(Math.max(0, i - 40), i + want.length + 60), 110) + '"');
         });
         if (!want) line('find_in_page needs words');
-        else if (!matches.length) line('nothing on the page says "' + want + '"');
+        else if (o.framed) return JSON.stringify({ text: lines.join('\n') });
+        else if (!matches.length && !o.elsewhere) line('nothing on the page says "' + want + '"');
         return finish(lines);
       }
 

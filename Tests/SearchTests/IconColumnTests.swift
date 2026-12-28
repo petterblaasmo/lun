@@ -778,10 +778,9 @@ private final class Shown: ObservableObject {
 private struct OneTile: View {
     let browser: Browser
     @ObservedObject var shown: Shown
-    @Namespace private var pill
 
     var body: some View {
-        IconTile(browser: browser, prefs: browser.prefs, tab: shown.tab, live: false, pill: pill, close: {})
+        IconTile(browser: browser, prefs: browser.prefs, tab: shown.tab, live: false, close: {})
             .padding(10)
     }
 }

@@ -9,8 +9,8 @@ import SwiftUI
 /// right half's title, so the left half's cross was out on the right page
 /// and the right one sat on its own words (#1030).
 ///
-/// The page the keys go to wears the live grey, the same one that glides
-/// from tab to tab, so it glides from one half to the other too.
+/// The page the keys go to wears the live grey, there at once as the other
+/// half's fades (LiveTurn).
 ///
 /// The pair reads as one thing: a faint ground of its own under both halves
 /// and an outline round them, with a fine line between the halves while
@@ -34,7 +34,6 @@ struct SplitTabItem: View {
     let live: Bool
     var focusedID: Tab.ID? = nil
     let interactive: Bool
-    let pill: Namespace.ID
 
     /// The split's own name (TabSplit.name): one line, whatever its pages.
     var name: String? = nil
@@ -106,19 +105,22 @@ struct SplitTabItem: View {
         .background {
             Group {
                 if raised {
-                    LiveGround()
+                    LiveGround().modifier(LiveTurn())
                 } else {
                     RoundedRectangle(cornerRadius: 10, style: .continuous).fill(greys.tile)
+                        .transition(.resting)
                 }
             }
             .padding(.vertical, inset)
             .allowsHitTesting(false)
+            .animation(Motion.quick, value: live)
         }
         .overlay {
             RoundedRectangle(cornerRadius: 10, style: .continuous)
                 .strokeBorder(hairline, lineWidth: raised && greys.lifts ? 0 : 1)
                 .padding(.vertical, inset)
                 .allowsHitTesting(false)
+                .animation(Motion.quick, value: live)
         }
         .contentShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
         .accessibilityElement(children: .contain)
@@ -149,7 +151,6 @@ struct SplitTabItem: View {
             height: height,
             titleRoom: width.map { ($0 - (count - 1)) / count - SplitTabHalf.fixed },
             interactive: interactive,
-            pill: pill,
             hovered: $hovered
         )
         .frame(maxWidth: .infinity, maxHeight: stacked ? height : .infinity)
@@ -199,7 +200,6 @@ struct SplitTabHalf: View {
     /// the mark alone, as a narrow tab has, never the mark and a lone "…".
     private var narrow: Bool { titleRoom.map { $0 < Metrics.tabTitleRoom } ?? false }
     let interactive: Bool
-    let pill: Namespace.ID
     @Binding var hovered: Tab.ID?
     @State private var selectedOnPress = false
     /// On the cross itself: the rest of the half steps back (TabCross).
@@ -222,6 +222,9 @@ struct SplitTabHalf: View {
     }
     private var atRest: Bool { rest != nil }
     private var dim: Bool { prefs.dimsSleepingTabs && tab.asleep && !focused && !hovering }
+    /// The peek opened from it, up or waiting: at its line's end in the
+    /// column, under the cross, and on its mark across the top.
+    private var peek: Tab? { browser.peek(of: tab) }
 
     private var laidOut: some View {
         row
@@ -229,7 +232,7 @@ struct SplitTabHalf: View {
             .padding(.trailing, stacked ? 7 : 4)
             .frame(height: stacked ? height : Self.pillHeight)
             .frame(maxWidth: .infinity, alignment: .leading)
-            .background { ground.animation(Motion.quick, value: stacked && focused).animation(Motion.quick, value: joined) }
+            .background { ground.animation(Motion.quick, value: focused).animation(Motion.quick, value: joined) }
             .frame(height: height)
             .contentShape(Rectangle())
     }
@@ -264,19 +267,16 @@ struct SplitTabHalf: View {
                 // item clears it, so a half keeps its cross till another takes it.
                 else if stacked, hovered == tab.id { hovered = nil }
             }
+            .help(title)
+            .modifier(SpokenTab(tab, in: browser, live: focused, editing: editing, half: true, rest: rest,
+                                asking: browser.paneQuestions.contains { $0.tab == tab.id },
+                                peeked: peek != nil) { browser.closeTab(tab) })
             .contextMenu { TabMenu(browser: browser, tab: tab, close: { browser.closeTab(tab) }) }
     }
 
     var body: some View {
         if interactive {
             handled
-                .accessibilityElement(children: editing ? .contain : .ignore)
-                .accessibilityLabel(title)
-                .accessibilityValue(focused ? "Focused page" : "")
-                .accessibilityHint("Click to focus this page; right-click for tab actions")
-                .accessibilityAction(named: "Focus page") { browser.focusPane(tab) }
-                .accessibilityAction(named: "Close tab") { browser.closeTab(tab) }
-                .help(title)
         } else {
             // One of the map's: only its picture (see SideRow's body).
             ringed(laidOut)
@@ -312,11 +312,11 @@ struct SplitTabHalf: View {
                 }
                 .clipShape(shape)
             }
-            .matchedGeometryEffect(id: "live", in: pill)
+            .modifier(LiveTurn())
         } else if browser.selectedTabIDs.contains(tab.id) {
-            shape.fill(greys.washOnTile)
+            shape.fill(greys.washOnTile).transition(.resting)
         } else if hovering {
-            shape.fill(greys.hoverOnTile)
+            shape.fill(greys.hoverOnTile).transition(.resting)
         }
     }
 
@@ -339,7 +339,12 @@ struct SplitTabHalf: View {
                 // one under the other. Across the top the half under the
                 // pointer has its own, taking its place from the title, as a
                 // tab's does (#1030).
-                if interactive && stacked { closeButton }
+                if interactive && stacked {
+                    closeButton
+                        .overlay(alignment: .trailing) {
+                            if let peek { PeekBadge(page: peek, size: 16).opacity(hovering ? 0 : 1).allowsHitTesting(false) }
+                        }
+                }
                 else if interactive && hovering && browser.editingTab == nil {
                     closeButton
                         .help(closing)
@@ -352,13 +357,16 @@ struct SplitTabHalf: View {
     @ViewBuilder
     private var titleContent: some View {
         if editing {
-            TabAddressField(browser: browser)
-                .frame(height: 16)
+            TabAddressField(browser: browser, size: stacked ? prefs.sideTitle - 0.5 : 12.5)
+                .frame(height: stacked ? prefs.sideMark : 16)
         } else {
             HStack(spacing: stacked ? 8 : 5) {
                 if prefs.glyph == .icons || !tab.isBlank || narrow {
-                    Mark(icon: prefs.glyph == .icons ? tab.icon : nil, letter: tab.monogram, size: stacked ? 16 : 13, dim: dim, globe: prefs.glyph == .icons)
-                        .frame(width: stacked ? 15 : 13, height: stacked ? 15 : 13)
+                    Mark(icon: prefs.glyph == .icons ? tab.icon : nil, letter: tab.monogram, size: stacked ? prefs.sideMark : 13, dim: dim, globe: prefs.glyph == .icons)
+                        .frame(width: stacked ? prefs.sideMark - 1 : 13, height: stacked ? prefs.sideMark - 1 : 13)
+                        .overlay(alignment: .topTrailing) {
+                            if !stacked, let peek { PeekBadge(page: peek, size: 11).offset(x: 5, y: -4) }
+                        }
                 }
                 if tab.shy {
                     Image(systemName: "eye.slash")
@@ -380,7 +388,7 @@ struct SplitTabHalf: View {
                     TitleAtRest(label: title, rest: rest, shown: atRest, hovering: hovering,
                                 size: stacked ? prefs.sideTitle : 12,
                                 colour: focused ? Palette.ink : hovering ? Palette.ink : greys.muted,
-                                roomy: stacked, dim: dim, live: stacked && focused, record: stacked ? nil : tab.id)
+                                roomy: stacked, live: stacked && focused, record: stacked ? nil : tab.id)
                 }
             }
         }

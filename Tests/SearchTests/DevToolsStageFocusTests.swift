@@ -69,7 +69,7 @@ final class DevToolsStageFocusTests: XCTestCase {
 
             // ⌘L on the empty tab, the keys gone elsewhere first.
             window.makeFirstResponder(nil)
-            browser.giveFieldTheKeys()
+            browser.askFocus()
             try await Task.sleep(for: .milliseconds(400))
             XCTAssertTrue(fieldHasTheKeys(window), "round \(round), after ⌘L: \(String(describing: window.firstResponder))")
         }

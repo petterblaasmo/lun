@@ -80,7 +80,6 @@ final class StripSlotTests: XCTestCase {
     /// its press is taken, and a refused address, which shakes the tab it was
     /// typed in and not the next one edited.
     func testEveryPlaceInTheRunIsInTheKey() {
-        let pill = Namespace().wrappedValue
         let tab = Search.Tab()
         func key(steps: [CGFloat] = [50, 50], shift: CGFloat = 0, height: CGFloat = 40, group: UUID? = nil, band: TabGroup? = nil,
                  pages: [Search.Tab] = [], splitName: String? = nil, focused: UUID? = nil, pinned: Bool = false, grouping: Bool = true,
@@ -88,7 +87,7 @@ final class StripSlotTests: XCTestCase {
             StripKey(tab: ObjectIdentifier(tab), index: 1, steps: steps, shift: shift, each: 50, room: 400, height: height,
                      group: group ?? band?.id, band: band, last: false, pages: pages.map(ObjectIdentifier.init), splitName: splitName,
                      focused: focused, pinned: pinned, splitView: true, inPair: false, grouping: grouping, editing: false, lettering: false,
-                     selected: false, pickedAmongOthers: amongOthers, refusals: refusals, pill: pill)
+                     selected: false, pickedAmongOthers: amongOthers, refusals: refusals)
         }
         let group = TabGroup(id: UUID(), name: "Work", collapsed: false, colour: 1)
         var red = group

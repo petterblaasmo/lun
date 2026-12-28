@@ -1,13 +1,17 @@
 # Third-party notices
 
-Search is MIT licensed (see [LICENSE](LICENSE)), except for one file under
-the Mozilla Public License 2.0, named below. Parts of the optional
-developer tools packages, which Search downloads only when asked (Settings ›
-About › Developer), are adapted from the projects below, under their own
-licenses. Each package carries this file in its bundle
+Lun is MIT licensed (see [LICENSE](LICENSE)), except for one file under the
+Mozilla Public License 2.0, named below. It began in November 2026 as a fork
+of [Search](https://github.com/driceroland/Search) by Office Commun, also
+MIT, and still takes fixes from it. Parts of the optional developer tools
+packages, which Lun downloads only when asked (Settings › About ›
+Developer), are adapted from the projects below, under their own licenses.
+Each package carries this file in its bundle
 (Contents/Resources/THIRD_PARTY_NOTICES.md). One part of the app itself is
 another project's, unchanged, under its own license: autoconsent and
-Mermaid, below; and paintings in the public domain.
+Mermaid, below; and paintings in the public domain. EasyList and
+EasyPrivacy, below, are two text files beside the app's own, under their
+own license too.
 
 ## In the app
 
@@ -23,6 +27,22 @@ kept in Autoconsent/ and in the app at Contents/Resources/Autoconsent/,
 beside their license. The source they are built from is at the address
 above, under the tag v18.14.0.
 
+### EasyList and EasyPrivacy
+
+By The EasyList authors (https://easylist.to/). Creative Commons
+Attribution-ShareAlike 3.0 Unported, one of the two licenses they come
+under (https://easylist.to/pages/licence.html):
+https://creativecommons.org/licenses/by-sa/3.0/legalcode
+
+What Settings › Privacy › Block ads and trackers blocks. EasyList, version
+202612271202, and EasyPrivacy, version 202612271202, each whole and
+unchanged as published at https://easylist.to/easylist/easylist.txt and
+https://easylist.to/easylist/easyprivacy.txt, kept in FilterLists/ and in
+the app at Contents/Resources/FilterLists/, beside the license's text. The
+license covers those two files, not the rest of the app: Lun reads them on
+your Mac and hands WebKit the rules it understood. They come without
+warranty, and their authors have nothing to do with Lun.
+
 ### Mermaid
 
 By Knut Sveidqvist and the Mermaid contributors. MIT License (text below).
@@ -31,7 +51,7 @@ https://github.com/mermaid-js/mermaid
 Reading mode runs it to draw a markdown file's `mermaid` code blocks as
 diagrams (Sources/Search/Diagrams.swift). Version 12.3.0, as published on
 npm (mermaid) and unchanged: its one-file build (dist/mermaid.min.js),
-kept in Mermaid/ as mermaid.js and in the app at
+kept in Mermaid/ as mermaid.js and in the app, packed with LZMA, at
 Contents/Resources/Mermaid/, beside its license. The source it is built
 from is at the address above, under the tag mermaid@12.3.0.
 
@@ -93,20 +113,20 @@ The rest of Boost (its panel, its file, the script that puts the colour on
 a page) is Lun's own, under the MIT license, and only follows Zen's and
 Arc's design.
 
-### Zen browser (Little Lun)
+### Zen browser (Small Window)
 
 By the Zen browser contributors. Mozilla Public License 2.0 (text below).
 https://github.com/zen-browser/desktop
 
-Little Lun, the small window for links from other apps
-(Sources/Search/Little.swift), follows Zen's Little Zen: its sizes, layout,
+The small window for links from other apps
+(Sources/Search/Little.swift) follows Zen's Little Zen: its sizes, layout,
 behaviour and the wording of its intro ("Click “Open in” to move this page
 to a full window, or ⌘W to close"), from src/zen/little-window/
 (ZenLittleWindow.sys.mjs, ZenLittleWindowChrome.mjs, zen-little-window.css)
 and locales/en-US/browser/browser/zen-general.ftl at commit 615c4b77 of the
 dev branch. None of Zen's code, CSS or icons is copied: the window is
-written in Swift with Lun's own colours, symbols and motion, and "Zen" is
-"Lun" wherever the window says its name.
+written in Swift with Lun's own colours, symbols and motion, and is called
+Small Window where Zen's says Little Zen.
 
 ### Paintings on the changelog
 
@@ -314,7 +334,7 @@ front_end/:
   ConsolePinPane.ts), and the command menu's command names and keys
   (ui/legacy/ActionRegistration.ts and each panel's module.ts).
 
-Changes: rewritten for WebKit and Search; nothing of Chromium's code is
+Changes: rewritten for WebKit and Lun; nothing of Chromium's code is
 included as is.
 
 ### Lighthouse (Performance insights)

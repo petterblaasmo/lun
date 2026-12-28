@@ -34,7 +34,7 @@ final class Landings {
     /// The landing there, for as long as it glows; another one there is
     /// another number.
     func beat(on place: UUID) -> Int? {
-        guard !landed.isEmpty, !Motion.instant, let landing = landed[place], now() - landing.at < Motion.warmth
+        guard !landed.isEmpty, let landing = landed[place], now() - landing.at < Motion.warmth
         else { return nil }
         return landing.beat
     }

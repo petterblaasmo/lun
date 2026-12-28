@@ -1,5 +1,7 @@
 import AppKit
+import CryptoKit
 import Foundation
+import Security
 import XCTest
 @testable import Search
 
@@ -96,6 +98,76 @@ final class ExtensionUpdateTests: XCTestCase {
         XCTAssertFalse(Extensions.updateDue(checked: .distantPast, retry: now.addingTimeInterval(7200), now: now.addingTimeInterval(3600)))
     }
 
+    func testOnlyAHigherNumberIsNewer() {
+        for (version, installed, newer) in [
+            ("1.1", "1.0", true), ("1.0", "1.1", false), ("1.0", "1.0", false),
+            // Number by number, not letter by letter.
+            ("1.10", "1.9", true), ("1.9", "1.10", false), ("2026.11.0", "2026.9.30", true),
+            // A part left out is 0.
+            ("1.2.0", "1.2", false), ("1.2", "1.2.0.0", false), ("1.2.0.1", "1.2", true), ("2", "1.99.99", true),
+            ("1.02", "1.2", false),
+            // Not a version, and one installed that named none.
+            ("", "1.0", false), ("1.1-beta", "1.0", false), ("1..2", "1.0", false), ("-2", "1", false), ("1.0", "?", true),
+        ] {
+            XCTAssertEqual(Extensions.newer(version, than: installed), newer, "\(version) after \(installed)")
+        }
+    }
+
+    /// A zip of an extension of this version, signed with `key`.
+    private func package(_ version: String, _ key: (secret: SecKey, spki: [UInt8])) throws -> Data {
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent("newer-\(UUID().uuidString)", isDirectory: true)
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let inside = folder.appendingPathComponent("in", isDirectory: true), zip = folder.appendingPathComponent("x.zip")
+        try FileManager.default.createDirectory(at: inside, withIntermediateDirectories: true)
+        try Data(#"{"manifest_version": 3, "name": "Newer", "version": "\#(version)"}"#.utf8)
+            .write(to: inside.appendingPathComponent("manifest.json"))
+        let ditto = Process()
+        ditto.executableURL = URL(fileURLWithPath: "/usr/bin/ditto")
+        ditto.arguments = ["-c", "-k", inside.path, zip.path]
+        try ditto.run()
+        ditto.waitUntilExit()
+        let id = Array(SHA256.hash(data: Data(key.spki)).prefix(16))
+        return try TestCrx.crx(Data(contentsOf: zip), secret: key.secret, spki: key.spki, crxID: id)
+    }
+
+    /// A store that offers an older version, or hands one over whatever it
+    /// said, doesn't take an extension back.
+    func testAnOlderVersionIsNeverTakenIn() async throws {
+        _ = NSApplication.shared
+        let extensions = Extensions.shared
+        let made = try TestCrx.key()
+        let key = (secret: made.0, spki: made.1)
+        let id = TestCrx.id(of: key.spki)
+        await extensions.installForTests(crx: try package("1.10", key), id: id)
+        defer { extensions.remove(id) }
+        func item() throws -> Installed { try XCTUnwrap(extensions.installed.first { $0.id == id }) }
+        XCTAssertEqual(try item().version, "1.10")
+
+        ProxyNetwork.testProtocols = [StoreProtocol.self]
+        defer { ProxyNetwork.testProtocols = []; StoreProtocol.package = Data() }
+
+        StoreProtocol.offer("1.9", try package("1.9", key))
+        var answered = await extensions.update(try item())
+        XCTAssertTrue(answered, "an answer, not a failure to try again soon")
+        XCTAssertEqual(StoreProtocol.fetched, 0, "not even fetched")
+        XCTAssertEqual(try item().version, "1.10")
+
+        StoreProtocol.offer("2.0", try package("1.9", key))
+        answered = await extensions.update(try item())
+        XCTAssertTrue(answered)
+        XCTAssertEqual(StoreProtocol.fetched, 1)
+        XCTAssertEqual(try item().version, "1.10", "what came is older than what it was said to be")
+        XCTAssertNil(try item().heldUpdate)
+        let manifest = try String(contentsOf: extensions.package(id).appendingPathComponent("manifest.json"), encoding: .utf8)
+        XCTAssertTrue(manifest.contains("1.10"), manifest)
+
+        StoreProtocol.offer("1.11", try package("1.11", key))
+        answered = await extensions.update(try item())
+        XCTAssertTrue(answered)
+        XCTAssertEqual(try item().version, "1.11", "a newer one is taken as before")
+    }
+
     func testPendingUpdateIsNotStartedTwiceAndFailureAllowsRetry() async {
         _ = NSApplication.shared
         let extensions = Extensions.shared
@@ -166,5 +238,29 @@ private final class UpdateProtocol: URLProtocol {
     }
     override class func canonicalRequest(for request: URLRequest) -> URLRequest { request }
     override func startLoading() { Self.response?.receive(self) }
+    override func stopLoading() {}
+}
+
+/// The Web Store, offering one version and handing over one package.
+private final class StoreProtocol: URLProtocol {
+    static var version = "", package = Data(), fetched = 0
+    static func offer(_ version: String, _ package: Data) {
+        (self.version, self.package, fetched) = (version, package, 0)
+    }
+    override class func canInit(with request: URLRequest) -> Bool {
+        request.url?.host == "clients2.google.com"
+    }
+    override class func canonicalRequest(for request: URLRequest) -> URLRequest { request }
+    override func startLoading() {
+        guard let url = request.url else { return }
+        var body = Data(#"<?xml version="1.0"?><gupdate><app status="ok"><updatecheck status="ok" version="\#(Self.version)"/></app></gupdate>"#.utf8)
+        if url.query?.contains("response=redirect") == true {
+            Self.fetched += 1
+            body = Self.package
+        }
+        client?.urlProtocol(self, didReceive: HTTPURLResponse(url: url, statusCode: 200, httpVersion: nil, headerFields: nil)!, cacheStoragePolicy: .notAllowed)
+        client?.urlProtocol(self, didLoad: body)
+        client?.urlProtocolDidFinishLoading(self)
+    }
     override func stopLoading() {}
 }

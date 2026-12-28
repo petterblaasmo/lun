@@ -45,8 +45,12 @@ enum Session {
         /// look for a folded folder's peek to go by (see FolderPeek). Nil,
         /// and so not written, for every other tab and in older sessions.
         var unseen: Bool? = nil
+        /// A page that closed by itself once another app had its link, and
+        /// was brought back: it isn't to hand the link over again as it
+        /// loads (LeftoverTabs.holds). Nil, and so not written, otherwise.
+        var left: Bool? = nil
 
-        enum CodingKeys: String, CodingKey { case url, title, pin, name, home, groupID, pinID, touched, letGo, listed, muted, twinID, lifted, unseen }
+        enum CodingKeys: String, CodingKey { case url, title, pin, name, home, groupID, pinID, touched, letGo, listed, muted, twinID, lifted, unseen, left }
     }
 
     struct Shape: Codable {
@@ -112,7 +116,13 @@ enum Session {
         }
         // A group around a group is kept while what it holds is.
         let keptGroups = GroupTree.holding(groups, named: Set(tabs.compactMap(\.groupID)))
-        let splits = shape.splits.compactMap { pair -> Split? in
+        return Shape(tabs: tabs, active: -1, groups: keptGroups.isEmpty ? nil : keptGroups, splits: moved(shape.splits, to: places))
+    }
+
+    /// Splits as their tabs lie in another row, by where each went: only
+    /// those with every one of theirs in it.
+    static func moved(_ splits: [Split], to places: [Int: Int]) -> [Split] {
+        splits.compactMap { pair in
             let moved = pair.tabs.compactMap { places[$0] }
             guard moved.count == pair.tabs.count else { return nil }
             var kept = pair
@@ -120,7 +130,6 @@ enum Session {
             kept.focused = pair.focused.flatMap { places[$0] }
             return kept
         }
-        return Shape(tabs: tabs, active: -1, groups: keptGroups.isEmpty ? nil : keptGroups, splits: splits)
     }
 
     static func erase(space: UUID) {
@@ -130,20 +139,14 @@ enum Session {
         Disk.remove(file(space), now: true)
     }
 
+    /// A row saved a moment ago and still on its way to the disk, or waiting
+    /// for room on it, is read as saved, not as it was before. A file that's
+    /// there but doesn't read is not the same as no file: something wrote
+    /// it, and overwriting it on the next save without a trace is how
+    /// yesterday's tabs actually disappear (Store.read, for each space's
+    /// file by itself).
     static func read(space: UUID = Space.firstID) -> Shape {
-        let file = file(space)
-        // A row saved a moment ago and still on its way to the disk is
-        // read as saved, not as it was before.
-        Disk.settle(file)
-        guard let data = try? Data(contentsOf: file) else { return Shape(tabs: [], active: 0) }
-        guard let shape = try? JSONDecoder().decode(Shape.self, from: data) else {
-            // A file that's there but won't decode is not the same as no
-            // file: something wrote it, and overwriting it on the next save
-            // without a trace is how yesterday's tabs actually disappear.
-            Store.quarantine(file)
-            return Shape(tabs: [], active: 0)
-        }
-        return shape
+        Store.read(file(space)) { try? JSONDecoder().decode(Shape.self, from: $0) } ?? Shape(tabs: [], active: 0)
     }
 
     /// `now` writes on the calling thread. Quitting doesn't wait for a
@@ -164,7 +167,7 @@ enum Session {
 // key it isn't asked for. In extensions, so the memberwise initialisers stay.
 
 extension Session.Entry {
-    private enum Keys: String, CodingKey { case url, title, pin, name, home, groupID, pinID, touched, letGo, listed, muted, twinID, lifted, unseen }
+    private enum Keys: String, CodingKey { case url, title, pin, name, home, groupID, pinID, touched, letGo, listed, muted, twinID, lifted, unseen, left }
 
     init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: Keys.self)
@@ -182,6 +185,7 @@ extension Session.Entry {
         twinID = try? c.decodeIfPresent(UUID.self, forKey: .twinID)
         lifted = try? c.decodeIfPresent(UUID.self, forKey: .lifted)
         unseen = try? c.decodeIfPresent(Bool.self, forKey: .unseen)
+        left = try? c.decodeIfPresent(Bool.self, forKey: .left)
     }
 }
 

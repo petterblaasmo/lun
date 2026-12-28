@@ -63,7 +63,7 @@ final class FormFieldCorpusTests: XCTestCase {
                        // Idea 1346: a Catalan SSO's code box, other languages, a bare box after a password.
                        "code-catalan-sso", "code-catalan-caption", "code-spanish", "code-german", "code-italian",
                        "code-portuguese", "code-dutch", "code-bare-numeric-sso", "notcode-catalan-postal",
-                       "notcode-gutschein", "notcode-spanish-promo", "notcode-bare-numeric"] {
+                       "notcode-gutschein", "notcode-spanish-promo", "notcode-bare-numeric", "code-norwegian"] {
             XCTAssertTrue(files.contains(needed), "\(needed).html is in the corpus")
         }
         for fixture in all where fixture.file.hasPrefix("code-") { XCTAssertTrue(fixture.code, fixture.file) }
@@ -161,6 +161,135 @@ final class FormFieldCorpusTests: XCTestCase {
         XCTAssertEqual(answer?["value"] as? String, "")
     }
 
+    /// A broker's "Client Code/ User Name" (upstream #2831): a pick from the
+    /// password box puts the name in too, the captcha after it stays empty,
+    /// and the sign-in is said with its name.
+    func testAPickFillsANameBoxThatAlsoSaysCode() async throws {
+        let web = try await load("signin-client-code-name")
+        let answer = try await call(web, """
+        const [name, password, captcha] = document.querySelectorAll('input');
+        password.focus();
+        const done = window.__officeForms.fill('tester', 'fixture-password');
+        document.querySelector('form').dispatchEvent(new Event('submit'));
+        return { done: done, name: name.value, filled: password.value === 'fixture-password', captcha: captcha.value,
+                 captchaOffered: !!window.__officeForms.verdict(captcha) };
+        """) as? [String: Any]
+        XCTAssertEqual(answer?["done"] as? Bool, true)
+        XCTAssertEqual(answer?["name"] as? String, "tester")
+        XCTAssertEqual(answer?["filled"] as? Bool, true)
+        XCTAssertEqual(answer?["captcha"] as? String, "")
+        XCTAssertEqual(answer?["captchaOffered"] as? Bool, false)
+        let submitted = listening?.heard.last { $0["kind"] as? String == "submit" }
+        XCTAssertEqual(submitted?["user"] as? String, "tester")
+    }
+
+    /// A page's script may empty its boxes, or put them out of sight, as it
+    /// sends them: what the form took along is said once the browser has
+    /// seen it leave, and only then.
+    func testAPasswordTheFormTookAlongIsSaidOnceItHasLeft() async throws {
+        let taking = "new FormData(form);", emptied = "password.value = '';"
+        let pages: [(String, String, Bool)] = [
+            ("emptied after", taking + emptied, true),
+            ("out of sight, then sent", "form.style.display = 'none';" + taking, true),
+            ("emptied before", emptied + taking, false),
+            ("another put in its place", "password.value = '0'.repeat(40);" + taking + emptied, false),
+            ("another form's data", "new FormData(document.body.appendChild(document.createElement('form')));" + emptied, false),
+        ]
+        for (what, page, said) in pages {
+            let web = try await load("signin-client-code-name")
+            _ = try await call(web, """
+            const [name, password] = document.querySelectorAll('input'), form = document.querySelector('form');
+            for (const [box, value] of [[name, 'tester'], [password, 'fixture-password']]) {
+                box.value = value;
+                box.dispatchEvent(new Event('input', { bubbles: true }));
+            }
+            \(page)
+            return true;
+            """)
+            func passwords() -> [[String: Any]] { listening?.heard.filter { $0["kind"] as? String == "submit" } ?? [] }
+            XCTAssertTrue(passwords().isEmpty, "\(what): nothing said before it leaves")
+            _ = try await call(web, "window.__officeForms.sent(); window.__officeForms.sent(); return true;")
+            XCTAssertEqual(passwords().count, said ? 1 : 0, what)
+            guard said else { continue }
+            XCTAssertEqual(passwords().first?["user"] as? String, "tester", what)
+            XCTAssertTrue(passwords().first?["password"] as? String == "fixture-password", "\(what): the password typed")
+        }
+    }
+
+    /// "Code" beside the words for a user name is a name box; a code that
+    /// only mentions one still isn't.
+    func testOnlyABoxThatNamesTheUserMaySayCode() async throws {
+        let web = try await load("signin-client-code-name")
+        func offered(_ placeholder: String) async throws -> Bool? {
+            try await call(web, """
+            const box = document.querySelector('[data-probe]');
+            box.placeholder = \(String(reflecting: placeholder));
+            return !!window.__officeForms.verdict(box);
+            """) as? Bool
+        }
+        for name in ["Client Code/ User Name", "Username or employee code", "Dealer code / User ID", "Login ID (branch code first)",
+                     "Brukernavn eller kundekode", "Kundekode / Bruker-ID", "Brugernavn eller kode", "Användarnamn eller kundkod"] {
+            let got = try await offered(name)
+            XCTAssertEqual(got, true, name)
+        }
+        for other in ["Verification code sent to your username", "Promo code for this username", "Username country code",
+                      "Captcha code (not your username)", "One-time code for your user ID", "User code", "SMS code for your username",
+                      "Engangskode til brukernavn", "Bekreftelseskode for brukernavn", "Kode sendt til brukernavnet",
+                      "Brukernavn og landkode", "Kampanjekode for brukernavn", "Postkod för användarnamn", "Brukerkode", "Kundekode"] {
+            let got = try await offered(other)
+            XCTAssertEqual(got, false, other)
+        }
+    }
+
+    /// Norwegian, Danish and Swedish names for a sign-in's name box, alone on
+    /// a first step; and the words that rule one out, or only look like one.
+    func testNordicWordsForANameBox() async throws {
+        let web = try await load("norwegian-first-step")
+        func offered(_ label: String) async throws -> String? {
+            try await call(web, """
+            const box = document.querySelector('[data-probe]');
+            box.labels[0].textContent = \(String(reflecting: label));
+            const verdict = window.__officeForms.verdict(box);
+            return !verdict ? 'none' : verdict.wide ? 'wide' : 'exact';
+            """) as? String
+        }
+        for name in ["Brukernavn", "Brukarnamn", "Bruker-ID", "E-post", "Epostadresse", "Telefonnummer", "Mobil", "Tlf.",
+                     "Brugernavn", "Mailadresse", "Användarnamn", "E-postadress", "Mejl", "Påloggingsnavn",
+                     // The words that rule a box out, inside others.
+                     "Mobil (vi sender en tekstmelding)", "E-post brukt i søknaden", "Bruker-ID for søkere"] {
+            let got = try await offered(name)
+            XCTAssertEqual(got, "wide", name)
+        }
+        for other in ["Engangskode til bruker", "Skriv inn koden sendt på e-post", "Engångskod till användare", "Postkode for bruker",
+                      "Søk etter bruker", "Søg bruger", "Sök användare", "Melding til bruker", "Besked til bruger",
+                      "Meddelande till användare", "Beskjed på e-post", "Emne for e-post", "Kommentar til bruker", "Mottakers e-post",
+                      // Not a user, an email, an account or a phone.
+                      "Emnenavn", "Søknad", "Besøksadresse", "Forbruker", "Kontor", "Mobilitet", "Create-post", "Repost", "Kodeord"] {
+            let got = try await offered(other)
+            XCTAssertEqual(got, "none", other)
+        }
+    }
+
+    /// A sign-in's button in the same languages makes a lone name box one.
+    func testNordicSignInButtons() async throws {
+        let web = try await load("norwegian-first-step")
+        func offered(_ button: String) async throws -> String? {
+            try await call(web, """
+            document.querySelector('button').textContent = \(String(reflecting: button));
+            const verdict = window.__officeForms.verdict(document.querySelector('[data-probe]'));
+            return !verdict ? 'none' : verdict.wide ? 'wide' : 'exact';
+            """) as? String
+        }
+        for button in ["Logg inn", "Logg på", "Neste", "Fortsett", "Gå videre", "Log ind", "Næste", "Fortsæt", "Logga in", "Nästa", "Gå vidare"] {
+            let got = try await offered(button)
+            XCTAssertEqual(got, "wide", button)
+        }
+        for button in ["Send", "Lagre", "Søk", "Nesten ferdig", "Logg"] {
+            let got = try await offered(button)
+            XCTAssertEqual(got, "exact", button)
+        }
+    }
+
     /// The fixtures the brief names are all there, so the corpus can't
     /// quietly shrink.
     func testTheCorpusCoversTheNamedSites() throws {
@@ -168,7 +297,11 @@ final class FormFieldCorpusTests: XCTestCase {
         for needed in ["gcloud-new-project", "github-new-repo", "notion-page-title", "slack-message",
                        "gmail-compose-to", "amazon-search", "urssaf-login", "google-identifier",
                        "impots-identifier", "norma-password-only", "okta-username", "newsletter-signup",
-                       "checkout-email"] {
+                       "checkout-email",
+                       // Norwegian, Danish and Swedish, both ways round.
+                       "norwegian-first-step", "norwegian-signin-loose", "danish-first-step", "swedish-first-step",
+                       "norwegian-contact", "norwegian-newsletter", "swedish-basket",
+                       "signin-client-code-name"] {
             XCTAssertTrue(files.contains(needed), "\(needed).html is in the corpus")
         }
     }

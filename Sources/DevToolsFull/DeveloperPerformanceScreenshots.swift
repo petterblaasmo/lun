@@ -34,6 +34,9 @@ enum DeveloperPerformanceScreenshots {
 
     private static var cache: [Int: NSImage] = [:]
 
+    /// DevTools closed: no strip is left to draw them in.
+    static func forget() { cache = [:] }
+
     nonisolated static func decode(_ data: String) -> Data? {
         let base64 = data.range(of: "base64,").map { String(data[$0.upperBound...]) } ?? data
         return Data(base64Encoded: base64, options: .ignoreUnknownCharacters)

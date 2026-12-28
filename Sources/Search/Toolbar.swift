@@ -51,15 +51,17 @@ struct Toolbar: View {
     /// The page the row takes its colour from (PageColour.swift): the one in
     /// front, in Split View the one with the keys, whose address this is.
     private var tinted: Tab? { tints ? browser.active : nil }
+    @Environment(\.colorSchemeContrast) private var contrast
 
     var body: some View {
-        InPageColour(tint: tinted?.tint) { colour in row(colour) }
+        let more = contrast == .increased
+        InPageColour(tint: tinted?.tint) { colour in row(colour, more: more) }
             // The choice turned on, or a tab come to whose colour isn't known.
             .onChange(of: tinted?.id, initial: true) { tinted.map { $0.tint.refresh($0.built) } }
     }
 
-    private func row(_ colour: PageColour?) -> some View {
-        let greys = colour.map(Greys.on) ?? .white
+    private func row(_ colour: PageColour?, more: Bool) -> some View {
+        let greys = colour.map { Greys.on($0, more: more) } ?? .white
         return HStack(spacing: 2) {
             AddressRow(browser: browser, movesWindow: true, greys: greys)
                 // Its suggestions hang over the page below.
@@ -153,7 +155,7 @@ struct PageGroundAbove: View {
         let corner = inCard && head ? Metrics.cardRadius : 0
         let line = 1 / max(scale, 1)
         let shape = UnevenRoundedRectangle(topLeadingRadius: corner, topTrailingRadius: corner, style: .continuous)
-        let edge = Color.primary.opacity(inCard ? CardEdge.edge : 0)
+        let edge = Palette.cardEdge.opacity(inCard ? 1 : 0)
         shape
             .fill(colour.color)
             // Only the edges that are the card's: past where this meets

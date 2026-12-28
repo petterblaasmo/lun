@@ -92,18 +92,16 @@ enum Pins {
     }
 
     /// Read once. Before there is a pins.json, the pins are the oldest
-    /// window's, from its session files — every space's.
+    /// window's, from its session files — every space's. So are they when it
+    /// is there and doesn't read: those take its place once it is set aside,
+    /// and until then (Store.held) they are not written.
     static func load() {
         guard !loaded else { return }
         loaded = true
-        if let data = try? Data(contentsOf: file) {
-            if let saved = decode(data) {
-                bySpace = saved.bySpace
-                sharedBy = sharedLists(data)
-                return
-            }
-            // It didn't read: set aside before the save below writes over it.
-            Store.quarantine(file)
+        if let saved = Store.read(file, { data in decode(data).map { (bySpace: $0.bySpace, shared: sharedLists(data)) } }) {
+            bySpace = saved.bySpace
+            sharedBy = saved.shared
+            return
         }
         for space in Spaces.read() {
             let defs = Session.read(space: space.id).tabs.compactMap { entry -> PinDef? in
@@ -114,6 +112,14 @@ enum Pins {
             if !defs.isEmpty { bySpace[space.id] = defs }
         }
         save()
+    }
+
+    /// The lists read again from the file, as the next launch does: a test's.
+    static func readAgain() {
+        loaded = false
+        bySpace = [:]
+        sharedBy = [:]
+        load()
     }
 
     /// A window's pins for a space, as they now are: kept, written, and

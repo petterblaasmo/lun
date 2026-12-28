@@ -24,12 +24,11 @@ final class LandingsTests: XCTestCase {
         browser.leaveFiles()
         browser.welcoming = false
         let prefs = browser.prefs
-        let was = (prefs.lazyTabs, prefs.usesTabGroups, prefs.usesSpaces, Motion.instant)
-        restore = { (prefs.lazyTabs, prefs.usesTabGroups, prefs.usesSpaces, Motion.instant) = was }
+        let was = (prefs.lazyTabs, prefs.usesTabGroups, prefs.usesSpaces)
+        restore = { (prefs.lazyTabs, prefs.usesTabGroups, prefs.usesSpaces) = was }
         // A tab behind waits to be looked at: nothing is loaded here.
         prefs.lazyTabs = true
         prefs.usesTabGroups = true
-        Motion.instant = false
         try XCTUnwrap(browser.active ?? browser.tabs.last).restore(url: link("page"), title: "page")
     }
 
@@ -64,17 +63,14 @@ final class LandingsTests: XCTestCase {
         XCTAssertNil(landings.beat(on: place))
     }
 
-    /// A fade with nothing moving: Reduce Motion keeps it, Reduce animations
-    /// takes it.
-    func testReduceMotionKeepsItAndReduceAnimationsDoesNot() {
+    /// A fade with nothing moving: Reduce Motion keeps it.
+    func testReduceMotionKeepsIt() {
         let was = Motion.testReduceMotion
         defer { Motion.testReduceMotion = was }
         let place = UUID()
         Motion.testReduceMotion = true
         browser.landings.land(on: place)
         XCTAssertTrue(glows(place))
-        Motion.instant = true
-        XCTAssertFalse(glows(place))
     }
 
     func testEveryLinkOpenedBehindGlowsAndOneInFrontDoesNot() throws {

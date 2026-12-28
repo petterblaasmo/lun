@@ -143,10 +143,14 @@ struct RowGhost: View {
     let height: CGFloat
     let size: CGFloat
 
+    /// Its icon beside a title this large: a point under the row's own
+    /// (Preferences.sideMark), at either size.
+    static func mark(_ size: CGFloat) -> CGFloat { size > 13 ? 17 : 15 }
+
     var body: some View {
         let shape = RoundedRectangle(cornerRadius: 10, style: .continuous)
         HStack(spacing: 8) {
-            Mark(icon: tab.icon, letter: tab.monogram, size: 15)
+            Mark(icon: tab.icon, letter: tab.monogram, size: Self.mark(size))
             Text(tab.label)
                 .font(.system(size: size))
                 .lineLimit(1)

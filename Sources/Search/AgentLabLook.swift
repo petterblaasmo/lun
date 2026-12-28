@@ -172,7 +172,7 @@ struct LabSteps: Equatable {
             "console": "console_messages", "network": "network_requests", "request": "network_request",
             "mock": "mock_request", "unmock": "clear_mocks", "trace": "performance_trace", "select": "select_option",
             "dialog": "handle_dialog", "shot": "screenshot", "selection": "get_selection", "export": "export_test",
-            "bye": "disconnect",
+            "bye": "disconnect", "arrange": "arrange_tabs",
         ][verb] ?? verb
     }
 

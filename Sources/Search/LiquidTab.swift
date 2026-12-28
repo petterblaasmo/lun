@@ -3,10 +3,10 @@ import SwiftUI
 
 // The tab you are on under a pane of Liquid Glass (Settings › Appearance ›
 // Tabs › Liquid Glass tab), from macOS 26. Off unless turned on; off, the
-// live tab wears its grey and glides from row to row as it always has.
+// live tab wears its grey (LiveTurn).
 //
 // On, the live tab's grey is left out, its reading fill kept, and the
-// ground still says where it is (LiveMatch, LiveLensKey). A pane of glass
+// ground still says where it is (LiveTurn, LiveLensKey). A pane of glass
 // is laid under the rows in its place, so the tab's icon and title stand
 // on the glass, sharp. It is held to the room the rows scroll in, so a tab
 // scrolled out of sight takes its glass with it, never over the pins or
@@ -22,8 +22,8 @@ import SwiftUI
 // drifting a little the same way (LensPanes, LensArrival). Crossing the
 // rows, stretched and wobbling or not, it was the glass you saw on every
 // switch rather than the tab. Once there it stays on its tab as the rows
-// scroll. In another space it is simply there, as the grey is
-// (LivePill.id), and so it is under Reduce Motion.
+// scroll. In another space it is simply there, as the grey is, and so it is
+// under Reduce Motion.
 
 extension EnvironmentValues {
     /// Whether the live tab is a pane of Liquid Glass (see LiquidTab.swift).

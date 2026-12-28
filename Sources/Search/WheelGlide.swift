@@ -12,7 +12,8 @@ import QuartzCore
 // chains seamlessly across rapid notches, clamps frame-drop spikes on heavy
 // pages, and settles cleanly without 1-pixel tail jitter (#1979). With ⌘, ⌃
 // or ⌥ held — zooming, as maps and some pages do — the notch goes to the
-// page as it came.
+// page as it came. Fingers landing on a trackpad stop what is left of it
+// (PageView.scrollWheel).
 
 @MainActor
 final class WheelGlide: NSObject {
@@ -28,6 +29,16 @@ final class WheelGlide: NSObject {
     /// Caps frame-drop spikes on media-heavy pages (e.g. Reddit) so a single
     /// main-thread hitch cannot dump most of a glide in one jump (#1979).
     nonisolated static let maxFrame: CFTimeInterval = 1.0 / 30
+    /// Between two steps with no screen to keep time with (see take).
+    nonisolated static let timerStep: CFTimeInterval = 1.0 / 120
+
+    /// How much of the glide one step plays: a frame of the screen's, however
+    /// long ago the last step was. By the clock, a hitch on a heavy page had
+    /// the frames it missed played in one jump; now the glide waits with it.
+    nonisolated static func stepInterval(nominal: CFTimeInterval?) -> CFTimeInterval {
+        guard let nominal, nominal > 0 else { return timerStep }
+        return min(max(nominal, minFrame), maxFrame)
+    }
 
     /// Exact closed-form critically-damped spring (ζ = 1, ω = 1 / tau).
     struct Spring {
@@ -84,7 +95,8 @@ final class WheelGlide: NSObject {
     private var spring = Spring()
     private var link: CADisplayLink?
     private var timer: Timer?
-    private var last: CFTimeInterval = 0
+    /// A notch is still being played.
+    var gliding: Bool { link != nil || timer != nil }
     /// For the bench: steps sent since the last notch.
     private(set) var steps = 0
 
@@ -114,7 +126,6 @@ final class WheelGlide: NSObject {
         spring.add(add)
         steps = 0
         if link == nil, timer == nil {
-            last = 0
             // In step with the screen (requesting 120 Hz on ProMotion displays);
             // a window on none, as a hidden probe's, is stepped by a timer instead.
             if view.window?.occlusionState.contains(.visible) == true {
@@ -123,7 +134,7 @@ final class WheelGlide: NSObject {
                 link.add(to: .main, forMode: .common)
                 self.link = link
             } else {
-                let timer = Timer(timeInterval: 1.0 / 120, repeats: true) { [weak self] _ in
+                let timer = Timer(timeInterval: Self.timerStep, repeats: true) { [weak self] _ in
                     MainActor.assumeIsolated { self?.frame(nil) }
                 }
                 RunLoop.main.add(timer, forMode: .common)
@@ -133,29 +144,19 @@ final class WheelGlide: NSObject {
         return true
     }
 
-    /// Stops a glide, as when the page goes.
+    /// Stops a glide, as when the page goes or a trackpad takes over.
     func stop() {
         link?.invalidate()
         link = nil
         timer?.invalidate()
         timer = nil
-        last = 0
+        template = nil
         spring = Spring()
     }
 
     @objc private func frame(_ sender: Any?) {
-        let displayLink = sender as? CADisplayLink
-        let now = displayLink?.timestamp ?? CACurrentMediaTime()
-        let dt: CFTimeInterval
-        if last == 0 {
-            let nominal = displayLink.map { $0.targetTimestamp - $0.timestamp } ?? (1.0 / 120)
-            dt = nominal > 0 ? nominal : (1.0 / 120)
-        } else {
-            dt = now - last
-        }
-        last = now
-
-        let (step, settled) = spring.step(dt: dt)
+        let nominal = (sender as? CADisplayLink).map { $0.targetTimestamp - $0.timestamp }
+        let (step, settled) = spring.step(dt: Self.stepInterval(nominal: nominal))
         if step.dx != 0 || step.dy != 0, let event = make(step.dx, step.dy), let view {
             steps += 1
             view.glide(event)

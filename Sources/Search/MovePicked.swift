@@ -9,7 +9,8 @@ import Foundation
 //
 // Tabs put side by side, however it was done, and a divider let go are one
 // step back the same way (#1569): apart again where they were, every one
-// still open, or the sizes there were.
+// still open, or the sizes there were. So is a tab group kept as a folder
+// (Browser.keepAsFolder): the group again, its pages loose tabs in it.
 
 extension Browser {
     /// What makes a tab the pin it is, to make it that pin again.
@@ -40,7 +41,8 @@ extension Browser {
     /// folder, the space's groups and folders, its splits and its pins.
     struct MoveUndo {
         /// `split`: tabs put side by side. `resize`: a divider moved.
-        enum Kind { case move, split, resize }
+        /// `folder`: a tab group kept as a pin folder.
+        enum Kind { case move, split, resize, folder }
         let id = UUID()
         let kind: Kind
         weak var browser: Browser?
@@ -63,12 +65,21 @@ extension Browser {
     static var lastMove: MoveUndo?
     private static var moving = false
 
-    /// The row as compared for ⌘Z: order, groups, folders and splits; for a
-    /// split or its sizes the tab in front too, as for a close (closeScene),
-    /// whichever page of a split has the keys.
+    /// The row as compared for ⌘Z: order, groups, folders and splits; for
+    /// anything but a move the tab in front too, as for a close
+    /// (closeScene), whichever page of a split has the keys.
+    /// A folder counts with the last pin above it: a pin moved past an
+    /// empty one changes nothing else.
     private func moveScene(_ kind: MoveUndo.Kind) -> [String] {
-        [spaceID.uuidString] + tabs.map { "\($0.id)/\($0.groupID?.uuidString ?? "")/\($0.pinFolder?.uuidString ?? "")" }
-            + tabGroups.map { "\($0.id)/\($0.collapsed)" } + pinFolders.map { "\($0.id)/\($0.parent?.uuidString ?? "")" }
+        // By the ids the folders know their pins by (pinKeys).
+        let rows = tabs.filter { $0.pin != nil && $0.listed }
+        let place = Dictionary(Browser.pinKeys(rows).enumerated().map { ($0.element, $0.offset) }, uniquingKeysWith: { a, _ in a })
+        let folders = pinFolders.map { folder in
+            let above = (folder.pinsAbove ?? []).compactMap { place[$0] }.max() ?? -1
+            return "\(folder.id)/\(folder.parent?.uuidString ?? "")/\(above)"
+        }
+        return [spaceID.uuidString] + tabs.map { "\($0.id)/\($0.groupID?.uuidString ?? "")/\($0.pinFolder?.uuidString ?? "")" }
+            + tabGroups.map { "\($0.id)/\($0.collapsed)" } + folders
             + splits.map { "\($0.id)/\($0.tabs.map(\.uuidString))/\($0.sizes)/\($0.axis)" }
             + (kind == .move ? [] : [(activeSplit?.id ?? activeID)?.uuidString ?? ""])
     }
@@ -96,6 +107,7 @@ extension Browser {
         // An empty new tab left for the split goes a moment later
         // (dropLeftBlank), which is part of it: read again after that.
         guard kind == .split else { return }
+        FirstWeek.shared.used(.split)
         let step = before.id
         DispatchQueue.main.async { [weak self] in
             guard let self, Browser.lastMove?.id == step else { return }
@@ -120,10 +132,22 @@ extension Browser {
         for tab in tabs {
             if let group = last.groupOf[tab.id] { tab.groupID = group }
             if let folder = last.folderOf[tab.id] { tab.pinFolder = folder }
+            // With the rows drawn as squares, a pin moved across the line
+            // between the two had become the other kind (see joins).
+            if last.kind == .move, tab.pin != nil, let marks = last.pins[tab.id], tab.listed != marks.listed {
+                tab.listed = marks.listed
+            }
         }
         let were = Set(last.row)
         if last.kind == .split {
             takeBackPins(last.pins, standIns: Set(tabs.filter { $0.pin != nil && !were.contains($0.id) }.map(\.id)))
+        }
+        if last.kind == .folder {
+            // The pages pinned for the folder: loose tabs again.
+            for tab in tabs where tab.pin != nil && were.contains(tab.id) && last.pins[tab.id] == nil {
+                clearPin(tab)
+                armSwipeClose(tab)
+            }
         }
         restoreSplits(last.splits)
         let place = Dictionary(last.row.enumerated().map { ($0.element, $0.offset) }, uniquingKeysWith: { a, _ in a })
@@ -150,6 +174,7 @@ extension Browser {
         case .move: announce("Move undone")
         case .split: announce("Split undone")
         case .resize: announce("Resize undone")
+        case .folder: announce("Folder undone")
         }
     }
 
@@ -160,35 +185,45 @@ extension Browser {
     /// where they are.
     func movePins(_ pins: [Tab], into folder: UUID?, anchor: UUID? = nil, after: Bool = false) {
         let ids = Set(pins.map(\.id))
-        let moving = tabs.filter { ids.contains($0.id) && takesFolder($0) }
+        settlePins(tabs.filter { ids.contains($0.id) && takesFolder($0) }, into: folder, anchor: anchor, after: after)
+    }
+
+    /// The move itself, for pins known to fit there: the keys (nudgePin)
+    /// also take a split pinned whole, and a pin every space shows, past
+    /// the lines beside them, which go in no folder.
+    func settlePins(_ moving: [Tab], into folder: UUID?, anchor: UUID?, after: Bool) {
         guard !moving.isEmpty else { return }
         undoableMove {
             // Never into a live folder: what it holds is its feed's.
             let folder = folder.flatMap { id in pinFolders.contains { $0.id == id && !$0.isLive } ? id : nil }
             objectWillChange.send()
-            let placed = PinTree.placing(moving.map(\.id), at: PinTree.Place(folder: folder, anchor: anchor, after: after),
-                                         pins: pinRowPlaces, folders: pinFolders)
+            // The folders go by the pins' own ids, this by their tabs'.
+            let keys = pinRowKeys
+            let key = { (tab: Tab.ID) in keys[tab] ?? tab }
+            let placed = PinTree.placing(moving.map { key($0.id) },
+                                         at: PinTree.Place(folder: folder, anchor: anchor.map(key), after: after),
+                                         pins: pinRowPlaces(keys), folders: pinFolders)
             for tab in moving { tab.pinFolder = folder }
             if !isPrivate, placed.folders != pinFolders { PinFolders.set(spaceID, placed.folders, from: self) }
             // The rows' places in the row, filled in their new order.
             let order = Dictionary(placed.pins.enumerated().map { ($0.element, $0.offset) }, uniquingKeysWith: { a, _ in a })
-            let rows = tabs.filter { order[$0.id] != nil }.sorted { order[$0.id] ?? 0 < order[$1.id] ?? 0 }
+            let rows = tabs.filter { order[key($0.id)] != nil }.sorted { order[key($0.id)] ?? 0 < order[key($1.id)] ?? 0 }
             var next = rows.makeIterator()
-            rearrangeTabs(tabs.map { order[$0.id] == nil ? $0 : next.next() ?? $0 })
+            rearrangeTabs(tabs.map { order[key($0.id)] == nil ? $0 : next.next() ?? $0 })
             arrangePinFolders()
             writeSession(now: true)
         }
     }
 
     /// Tabs into a group (nil: out of their groups) together, as the tab
-    /// menu's Move to Group does: each keeps its place among the others.
+    /// menu's Move to › Group does: each keeps its place among the others.
     func move(_ several: [Tab], toGroup id: UUID?) {
         undoableMove {
             for tab in several { move(tab, toGroup: id) }
         }
     }
 
-    /// The tab menu's Move to Group › New Group: a group holding these, in
+    /// The tab menu's Move to › New Group: a group holding these, in
     /// their order, named for its editing.
     @discardableResult
     func addTabGroup(containing several: [Tab]) -> UUID? {

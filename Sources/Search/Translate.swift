@@ -1086,6 +1086,13 @@ struct TranslateMenu: View {
         }
     }
 
+    /// The switch's name: for the language `from`, in a private tab for
+    /// that tab only.
+    static func alwaysTitle(_ from: String, shy: Bool) -> String {
+        let name = PageTranslator.name(from)
+        return shy ? "Translate \(name) in this tab" : "Always translate \(name)"
+    }
+
     static let footnote = "Translated on this Mac. Nothing is sent anywhere."
 
     var body: some View {
@@ -1153,8 +1160,7 @@ struct TranslateMenu: View {
     /// Always Translate <language>, as a switch: on, pages in it are
     /// translated as they open.
     private func always(_ from: String) -> some View {
-        let name = PageTranslator.name(from)
-        let title = tab.shy ? "Translate \(name) in this tab" : "Always translate \(name)"
+        let title = Self.alwaysTitle(from, shy: tab.shy)
         return HStack(spacing: 10) {
             Text(title)
                 .font(.system(size: 12.5))

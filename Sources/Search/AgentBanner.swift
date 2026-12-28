@@ -598,6 +598,14 @@ struct AgentMark: View {
     @ObservedObject var tab: Tab
     @Environment(\.spaceTint) private var tint
 
+    /// What the dot or the ring says of a tab, in its tooltip and to
+    /// VoiceOver (TabSpoken); nil for one no agent has to do with.
+    static func words(_ tab: Tab) -> String? {
+        if tab.agentWorking { return "\(AgentControl.shared.name(on: tab) ?? "A coding agent") is working in this tab" }
+        if tab.agent { return "Opened by \(AgentControl.shared.name(on: tab) ?? "a coding agent")" }
+        return nil
+    }
+
     var body: some View {
         if tab.agentWorking {
             Circle()
@@ -607,7 +615,7 @@ struct AgentMark: View {
                 .background(Circle().fill(Palette.ground))
                 .offset(x: 3, y: 3)
                 .allowsHitTesting(false)
-                .help("\(AgentControl.shared.name(on: tab) ?? "A coding agent") is working in this tab")
+                .help(Self.words(tab) ?? "")
                 .transition(.opacity)
         } else if tab.agent {
             Circle()
@@ -617,23 +625,24 @@ struct AgentMark: View {
                 .background(Circle().fill(Palette.ground))
                 .offset(x: 3, y: 3)
                 .allowsHitTesting(false)
-                .help("Opened by \(AgentControl.shared.name(on: tab) ?? "a coding agent")")
+                .help(Self.words(tab) ?? "")
         }
     }
 }
 
-/// File › Stop Agent: there while one is let in, and stopping every one
-/// let in when there are several; each card's or pill's Stop is for its
+/// File › Stop Agent: there only while one is let in, and stopping every
+/// one let in when there are several; each card's or pill's Stop is for its
 /// own. A question still up is answered in the question, not here.
 struct StopAgentMenuItem: View {
     @ObservedObject private var agents = AgentControl.shared
 
     var body: some View {
-        Button(AgentWords.stop) {
-            AgentControl.shared.stopSession()
+        if agents.shownIn != nil {
+            Button(AgentWords.stop) {
+                AgentControl.shared.stopSession()
+            }
+            .shortcut("file.stopAgent")
         }
-        .shortcut("file.stopAgent")
-        .disabled(agents.shownIn == nil)
     }
 }
 

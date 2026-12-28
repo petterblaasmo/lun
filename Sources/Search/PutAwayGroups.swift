@@ -1,9 +1,9 @@
 import Foundation
 import Combine
 
-/// Groups put away with Put Group Away (#1407): a named group and its tabs
+/// Groups put away with Archive Group (#1407): a named group and its tabs
 /// out of the row, with no page or web view of their own, kept here until
-/// brought back from Put-Away Groups (the column's menu, the History menu).
+/// brought back from Archived Groups (the column's menu, the History menu).
 /// One list for the whole app, so every window of a space offers the same
 /// groups and each is brought back once. Written whole at every change, as
 /// a space's row is, so a group put away is still there after a quit.

@@ -219,7 +219,9 @@ struct PasswordsPanel: View {
                             .font(.system(size: 13, weight: on ? .medium : .regular))
                             .foregroundStyle(Palette.ink)
                             .lineLimit(1)
-                        Text(login.user.isEmpty ? "No username" : login.user)
+                        // One a server asks for says which question it
+                        // answers, or it reads as the page's twice.
+                        Text((login.user.isEmpty ? "No username" : login.user) + (login.http.map { ", for \($0.named)" } ?? ""))
                             .font(.system(size: 12))
                             .foregroundStyle(Palette.muted)
                             .lineLimit(1)
@@ -307,6 +309,16 @@ struct PasswordsPanel: View {
                             // most often asked to type somewhere else.
                             .textSelection(.enabled)
                     } control: { EmptyView() }
+                    if let server = login.http {
+                        Rule()
+                        line("Asked by") {
+                            Text(server.realm == nil ? server.origin : "\(server.named) at \(server.origin)")
+                                .foregroundStyle(Palette.ink)
+                                .lineLimit(1)
+                                .truncationMode(.middle)
+                                .textSelection(.enabled)
+                        } control: { EmptyView() }
+                    }
                     Rule()
                     line("Password") {
                         // Ten dots whatever it is: the row does not know the length
