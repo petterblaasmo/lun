@@ -180,10 +180,12 @@ final class FirstPinsTests: XCTestCase {
     func testTheChosenOnesArePinnedAsleepInTheirOrder() throws {
         _ = NSApplication.shared
         NSApp.setActivationPolicy(.prohibited)
+        // Open, as the window the welcome stands over is: a closed one takes
+        // no pins (Browser.retired).
         let browser = Browser(record: WindowRecord())
-        browser.closeAll()
         addTeardownBlock { @MainActor in
             FirstPins.shared.offer([])
+            for tab in browser.tabs where tab.pin != nil { browser.unpin(tab) }
             browser.closeAll()
         }
         XCTAssertFalse(FirstPins.shared.offers(browser), "nothing counted, nothing offered")

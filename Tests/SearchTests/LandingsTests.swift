@@ -59,7 +59,8 @@ final class LandingsTests: XCTestCase {
         XCTAssertNotEqual(second, first, "another landing there is another glow")
         XCTAssertFalse(landings.begin(first, on: place))
         XCTAssertTrue(landings.begin(second, on: place))
-        now += Motion.warmth
+        // A hair past it: summed, the clock can fall one short of the length.
+        now += Motion.warmth + 0.01
         XCTAssertNil(landings.beat(on: place))
     }
 
