@@ -2709,8 +2709,11 @@ struct TabMenu: View {
         Button("Duplicate") { browser.duplicate(tab) }
             .shortcut(key("tabs.duplicate"))
             .disabled(!tab.isWeb)
-        Button("Rename") { browser.beginTabRename(tab) }
-            .shortcut(key("tabs.rename"))
+        // Under its split's name, no row shows the page's own.
+        if browser.split(for: tab)?.name == nil {
+            Button("Rename") { browser.beginTabRename(tab) }
+                .shortcut(key("tabs.rename"))
+        }
         Divider()
         if tab.pin == nil { pinLines } else { pinnedLines }
         Divider()
