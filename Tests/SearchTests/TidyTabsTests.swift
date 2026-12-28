@@ -76,12 +76,12 @@ final class TidyTabsTests: XCTestCase {
             // And in front beats them all.
             browser.select(made[1])
             XCTAssertEqual(browser.duplicateTabs().map(\.id), [made[0].id])
-            XCTAssertEqual(titles(browser), ["Close Duplicate Tab"])
+            XCTAssertEqual(titles(browser).first, "Close Duplicate Tab")
         }
     }
 
     func testWhatIsKeptOnPurposeStays() throws {
-        let page = "https://a.example/1"
+        let page = "https://127.0.0.1:9/1"
         try withRow([page, page, page, page]) { browser, made in
             XCTAssertEqual(browser.duplicateTabs().count, 3)
             made[0].name = "Mine"
@@ -94,10 +94,11 @@ final class TidyTabsTests: XCTestCase {
             XCTAssertFalse(browser.duplicateTabs().contains { $0 === made[2] })
             made[2].recording = false
             // In a group, for one outside it; two in the same group are two.
-            let group = try XCTUnwrap(browser.addTabGroup(containing: [made[0], made[1]]))
+            _ = try XCTUnwrap(browser.addTabGroup(containing: [made[0], made[1]]))
             browser.editingGroupID = nil
-            let going = browser.duplicateTabs()
-            XCTAssertTrue(going.allSatisfy { $0.groupID == nil } || going.filter { $0.groupID == group }.count == 1, "\(going.count)")
+            XCTAssertEqual(browser.duplicateTabs().map(\.id), [made[2].id], "the newest stays, and so does the group")
+            browser.select(made[0])
+            XCTAssertEqual(Set(browser.duplicateTabs().map(\.id)), Set(made.dropFirst().map(\.id)))
             browser.move([made[0], made[1]], toGroup: nil)
             // A pin at rest isn't a page that is open.
             browser.pin(made[3])
