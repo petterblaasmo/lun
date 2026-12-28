@@ -160,6 +160,10 @@ try:
     both("icons only")
     sv.quit()
 
+    world(**{"layout.cards": False})
+    both("edge to edge")
+    sv.quit()
+
     world(**{"window.glass": True})
     both("on glass")
 finally:
