@@ -201,13 +201,14 @@ def rows():
     sv.cmd({"do": "pinfolder", "action": "new", "name": "Reading", "id": cherry})
     t.ok("column: a folder of pins is a button, and says it is open", comes(lambda: one("Reading")["value"] == "Expanded"), named("Reading"))
     t.ok("column: …with its menu", has(one("Reading"), "AXPress", "AXShowMenu"), one("Reading")["actions"])
+    # Put away first: a pin holding its page is drawn in a folded folder too.
+    press(name, "Put Away")
+    t.ok("column: put away, the pinned row offers to be removed", comes(lambda: has(one(name), "Remove Pin")), one(name))
     press("Reading")
     t.ok("column: pressed, it folds and says so", comes(lambda: one("Reading")["value"] == "Collapsed"), named("Reading"))
     t.ok("column: …and its pin is no longer met", comes(lambda: not named(name)), named(name))
     press("Reading")
     t.ok("column: pressed again, it opens", comes(lambda: one("Reading")["value"] == "Expanded") and comes(lambda: one(name) is not NOTHING), named(name))
-    press(name, "Put Away")
-    t.ok("column: put away, the pinned row offers to be removed", comes(lambda: has(one(name), "Remove Pin")), one(name))
     press(name, "Remove Pin")
     t.ok("column: Remove Pin takes it away", comes(lambda: not tab(cherry)) and comes(lambda: not named(name)), tabs())
     close(front)
@@ -225,7 +226,9 @@ def typing():
     def there(e): return e["frame"][0] < row[0] + row[2] and abs(e["frame"][1] + e["frame"][3] / 2 - row[1] - row[3] / 2) < row[3]
     t.ok("column: the address typed in a tab is a field to be met", comes(lambda: any(there(e) for e in fields())), (row, fields()))
     t.ok("column: …and no button says it in the tab's place", not any("typed-in-the-tab" in e["value"] for e in heard() if e["role"] == "AXButton"))
-    sv.cmd({"do": "ui", "finishedit": True})
+    # Emptied before it is let go of, which goes nowhere: the typed words
+    # would be searched for, and the tab have another title.
+    sv.cmd({"do": "ui", "edittab": ""}); sv.cmd({"do": "ui", "finishedit": True})
     t.ok("column: let go of, the tab is a button again", comes(lambda: one(name) is not NOTHING), named(name))
     close(elder)
 
