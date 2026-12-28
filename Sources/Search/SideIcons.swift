@@ -92,14 +92,13 @@ enum IconTiles {
 /// built again for a change none of them showed.
 struct IconTile: View, Equatable {
     @Environment(\.greys) private var greys
-    @Environment(\.tabShortcutNumbers) private var shortcutNumbers
     let browser: Browser
     /// Where this window has its tabs (#502).
     private var layout: TabLayout { browser.layout }
     @ObservedObject var prefs: Preferences
     @ObservedObject var tab: Tab
+    @ObservedObject var nav: Navigation
     let live: Bool
-    let pill: Namespace.ID
     let close: () -> Void
     var interactive = true
     /// Half of a pair: the pair's tile draws the ground and the edge.
@@ -114,13 +113,13 @@ struct IconTile: View, Equatable {
     /// rest of that is the tab's own, read as the tile is drawn.
     private let grouped: Bool
 
-    init(browser: Browser, prefs: Preferences, tab: Tab, live: Bool, pill: Namespace.ID,
+    init(browser: Browser, prefs: Preferences, tab: Tab, live: Bool,
          close: @escaping () -> Void, interactive: Bool = true, half: Bool = false) {
         self.browser = browser
         self.prefs = prefs
         self.tab = tab
+        nav = tab.nav
         self.live = live
-        self.pill = pill
         self.close = close
         self.interactive = interactive
         self.half = half
@@ -133,7 +132,7 @@ struct IconTile: View, Equatable {
     /// The close action is left out: it closes the same tab every time.
     static func == (a: IconTile, b: IconTile) -> Bool {
         a.browser === b.browser && a.prefs === b.prefs && a.tab === b.tab && a.live == b.live
-            && a.pill == b.pill && a.interactive == b.interactive && a.half == b.half
+            && a.interactive == b.interactive && a.half == b.half
             && a.selected == b.selected && a.pickedAmongOthers == b.pickedAmongOthers
             && a.peek === b.peek && a.grouped == b.grouped
     }
@@ -193,9 +192,7 @@ struct IconTile: View, Equatable {
             if middleCrossShows {
                 // The cross, drawn over this with what takes its press.
                 Color.clear
-            } else if interactive, let number = shortcutNumbers[tab.id] {
-                TabShortcutNumber(number: number)
-            } else if tab.loading {
+            } else if nav.loading {
                 Ring()
             } else if tab.isBlank {
                 Image(systemName: "plus.magnifyingglass")
@@ -209,6 +206,7 @@ struct IconTile: View, Equatable {
                     .stepsBack(pointsAtCross && crossShows)
             }
         }
+        .modifier(NumberInPlace(numbers: browser.tabNumbers, id: tab.id, on: interactive && !middleCrossShows))
         .frame(width: Metrics.iconTile, height: Metrics.iconTile)
         .overlay {
             if closable && middle {
@@ -244,7 +242,7 @@ struct IconTile: View, Equatable {
                     .allowsHitTesting(false)
             }
         }
-        .animation(Motion.quick, value: tab.loading)
+        .animation(Motion.quick, value: nav.loading)
         .animation(Motion.quick, value: speaker)
         .animation(Motion.quick, value: tab.recording)
     }
@@ -351,11 +349,11 @@ struct IconTile: View, Equatable {
     private var ground: some View {
         if live {
             LiveGround()
-                .modifier(LiveMatch(id: LivePill.id(browser), in: pill))
+                .modifier(LiveTurn())
         } else if selected {
-            RoundedRectangle(cornerRadius: 10, style: .continuous).fill(greys.wash)
+            RoundedRectangle(cornerRadius: 10, style: .continuous).fill(greys.wash).transition(.resting)
         } else if hovering {
-            RoundedRectangle(cornerRadius: 10, style: .continuous).fill(greys.hover)
+            RoundedRectangle(cornerRadius: 10, style: .continuous).fill(greys.hover).transition(.resting)
         }
     }
 }
@@ -417,7 +415,6 @@ struct IconPair: View {
     let live: Bool
     var focusedID: Tab.ID? = nil
     let interactive: Bool
-    let pill: Namespace.ID
 
     @Environment(\.greys) private var greys
     /// Carried and about to come apart: the half that stays dims.
@@ -435,8 +432,14 @@ struct IconPair: View {
         .background {
             // The split's own ground, lighter than the live grey that sits on
             // the half the keys go to.
-            RoundedRectangle(cornerRadius: 10, style: .continuous)
-                .fill(live ? greys.wash : greys.tile)
+            Group {
+                if live {
+                    RoundedRectangle(cornerRadius: 10, style: .continuous).fill(greys.wash).modifier(LiveTurn())
+                } else {
+                    RoundedRectangle(cornerRadius: 10, style: .continuous).fill(greys.tile).transition(.resting)
+                }
+            }
+            .animation(Motion.quick, value: live)
         }
         .overlay {
             RoundedRectangle(cornerRadius: 10, style: .continuous)
@@ -458,16 +461,19 @@ struct IconPair: View {
     }
 
     private func half(_ tab: Tab) -> some View {
-        IconTile(browser: browser, prefs: prefs, tab: tab, live: focused == tab.id, pill: pill,
+        IconTile(browser: browser, prefs: prefs, tab: tab, live: focused == tab.id,
                  close: { browser.closeTab(tab) }, interactive: interactive, half: true)
             .opacity(separation.leaving.map { leaving in leaving != tab.id && pages.contains { $0.id == leaving } } == true ? 0.35 : 1)
             .background {
-                if focused == tab.id {
-                    RoundedRectangle(cornerRadius: 10, style: .continuous)
-                        .fill(greys.pinLive)
-                        .padding(2)
-                        .modifier(LiveMatch(id: LivePill.id(browser), in: pill))
+                ZStack {
+                    if focused == tab.id {
+                        RoundedRectangle(cornerRadius: 10, style: .continuous)
+                            .fill(greys.pinLive)
+                            .padding(2)
+                            .modifier(LiveTurn())
+                    }
                 }
+                .animation(Motion.quick, value: focused)
             }
     }
 }

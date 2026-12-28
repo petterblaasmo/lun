@@ -2137,7 +2137,12 @@ final class Bench {
             // so its own shortcuts see it first, as they do a real press;
             // `key` goes straight to a page instead. Only on a SEARCH_PROBE run.
             guard Store.testing else { answer(["error": "press only works on a --test run — it would press keys in your browser"]); return }
-            guard let code = request["code"] as? Int, let chars = request["chars"] as? String
+            // "held": as a hand presses it: the modifiers go down before the
+            // key, as a flags change of their own, and are let go of this
+            // many seconds after it. "alone": those with no key between (55
+            // is ⌘).
+            let alone = request["alone"] as? Bool == true
+            guard let code = request["code"] as? Int ?? (alone ? 55 : nil), let chars = request["chars"] as? String ?? (alone ? "" : nil)
             else { answer(["error": "press needs a key code and the characters it types"]); return }
             var flags: NSEvent.ModifierFlags = []
             for name in request["mods"] as? [String] ?? [] {
@@ -2174,22 +2179,34 @@ final class Bench {
                 DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) { answer(["took": took]) }
                 return
             }
-            // "letgo": the modifiers let go of, as a flags change with
-            // none left, after the press.
-            let types: [NSEvent.EventType] = request["letgo"] as? Bool == true
-                ? [.keyDown, .keyUp, .flagsChanged] : [.keyDown, .keyUp]
-            for type in types {
+            let post: (NSEvent.EventType, NSEvent.ModifierFlags) -> Void = { type, flags in
                 guard let event = NSEvent.keyEvent(
-                    with: type, location: .zero, modifierFlags: type == .flagsChanged ? [] : flags,
+                    with: type, location: .zero, modifierFlags: flags,
                     timestamp: ProcessInfo.processInfo.systemUptime,
                     windowNumber: number, context: nil,
                     characters: chars, charactersIgnoringModifiers: chars,
                     isARepeat: repeats && type == .keyDown, keyCode: UInt16(code)
-                ) else { continue }
+                ) else { return }
                 NSApp.postEvent(event, atStart: false)
             }
-            DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) {
-                answer(["active": browser.active.map { String($0.id.uuidString.prefix(8)).lowercased() } ?? ""])
+            let held = request["held"] as? Double
+            if held != nil { post(.flagsChanged, flags) }
+            if !alone { post(.keyDown, flags); post(.keyUp, flags) }
+            // "letgo": the modifiers let go of, as a flags change with
+            // none left, after the press.
+            if request["letgo"] as? Bool == true, held == nil { post(.flagsChanged, []) }
+            // "numbers": the tabs that had theirs up (⌘1–9) as the modifiers
+            // were let go of.
+            let done: (Int) -> Void = { numbers in
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) {
+                    answer(["active": browser.active.map { String($0.id.uuidString.prefix(8)).lowercased() } ?? "", "numbers": numbers])
+                }
+            }
+            guard let held else { done(0); return }
+            DispatchQueue.main.asyncAfter(deadline: .now() + held) {
+                let numbers = browser.tabShortcutNumbers.count
+                post(.flagsChanged, [])
+                done(numbers)
             }
 
         case "key":
@@ -2635,7 +2652,9 @@ final class Bench {
 
         case "perfselect":
             // The Nth tab of the row (loose or pinned, as the row has them)
-            // picked, timed as perftimed times a command. Test runs only.
+            // picked, timed as perftimed times a command, and how many times
+            // the window said it changed: in the pick itself ("told"), and
+            // in what followed ("toldAfter"). Test runs only.
             guard Store.testing else { answer(["error": "perfselect is for test runs"]); return }
             let index = request["index"] as? Int ?? 0
             guard browser.tabs.indices.contains(index) else { answer(["error": "no tab \(index)", "tabs": browser.tabs.count]); return }
@@ -2643,12 +2662,18 @@ final class Bench {
             let wasBuilt = tab.built != nil
             let seconds = min(10, request["seconds"] as? Double ?? 0.8)
             let cpu0 = PerfLog.cpuMs()
+            var told = 0
+            let watch = browser.objectWillChange.sink { _ in told += 1 }
             let start = CFAbsoluteTimeGetCurrent()
             let done = Bench.timePasses(for: seconds, from: start)
             browser.select(tab)
             let call = ((CFAbsoluteTimeGetCurrent() - start) * 10000).rounded() / 10
+            let atOnce = told
             done { passes in
+                watch.cancel()
                 var out = PerfLog.summary(passes)
+                out["told"] = atOnce
+                out["toldAfter"] = told - atOnce
                 out["callMs"] = call
                 out["cpuMs"] = ((PerfLog.cpuMs() - cpu0) * 10).rounded() / 10
                 out["wasBuilt"] = wasBuilt
@@ -3257,7 +3282,7 @@ final class Bench {
                         out["viewWasBuilt"] = tab.built != nil
                         let start = CACurrentMediaTime()
                         var loading: Double?
-                        let watch = tab.$loading.first(where: { $0 }).sink { _ in loading = (CACurrentMediaTime() - start) * 1000 }
+                        let watch = tab.nav.$loading.first(where: { $0 }).sink { _ in loading = (CACurrentMediaTime() - start) * 1000 }
                         // When Return went, on the clock a page's
                         // performance.timeOrigin is on (Tests/mem_at_rest.py).
                         out["submittedAt"] = Date().timeIntervalSince1970 * 1000
@@ -3285,8 +3310,9 @@ final class Bench {
             }
 
         case "switcher":
-            // The ⌃Tab switcher as it stands: up or not, the pick, and where
-            // the panel and each card are in the window (top-left points).
+            // The ⌃Tab switcher as it stands: up or not, or put away and
+            // still fading over the page, the pick, and where the panel and
+            // each card are in the window (top-left points).
             let sw = browser.tabSwitcher
             // "keys": Settings › Tabs › Keys in the tab switcher, on or off.
             if let on = request["keys"] as? Bool { browser.prefs.switcherKeys = on }
@@ -3302,7 +3328,7 @@ final class Bench {
             }
             func box(_ r: CGRect) -> [Double] { [r.minX, r.minY, r.width, r.height].map { Double($0) } }
             answer([
-                "visible": sw.visible, "selected": short(sw.selectedID),
+                "visible": sw.visible, "fading": sw.fading, "selected": short(sw.selectedID),
                 "candidates": sw.candidates.map { short($0) },
                 "moons": sw.moons.map { LittleWindow.holding($0)?.tab.address?.absoluteString ?? "" },
                 "muted": (browser.tabs + LittleWindow.all.map(\.tab)).filter(\.muted).map { short($0.id) },
@@ -3488,7 +3514,7 @@ final class Bench {
             let built = tab.built != nil
             var loading: Double?
             let start = CACurrentMediaTime()
-            let watch = tab.$loading.first(where: { $0 }).sink { _ in loading = (CACurrentMediaTime() - start) * 1000 }
+            let watch = tab.nav.$loading.first(where: { $0 }).sink { _ in loading = (CACurrentMediaTime() - start) * 1000 }
             browser.pickBookmark(url)
             let returned = (CACurrentMediaTime() - start) * 1000
             Bench.whenResting(since: start) { rested in
@@ -4338,6 +4364,36 @@ final class Bench {
                     "dock": dock?.items.map(\.title) ?? [],
                     "settingsPages": SettingsPanel.Page.allCases.map(\.rawValue),
                     "settingsPage": browser.settingsPage.rawValue])
+
+        case "greyed":
+            // One item of the menu bar ("in" its menu, "title" how it
+            // starts), as it stands: read, with nothing opened or updated,
+            // which would put right what a key would have met. "opened": the
+            // menu bar told it is being used, as a click on it does, and
+            // read once a turn of that has passed. "key": the item's own key
+            // pressed on the menu bar, as AppKit does with one that neither
+            // Lun nor the page took: "fired", whether an item answered it.
+            guard Store.testing else { answer(["error": "greyed only works on a --test run"]); return }
+            guard let main = NSApp.mainMenu, let title = request["title"] as? String,
+                  let item = main.items.first(where: { $0.title == request["in"] as? String })?.submenu?
+                      .items.first(where: { $0.title.hasPrefix(title) })
+            else { answer(["error": "no such item"]); return }
+            var out: [String: Any] = ["item": item.title, "greyed": !item.isEnabled]
+            if request["opened"] as? Bool == true {
+                NotificationCenter.default.post(name: NSMenu.didBeginTrackingNotification, object: main)
+                let until = Date().addingTimeInterval(0.05)
+                while Date() < until { RunLoop.main.run(mode: .eventTracking, before: until) }
+                out["opened"] = !item.isEnabled
+                NotificationCenter.default.post(name: NSMenu.didEndTrackingNotification, object: main)
+            }
+            if request["key"] as? Bool == true, let event = NSEvent.keyEvent(
+                with: .keyDown, location: .zero, modifierFlags: item.keyEquivalentModifierMask,
+                timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: browser.window?.windowNumber ?? 0, context: nil,
+                characters: item.keyEquivalent, charactersIgnoringModifiers: item.keyEquivalent, isARepeat: false,
+                keyCode: UInt16(request["code"] as? Int ?? 0)) {
+                out["fired"] = main.performKeyEquivalent(with: event)
+            }
+            answer(out)
 
         case "textcheck":
             // Text replacement, smart quotes and smart dashes: what the Mac

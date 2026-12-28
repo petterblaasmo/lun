@@ -989,7 +989,7 @@ enum Motion {
 
     // MARK: the rest of the vocabulary
     //
-    // quick, settle and glide move things. These four are for what they
+    // quick, settle and glide move things. The rest are for what they
     // don't cover, so that no view has to write a curve of its own: an
     // Animation literal belongs in this enum and nowhere else, and a
     // transition is one of the named ones under it (AnyTransition.card and
@@ -1003,9 +1003,11 @@ enum Motion {
     }
 
     /// The same kind shorter, for what is to be read as it comes: there
-    /// before what it rides on has come to rest (AnyTransition.peek).
+    /// before what it rides on has come to rest (AnyTransition.peek), and a
+    /// page, or what covered it, there sooner. A fade too, so the Mac's
+    /// Reduce Motion leaves it.
     static var reveal: Animation? {
-        .easeOut(duration: 0.12)
+        .easeOut(duration: duration(.reveal))
     }
 
     /// Something meant to be watched arrive, not just to be there: the
@@ -1768,6 +1770,16 @@ extension AnyTransition {
         .asymmetric(insertion: .opacity.combined(with: .scale(scale: 0.92, anchor: anchor)),
                     removal: .opacity.combined(with: .scale(scale: 0.96, anchor: anchor)))
     }
+
+    /// The ground of the tab in front (LiveTurn): there in the first frame
+    /// under the tab picked, faded where it was.
+    static var ground: AnyTransition { .asymmetric(insertion: .identity, removal: .opacity) }
+
+    /// What a tab wears under it when it isn't in front, a tile's grey or
+    /// the one under the pointer: gone as the tab's ground comes, and back
+    /// as that fades. The greys let what is under them through, and two at
+    /// once were darker than either.
+    static var resting: AnyTransition { .asymmetric(insertion: .opacity, removal: .identity) }
 
     /// A small sign: a badge, a tick, a count.
     static var pop: AnyTransition { pop(from: .center) }

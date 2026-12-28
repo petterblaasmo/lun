@@ -85,7 +85,6 @@ extension GroupDropFrames {
 /// A quiet name above the tabs it contains, in either layout.
 struct GroupHeading: View {
     @Environment(\.greys) private var greys
-    @Environment(\.tabShortcutNumbers) private var shortcutNumbers
     @ObservedObject var browser: Browser
     let group: TabGroup
     var horizontal = false
@@ -207,11 +206,8 @@ struct GroupHeading: View {
             }
             if !horizontal { Spacer(minLength: 0) }
             if !editing, group.collapsed {
-                if let number = shortcutNumbers[group.id] {
-                    TabShortcutNumber(number: number)
-                } else if horizontal, browser.prefs.showsTabShortcuts {
-                    Color.clear.frame(width: 15, height: 15)
-                }
+                TabNumber(numbers: browser.tabNumbers, id: group.id,
+                          keepsRoom: horizontal && browser.prefs.showsTabShortcuts)
             }
             if !editing && !horizontal {
                 Image(systemName: "chevron.down")
