@@ -175,6 +175,7 @@ try:
     # B has them in this one still, and neither Mac says anything of it. B
     # took A's shorter list for a lost one and sent them back, A's windows
     # left them out again, and so on.
+    for sv in (A, B): sv.cmd({"do": "ui", "spaces": True})
     pair(B, "sync"); pair(A, "fetch"); pair(A, "sync"); pair(B, "fetch")
     away = {"a", "made-on-a", "x"}
     for id in (a, mine, x): A.cmd({"do": "pin", "id": id, "everywhere": True})
