@@ -112,6 +112,53 @@ final class LightsInRowTests: XCTestCase {
         }
     }
 
+    /// And with the column on the right, whose corner the row can't have
+    /// them in: they fade in at the other place, and are whole there.
+    func testUnderReduceMotionFromTheOtherSide() async throws {
+        let (browser, window) = try await open()
+        browser.prefs.sidePosition = .right
+        Motion.testReduceMotion = true
+        try await settle()
+        let bar = try XCTUnwrap(window.standardWindowButton(.closeButton)?.superview)
+        let corner = Bench.lights(of: window)
+        browser.toggleFold()
+        try await settle()
+        XCTAssertFalse(bar.isHidden)
+        XCTAssertNil(bar.layer?.animation(forKey: "fold"))
+        XCTAssertEqual(Bench.lights(of: window), Self.row)
+        browser.toggleFold()
+        try await settle()
+        XCTAssertFalse(bar.isHidden)
+        XCTAssertNil(bar.layer?.animation(forKey: "fold"))
+        XCTAssertEqual(Bench.lights(of: window), corner)
+    }
+
+    /// With no row to stay in they fade with the column, in their place,
+    /// and are gone when it is.
+    func testUnderReduceMotionTheyFadeWithTheColumn() async throws {
+        let (browser, window) = try await open()
+        browser.prefs.addressPlace = .side
+        Motion.testReduceMotion = true
+        try await settle()
+        let bar = try XCTUnwrap(window.standardWindowButton(.closeButton)?.superview)
+        browser.toggleFold()
+        XCTAssertFalse(bar.isHidden, "still there: the column hasn't begun to go")
+        var fade: CABasicAnimation?
+        for _ in 0..<200 where fade == nil {
+            fade = bar.layer?.animation(forKey: "fold") as? CABasicAnimation
+            try await Task.sleep(for: .milliseconds(5))
+        }
+        XCTAssertEqual(fade?.keyPath, "opacity")
+        XCTAssertEqual(fade?.duration, Motion.fade)
+        try await settle()
+        XCTAssertTrue(bar.isHidden)
+        browser.toggleFold()
+        try await settle()
+        XCTAssertFalse(bar.isHidden)
+        XCTAssertNil(bar.layer?.animation(forKey: "fold"))
+        XCTAssertEqual(Bench.lights(of: window), Self.corner)
+    }
+
     /// A window handed from one profile's browser to another's, whose column
     /// is out: the buttons are in its corner, not where the row had them.
     func testAWindowTradedToAnotherBrowserHasThemInItsCorner() async throws {
