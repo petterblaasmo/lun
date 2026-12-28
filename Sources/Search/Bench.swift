@@ -4995,6 +4995,8 @@ final class Bench {
             // ("y" from the window's top) as AppKit would hand it, so a row
             // that swallowed the wheel would show. Positive goes down the
             // list. Nothing is shown or brought forward. Test runs only.
+            // The tab in front scrolled away, where its "pill" is; asked with
+            // "pill": true, it is clicked.
             guard Store.testing else { answer(["error": "columnscroll only works on a --test run"]); return }
             guard let window = browser.window ?? Links.window, let frame = window.contentView?.superview,
                   browser.sidebar
@@ -5034,6 +5036,11 @@ final class Bench {
                     out["live"] = [Double(live.minY), Double(live.maxY)]
                 }
                 if let row = SideBar.newTabRow { out["newTab"] = [Double(row.minY), Double(row.maxY)] }
+                // The tab in front's pill, scrolled away (FrontPill).
+                if let pill = FrontPill.drawn {
+                    out["pill"] = ["edge": pill.edge == .top ? "top" : "bottom", "x": [Double(pill.rect.minX), Double(pill.rect.maxX)],
+                                   "y": [Double(pill.rect.minY), Double(pill.rect.maxY)]] as [String: Any]
+                }
                 answer(out)
             }
             // "peek": the column folded away (⌘S) and out over the page, as
@@ -5041,6 +5048,12 @@ final class Bench {
             if let out = request["peek"] as? Bool {
                 if out != browser.folded { browser.toggleFold() }
                 browser.peek(out)
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.8) { report() }
+                return
+            }
+            // "pill": its pill clicked (FrontPill).
+            if request["pill"] as? Bool == true, let pill = FrontPill.drawn {
+                pill.go()
                 DispatchQueue.main.asyncAfter(deadline: .now() + 0.8) { report() }
                 return
             }

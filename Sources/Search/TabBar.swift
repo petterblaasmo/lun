@@ -1,3 +1,4 @@
+import Combine
 import SwiftUI
 
 /// The only chrome there is. Titles, one of them in a grey pill, and the pill
@@ -2192,12 +2193,15 @@ extension EnvironmentValues {
 enum CarryGuard {
     private static var carries: [UUID: () -> Void] = [:]
     private static var monitor: Any?
+    /// A carry begins (FrontPill, which makes way for it).
+    static let opened = PassthroughSubject<Void, Never>()
 
-    /// Carries under way, for the tests.
+    /// Carries under way.
     static var count: Int { carries.count }
 
     static func open(_ id: UUID, end: @escaping () -> Void) {
         carries[id] = end
+        opened.send()
         guard monitor == nil else { return }
         monitor = NSEvent.addLocalMonitorForEvents(matching: .leftMouseDown) { event in
             MainActor.assumeIsolated { CarryGuard.endAll() }
