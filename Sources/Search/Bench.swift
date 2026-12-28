@@ -586,6 +586,19 @@ final class Bench {
             guard let tab = find(request, in: browser) else { answer(missing(request)); return }
             answer(["weight": Heavy.weight(of: tab).map { Double($0) } ?? -1, "line": Double(Heavy.line())])
 
+        case "tabmenu":
+            // A tab's right-click menu, built as it opens and never shown: its
+            // items in order, and how often any menu had asked what a page
+            // holds before this one did (Heavy.menuLine). Test runs only.
+            guard Store.testing else { answer(["error": "tabmenu only works on a --test run"]); return }
+            guard let tab = find(request, in: browser) else { answer(missing(request)); return }
+            guard #available(macOS 14.4, *) else { answer(["error": "tabmenu needs macOS 14.4"]); return }
+            let asked = Heavy.linesAsked
+            let menu = NSHostingMenu(rootView: TabMenu(browser: browser, tab: tab, close: {}))
+            menu.update()
+            answer(["items": menu.items.map { ["title": $0.title, "line": $0.isSeparatorItem, "on": $0.isEnabled, "more": $0.hasSubmenu] },
+                    "asked": asked, "process": tab.built.flatMap(Stuck.process(of:)).map(Int.init) ?? 0])
+
         case "tiles":
             // A new tab's site tiles (HomeTiles.swift), through what the
             // tiles themselves call: list, add, edit, move, remove, open,
@@ -6627,6 +6640,28 @@ final class Bench {
             }
             answer(["before": before, "after": Consent.given])
 
+        case "applescript":
+            // What a script reads of each window, and "set": the URL of
+            // "tab" N of this "window", as a script counts them, set as
+            // AppleScript sets it (BenchScript); or that tab's Back, pressed.
+            // Answered "wait" seconds later, once the page has had time to
+            // come, with the pages behind it, nearest first.
+            guard Store.testing else { answer(["error": "applescript only works on a --test run"]); return }
+            let shown = browser.window.map(Scripting.shown(in:)) ?? []
+            let named = (request["tab"] as? Int).flatMap { shown.indices.contains($0 - 1) ? shown[$0 - 1] : nil }
+            var said: [String: Any] = [:]
+            if let url = request["set"] as? String {
+                guard let window = browser.window, let n = request["tab"] as? Int
+                else { answer(["error": "applescript set needs a url and a tab's number"]); return }
+                said = BenchScript.set(url: url, tab: n, of: window)
+            }
+            if request["back"] as? Bool == true { named?.back() }
+            DispatchQueue.main.asyncAfter(deadline: .now() + (request["wait"] as? Double ?? 0)) {
+                said["windows"] = Browsers.all.map { BenchScript.read($0.window) }
+                said["behind"] = named?.pages(back: true).map(\.url.absoluteString) ?? []
+                answer(said)
+            }
+
         case "agree":
             // The questions a test run answers with their confirm button
             // rather than as cancelled, by title, each once (Dialogs.show):
@@ -7780,11 +7815,11 @@ final class Bench {
                 else { answer(["error": "Site Information… isn't offered for that tab"]); return }
             }
             // The card's Block Ads and Trackers line, switched as a click on
-            // its switch does: the setting for the site, the page reloaded.
+            // its switch does: the setting for the site, the page reloaded,
+            // asked about first with something typed in it.
             if let on = request["cardblocker"] as? Bool, let tab = SiteCardPanel.shownTab,
                let host = SiteCard.blockerHost(tab, browser) {
-                Shield.shared.pause(host, !on)
-                tab.reload()
+                browser.block(on, on: host, reloading: tab, asking: SiteCardPanel.hide)
             }
             // Rename, as the tab's right-click menu and Tabs › Rename Tab begin it.
             if request["renametab"] as? Bool == true, let tab = browser.active { browser.beginTabRename(tab) }
@@ -7843,12 +7878,19 @@ final class Bench {
             state["frame"] = spot(web)
             state["pages"] = all.filter { $0 !== web }.map(spot)
             state["cards"] = browser.asCards
+            // The website kept since the panel closed, and its process.
+            let kept = SidePanelPages.shared.kept(in: browser)?.web
+            state["kept"] = kept?.url?.absoluteString ?? ""
+            state["keptProcess"] = kept.flatMap(Stuck.process(of:)).map(Int.init) ?? 0
+            state["process"] = web.flatMap(Stuck.process(of:)).map(Int.init) ?? 0
             state["windowWidth"] = Int((browser.window ?? Links.window)?.frame.width ?? 0)
             state["tabs"] = browser.tabs.count
             switch request["action"] as? String ?? "state" {
             case "eval":
                 guard Store.testing else { answer(["error": "sidepanel eval only works on a --test run"]); return }
-                guard let web, let js = request["js"] as? String else { answer(["error": "no panel page"]); return }
+                // "kept": in the page kept since the panel closed.
+                guard let web = request["kept"] as? Bool == true ? kept : web,
+                      let js = request["js"] as? String else { answer(["error": "no panel page"]); return }
                 guard request["search"] as? Bool == true else {
                     web.evaluateJavaScript(js) { value, error in
                         if let error { answer(["error": error.localizedDescription]) } else { answer(["value": Bench.plain(value)]) }
@@ -7856,6 +7898,19 @@ final class Bench {
                     return
                 }
                 web.evaluateInSearch(js) { value in answer(["value": Bench.plain(value)]) }
+            case "toggle":
+                // View › Side Panel › Show Side Panel. Test runs only.
+                guard Store.testing else { answer(["error": "sidepanel toggle only works on a --test run"]); return }
+                browser.toggleSitePanel()
+                answer(["shown": browser.sidePanelShown])
+            case "age":
+                // The panel closed "seconds" earlier than it did; with
+                // "pressure", then looked at as with memory that short
+                // (Pressure). Test runs only.
+                guard Store.testing else { answer(["error": "sidepanel age only works on a --test run"]); return }
+                SidePanelPages.shared.age(request["seconds"] as? Double ?? 0, in: browser)
+                if let level = request["pressure"] as? Int { browser.letPanelPageGo(pressure: Pressure(rawValue: Int32(level)) ?? .normal) }
+                answer(["ok": true])
             case "touch":
                 // A real click in the panel's page, as the event watcher
                 // records one (Extensions.touched). Test runs only.

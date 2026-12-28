@@ -35,7 +35,10 @@ enum DeveloperSessionModels {
         if let entry = entries[key], entry.session === session, let model = entry.model as? Model { return model }
         pruneGoneSessions()
         let model = make(session)
-        entries[key] = Entry(session: session, model: model)
+        // Not kept for a session that has closed already, for a view drawn
+        // once more: closed() never comes again for it, so the model would
+        // outlive it.
+        if !session.isClosed { entries[key] = Entry(session: session, model: model) }
         return model
     }
 

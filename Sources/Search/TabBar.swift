@@ -2572,6 +2572,11 @@ struct TabMenu: View {
             Button(line) {}
                 .disabled(true)
         }
+        // And what it holds in memory, to read as well (Heavy.menuLine).
+        if let line = Heavy.menuLine(for: tab) {
+            Button(line) {}
+                .disabled(true)
+        }
         Divider()
         if browser.putsAway(tab) {
             // A grouped tab's page: put away, as its minus does, or closed

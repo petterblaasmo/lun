@@ -294,7 +294,7 @@ struct SearchApp: App {
                             .shortcut("view.sitePanel")
                         Divider()
                         ForEach(PanelSites.offered, id: \.name) { site in
-                            Button(site.name) { browser.showSiteInPanel(site.url) }
+                            Button(site.name) { browser.showSiteInPanel(site.url, resuming: true) }
                         }
                         Divider()
                         Button("This Page") { if let tab = browser.active { browser.openInSidePanel(tab) } }
