@@ -20,7 +20,8 @@ struct TabSplit: Identifiable, Equatable {
         var edges: [Edge] { self == .horizontal ? [.left, .right] : [.top, .bottom] }
     }
 
-    /// An edge of a page: where a tab carried onto it goes.
+    /// An edge of a page: where a tab carried onto it goes. The sides come
+    /// first, as theirs are the corners (see SplitPlaces.swift).
     enum Edge: String, CaseIterable {
         case left, right, top, bottom
 
@@ -100,6 +101,9 @@ struct TabSplit: Identifiable, Equatable {
         guard let other, let a = tabs.firstIndex(of: tab), let b = tabs.firstIndex(of: other) else { return false }
         return a < b
     }
+
+    /// The edge of `other`'s page that `tab` is at in it.
+    func edge(of tab: Tab.ID, beside other: Tab.ID?) -> Edge { axis.edges[isBefore(tab, other) ? 0 : 1] }
 
     /// Every page but this one, in order.
     func others(than tab: Tab.ID) -> [Tab.ID] { tabs.filter { $0 != tab } }

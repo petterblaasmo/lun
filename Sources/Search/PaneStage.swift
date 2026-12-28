@@ -541,13 +541,13 @@ final class PaneStage: NSView {
     /// than `lowest` one above the other: on ⌘S's way and at its end both,
     /// or two pages in a window with room for them only while the column is
     /// away were given widths below zero.
-    private func fits(_ count: Int, lying axis: TabSplit.Axis? = nil) -> Bool {
+    func fits(_ count: Int, lying axis: TabSplit.Axis? = nil) -> Bool {
         let axis = axis ?? self.axis
         return axis.fits(count, in: area.size) && axis.fits(count, in: goalArea.size)
     }
 
     /// Whether the pages have room the other way (Browser.rotateSplit).
-    var turns: Bool { tabs.count >= 2 && fits(tabs.count, lying: axis.turned) }
+    fileprivate var turns: Bool { tabs.count >= 2 && fits(tabs.count, lying: axis.turned) }
 
     /// Two or more pages at once, with room enough for all.
     private var paired: Bool {

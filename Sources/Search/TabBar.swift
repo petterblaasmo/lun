@@ -1873,8 +1873,8 @@ struct Carried: ViewModifier {
                             if !cancelled { takeShown() }
                             if land?(cancelled ? nil : value.location) != true {
                                 switch finished.drop {
-                                case .stage(let target, let onLeft):
-                                    browser.pair(source, with: target, onLeft: onLeft)
+                                case .stage(let target, let edge):
+                                    browser.pair(source, with: target, at: edge)
                                 case .onto(let target):
                                     // The split stands where the tab it was
                                     // let go on is, the carried one after it
