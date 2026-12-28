@@ -196,7 +196,7 @@ final class ReaderGuessTests: XCTestCase {
             document.documentElement.setAttribute('data-office-size', '32');
             for (var i = 0; i < 100 && innerWidth !== wanted; i++) await new Promise(function (go) { setTimeout(go, 50); });
             var boxes = document.querySelectorAll('#office-reader .office-wide'), head = document.querySelector('#office-reader h1');
-            return { wide: document.documentElement.scrollWidth - innerWidth, boxes: boxes.length, tables: document.querySelectorAll('table').length,
+            return { wide: document.documentElement.scrollWidth - document.documentElement.clientWidth, boxes: boxes.length, tables: document.querySelectorAll('table').length,
                      scrolls: boxes[0].scrollWidth > boxes[0].clientWidth, hyphens: getComputedStyle(head).getPropertyValue('-webkit-hyphens'),
                      cut: head.scrollWidth > head.clientWidth };
             """, ["wanted": width]) as? [String: Any]
