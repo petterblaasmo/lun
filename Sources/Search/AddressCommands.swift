@@ -140,7 +140,7 @@ enum AddressCommand: Equatable {
     /// Those the menu greys out without a web page in front.
     private static let needsPage: Set<String> = [
         "file.share", "file.savePage", "file.exportPDF", "file.print", "edit.copyCleanLink", "view.reader",
-        "tabs.duplicate", "tabs.copyMarkdown", "bookmarks.add",
+        "tabs.duplicate", "tabs.copyMarkdown", "tabs.copyPage", "bookmarks.add",
         "view.style", "view.developerMode", "view.agentNotes", "view.agentCompare",
     ]
     /// More words for a few, the ones other browsers use.

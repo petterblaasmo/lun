@@ -133,15 +133,24 @@ enum Reader {
     }
     """
 
-    /// The guess, for a page with no twin. Called with `sheet`.
-    static let script = present + """
+    /// Which part of the page is the article: `best()`, or null for none.
+    /// Reading mode's own, and what Copy Page as Markdown copies
+    /// (PageMarkdown.swift).
+    static let pick = """
+
+      // Each paragraph is measured once, however many boxes it lies in.
+      var measured = new Map();
+      function measure(p) {
+        if (!measured.has(p)) measured.set(p, (p.innerText || '').length);
+        return measured.get(p);
+      }
 
       function prose(el) {
         var paragraphs = el.querySelectorAll('p');
         if (paragraphs.length < 2) return 0;
         var letters = 0;
         for (var i = 0; i < paragraphs.length; i++) {
-          letters += (paragraphs[i].innerText || '').length;
+          letters += measure(paragraphs[i]);
         }
         if (letters < 400) return 0;
         // A rail of related links has plenty of text and nothing to read.
@@ -187,6 +196,10 @@ enum Reader {
         }
         return top;
       }
+    """
+
+    /// The guess, for a page with no twin. Called with `sheet`.
+    static let script = present + pick + """
 
       // Already an article: going back can bring one as it was left.
       if (document.getElementById('office-reader')) return 'read';

@@ -422,6 +422,8 @@ final class Bench {
                 answer(["given": given, "answered": PointerLock.shared.answered])
             }
 
+        case "pagemarkdown": PageMarkdown.bench(request, tab: page(request, in: browser), in: browser, answer)
+
         case "copyaddress":
             // Copy Address (⇧⌘C) on the tab in front or the picked ones, onto
             // a pasteboard of the bench's own, never the Mac's; what it holds

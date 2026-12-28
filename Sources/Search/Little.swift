@@ -507,7 +507,7 @@ final class LittleWindow: NSObject, NSWindowDelegate {
         "view.reload", "view.reloadOrigin", "view.clearSiteData", "view.reader", "view.dusk",
         "view.zoomIn", "view.zoomOut", "view.actualSize",
         "tabs.back", "tabs.forward", "tabs.next", "tabs.previous",
-        "tabs.duplicate", "tabs.copyAddress", "tabs.copyMarkdown", "tabs.pasteAndGo", "tabs.mute",
+        "tabs.duplicate", "tabs.copyAddress", "tabs.copyMarkdown", "tabs.copyPage", "tabs.pasteAndGo", "tabs.mute",
         "bookmarks.add",
     ]
 
@@ -559,6 +559,7 @@ final class LittleWindow: NSObject, NSWindowDelegate {
         case "tabs.previous": step(-1)
         case "tabs.copyAddress": copy(markdown: false)
         case "tabs.copyMarkdown": copy(markdown: true)
+        case "tabs.copyPage": owner.copyPageMarkdown(of: tab)
         case "tabs.pasteAndGo": owner.pasteAndGo(in: tab)
         case "tabs.mute": owner.pauseMedia(tab)
         case "bookmarks.add": owner.bookmarkCurrent(tab)

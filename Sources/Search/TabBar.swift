@@ -2298,6 +2298,8 @@ struct TabMenu: View {
         Divider()
         Button("Copy Addresses") { browser.copySelectedTabLinks() }
             .disabled(browser.selectedTabLinkCount == 0)
+        Button("Copy Pages as Markdown") { browser.copyPickedMarkdown() }
+            .disabled(browser.selectedTabLinkCount == 0)
         // Unmute when every one is muted; otherwise the ones still playing
         // are muted and the rest left as they are.
         let muted = picked.allSatisfy(\.muted)
@@ -2541,6 +2543,8 @@ struct TabMenu: View {
             browser.copyMarkdownLink(of: tab)
         }
         .disabled(!tab.isWeb)
+        Button("Copy Page as Markdown") { browser.copyPageMarkdown(of: tab) }
+            .disabled(!tab.isWeb)
         Button("Copy Clean Link") {
             browser.copyCleanLink(of: tab)
         }

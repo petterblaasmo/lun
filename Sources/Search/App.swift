@@ -511,6 +511,9 @@ struct SearchApp: App {
                 Button("Copy as Markdown Link") { run("tabs.copyMarkdown") }
                     .shortcut("tabs.copyMarkdown")
                     .disabled(!(browser.filed()?.isWeb ?? false))
+                Button("Copy Page as Markdown") { run("tabs.copyPage") }
+                    .shortcut("tabs.copyPage")
+                    .disabled(!(browser.filed()?.isWeb ?? false))
                 Button("Paste and Go") { run("tabs.pasteAndGo") }
                     .shortcut("tabs.pasteAndGo")
                 Divider()
