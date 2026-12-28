@@ -200,6 +200,7 @@ enum ScrolledPast {
             // or it could be taken for back in sight.
             me.settle();
           }
+          me.land = landed;
           try { v.webkitSetPresentationMode('picture-in-picture'); } catch (e) { landed(); return 'refused'; }
           v.addEventListener('webkitpresentationmodechanged', function () { setTimeout(landed, 0); }, { once: true });
           // When WebKit doesn't say that it went.
@@ -235,11 +236,13 @@ enum ScrolledPast {
     }
     """
 
-    /// The page scrolled to its video, brought back by hand.
+    /// The page scrolled to its video, brought back by hand. Where it is in
+    /// the page: still on its way out, it is held at the edge (see inSight).
     static let toVideo = """
     (function () {
-      var v = window.__officePast && window.__officePast.video();
+      var me = window.__officePast, v = me && me.video();
       if (!v || !v.isConnected) return false;
+      if (me.land) me.land();
       var still = matchMedia('(prefers-reduced-motion: reduce)').matches;
       v.scrollIntoView({ block: 'center', behavior: still ? 'instant' : 'smooth' });
       return true;
