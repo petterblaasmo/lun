@@ -10279,7 +10279,8 @@ final class Browser: NSObject, ObservableObject {
     /// to bring home: `pictured` stayed set until its tab was gone back to.
     @objc(_webView:hasVideoInPictureInPictureDidChange:)
     func webView(_ webView: WKWebView, hasVideoInPictureInPictureDidChange there: Bool) {
-        if there { NativePiP.out.add(webView) } else { pictureEnded(webView) }
+        // Not there, for one that never was, ends nothing.
+        if there { NativePiP.out.add(webView) } else if NativePiP.out.contains(webView) { pictureEnded(webView) }
         guard let tab = anyTab(for: webView), tab.inPictureInPicture != there else { return }
         if prefs.showsPlayer { objectWillChange.send() }
         tab.inPictureInPicture = there
