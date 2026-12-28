@@ -323,12 +323,12 @@ final class SidePanelPages: NSObject {
     fileprivate func seenSite(in browser: Browser) -> SitePanelDelegate? { seen(in: browser)?.delegate as? SitePanelDelegate }
 
     /// The panel closing: its page stays in it, and is let go once it is out
-    /// of the window (`left`).
+    /// of the window (`slidAway`).
     func leave(in browser: Browser) {
         leaving[ObjectIdentifier(browser)] = pages[ObjectIdentifier(browser)]
     }
 
-    func left(in browser: Browser) {
+    func slidAway(in browser: Browser) {
         let key = ObjectIdentifier(browser)
         // Unless the panel was opened on it again first.
         guard let page = leaving.removeValue(forKey: key), pages[key] !== page else { return }
@@ -568,7 +568,7 @@ final class SidePanelPages: NSObject {
     func forget(in browser: Browser) {
         bound[ObjectIdentifier(browser)] = nil
         parked.removeValue(forKey: ObjectIdentifier(browser))?.forEach { close($0.page) }
-        left(in: browser)
+        slidAway(in: browser)
     }
 
     /// An extension gone: its panels with it.

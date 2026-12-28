@@ -14,7 +14,7 @@ import WebKit
 // The panel is laid out as wide as it ends up and only carried, so its own
 // page is never given another size either. Closing, it shows what it closed
 // on until it is out of the window: closed as far as anyone asks, its page
-// let go once it is out of sight (SidePanelPages.left).
+// let go once it is out of sight (SidePanelPages.slidAway).
 
 extension Browser {
     /// The side panel up (`out`) or closed, by `change`. At once, nothing
@@ -43,7 +43,7 @@ extension Browser {
             } else {
                 SidePanelPages.shared.leave(in: self)
                 foldHold.startPanel(closing: sidePanel) { [weak self] in
-                    if let self { SidePanelPages.shared.left(in: self) }
+                    if let self { SidePanelPages.shared.slidAway(in: self) }
                 }
             }
         }
