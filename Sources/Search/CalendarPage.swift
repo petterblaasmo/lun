@@ -239,7 +239,7 @@ enum CalendarPage {
         // Else the day in the rest of the name, and the column's.
         let named = beside.unicodeScalars.compactMap { Words.index(of: $0) }.map { dates[$0] }
         let full = Set(named.filter { $0.year != nil }.compactMap { $0.date(near: now, calendar: calendar) })
-        let column = said.day.flatMap { day($0, calendar: calendar) }
+        let column = said.day.flatMap { Self.day($0, calendar: calendar) }
         let day: Date
         if let column {
             if full.isEmpty {
