@@ -60,13 +60,13 @@ final class PlayerTrackTests: XCTestCase {
     func testTheButtonsGiveWayToTheTitle() {
         let both: Set<Playing.Step> = [.nexttrack, .previoustrack]
         let usual = Metrics.side - 2 * Metrics.sideInset, least = Metrics.sideMin - 2 * Metrics.sideInset
-        XCTAssertEqual(PlayerRow.steps(both, paused: false, in: usual), [.previoustrack, .nexttrack])
-        XCTAssertEqual(PlayerRow.steps(both, paused: true, in: usual), [.previoustrack, .nexttrack], "beside the cross")
-        XCTAssertEqual(PlayerRow.steps(both, paused: false, in: 140), [.nexttrack], "narrow: Next stays the longest")
-        XCTAssertEqual(PlayerRow.steps([.previoustrack], paused: false, in: 140), [.previoustrack])
-        XCTAssertEqual(PlayerRow.steps(both, paused: false, in: least), [])
-        XCTAssertEqual(PlayerRow.steps(both, paused: true, in: 20), [])
-        XCTAssertEqual(PlayerRow.steps([], paused: false, in: usual), [])
+        XCTAssertEqual(PlayerRow.steps(both, in: usual), [.previoustrack, .nexttrack])
+        XCTAssertEqual(PlayerRow.steps(both, in: 170), [.nexttrack], "narrow: Next stays the longest")
+        XCTAssertEqual(PlayerRow.steps([.previoustrack], in: 170), [.previoustrack])
+        XCTAssertEqual(PlayerRow.steps(both, in: 150), [], "no room for Next beside the cross")
+        XCTAssertEqual(PlayerRow.steps(both, in: least), [])
+        XCTAssertEqual(PlayerRow.steps(both, in: 20), [])
+        XCTAssertEqual(PlayerRow.steps([], in: usual), [])
     }
 
     // MARK: - the page's own handlers
