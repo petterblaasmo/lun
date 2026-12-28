@@ -1240,7 +1240,8 @@ struct SpaceLookPicker: View {
                               pulling = held
                               if !held { browser.writeSpaces() }
                           },
-                          spoken: { SpaceStrength(snapping: $0).name }) { _ in
+                          spoken: { SpaceStrength(snapping: $0).name },
+                          felt: SpaceStrength.felt) { _ in
             StrengthTrack(look: space.look).equatable()
         }
         .accessibilityLabel("Strength")
