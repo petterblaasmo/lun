@@ -70,7 +70,7 @@ try:
     t.ok("back: the tab before", run("Previous Visited Tab") == tabs[1], front())
     t.ok("again: one further, not back where it began", run("Previous Visited Tab") == tabs[2], front())
     t.ok("forward comes again", run("Next Visited Tab") == tabs[1], front())
-    sv.cmd({"do": "close", "id": tabs[2]}); time.sleep(0.4)
+    sv.sp("close", id=tabs[2]); time.sleep(0.4)
     t.ok("a closed tab is passed over", run("Previous Visited Tab") == tabs[0], front())
     # Whatever the launch began on is further back still.
     seen = [front()]
