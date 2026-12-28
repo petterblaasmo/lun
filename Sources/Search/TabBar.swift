@@ -2918,20 +2918,42 @@ struct MiddleClick: NSViewRepresentable {
     /// Look Up (`quickLook(with:)`) when the trackpad is set to it; a
     /// bookmark or a back button keeps Look Up's own nothing.
     var tap = false
+    /// A row of the column a carried tab can be let go on, with Split View
+    /// on: it covers the same row as SplitDropZone's marker would, and one
+    /// view moved with the row as it scrolls does for both. The drag only
+    /// reads where it is, so it still answers to its own button alone.
+    var drop: (browser: Browser, tab: Tab)? = nil
     let act: () -> Void
 
     func makeNSView(context: Context) -> NSView { Catch() }
 
     func updateNSView(_ view: NSView, context: Context) {
-        (view as? Catch)?.act = act
-        (view as? Catch)?.command = command
-        (view as? Catch)?.tap = tap
+        guard let view = view as? Catch else { return }
+        view.act = act
+        view.command = command
+        view.tap = tap
+        if let drop {
+            if view.browser == nil { TabDrag.shared.register(view) }
+            view.browser = drop.browser
+            view.tab = drop.tab
+        } else if view.browser != nil {
+            TabDrag.shared.unregister(view)
+            view.browser = nil
+            view.tab = nil
+        }
     }
 
-    final class Catch: NSView {
+    static func dismantleNSView(_ view: NSView, coordinator: ()) {
+        if let view = view as? Catch { TabDrag.shared.unregister(view) }
+    }
+
+    final class Catch: NSView, TabDropTarget {
         var act: () -> Void = {}
         var command = false
         var tap = false
+        weak var browser: Browser?
+        weak var tab: Tab?
+        let kind = SplitDropZone.Kind.strip
         private var pressed = false
 
         /// Whether it takes this event: the middle button's, with `command`
