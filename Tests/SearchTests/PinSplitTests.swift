@@ -282,6 +282,39 @@ final class PinSplitTests: XCTestCase {
         XCTAssertFalse(text(Pins.defs(browser.spaceID)).contains("pairName"))
     }
 
+    /// Rotated, every pin of it says so, another window turns with it at
+    /// once, and turned back nothing of it is left in the file. Its shares
+    /// stay each window's own.
+    func testATurnedSplitLiesTheSameInEveryWindow() throws {
+        let browser = makeBrowser()
+        let tabs = made
+        browser.pair(tabs[1], with: tabs[0], onLeft: false)
+        browser.pin(tabs[0])
+        XCTAssertFalse(text(Pins.defs(browser.spaceID)).contains("stacked"))
+        let other = Browser(record: WindowRecord())
+        browsers.append(other)
+        func theirs() -> TabSplit? { other.tabs.first { $0.pinID == tabs[0].pinID }.flatMap { other.pinnedPair(of: $0) } }
+        XCTAssertEqual(theirs()?.axis, .horizontal)
+
+        browser.select(tabs[0])
+        browser.setSplitSizes(try XCTUnwrap(browser.pinnedPair(of: tabs[0])).id, [0.7, 0.3])
+        browser.rotateSplit()
+        XCTAssertEqual(browser.pinnedPair(of: tabs[0])?.axis, .vertical)
+        XCTAssertEqual(Pins.defs(browser.spaceID).map(\.stacked), [true, true])
+        XCTAssertEqual(Pins.defs(browser.spaceID).compactMap(\.size), [], "only one every space shows has its shares there")
+        XCTAssertEqual(theirs()?.axis, .vertical)
+        XCTAssertEqual(theirs()?.sizes, [0.5, 0.5])
+        browser.rotateSplit()
+        XCTAssertEqual(theirs()?.axis, .horizontal)
+        XCTAssertFalse(text(Pins.defs(browser.spaceID)).contains("stacked"), "nothing new in the file for one side by side")
+        // Half of it let go under the other: still the pinned split.
+        let id = browser.pinnedPair(of: tabs[0])?.id
+        browser.pair(tabs[1], with: tabs[0], at: .bottom)
+        XCTAssertEqual(browser.pinnedPair(of: tabs[0])?.id, id)
+        XCTAssertEqual(browser.pinnedPair(of: tabs[0])?.tabs, [tabs[0].id, tabs[1].id])
+        XCTAssertEqual(theirs()?.axis, .vertical)
+    }
+
     /// Typed where Rename is typed, on the split's first line, whichever
     /// page was asked; Rename on a page of a named split is the split's.
     func testRenameSplitTypesInTheRow() throws {

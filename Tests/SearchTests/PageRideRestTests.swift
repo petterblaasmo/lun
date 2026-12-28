@@ -54,6 +54,15 @@ final class PageRideRestTests: XCTestCase {
         }
     }
 
+    func testAndTwoPagesOneAboveTheOther() throws {
+        let pair = try stages(pages: 2, axis: .vertical)
+        for width in [160, 213.5, 301.25] as [CGFloat] {
+            for right in [false, true] {
+                for away in [true, false] { try slide(pair, scale: 2, column: width, right: right, away: away) }
+            }
+        }
+    }
+
     /// Room for two only with the column away: one on the way back, never
     /// a page of no width or less.
     func testTwoPagesInAWindowTooNarrowWithTheColumn() throws {
@@ -72,14 +81,14 @@ final class PageRideRestTests: XCTestCase {
     }
 
     /// Two stages with as many pages: one ⌘S slides, and one it never does.
-    private func stages(pages: Int) throws -> (slid: Staged, still: Staged) {
+    private func stages(pages: Int, axis: TabSplit.Axis = .horizontal) throws -> (slid: Staged, still: Staged) {
         _ = NSApplication.shared
         let browser = Browser(record: WindowRecord())
         browsers.append(browser)
         func one() throws -> Staged {
             let tabs = (0..<pages).map { _ in browser.benchOpen(URL(string: "about:blank")!) }
             let stage = PaneStage(frame: CGRect(x: 0, y: 0, width: 1100, height: 600))
-            stage.show(tabs, split: pages == 2 ? TabSplit(left: tabs[0].id, right: tabs[1].id) : nil, focused: tabs[0].id)
+            stage.show(tabs, split: pages == 2 ? TabSplit(tabs: tabs.map(\.id), axis: axis) : nil, focused: tabs[0].id)
             // In a window of its own size, the stage free to take others.
             let holder = NSView(frame: stage.frame)
             holder.addSubview(stage)
