@@ -7377,25 +7377,38 @@ final class Browser: NSObject, ObservableObject {
             if provider.canLoadObject(ofClass: URL.self) {
                 took = true
                 _ = provider.loadObject(ofClass: URL.self) { url, _ in
-                    // A page decides what a link dragged out of it carries: never
-                    // script, nor an extension's page, which would open with
-                    // that extension's own powers.
-                    guard let url, url.absoluteString != own,
-                          !["javascript", "chrome-extension", "webkit-extension"].contains(url.scheme?.lowercased() ?? "")
-                    else { return }
+                    // Words load as a URL too: a group's heading let go here
+                    // opened "search-group:…" as a tab (see opens).
+                    guard let url, url.absoluteString != own, Self.opens(url) else { return }
                     DispatchQueue.main.async { self.open(url, foreground: true) }
                 }
             } else if provider.canLoadObject(ofClass: String.self) {
                 took = true
                 _ = provider.loadObject(ofClass: String.self) { text, _ in
-                    guard let text, let url = Address.url(from: text),
-                          !["javascript", "chrome-extension", "webkit-extension"].contains(url.scheme?.lowercased() ?? "")
-                    else { return }
+                    guard let text, !Self.ownDrag(text), let url = Address.url(from: text), Self.opens(url) else { return }
                     DispatchQueue.main.async { self.open(url, foreground: true) }
                 }
             }
         }
         return took
+    }
+
+    /// A link let go over the tabs that may open: never script, nor an
+    /// extension's page, which would open with that extension's own powers
+    /// (a page decides what a link dragged out of it carries), nor what
+    /// Lun's own rows carry (ownDrag).
+    nonisolated static func opens(_ url: URL) -> Bool {
+        !["javascript", "chrome-extension", "webkit-extension"].contains(url.scheme?.lowercased() ?? "")
+            && !ownDrag(url.absoluteString)
+    }
+
+    /// What Lun's own rows put on the pasteboard as they are dragged, to be
+    /// sorted among their own: a bare id (a bookmark, a tile, a space), or
+    /// one after a word and a colon (a group's heading, "search-group:").
+    nonisolated static func ownDrag(_ text: String) -> Bool {
+        let id = text.split(separator: ":", maxSplits: 1).last.map(String.init) ?? text
+        guard UUID(uuidString: id) != nil else { return false }
+        return id == text || text.dropLast(id.count + 1).allSatisfy { $0.isLetter || $0 == "-" }
     }
 
     /// ⌘⇧T. Back into the row at the place it left.

@@ -36,6 +36,10 @@ extension TabGroup {
     }
 }
 
+/// Where a group goes: in `parent` (nil: the top), before the group `before`
+/// there, or after that level's others.
+typealias GroupPlace = (parent: UUID?, before: UUID?)
+
 /// The shape of a space's groups, worked out: which holds which, what is
 /// drawn, what may go where. Pure, so the tests can hold it.
 enum GroupTree {
@@ -157,11 +161,42 @@ enum GroupTree {
         guard dropped != group.id, !subtree(of: dropped, in: groups).contains(group.id) else { return nil }
         if y < height / 3 { return (group.parent, group.id) }
         if y > height * 2 / 3 {
-            let siblings = groups.filter { $0.parent == group.parent && $0.id != dropped }
-            let next = siblings.firstIndex { $0.id == group.id }.flatMap { siblings.indices.contains($0 + 1) ? siblings[$0 + 1].id : nil }
-            return (group.parent, next)
+            return (group.parent, following(group.id, in: groups, without: dropped))
         }
         return (group.id, nil)
+    }
+
+    /// Where a group's heading let go among the tabs, not on another's
+    /// heading, puts it: before or after the group the hand is level with,
+    /// whichever end is nearer, with all it holds counted; first of all
+    /// over the first, last of all past the last. `spans`: what each group
+    /// drawn takes along the run (its heading and its own tabs), in their
+    /// order; `at`, the hand along it. Nil over itself or a group inside
+    /// it: it stays.
+    static func landing(of dropped: UUID, at: CGFloat, spans: [(group: UUID, run: ClosedRange<CGFloat>)],
+                        in groups: [TabGroup]) -> GroupPlace? {
+        guard let first = spans.first, let last = spans.last else { return nil }
+        if at < first.run.lowerBound {
+            let top = groups.first { $0.parent == nil }?.id
+            return top == dropped ? nil : (nil, top)
+        }
+        if at > last.run.upperBound { return (nil, nil) }
+        // The gap under a group is still its own.
+        guard let over = spans.last(where: { $0.run.lowerBound <= at })?.group,
+              let group = groups.first(where: { $0.id == over }),
+              !subtree(of: dropped, in: groups).contains(over) else { return nil }
+        let tree = Set(subtree(of: over, in: groups))
+        let taken = spans.filter { tree.contains($0.group) }.map(\.run)
+        let middle = ((taken.map(\.lowerBound).min() ?? at) + (taken.map(\.upperBound).max() ?? at)) / 2
+        return (group.parent, at < middle ? over : following(over, in: groups, without: dropped))
+    }
+
+    /// The group after `id` at its own level, `dropped` not counted, or nil
+    /// where it is the last there.
+    private static func following(_ id: UUID, in groups: [TabGroup], without dropped: UUID) -> UUID? {
+        let parent = groups.first { $0.id == id }?.parent
+        let siblings = groups.filter { $0.parent == parent && $0.id != dropped }
+        return siblings.firstIndex { $0.id == id }.flatMap { siblings.indices.contains($0 + 1) ? siblings[$0 + 1].id : nil }
     }
 
     /// Where the line shows down the column for a group let go before or

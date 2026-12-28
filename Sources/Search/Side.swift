@@ -639,9 +639,8 @@ struct SideBar: View {
                 }
             }
         }
-        .onDrop(of: [.url, .text], isTargeted: $landing) { providers in
-            browser.take(providers)
-        }
+        .coordinateSpace(name: "side")
+        .onDrop(of: [.url, .text], delegate: TabsDrop(browser: browser, landing: $landing, place: groupPlace))
         // Another space's row comes in all at once, as a swipe lands it
         // (SpaceSwipe.slide): the glide and settle below, made for a tab or
         // two moving, took every row of both spaces out and in, the longer
@@ -1044,6 +1043,7 @@ struct SideBar: View {
                 // Every block measured in one space, for a tab carried
                 // from one to another (see PinDrop).
                 .onGeometryChange(for: CGPoint.self, of: { $0.frame(in: .global).origin }) { [frames] in frames.origin = $0 }
+                .onGeometryChange(for: CGPoint.self, of: { $0.frame(in: .named("side")).origin }) { [frames] in frames.side = $0 }
                 .coordinateSpace(name: "column")
                 .animation(Motion.settle, value: crossing)
             } else {
@@ -2452,6 +2452,17 @@ struct SideBar: View {
             }
         }
         return (groups, loose)
+    }
+
+    /// Where a group carried by its heading goes, let go at `point` of the
+    /// sidebar and not on a heading: by its height among the groups, whose
+    /// rows are not all drawn (GroupTree.landing).
+    private func groupPlace(_ group: UUID, at point: CGPoint) -> GroupPlace? {
+        let spans = columnPlan(rest: true).units.compactMap { unit -> (group: UUID, run: ClosedRange<CGFloat>)? in
+            guard case .group(let group, _, _, _) = unit.kind else { return nil }
+            return (group.id, unit.y...(unit.y + unit.height))
+        }
+        return GroupTree.landing(of: group, at: point.y - frames.side.y - frames.rows.minY, spans: spans, in: browser.tabGroups)
     }
 
     /// Just after a space came into the scroll (room.arrived), a change of

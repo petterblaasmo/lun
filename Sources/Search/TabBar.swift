@@ -207,6 +207,7 @@ struct TabBar: View {
                                 .scrollClipDisabled(carrying && !row.overflowing)
                                 .frame(width: row.run)
                                 .onGeometryChange(for: CGFloat.self, of: { $0.size.width }) { TabBar.runShown = $0 }
+                                .onGeometryChange(for: CGRect.self, of: { $0.frame(in: .named("strip")) }) { [looseFrames] in looseFrames.run = $0 }
                                 // Only as tall as the tabs: a scroll view is
                                 // AppKit's, over the strip that moves the
                                 // window, and as tall as the bar it took every
@@ -336,6 +337,7 @@ struct TabBar: View {
                 .padding(.leading, lights)
                 .padding(.trailing, 12)
                 .coordinateSpace(name: "strip")
+                .overlay(alignment: .topLeading) { StripLandingLine(place: landingLine) }
 
                 // Above the tabs is title bar too. The run's scroll view is
                 // AppKit's and reaches up into the title bar however short
@@ -352,9 +354,7 @@ struct TabBar: View {
         .frame(height: layout.strip)
         .onAppear { SpaceSwipe.shared.start(for: browser) }
         // A link dragged onto the row opens there.
-        .onDrop(of: [.url, .text], isTargeted: $landing) { providers in
-            browser.take(providers)
-        }
+        .onDrop(of: [.url, .text], delegate: TabsDrop(browser: browser, landing: $landing, place: groupPlace))
         .background {
             ZStack {
                 landing ? Palette.hover : Color.clear
@@ -669,6 +669,31 @@ struct TabBar: View {
         } else if let out = leaving(tab, at: point) {
             browser.move(tab, outOfGroupBefore: out.before)
         }
+    }
+
+    /// What a group takes along the row, its name to its last tab.
+    private func groupRun(_ group: UUID) -> CGRect {
+        groupFrames.values.filter { $0.group == group }.reduce(CGRect.null) { $0.union($1.rect) }
+    }
+
+    /// Where a group carried by its name goes, let go at `point` of the row
+    /// and not on a name: by how far along the groups it is, as down the
+    /// column (SideBar.groupPlace).
+    private func groupPlace(_ group: UUID, at point: CGPoint) -> GroupPlace? {
+        let spans = browser.shownTabGroups.compactMap { shown -> (group: UUID, run: ClosedRange<CGFloat>)? in
+            let run = groupRun(shown.id)
+            return run.isNull ? nil : (shown.id, run.minX...run.maxX)
+        }
+        return GroupTree.landing(of: group, at: point.x, spans: spans, in: browser.tabGroups)
+    }
+
+    /// Where along the row the line for it stands, in the gap beside a
+    /// group; nil where that has scrolled out of sight.
+    private func landingLine(_ line: GroupLanding.Line) -> CGPoint? {
+        let run = groupRun(line.group)
+        let x = line.below ? run.maxX + Metrics.tabGap / 2 : run.minX - Metrics.tabGap / 2
+        let seen = x >= looseFrames.run.minX - Metrics.tabGap && x <= looseFrames.run.maxX + Metrics.tabGap
+        return seen ? CGPoint(x: x, y: run.midY) : nil
     }
 
     private func leaving(_ tab: Tab, at point: CGPoint) -> LooseDrop? {
