@@ -143,6 +143,25 @@ final class AgentArrangeTests: XCTestCase {
         XCTAssertEqual(try settled(["rename": [["page": "p1", "name": "One"]]], pair).rename.count, 1)
     }
 
+    /// Looked at again as you say yes: less may be left of it, never more
+    /// than you were shown.
+    func testAYesIsOnlyToWhatWasShown() throws {
+        let first: [String: AgentTabFacts] = ["p1": .init(stays: "in front"), "p2": .init(), "p3": .init(), "p4": .init(group: work)]
+        let shown = try settled(["groups": [["name": "Work", "colour": "red", "tabs": ["p1", "p2", "p4"]]], "archive": ["p3"]], first)
+        XCTAssertEqual(shown.groups, [.init(id: work, name: "Work", colour: 4, tabs: ["p2"])])
+        // The one in front let go of, one in the group taken out of it, and
+        // the one to archive come to instead.
+        let later: [String: AgentTabFacts] = ["p1": .init(), "p2": .init(), "p3": .init(stays: "in front"), "p4": .init()]
+        let now = shown.held(against: later, groups: there)
+        XCTAssertEqual(now.groups, shown.groups)
+        XCTAssertEqual(now.archive, [])
+        XCTAssertEqual(now.left.map(\.page), ["p1", "p3"], "both looks' reasons")
+        // Its group gone meanwhile: made again, by the name shown.
+        XCTAssertEqual(shown.held(against: later, groups: []).groups, [.init(id: nil, name: "Work", colour: 4, tabs: ["p2"])])
+        // Nothing left of it.
+        XCTAssertTrue(shown.held(against: [:], groups: there).isEmpty)
+    }
+
     func testNothingLeftSaysWhy() throws {
         let none = try settled(["archive": ["p1", "p2"]], ["p1": .init(stays: "in front")])
         XCTAssertTrue(none.isEmpty)
@@ -166,7 +185,7 @@ final class AgentArrangeTests: XCTestCase {
         XCTAssertEqual(arrange.stays(t[1], agent, browser), "playing sound")
         t[2].pin = "T"
         XCTAssertEqual(arrange.stays(t[2], agent, browser), "pinned")
-        XCTAssertEqual(arrange.stays(t[3], agent, browser, typed: [t[3].id]), "something typed in it isn't sent")
+        XCTAssertEqual(arrange.stays(t[3], agent, browser, typed: [t[3].id: "something typed in it isn't sent"]), "something typed in it isn't sent")
         XCTAssertNil(browser.notArchived(t[4]))
         XCTAssertNotNil(browser.notArchived(t[6]), "a page with no address on the web isn't kept, so it isn't closed")
     }
@@ -199,7 +218,7 @@ final class AgentArrangeTests: XCTestCase {
         XCTAssertEqual([t[2].name, t[5].name], ["Two", "Yours"])
         XCTAssertEqual(browser.activeID, t[0].id, "nothing is brought to the front")
         XCTAssertFalse(browser.tabs.contains { $0.id == t[1].id })
-        XCTAssertEqual(browser.archive.tabs.map(\.url), [t[1].address])
+        XCTAssertEqual(browser.archive.tabs.map(\.url.absoluteString), ["file:///fjord/two.html"])
         XCTAssertNotNil(browser.announcedUndo)
 
         XCTAssertTrue(browser.canUndoMove)

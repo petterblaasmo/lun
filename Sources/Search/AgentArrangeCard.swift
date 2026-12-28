@@ -41,7 +41,7 @@ struct AgentArrangeCard: View {
 
     /// One line of the plan. Every one keeps to a single line of text, so
     /// how tall the plan is is known without laying it out.
-    private enum Line {
+    private enum PlanLine {
         case group(AgentPlanSettled.Group, colour: Int)
         case heading(String)
         case tab(Tab, stays: String?)
@@ -51,24 +51,23 @@ struct AgentArrangeCard: View {
 
         var height: CGFloat {
             switch self {
-            case .group, .heading: return 22
-            case .tab, .rename: return 22
+            case .group, .heading, .tab, .rename: return 22
             case .note: return 20
             case .gap: return 10
             }
         }
     }
 
-    private var lines: [Line] {
+    private var lines: [PlanLine] {
         let tabs = Dictionary(browser.tabs.map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
         let work = question.work
         func tab(_ page: String) -> Tab? { question.handles[page].flatMap { tabs[$0] } }
         func stays(_ tab: Tab) -> String? { arrange.stays(tab, question.session, browser) }
-        var out: [Line] = []
+        var out: [PlanLine] = []
         for group in work.groups {
             let now = browser.tabGroups.first { $0.id == group.id }?.colour
             out.append(.group(group, colour: group.colour ?? now ?? 0))
-            out += group.tabs.compactMap(tab).map { .tab($0, stays: stays($0)) }
+            out += group.tabs.compactMap(tab).map { PlanLine.tab($0, stays: stays($0)) }
             out.append(.gap)
         }
         let gone = browser.groupsEmptied(by: work, handles: question.handles)
@@ -78,12 +77,12 @@ struct AgentArrangeCard: View {
         }
         if !work.rename.isEmpty {
             out.append(.heading(work.rename.count == 1 ? "A new name" : "New names"))
-            out += work.rename.compactMap { entry in tab(entry.page).map { .rename($0, entry.name, stays: stays($0)) } }
+            out += work.rename.compactMap { entry in tab(entry.page).map { PlanLine.rename($0, entry.name, stays: stays($0)) } }
             out.append(.gap)
         }
         if !work.archive.isEmpty {
             out.append(.heading("Into Archived Tabs"))
-            out += work.archive.compactMap(tab).map { .tab($0, stays: stays($0) ?? browser.notArchived($0)) }
+            out += work.archive.compactMap(tab).map { PlanLine.tab($0, stays: stays($0) ?? browser.notArchived($0)) }
             out.append(.note("You find them in History › Archived Tabs"))
             out.append(.gap)
         }
@@ -154,7 +153,7 @@ struct AgentArrangeCard: View {
     }
 
     @ViewBuilder
-    private func row(_ line: Line) -> some View {
+    private func row(_ line: PlanLine) -> some View {
         switch line {
         case .group(let group, let colour):
             HStack(spacing: 8) {

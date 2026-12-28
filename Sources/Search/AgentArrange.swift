@@ -116,13 +116,15 @@ struct AgentPlan: Equatable {
     /// emoji's parts stays after one.
     static func clean(_ text: String, longest: Int = AgentPlan.longest) -> String {
         var kept = String.UnicodeScalarView()
+        let hidden: Set<Unicode.GeneralCategory> = [.control, .format, .privateUse, .unassigned]
         for scalar in text.unicodeScalars.prefix(longest * 8) {
-            let joins = scalar == "\u{200D}" || scalar == "\u{FE0F}"
-            if scalar.properties.isWhitespace {
+            let its = scalar.properties
+            if its.isWhitespace {
                 kept.append(" ")
-            } else if joins ? kept.last?.properties.isEmoji == true || kept.last == "\u{FE0F}"
-                        : !scalar.properties.isDefaultIgnorableCodePoint
-                            && ![.control, .format, .privateUse, .unassigned].contains(scalar.properties.generalCategory) {
+            } else if scalar == "\u{200D}" || scalar == "\u{FE0F}" {
+                let last = kept.last
+                if last?.properties.isEmoji == true || last == "\u{FE0F}" { kept.append(scalar) }
+            } else if !its.isDefaultIgnorableCodePoint, !hidden.contains(its.generalCategory) {
                 kept.append(scalar)
             }
         }
@@ -165,16 +167,27 @@ struct AgentPlanSettled: Equatable {
     var left: [Left] = []
 
     var isEmpty: Bool { groups.isEmpty && rename.isEmpty && archive.isEmpty }
-    /// Every tab it touches.
-    var pages: Set<String> { Set(groups.flatMap(\.tabs) + rename.map(\.page) + archive) }
+    /// The tabs it touches.
+    var pages: [String] { groups.flatMap(\.tabs) + rename.map(\.page) + archive }
 
     static let unknown = "no tab of the person's with that handle here"
 
+    private init() {}
+
     init(_ plan: AgentPlan, tabs facts: [String: AgentTabFacts], groups there: [TabGroup]) {
+        groups = plan.groups.map { Group(id: nil, name: $0.name, colour: $0.colour, tabs: $0.tabs) }
+        rename = plan.rename
+        archive = plan.archive
+        self = held(against: facts, groups: there)
+    }
+
+    /// What can still be done of it, with the tabs as they are now: never
+    /// more than it held, so a yes is only ever to what was shown.
+    func held(against facts: [String: AgentTabFacts], groups there: [TabGroup]) -> AgentPlanSettled {
         // Where each goes: a split goes whole, or stays.
         var going: [String: String] = [:]
-        for group in plan.groups { for page in group.tabs { going[page] = "group|\(group.name)" } }
-        for page in plan.archive { going[page] = "archive" }
+        for group in groups { for page in group.tabs { going[page] = "group|\(group.name)" } }
+        for page in archive { going[page] = "archive" }
 
         func why(_ page: String) -> String? {
             guard let fact = facts[page] else { return Self.unknown }
@@ -189,20 +202,26 @@ struct AgentPlanSettled: Equatable {
             }
             return nil
         }
-        left = plan.pages.compactMap { page in why(page).map { Left(page: page, why: $0) } }
-        let stay = Set(left.map(\.page))
-
-        for group in plan.groups {
-            let old = there.first { AgentPlan.same($0.name, group.name) }
-            let tabs = group.tabs.filter { !stay.contains($0) && (old == nil || facts[$0]?.group != old?.id) }
+        var out = AgentPlanSettled(), stay = Set<String>(), seen = Set<String>()
+        out.left = left
+        for page in groups.flatMap(\.tabs) + rename.map(\.page) + archive where seen.insert(page).inserted {
+            guard let why = why(page) else { continue }
+            out.left.append(Left(page: page, why: why))
+            stay.insert(page)
+        }
+        for group in groups {
+            let old = there.first { group.id == nil ? AgentPlan.same($0.name, group.name) : $0.id == group.id }
+            let free = group.tabs.filter { !stay.contains($0) }
+            let tabs = free.filter { old == nil || facts[$0]?.group != old?.id }
             let colour = group.colour.flatMap { $0 == (old?.colour ?? 0) ? nil : $0 }
             // One already there may be given a colour alone, by a plan that
             // names a tab it holds.
-            guard !tabs.isEmpty || (old != nil && colour != nil && group.tabs.contains { !stay.contains($0) }) else { continue }
-            groups.append(Group(id: old?.id, name: old?.name ?? group.name, colour: colour, tabs: tabs))
+            guard !tabs.isEmpty || (old != nil && colour != nil && (group.tabs.isEmpty || !free.isEmpty)) else { continue }
+            out.groups.append(Group(id: old?.id, name: old?.name ?? group.name, colour: colour, tabs: tabs))
         }
-        rename = plan.rename.filter { !stay.contains($0.page) && facts[$0.page]?.name != $0.name }
-        archive = plan.archive.filter { !stay.contains($0) }
+        out.rename = rename.filter { !stay.contains($0.page) && facts[$0.page]?.name != $0.name }
+        out.archive = archive.filter { !stay.contains($0) }
+        return out
     }
 
     /// Nothing left to ask about: why, for the agent.
@@ -228,7 +247,10 @@ final class AgentArrange: ObservableObject {
     /// How long pages have to say whether something is typed in them. One
     /// that doesn't answer by then is left alone, as if it held something.
     static let asking: TimeInterval = 1.5
+    /// The same for list_tabs, which only tells.
+    static let telling: TimeInterval = 0.5
 
+    @MainActor
     final class Question {
         /// The agent asking (AgentSession.id), whose need it is.
         let session: UUID
@@ -244,8 +266,9 @@ final class AgentArrange: ObservableObject {
         fileprivate var holds = 0
 
         fileprivate init(session: AgentSession, browser: Browser, plan: AgentPlan, handles: [String: Tab.ID], work: AgentPlanSettled) {
-            (self.session, client) = (session.id, session.name)
-            (self.browser, space, self.plan, self.handles, self.work) = (browser, browser.spaceID, plan, handles, work)
+            (self.session, client, space) = (session.id, session.name, browser.spaceID)
+            (self.plan, self.handles, self.work) = (plan, handles, work)
+            self.browser = browser
         }
 
         var waiting: Bool { answer != nil }
@@ -268,7 +291,7 @@ final class AgentArrange: ObservableObject {
     /// The plan each agent has put to you: one at a time.
     @Published private(set) var questions: [UUID: Question] = [:]
     /// What came of a plan whose agent had stopped waiting.
-    private var kept: [UUID: (plan: AgentPlan, space: UUID, said: [String: Any])] = [:]
+    private var kept: [UUID: (plan: AgentPlan, said: [String: Any])] = [:]
     /// The plan being checked for each agent, before you are asked.
     private var checks: [UUID: UUID] = [:]
 
@@ -284,18 +307,21 @@ final class AgentArrange: ObservableObject {
         guard plan.groups.isEmpty || browser.prefs.usesTabGroups else {
             throw AgentRefusal(code: "bad_request", message: "Tab groups are turned off in this Lun", hint: "Send rename and archive alone.")
         }
-        if let done = kept.removeValue(forKey: id), done.plan == plan, done.space == space { return answer(done.said) }
-        if let question = questions[id], question.plan == plan, question.space == space { return hold(question, answer) }
+        // The same plan again: what came of it, or the same question still,
+        // whichever space you have gone to meanwhile.
+        if let done = kept.removeValue(forKey: id), done.plan == plan { return answer(done.said) }
+        if let question = questions[id], question.plan == plan { return hold(question, answer) }
         // Another plan takes the place of the one that was up.
         drop(id)
         let check = UUID()
         checks[id] = check
         let handles = session.pages
-        settle(plan, handles, id, browser) { [weak self, weak session, weak browser] work in
+        look(at: plan.pages, handles, id, browser) { [weak self, weak session, weak browser] facts in
             // Called off, or gone, while the pages were asked.
             guard let self, checks[id] == check else { return }
             checks[id] = nil
             guard let session, let browser, browser.spaceID == space else { return answer(Self.moved.said) }
+            let work = AgentPlanSettled(plan, tabs: facts, groups: browser.tabGroups)
             guard !work.isEmpty else { return answer(work.refusal.said) }
             let question = Question(session: session, browser: browser, plan: plan, handles: handles, work: work)
             questions[id] = question
@@ -331,9 +357,10 @@ final class AgentArrange: ObservableObject {
     /// still waits.
     func allow(_ question: Question) {
         guard take(question), let browser = question.browser else { return }
-        settle(question.plan, question.handles, question.session, browser) { [weak self, weak browser] work in
+        look(at: question.work.pages, question.handles, question.session, browser) { [weak self, weak browser] facts in
             guard let self, let browser else { return }
             guard browser.spaceID == question.space else { return tell(question, Self.moved.said) }
+            let work = question.work.held(against: facts, groups: browser.tabGroups)
             guard !work.isEmpty else {
                 browser.announce("Nothing arranged: those tabs are in use")
                 return tell(question, work.refusal.said)
@@ -361,7 +388,7 @@ final class AgentArrange: ObservableObject {
             question.answer = nil
             answer(said)
         } else if AgentControl.shared.sessions.contains(where: { $0.id == question.session }) {
-            kept[question.session] = (question.plan, question.space, said)
+            kept[question.session] = (question.plan, said)
         }
     }
 
@@ -394,14 +421,14 @@ final class AgentArrange: ObservableObject {
 
     // MARK: the tabs
 
-    /// The plan held against the tabs as they are this moment, once their
-    /// pages have said whether something is typed in them.
-    private func settle(_ plan: AgentPlan, _ handles: [String: Tab.ID], _ session: UUID, _ browser: Browser,
-                        _ done: @escaping (AgentPlanSettled) -> Void) {
-        let named = Dictionary(plan.pages.compactMap { page in handles[page].map { (page, $0) } }, uniquingKeysWith: { a, _ in a })
+    /// What Lun knows of the tabs a plan names, as they are this moment, once
+    /// their pages have said whether something is typed in them.
+    private func look(at pages: [String], _ handles: [String: Tab.ID], _ session: UUID, _ browser: Browser,
+                      _ done: @escaping ([String: AgentTabFacts]) -> Void) {
+        let named = Dictionary(pages.compactMap { page in handles[page].map { (page, $0) } }, uniquingKeysWith: { a, _ in a })
         let ids = Set(named.values)
         typed(in: browser.tabs.filter { ids.contains($0.id) }, within: Self.asking) { [weak browser] typed in
-            guard let browser else { return }
+            guard let browser else { return done([:]) }
             let tabs = Dictionary((browser.tabs + browser.agentPages).map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
             let pages = Dictionary(handles.map { ($0.value, $0.key) }, uniquingKeysWith: { a, _ in a })
             var facts: [String: AgentTabFacts] = [:]
@@ -411,13 +438,13 @@ final class AgentArrange: ObservableObject {
                                             group: browser.group(of: tab), name: tab.name,
                                             beside: browser.split(for: tab)?.others(than: id).map { pages[$0] ?? "another tab" } ?? [])
             }
-            done(AgentPlanSettled(plan, tabs: facts, groups: browser.tabGroups))
+            done(facts)
         }
     }
 
     /// Why a tab is left alone whatever an agent plans; nil when it may go.
-    /// `typed`: the ones whose pages say something is typed in them.
-    func stays(_ tab: Tab, _ session: UUID, _ browser: Browser, typed: Set<Tab.ID> = []) -> String? {
+    /// `typed`: what the pages said of something typed in them.
+    func stays(_ tab: Tab, _ session: UUID, _ browser: Browser, typed: [Tab.ID: String] = [:]) -> String? {
         let agents = AgentControl.shared.sessions
         if agents.contains(where: { $0.id == session && $0.own.contains(tab.id) }) { return "a tab of your own: close_tab closes it" }
         if agents.contains(where: { $0.id != session && ($0.own.contains(tab.id) || $0.yours.contains(tab.id)) }) {
@@ -432,24 +459,25 @@ final class AgentArrange: ObservableObject {
         if let web = tab.built, web.cameraCaptureState != .none || web.microphoneCaptureState != .none { return "on a call" }
         if tab.onCall { return "on a call" }
         if tab.recording { return "being recorded" }
-        return typed.contains(tab.id) ? "something typed in it isn't sent" : nil
+        return typed[tab.id]
     }
 
-    /// The tabs whose pages hold something typed and not sent, or won't say.
-    private func typed(in tabs: [Tab], within: TimeInterval, _ done: @escaping (Set<Tab.ID>) -> Void) {
-        var unsure = Set(tabs.map(\.id)), holding = Set<Tab.ID>(), told = false
+    /// The tabs whose pages hold something typed and not sent, or don't say.
+    private func typed(in tabs: [Tab], within: TimeInterval, _ done: @escaping ([Tab.ID: String]) -> Void) {
+        var silent = Set(tabs.map(\.id)), held: [Tab.ID: String] = [:], told = false
         func finish() {
             guard !told else { return }
             told = true
-            done(holding.union(unsure))
+            for id in silent { held[id] = "its page isn't answering" }
+            done(held)
         }
         guard !tabs.isEmpty else { return finish() }
         for tab in tabs {
             let id = tab.id
             tab.unsaved { typed in
-                unsure.remove(id)
-                if typed { holding.insert(id) }
-                if unsure.isEmpty { finish() }
+                silent.remove(id)
+                if typed { held[id] = "something typed in it isn't sent" }
+                if silent.isEmpty { finish() }
             }
         }
         if !told { DispatchQueue.main.asyncAfter(deadline: .now() + within) { finish() } }
@@ -461,11 +489,11 @@ final class AgentArrange: ObservableObject {
         let yours = tabs.filter { !session.own.contains($0.id) }
         guard session.consent.seesTabs, !yours.isEmpty else { return done([:]) }
         let id = session.id
-        typed(in: yours, within: Self.asking) { [weak self, weak browser, weak session] typed in
+        typed(in: yours, within: Self.telling) { [weak self, weak browser, weak session] typed in
             guard let self, let browser, let session else { return done([:]) }
             let pages = Dictionary(session.pages.map { ($0.value, $0.key) }, uniquingKeysWith: { a, _ in a })
             let groups = Dictionary(browser.tabGroups.map { ($0.id, $0.name) }, uniquingKeysWith: { a, _ in a })
-            done(Dictionary(yours.map { tab in
+            done(Dictionary(yours.map { tab -> (Tab.ID, [String: Any]) in
                 var out: [String: Any] = [:]
                 if let group = browser.group(of: tab).flatMap({ groups[$0] }) { out["group"] = group }
                 if tab.pin != nil { out["pinned"] = true }
@@ -580,7 +608,8 @@ extension Browser {
         writeSession(now: true)
         announce(Browser.lastMove == nil ? "Nothing arranged" : "Tabs arranged", undo: Browser.lastMove)
         let made = work.groups.map { group -> [String: Any] in
-            let colour = tabGroups.first { group.id.map { id in $0.id == id } ?? AgentPlan.same($0.name, group.name) }?.colour ?? 0
+            let there = tabGroups.first { group.id == nil ? AgentPlan.same($0.name, group.name) : $0.id == group.id }
+            let colour = there?.colour ?? 0
             return ["name": group.name, "new": group.id == nil, "colour": AgentPlan.colours.indices.contains(colour) ? AgentPlan.colours[colour] : "none",
                     "tabs": group.tabs]
         }
