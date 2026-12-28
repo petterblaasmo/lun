@@ -222,7 +222,9 @@ def main():
             page = sv.cmd({"do": "ext-page", "id": found[0]["id"], "path": "page.html"})["id"]
             sv.cmd({"do": "wait", "id": page, "seconds": 10})
             again = {i["filename"]: i["id"] for i in search(page, state="complete")}
-            t.ok("relaunched: every file has the number it had", len(again) == 50 and again == numbers, (len(numbers), len(again)))
+            # The list holds fifty, less the one just erased.
+            t.ok("relaunched: every file has the number it had", len(again) == 49 and again == numbers,
+                 (len(numbers), len(again), {k: (numbers.get(k), v) for k, v in again.items() if numbers.get(k) != v}))
 
             # The worker's own, longer than it is left idle for. A worker's
             # first start is let live longer than later ones, and nothing
