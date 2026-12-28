@@ -89,7 +89,7 @@ extension Browser {
         if kind == .arrange {
             return [spaceID.uuidString] + tabs.map { "\($0.id)/\($0.groupID?.uuidString ?? "")/\($0.name ?? "")" }
                 + tabGroups.map { "\($0.id)/\($0.name)/\($0.colour ?? 0)/\($0.parent?.uuidString ?? "")" }
-                + splits.map { "\($0.id)/\($0.tabs.map(\.uuidString))" }
+                + splits.map { "\($0.id)/\($0.tabs.map(\.uuidString))/\($0.sizes)" }
         }
         return [spaceID.uuidString] + tabs.map { "\($0.id)/\($0.groupID?.uuidString ?? "")/\($0.pinFolder?.uuidString ?? "")" }
             + tabGroups.map { "\($0.id)/\($0.collapsed)" } + pinFolders.map { "\($0.id)/\($0.parent?.uuidString ?? "")" }
@@ -149,8 +149,9 @@ extension Browser {
         guard canUndo(move) else { return }
         Browser.lastMove = nil
         objectWillChange.send()
-        // A private window's move saw no folders: none to put back.
-        if !isPrivate { PinFolders.set(spaceID, move.folders, from: self) }
+        // A private window's move saw no folders: none to put back. Nor does
+        // a plan touch any.
+        if !isPrivate, move.kind != .arrange { PinFolders.set(spaceID, move.folders, from: self) }
         if move.kind == .arrange {
             // Folded or not as they are now: you may have since.
             let folded = Dictionary(tabGroups.map { ($0.id, $0.collapsed) }, uniquingKeysWith: { a, _ in a })
@@ -165,7 +166,7 @@ extension Browser {
         let last = bringBack(move)
         for tab in tabs {
             if let group = last.groupOf[tab.id] { tab.groupID = group }
-            if let folder = last.folderOf[tab.id] { tab.pinFolder = folder }
+            if last.kind != .arrange, let folder = last.folderOf[tab.id] { tab.pinFolder = folder }
             if let name = last.names[tab.id] { tab.name = name }
         }
         let were = Set(last.row)

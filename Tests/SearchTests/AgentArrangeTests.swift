@@ -165,13 +165,13 @@ final class AgentArrangeTests: XCTestCase {
     func testNothingLeftSaysWhy() throws {
         let none = try settled(["archive": ["p1", "p2"]], ["p1": .init(stays: "in front")])
         XCTAssertTrue(none.isEmpty)
-        XCTAssertEqual(none.refusal.code, "nothing_to_arrange")
-        XCTAssertTrue(none.refusal.message.contains("p1: in front"), none.refusal.message)
+        XCTAssertEqual(none.refusal().code, "nothing_to_arrange")
+        XCTAssertTrue(none.refusal().message.contains("p1: in front"), none.refusal().message)
         let same = try settled(["rename": [["page": "p1", "name": "Mail"]]], ["p1": .init(name: "Mail")])
         XCTAssertTrue(same.isEmpty)
-        XCTAssertTrue(same.refusal.message.contains("that way already"), same.refusal.message)
+        XCTAssertTrue(same.refusal().message.contains("that way already"), same.refusal().message)
         let many = try settled(["archive": (1...30).map { "p\($0)" }], [:])
-        XCTAssertTrue(many.refusal.message.contains("and 20 more"), many.refusal.message)
+        XCTAssertTrue(many.refusal().message.contains("and 20 more"), many.refusal().message)
     }
 
     // MARK: the tabs themselves

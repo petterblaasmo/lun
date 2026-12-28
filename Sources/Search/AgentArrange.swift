@@ -224,15 +224,18 @@ struct AgentPlanSettled: Equatable {
         return out
     }
 
-    /// Nothing left to ask about: why, for the agent.
-    var refusal: AgentRefusal {
+    /// Nothing left of it, before you were asked or once you had said yes:
+    /// why, for the agent.
+    func refusal(asked: Bool = false) -> AgentRefusal {
         guard !left.isEmpty else {
             return AgentRefusal(code: "nothing_to_arrange", message: "The person's tabs are that way already")
         }
         let some = left.prefix(10).map { "\($0.page): \($0.why)" }.joined(separator: "; ")
         let more = left.count > 10 ? "; and \(left.count - 10) more" : ""
-        return AgentRefusal(code: "nothing_to_arrange", message: "Nothing in the plan can be done now. \(some)\(more)",
-                            hint: "Call list_tabs: left_alone says which tabs stay, and why. The person wasn't asked.")
+        return AgentRefusal(code: "nothing_to_arrange",
+                            message: (asked ? "The person said yes, but by then nothing in the plan could be done. " : "Nothing in the plan can be done now. ")
+                                + some + more,
+                            hint: "Call list_tabs: left_alone says which tabs stay, and why." + (asked ? "" : " The person wasn't asked."))
     }
 }
 
@@ -291,7 +294,9 @@ final class AgentArrange: ObservableObject {
     /// The plan each agent has put to you: one at a time.
     @Published private(set) var questions: [UUID: Question] = [:]
     /// What came of a plan whose agent had stopped waiting.
-    private var kept: [UUID: (plan: AgentPlan, said: [String: Any])] = [:]
+    private var kept: [UUID: (plan: AgentPlan, said: [String: Any], at: Date)] = [:]
+    /// For this long: the same plan much later is a new one.
+    private static let keeping: TimeInterval = 600
     /// The plan being checked for each agent, before you are asked.
     private var checks: [UUID: UUID] = [:]
 
@@ -309,7 +314,9 @@ final class AgentArrange: ObservableObject {
         }
         // The same plan again: what came of it, or the same question still,
         // whichever space you have gone to meanwhile.
-        if let done = kept.removeValue(forKey: id), done.plan == plan { return answer(done.said) }
+        if let done = kept.removeValue(forKey: id), done.plan == plan, -done.at.timeIntervalSinceNow < Self.keeping {
+            return answer(done.said)
+        }
         if let question = questions[id], question.plan == plan { return hold(question, answer) }
         // Another plan takes the place of the one that was up.
         drop(id)
@@ -322,7 +329,7 @@ final class AgentArrange: ObservableObject {
             checks[id] = nil
             guard let session, let browser, browser.spaceID == space else { return answer(Self.moved.said) }
             let work = AgentPlanSettled(plan, tabs: facts, groups: browser.tabGroups)
-            guard !work.isEmpty else { return answer(work.refusal.said) }
+            guard !work.isEmpty else { return answer(work.refusal().said) }
             let question = Question(session: session, browser: browser, plan: plan, handles: handles, work: work)
             questions[id] = question
             AgentNeeds.shared.raise(id, client: question.client, .arrange, text: question.short)
@@ -363,7 +370,7 @@ final class AgentArrange: ObservableObject {
             let work = question.work.held(against: facts, groups: browser.tabGroups)
             guard !work.isEmpty else {
                 browser.announce("Nothing arranged: those tabs are in use")
-                return tell(question, work.refusal.said)
+                return tell(question, work.refusal(asked: true).said)
             }
             tell(question, browser.arrange(work, handles: question.handles))
         }
@@ -388,7 +395,7 @@ final class AgentArrange: ObservableObject {
             question.answer = nil
             answer(said)
         } else if AgentControl.shared.sessions.contains(where: { $0.id == question.session }) {
-            kept[question.session] = (question.plan, said)
+            kept[question.session] = (question.plan, said, Date())
         }
     }
 
