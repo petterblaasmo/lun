@@ -290,7 +290,11 @@ struct WelcomePanel: View {
             }
         }
         .opacity(choosing || line != nil ? 1 : 0.5)
-        .modifier(Heard(line: choosing ? nil : haul?.said(kind).map { "\(title), \($0)" }))
+        // What came of the spaces is in the line under them, with where the
+        // other profiles' are.
+        .modifier(Heard(line: choosing ? nil : haul?.said(kind).map {
+            "\(title), " + (kind == .spaces && line?.stage == .here ? detail.replacingOccurrences(of: "\n", with: " ") : $0)
+        }))
     }
 
     /// What the spaces row says: what is there while there is something to
