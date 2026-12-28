@@ -17,9 +17,10 @@ message loses the focus, on one that puts a whole new label there, and the
 same inside an open shadow root, with the label in it or slotted into it. No
 click is made up for a button that its own press disables or takes away, nor
 for a page that answers the press itself. On a site you are asked about, the
-button isn't pressed before you say Submit, and never when you don't. And of
-the bench's own presses, two watched for and one made is one click, and one
-only hovered before is left as WebKit has it.
+button isn't pressed before you say Submit, and never when you don't, and one
+yes sends a form that leaves its page. And of the bench's own presses, two
+watched for and one made is one click, and one only hovered before is left as
+WebKit has it.
 """
 
 import json
@@ -82,8 +83,7 @@ CLICKED = {
     "text": ("a new text in its label", page("count(); blurred(words);")),
     "label": ("a whole new label", page("count(); blurred(function () { label().replaceWith(label().cloneNode(true)); });")),
     "shadow": ("a new text, in an open shadow root", shadow(LABEL)),
-    "slotted": ("a new text in a label slotted into one",
-                shadow("<slot></slot>", "Send message")),
+    "slotted": ("a new text in a label slotted into one", shadow("<slot></slot>", "Send message")),
     "itself": ("a page that clicks it itself when it has to",
                page("count(); blurred(words); button().addEventListener('mouseup', function () { button().click(); });")),
 }
@@ -103,13 +103,16 @@ PAGES = {name: said[-1] for name, said in {**CLICKED, **LEFT}.items()}
 # answer yet, and nothing else reads its tab.
 PAGES["told"] = page("count(); blurred(words); button().addEventListener('mousedown', function () { fetch('/pressed'); });")
 pressed = []
+# And one whose form really leaves the page.
+PAGES["leaves"] = page("blurred(words);", (FORM % LABEL).replace("<form>", '<form action="/gone">'))
+PAGES["gone"] = "<!doctype html><title>gone</title><h1>Gone</h1>"
 
 
 class Page(BaseHTTPRequestHandler):
     def do_GET(self):
         if self.path == "/pressed":
             pressed.append(self.path)
-        body = PAGES.get(self.path.strip("/"))
+        body = PAGES.get(self.path.split("?")[0].strip("/"))
         data = (body or "").encode()
         self.send_response(200 if body else 404)
         self.send_header("Content-Type", "text/html; charset=utf-8")
@@ -227,6 +230,14 @@ def main():
             else:
                 seen = settled(a, none)
                 t.ok("Don't: never pressed, nothing sent", err and ac.code(out) == "declined" and seen == [none, none], [seen, out])
+        # One yes is for the form too, as it leaves by the made-up click.
+        a.tool("navigate", page="p1", url=f"{BASE}/leaves")
+        n = call(a, "click", element=filled(a))
+        ac.until(questions)
+        ac.agents("lineask", id=ac.agents().get("workingOn"), allow=True)
+        out, err = ac.said("click", {}, a.answer(n))
+        t.ok("Submit: a form that leaves its page goes, asked about once",
+             not err and "/gone" in out.get("url", "") and not questions(), [out, questions()])
         ac.agents("asksite", site=SITE, on=False)
 
         seen = bench(["click", "click"])
