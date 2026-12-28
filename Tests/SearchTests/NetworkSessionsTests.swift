@@ -103,9 +103,11 @@ final class NetworkSessionsTests: XCTestCase {
         }
     }
 
+    /// ProxyNetwork's own `stamp`, by its full name or, inside it, by the bare
+    /// one: other types have a `stamp` too (a date's, in Backups).
     private static func routeless(_ text: String) -> [Int] {
         code(text).enumerated().compactMap { index, line in
-            has(line, #"\bstamp\([^,()]*\)"#) || has(line, #"ProxyNetwork\.session\b"#) ? index + 1 : nil
+            has(line, #"(\bProxyNetwork\.|(?<![.\w])(?<!func ))stamp\([^,()]*\)"#) || has(line, #"ProxyNetwork\.session\b"#) ? index + 1 : nil
         }
     }
 
@@ -141,6 +143,10 @@ final class NetworkSessionsTests: XCTestCase {
         XCTAssertEqual(Self.unstamped(direct + "\n" + stamped), [2], "another's stamp doesn't count")
         XCTAssertEqual(Self.unstamped("// a URLSessionConfiguration.default of old"), [])
         XCTAssertEqual(Self.routeless("ProxyNetwork.stamp(config)"), [1])
+        XCTAssertEqual(Self.routeless("            stamp(configuration)"), [1], "within ProxyNetwork")
+        XCTAssertEqual(Self.routeless("if stale { ProxyNetwork.stamp(config) }"), [1])
+        XCTAssertEqual(Self.routeless("let name = Self.stamp(date)"), [], "another type's")
+        XCTAssertEqual(Self.routeless("private static func stamp(_ date: Date) -> String {"), [])
         XCTAssertEqual(Self.routeless("try await ProxyNetwork.session.data(for: request)"), [1])
         XCTAssertEqual(Self.others("let task = URLSession.shared.dataTask(with: url)"), [1])
         XCTAssertEqual(Self.others("let data = try? Data(contentsOf: URL(string: address)!)"), [1])
