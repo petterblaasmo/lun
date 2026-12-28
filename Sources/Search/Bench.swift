@@ -6334,6 +6334,7 @@ final class Bench {
             let real = request["real"] as? Bool == true
             var shots: [[String: Any]] = []
             var pictures: [(Int, CGImage)] = []
+            var lifts: [(String, CGImage?)] = []
             // Where the hand was sent for "carry", and when: [ms, x, y].
             var hands: [[Double]] = []
             func take(_ index: Int) {
@@ -6342,6 +6343,10 @@ final class Bench {
                         let file = path + String(format: "-%02d.png", at)
                         if let data = NSBitmapImageRep(cgImage: image).representation(using: .png, properties: [:]),
                            (try? data.write(to: URL(fileURLWithPath: file))) != nil { shots[at]["file"] = file }
+                    }
+                    for (file, image) in lifts {
+                        guard let image, let data = NSBitmapImageRep(cgImage: image).representation(using: .png, properties: [:]) else { continue }
+                        try? data.write(to: URL(fileURLWithPath: file))
                     }
                     if let column {
                         column.contentView = nil
@@ -6372,6 +6377,27 @@ final class Bench {
                     // Written once the filming is over.
                     if let image = ctx.makeImage() { pictures.append((index, image)) }
                 }
+                // "lift": the card a tab is carried as off its row, a window
+                // of its own over the others (TabLift), pictured by itself,
+                // with where it lies from the drawn window's top left.
+                if request["lift"] as? Bool == true, let card = TabLift.shared.content, let panel = card.window,
+                   TabLift.shared.carrying || panel.isVisible, !NSScreen.screens.contains(where: { $0.frame.intersects(panel.frame) }) {
+                    if panel.canHide { panel.canHide = false; panel.orderFront(nil) }
+                    let size = card.bounds.size, file = path + String(format: "-%02d-lift.png", index)
+                    if let ctx = CGContext(data: nil, width: Int(size.width * scale), height: Int(size.height * scale), bitsPerComponent: 8,
+                                           bytesPerRow: 0, space: CGColorSpace(name: CGColorSpace.sRGB)!,
+                                           bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue), let layer = card.layer {
+                        ctx.scaleBy(x: scale, y: scale)
+                        if real, let image = LayerPicture.composited(layer, scale: scale) {
+                            ctx.draw(image, in: CGRect(origin: .zero, size: size))
+                        } else {
+                            layer.render(in: ctx)
+                        }
+                        lifts.append((file, ctx.makeImage()))
+                    }
+                    shot["lift"] = ["file": file, "x": Double(panel.frame.minX - held.frame.minX), "y": Double(held.frame.maxY - panel.frame.maxY),
+                                    "w": Double(size.width), "h": Double(size.height), "alpha": Double(panel.alphaValue)]
+                }
                 shots.append(shot)
                 // "at": the frame after which the action is taken, so a
                 // few frames picture what came before it.
@@ -6398,7 +6424,9 @@ final class Bench {
                         // the last, as a hand's events are delivered.
                         let points = (request["hand"] as? [[Double]] ?? []).filter { $0.count == 2 }
                         // "option": ⌥ held from the press to the letting go.
-                        self.handCarry(points, in: held, holding: request["option"] as? Bool == true ? .option : []) { sent in hands.append([(CACurrentMediaTime() - started) * 1000] + sent) }
+                        // "escape": Escape pressed at the last, before it is let go.
+                        self.handCarry(points, in: held, holding: request["option"] as? Bool == true ? .option : [],
+                                       escaping: request["escape"] as? Bool == true) { sent in hands.append([(CACurrentMediaTime() - started) * 1000] + sent) }
                     case "swipe":
                         let dx = request["dx"] as? Double ?? -160
                         SpaceSwipe.shared.start(for: browser)
@@ -8103,7 +8131,7 @@ final class Bench {
     /// hear nothing handed to a view. Meant for a borderless window (layershot's
     /// "column"), which never becomes key, so the press is not taken as
     /// the one that would make it so. Told each point as it is sent.
-    private func handCarry(_ points: [[Double]], in window: NSWindow, holding keys: NSEvent.ModifierFlags = [],
+    private func handCarry(_ points: [[Double]], in window: NSWindow, holding keys: NSEvent.ModifierFlags = [], escaping: Bool = false,
                            told: @escaping ([Double]) -> Void) {
         for (step, at) in points.enumerated() {
             DispatchQueue.main.asyncAfter(deadline: .now() + Double(step) / 60) {
@@ -8116,6 +8144,7 @@ final class Bench {
                     windowNumber: window.windowNumber, context: nil, eventNumber: step, clickCount: 1,
                     pressure: kind == .leftMouseUp ? 0 : 1) else { return }
                 told(at)
+                if escaping, kind == .leftMouseUp { TabDrag.shared.cancel() }
                 TabClick.note(event)
                 window.sendEvent(event)
                 if kind == .leftMouseUp { TabDrag.testPointer = nil }
