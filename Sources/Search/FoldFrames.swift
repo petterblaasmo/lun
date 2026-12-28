@@ -185,14 +185,10 @@ enum FoldFrames {
     }
 
     /// Where the side panel's page is drawn, in the window's own terms and
-    /// cut by nothing, how much of it shows, and the size it is laid out at.
-    private static func panel(_ browser: Browser, _ top: CALayer) -> (at: CGRect, shows: Double, size: CGSize)? {
+    /// cut by nothing, and the size it is laid out at.
+    private static func panel(_ browser: Browser, _ top: CALayer) -> (at: CGRect, size: CGSize)? {
         guard let web = SidePanelPages.shared.seenWeb(in: browser), web.window != nil, let layer = web.layer else { return nil }
-        // Not the page's own coming in once it has drawn (holdForFirstFrame).
-        var shows = 1.0
-        var up = layer.superlayer
-        while let at = up, at !== top { shows *= Double((at.presentation() ?? at).opacity); up = at.superlayer }
-        return (layer.convert(layer.bounds, to: top), shows, web.frame.size)
+        return (layer.convert(layer.bounds, to: top), web.frame.size)
     }
 
     /// One press, timed for `span` seconds.
@@ -377,7 +373,6 @@ enum FoldFrames {
         }.sorted { $0[0] < $1[0] }
         if let panel = panel(browser, top) {
             out["panel"] = flip(panel.at)
-            out["panelShows"] = (panel.shows * 100).rounded() / 100
             out["panelSize"] = [Double(panel.size.width), Double(panel.size.height)]
         }
         func catches(in view: NSView) -> [NSView] {

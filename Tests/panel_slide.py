@@ -78,8 +78,6 @@ def smooth(name, p, right=False, gap=8, busy=True, opening=True):
     t.ok(f"{name}: never more than a point apart from the panel", not apart, apart[:6])
     sizes = {tuple(f["panelSize"]) for f in track if f.get("panelSize")}
     t.ok(f"{name}: the panel's own page keeps its size", len(sizes) == 1, sizes)
-    shows = [f["panelShows"] for f in track if "panelShows" in f]
-    t.ok(f"{name}: nothing fades", min(shows) == 1, min(shows))
     if busy: t.ok(f"{name}: the heavy page is laid out once", len(p["pageWidths"]) <= 2, p["pageWidths"])
     bare = [(f["t"], f["drawing"], f["slot"]) for f in track if f.get("drawing") and f.get("slot")
             and (f["drawing"][0] > f["slot"][0] + 3 or f["drawing"][1] < f["slot"][0] + f["slot"][2] - 3)]
@@ -143,13 +141,13 @@ try:
     smooth("Split View, opening", a, busy=False)
     smooth("Split View, closing", b, busy=False, opening=False)
 
-    # Reduce Motion, as it was: the page its room at once, the panel fading.
+    # Reduce Motion, as it was: the page its room at once, the panel in its
+    # place. (That it fades there is SwiftUI's own and not in the layers.)
     a = press(["panel"], reduceMotion=True)[0]
     page = sorted({f["slots"][-1][0] + f["slots"][-1][2] for f in a["track"] if f.get("slots")})
     at = {f["panel"][0] for f in a["track"] if f.get("panel")}
     t.ok("Reduce Motion: the page its room at once", len(page) <= 2, page)
     t.ok("Reduce Motion: the panel in its place from the start", len(at) == 1, at)
-    t.ok("Reduce Motion: …fading in", len({f["panelShows"] for f in a["track"] if "panelShows" in f}) >= 4)
     sv.quit()
 
     start("busy", sidebar_position="right")
