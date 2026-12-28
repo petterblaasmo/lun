@@ -26,7 +26,7 @@ enum When {
         let days = calendar.dateComponents([.day], from: calendar.startOfDay(for: min(date, now)), to: calendar.startOfDay(for: now)).day ?? 0
         if days <= 1 { return "Yesterday" }
         if days < 7 { return "\(days) days ago" }
-        return plain(date)
+        return plain(date, now: now, calendar: calendar)
     }
 
     /// The time of day. Once a list is grouped by day, that is all a row needs.
@@ -39,12 +39,31 @@ enum When {
         if let yesterday = calendar.date(byAdding: .day, value: -1, to: now), calendar.isDate(date, inSameDayAs: yesterday) {
             return "Yesterday"
         }
-        return plain(date)
+        return plain(date, now: now, calendar: calendar)
+    }
+
+    /// "Tuesday 17 November": a day of a list that has the room.
+    static func weekday(_ date: Date, now: Date = Date(), calendar: Calendar = .current) -> String {
+        let style = english(calendar)
+        return date.formatted(style.weekday(.wide).day().month(.wide)) + year(date, now: now, calendar: calendar)
     }
 
     /// "17 November": the day and the month, in English.
-    private static func plain(_ date: Date) -> String {
-        date.formatted(Date.FormatStyle(locale: Locale(identifier: "en_GB")).day().month(.wide))
+    private static func plain(_ date: Date, now: Date, calendar: Calendar) -> String {
+        date.formatted(english(calendar).day().month(.wide)) + year(date, now: now, calendar: calendar)
+    }
+
+    private static func english(_ calendar: Calendar) -> Date.FormatStyle {
+        Date.FormatStyle(locale: Locale(identifier: "en_GB"), calendar: calendar, timeZone: calendar.timeZone)
+    }
+
+    /// " 2025" after a date from another year than this one, nothing after
+    /// this year's: history goes back a year, and "17 November" alone was
+    /// taken for the one just past. Put after the rest rather than asked
+    /// for with it, which sets a comma after the weekday this year's has not.
+    private static func year(_ date: Date, now: Date, calendar: Calendar) -> String {
+        guard !calendar.isDate(date, equalTo: now, toGranularity: .year) else { return "" }
+        return " " + date.formatted(english(calendar).year())
     }
 }
 
@@ -260,8 +279,7 @@ struct HistoryPanel: View {
         for day in grouped.keys.sorted(by: >) {
             let rows = grouped[day]!.sorted { $0.last > $1.last }
             let named = calendar.isDateInToday(day) || calendar.isDateInYesterday(day)
-            // In English, as the words around it are.
-            let long = day.formatted(Date.FormatStyle(locale: Locale(identifier: "en_GB")).weekday(.wide).day().month(.wide))
+            let long = When.weekday(day)
             made.append(Listed(id: "day " + day.description, kind: .day(named ? When.day(day) : long, named ? long : "")))
             for trace in rows {
                 made.append(Listed(id: trace.id, kind: .trace(trace)))
