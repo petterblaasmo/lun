@@ -416,6 +416,8 @@ final class AgentArrange: ObservableObject {
         ["questions": questions.values.map { question -> [String: Any] in
             ["client": question.client, "title": question.title, "short": question.short, "waiting": question.waiting,
              "groups": question.work.groups.map(\.name), "rename": question.work.rename.map(\.name),
+             "what": question.work.groups.map(AgentArrangeCard.what), "tabs": question.work.groups.map(\.order),
+             "goes": question.browser?.groupsEmptied(by: question.work, handles: question.handles).map(\.name) ?? [],
              "archive": question.work.archive, "left": question.work.left.map(\.page),
              "shown": question.browser.map { pending(in: $0) === question } ?? false]
          }, "kept": kept.count]

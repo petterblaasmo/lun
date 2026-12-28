@@ -331,7 +331,7 @@ struct NewName: Layout {
         return [title, whole[1], name]
     }
 
-    func sizeThatFits(_ proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
         let widths = widths(subviews, in: proposal.width)
         let wide = widths.reduce(2 * Self.gap, +)
         return CGSize(width: proposal.width.map { $0.isFinite ? max($0, 0) : wide } ?? wide,
