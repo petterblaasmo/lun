@@ -334,8 +334,6 @@ final class Browser: NSObject, ObservableObject {
         if overlay != .tabField, editingTab != nil { cancelTabEdit() }
         return true
     }
-    /// Help › Search for iPhone… (see IPhoneAsk.swift).
-    @Published var iphoneAsking = false
 
     // MARK: - bookmarks
 
@@ -360,12 +358,6 @@ final class Browser: NSObject, ObservableObject {
     /// and the next launch's opens too.
     @Published var libraryPlace = LibraryPlace.kept {
         didSet { if libraryPlace != oldValue { LibraryPlace.kept = libraryPlace } }
-    }
-
-    /// The keys back to the address field, as a new tab gives them: from
-    /// a new tab's tiles, on Escape (HomeTiles.swift).
-    func giveFieldTheKeys() {
-        focusRequest += 1
     }
 
     /// The page you are on is kept, wherever it is filed.
@@ -6814,11 +6806,10 @@ final class Browser: NSObject, ObservableObject {
         typed = tab.isBlank ? tab.draft : ""
     }
 
-    /// ⌘W closes what is in front: a peek, then a card over the page (What's
-    /// New), then the tabs picked in the column, or else the tab. Settings,
-    /// History and the rest are tabs of their own, as in Chrome, and ⌘W on
-    /// one closes it. Escape puts things away in the same order, so the two
-    /// keys agree on what is in front.
+    /// ⌘W closes what is in front: a peek, then the tabs picked in the
+    /// column, or else the tab. Settings, History and the rest are tabs of
+    /// their own, as in Chrome, and ⌘W on one closes it. Escape puts things
+    /// away in the same order, so the two keys agree on what is in front.
     func closeFront() {
         // The floating new tab is the thing in front: ⌘W takes it away and
         // leaves the page under it.
@@ -6837,7 +6828,6 @@ final class Browser: NSObject, ObservableObject {
             guard prefs.closesTabUnderField else { return }
         }
         if peekInFront { closePeek() }
-        else if closePanel() { return }
         else if !pickedTabs.isEmpty { closePickedTabs() }
         else if let tab = active { closeTab(tab) }
     }
@@ -6944,16 +6934,6 @@ final class Browser: NSObject, ObservableObject {
     /// ⇧⌘W: the whole window, its tabs with it, as the red button closes it.
     func closeWindow() {
         window?.performClose(nil)
-    }
-
-    /// The panel over the page put away, if one is up — for ⌘W and Escape
-    /// both. Whether there was one.
-    func closePanel() -> Bool {
-        // Settings, History and the rest are tabs now (InternalPages.swift):
-        // ⌘W closes them as it closes any tab, and Escape leaves them be.
-        if iphoneAsking { iphoneAsking = false }
-        else { return false }
-        return true
     }
 
     /// ⌘W, or the cross on the tab. Closing the last one leaves a blank tab
@@ -9191,30 +9171,6 @@ final class Browser: NSObject, ObservableObject {
         }
     }
 
-    /// A bookmark, from the bar, the Bookmarks menu or a list of them: in a
-    /// tab of its own, never in place of the one you are on (Drice: opened
-    /// from a pin, it took the pin's place). An empty new tab is the one
-    /// exception, since nothing is lost by using it. With ⌘ it opens behind.
-    /// A new tab's site tile whose page is pinned in this space: that pin,
-    /// rather than the page a second time in a tab of its own (#374). Its
-    /// home address, or the page it is on now. ⌘-click still opens a tab.
-    func openTile(_ url: URL, behind: Bool = NSApp.currentEvent?.modifierFlags.contains(.command) ?? false) {
-        if !behind, let pin = pinned(at: url) {
-            editing = false
-            typed = ""
-            select(entry(pin))
-        } else {
-            openBookmark(url)
-        }
-    }
-
-    /// The pin of this space kept for `url`, or on it.
-    func pinned(at url: URL) -> Tab? {
-        let pins = tabs.filter { $0.pin != nil && !$0.shy && !$0.bench }
-        return pins.first { $0.home.map { Browser.samePage(url, $0) } ?? false }
-            ?? pins.first { Browser.samePage(url, $0.address) }
-    }
-
     /// A bookmark clicked in the column, or in a folder's menu opened from
     /// it: the tab already on its address in this space, and a new one only
     /// when there is none (#1746). The bookmark has its row there already,
@@ -9240,6 +9196,10 @@ final class Browser: NSObject, ObservableObject {
         return open.first { $0.id == activeID } ?? open.first { $0.pin != nil } ?? open.first
     }
 
+    /// A bookmark, from the bar, the Bookmarks menu or a list of them: in a
+    /// tab of its own, never in place of the one you are on (Drice: opened
+    /// from a pin, it took the pin's place). An empty new tab is the one
+    /// exception, since nothing is lost by using it. With ⌘ it opens behind.
     func openBookmark(_ url: URL) {
         openBookmark(url, behind: NSApp.currentEvent?.modifierFlags.contains(.command) ?? false)
     }
@@ -11210,13 +11170,13 @@ final class Browser: NSObject, ObservableObject {
 
     /// Whether the empty field lists where you went last: a new tab's, ⌘T's
     /// floating one or an empty tab's own, never ⌘L's over a page. Not where
-    /// something else already stands under the field: the Home grid, or the
-    /// open tabs an empty side of a pair offers.
+    /// something else already stands under the field: the open tabs an
+    /// empty side of a pair offers.
     private var listsRecent: Bool {
         guard prefs.recentInNewTab else { return false }
         if launching { return true }
         guard let blank = active, blank.isBlank else { return false }
-        return split(for: blank) == nil && HomeGrid.height(self) == 0
+        return split(for: blank) == nil
     }
 
     /// A new tab's field before anything is typed, with Recent places in

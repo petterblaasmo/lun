@@ -268,25 +268,6 @@ final class Preferences: ObservableObject {
     /// View › Toggle Dark Mode (#1744): the same setting, light or dark. Back
     /// to following the Mac is Settings › Appearance's.
     func toggleLook() { look = look.opposite(darkNow: Dusk.frameIsDark) }
-    /// The painted wall behind the blank tab (see HomeTheme). Off unless chosen.
-    @Published var homeTheme: HomeTheme {
-        didSet { store.set(homeTheme.rawValue, forKey: "home.theme") }
-    }
-    /// The sliders and colours behind it: intensity, density, scale, pack.
-    @Published var homeTuning: HomeTuning {
-        didSet { store.set(homeTuning.text, forKey: "home.tuning") }
-    }
-    /// A different wall or sticker pack each day, from the chosen family.
-    @Published var homeShuffle: Bool {
-        didSet { store.set(homeShuffle, forKey: "home.shuffle") }
-    }
-    /// Where the chosen picture's copy lives, for the image theme.
-    @Published var homeThemeImage: String? {
-        didSet {
-            if let homeThemeImage { store.set(homeThemeImage, forKey: "home.theme.image") }
-            else { store.removeObject(forKey: "home.theme.image") }
-        }
-    }
     /// Titles down a side instead of across the top, for every window:
     /// what Settings and the welcome choose. Each window has its own, which
     /// starts as this and ⇧⌘S turns over for that window alone (see
@@ -617,16 +598,6 @@ final class Preferences: ObservableObject {
     @Published var closesTabUnderField: Bool {
         didSet { store.set(closesTabUnderField, forKey: "field.closesTab") }
     }
-    /// A blank tab shows the sites of the bookmark folder called Home
-    /// (HomeGrid.swift). On unless turned off.
-    @Published var homeGrid: Bool {
-        didSet { store.set(homeGrid, forKey: "home.grid") }
-    }
-    /// A blank tab's site tiles, with icons, editable there (HomeTiles.swift).
-    /// Off unless asked for.
-    @Published var homeTiles: Bool {
-        didSet { store.set(homeTiles, forKey: "home.tiles") }
-    }
     /// ⌘Z reopens the tab just closed, as in Safari, while closing it is
     /// still the last thing done (Browser.lastClose). On unless turned off.
     @Published var undoReopensTab: Bool {
@@ -713,12 +684,6 @@ final class Preferences: ObservableObject {
     /// local server ever sees it.
     @Published var developerLocal: Bool {
         didSet { store.set(developerLocal, forKey: DevMode.localKey) }
-    }
-    /// A card with a picture of a tab's page, and what it says is waiting,
-    /// when the pointer rests on its pin or row (PinPreview.swift). On
-    /// unless turned off.
-    @Published var pinPreviews: Bool {
-        didSet { store.set(pinPreviews, forKey: "pins.preview") }
     }
     /// The pinned squares at the top of the column as in Arc (issue 380):
     /// a sleeping one keeps its icon at full strength, and the live one is
@@ -1070,14 +1035,6 @@ final class Preferences: ObservableObject {
     /// changes until the Mac is asked to save power.
     @Published var lightMotion: Bool {
         didSet { store.set(lightMotion, forKey: Motion.lightKey) }
-    }
-    /// Every transition immediate, whatever the Mac's Reduce Motion says
-    /// (see Motion.instant). Off unless turned on.
-    @Published var instantMotion: Bool {
-        didSet {
-            store.set(instantMotion, forKey: Motion.instantKey)
-            Motion.instant = instantMotion
-        }
     }
     /// A new download's file arcs from the click into the downloads button,
     /// and a check shows in the button once it is in (DownloadFlight.swift).
@@ -1610,10 +1567,6 @@ final class Preferences: ObservableObject {
         }
         let chosen = store.string(forKey: "look").flatMap(Look.init) ?? .system
         look = chosen
-        homeTheme = store.string(forKey: "home.theme").flatMap(HomeTheme.stored) ?? .off
-        homeThemeImage = store.string(forKey: "home.theme.image")
-        homeShuffle = store.bool(forKey: "home.shuffle")
-        homeTuning = HomeTuning.read(store.string(forKey: "home.tuning")) ?? HomeTuning()
         // Before the first window, and not deferred: the window that is about
         // to be made should be made in the right appearance. Through `shared`
         // rather than `NSApp`: on macOS 14 SwiftUI builds this before it has
@@ -1696,9 +1649,6 @@ final class Preferences: ObservableObject {
         closesTabUnderField = store.bool(forKey: "field.closesTab")
         // On for everyone who never touched it (Drice, 25 Nov 2026).
         undoReopensTab = store.object(forKey: "tabs.undoReopens") as? Bool ?? true
-        // On for everyone who never touched it (Drice, 25 Nov 2026).
-        homeGrid = store.object(forKey: "home.grid") as? Bool ?? true
-        homeTiles = store.bool(forKey: "home.tiles")
         switcherBehindFirst = store.bool(forKey: "tabs.switcherBehindFirst")
         switcherLeavesOutPins = store.bool(forKey: "tabs.switcherLeavesOutPins")
         tabKeyPins = store.string(forKey: TabKeyPins.key).flatMap(TabKeyPins.init(rawValue:)) ?? .all
@@ -1719,7 +1669,6 @@ final class Preferences: ObservableObject {
         // On by default, but off in test runs unless a test asks, so no
         // other probe's pages on 127.0.0.1 wear the bar.
         developerLocal = store.object(forKey: DevMode.localKey) as? Bool ?? !Store.testing
-        pinPreviews = store.object(forKey: "pins.preview") as? Bool ?? true
         pinColours = store.bool(forKey: "pins.colour")
         screenshotsInDownloads = store.bool(forKey: Screenshots.key)
         // The Mac's own Increase Contrast decides, where a switch of Lun's
@@ -1945,9 +1894,6 @@ final class Preferences: ObservableObject {
         // On for everyone who never touched it (Drice, 25 Nov 2026).
         lightMotion = store.object(forKey: Motion.lightKey) as? Bool ?? true
         animatesDownloads = store.bool(forKey: "motion.downloads")
-        let instant = store.bool(forKey: Motion.instantKey)
-        instantMotion = instant
-        Motion.instant = instant
         // Left behind by the Web Inspector's switch, from before it was
         // always there.
         store.removeObject(forKey: "inspector")
@@ -2026,10 +1972,6 @@ final class Preferences: ObservableObject {
     /// written back.
     func reread() {
         take(\.look, "look", store.string(forKey: "look").flatMap(Look.init), or: .system)
-        take(\.homeTheme, "home.theme", store.string(forKey: "home.theme").flatMap(HomeTheme.stored), or: .off)
-        take(\.homeThemeImage, store.string(forKey: "home.theme.image"))
-        take(\.homeShuffle, store.bool(forKey: "home.shuffle"))
-        take(\.homeTuning, "home.tuning", HomeTuning.read(store.string(forKey: "home.tuning")), or: HomeTuning())
         take(\.navigationLeft, store.bool(forKey: "toolbar.left"))
         take(\.compactStrip, store.bool(forKey: "tabs.compact"))
         take(\.defaultSidebar, "sidebar", store.object(forKey: "sidebar") as? Bool,
@@ -2082,7 +2024,6 @@ final class Preferences: ObservableObject {
         take(\.tabClickKeepsName, store.bool(forKey: "tabs.clickKeepsName"))
         take(\.tabClickRenames, store.bool(forKey: "tabs.clickRenames"))
         take(\.clearKeepsFront, store.bool(forKey: "tabs.clearKeepsFront"))
-        take(\.instantMotion, store.bool(forKey: Motion.instantKey))
         take(\.showsTabShortcuts, store.bool(forKey: "tabs.shortcuts"))
         take(\.spacesOnCommand, store.bool(forKey: Preferences.spacesOnCommandKey))
         take(\.bookmarksBar, store.bool(forKey: "bookmarks.bar"))
