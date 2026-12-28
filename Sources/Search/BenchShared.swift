@@ -23,16 +23,17 @@ extension Bench {
         ]
         return codes[Character(character.lowercased())] ?? 49
     }
+}
 
-    /// A tab's id as scripts and agents are given it.
-    static func short(_ tab: Tab) -> String {
-        String(tab.id.uuidString.prefix(8)).lowercased()
-    }
+extension Tab {
+    /// Its id as scripts and agents are given it (Bench.short).
+    var shortID: String { String(id.uuidString.prefix(8)).lowercased() }
 }
 
 #if !BENCH
 @MainActor
 enum Bench {
+    @inline(__always) static func short(_ tab: Tab) -> String { tab.shortID }
     @inline(__always) static func count(_ name: String) {}
     @inline(__always) static func rowAppeared(_ id: Tab.ID, hover: (Bool) -> Void) {}
     @inline(__always) static func rowDisappeared(_ id: Tab.ID) {}

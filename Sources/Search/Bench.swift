@@ -128,16 +128,16 @@ final class Bench {
         }
     }
 
-    // MARK: - starting and stopping
+    // MARK: - starting
 
     func start(for browser: Browser) {
         // Never the Lun somebody uses, whatever its settings say: any
         // program can write those.
         guard Store.testing, !running else { return }
         self.browser = browser
-        if Store.testing { Bench.watchScreens() }
+        Bench.watchScreens()
         // Nor App Nap, which a test run behind other windows falls into.
-        if Store.testing, !Store.measuring, awake == nil {
+        if !Store.measuring, awake == nil {
             awake = ProcessInfo.processInfo.beginActivity(options: .userInitiated, reason: "Bench")
         }
         let path = Bench.socket.path
@@ -174,22 +174,6 @@ final class Bench {
         accepting = source
         listener = fd
         running = true
-    }
-
-    func stop() {
-        guard running else { return }
-        accepting?.cancel()
-        accepting = nil
-        close(listener)
-        listener = -1
-        unlink(Bench.socket.path)
-        clients.values.forEach { $0.drop() }
-        clients = [:]
-        running = false
-        // The tabs a script left open go with it.
-        if let browser {
-            for tab in browser.tabs where tab.bench && !tab.agent { browser.close(tab) }
-        }
     }
 
     private func accept() {
@@ -8945,6 +8929,10 @@ final class Bench {
             if fits(line) { return line }
         }
         return fits("…") ? "…" : ""
+    }
+
+    static func short(_ tab: Tab) -> String {
+        tab.shortID
     }
 
     /// The address field, wherever it is in the window.

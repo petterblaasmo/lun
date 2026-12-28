@@ -57,7 +57,7 @@ before launching, not after, or the world opens in front and has to be thrown aw
 - `close ID` refuses anything except a bench tab. `close all` closes every bench tab, including ones another script opened. Close the ids you opened.
 - `go`, `click`, `type`, `submit`, `eval`, `text`, `shot`, and `sleep` act on whichever tab id you pass. Pass a `⚗` id unless they named one of their tabs.
 - Bench tabs are not selected, not stored in the session, and not written to history. A bench page you have not selected is laid out off-screen at 1280×800. That is the page `shot` captures.
-- Close the ids you opened when you finish, including when a later command fails. Turning the socket off closes leftover bench tabs.
+- Close the ids you opened when you finish, including when a later command fails. Quitting that world's Lun closes leftover bench tabs.
 - Send one `./bench` call at a time to a world. A command that never answers is cut off at about 25 seconds. `wait` uses the seconds you pass (default 20) plus a few.
 
 ## A page
