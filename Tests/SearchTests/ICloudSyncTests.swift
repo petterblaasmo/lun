@@ -89,6 +89,9 @@ final class ICloudSyncTests: XCTestCase {
         func adopt(spaces: [Space], removing: Bool) { spaceList = spaces; removedSpaces = removing; adopted.append("spaces") }
         func pins(_ space: UUID) -> [PinDef] { pinList[space] ?? [] }
         func adopt(pins: [PinDef], space: UUID) { pinList[space] = pins; adopted.append("pins") }
+        /// The pins it shows in every space.
+        var everySpace: [PinDef] = []
+        func pinsInEverySpace() -> [PinDef] { everySpace }
         func pinFolders(_ space: UUID) -> [PinFolder] { folderList[space] ?? [] }
         func adopt(pinFolders: [PinFolder], space: UUID) { folderList[space] = PinTree.sanitized(pinFolders); adopted.append("folders") }
         func bookmarks() -> [Bookmark] { marks }
