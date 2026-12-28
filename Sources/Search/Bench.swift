@@ -423,6 +423,7 @@ final class Bench {
             }
 
         case "pagemarkdown": PageMarkdown.bench(request, tab: page(request, in: browser), in: browser, answer)
+        case "highlightlink": HighlightLink.bench(request, tab: page(request, in: browser), in: browser, answer)
 
         case "copyaddress":
             // Copy Address (⇧⌘C) on the tab in front or the picked ones, onto

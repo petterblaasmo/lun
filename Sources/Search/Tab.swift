@@ -3776,6 +3776,7 @@ final class PageView: WKWebView {
             clean.representedObject = url
             menu.insertItem(clean, at: index + 1)
         }
+        HighlightLink.place(in: menu, for: self)
         // Send to Agent and Copy for Agent (AgentPicks), above Inspect
         // Element, set apart.
         if let items = agentItems?(), !items.isEmpty {
