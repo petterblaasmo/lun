@@ -1148,6 +1148,12 @@ final class StageView: NSView {
             needsLayout = true
         }
     }
+    /// A bar lies right along the page's top. A page that leans is square
+    /// against it: moved out from under the bar's end, a round corner left
+    /// a wedge of the window's ground between the two, at both ends.
+    var barsAbove = false {
+        didSet { if leans, barsAbove != oldValue { needsLayout = true } }
+    }
     /// The card in this view's middle across, or from its leading edge
     /// (CardClip.centred).
     private var cardCentred = true
@@ -1158,7 +1164,7 @@ final class StageView: NSView {
     /// page (CardClip.laid), the card's top on its way to the window's.
     private var cardDown: CGFloat = 0
     private var roundCorners: CACornerMask {
-        guard squaresTop || joined else { return [.layerMinXMinYCorner, .layerMaxXMinYCorner, .layerMinXMaxYCorner, .layerMaxXMaxYCorner] }
+        guard squaresTop || joined || leans && barsAbove else { return [.layerMinXMinYCorner, .layerMaxXMinYCorner, .layerMinXMaxYCorner, .layerMaxXMaxYCorner] }
         return isFlipped ? [.layerMinXMaxYCorner, .layerMaxXMaxYCorner] : [.layerMinXMinYCorner, .layerMaxXMinYCorner]
     }
 

@@ -34,6 +34,8 @@ struct PaneStageView: NSViewRepresentable {
     var corner: CGFloat = 0
     /// The rows above the pages are in their colour (see PaneStage.joined).
     var joined = false
+    /// A bar lies along the pages' top (StageView.barsAbove).
+    var barsAbove = false
     /// The page filling the screen, if one is (see SplitStage.immersed).
     var immersed: Tab.ID? = nil
     /// Told as a page starts to lean under a swipe, and once it is back.
@@ -44,6 +46,7 @@ struct PaneStageView: NSViewRepresentable {
     func updateNSView(_ stage: PaneStage, context: Context) {
         stage.corner = corner
         stage.joined = joined
+        stage.barsAbove = barsAbove
         stage.immersedID = immersed
         stage.onCommit = commit
         stage.onFocus = focus
@@ -83,6 +86,11 @@ final class PaneStage: NSView {
             for slot in slots { slot.joined = joined }
             needsLayout = true
         }
+    }
+    /// A bar lies along the pages' top (StageView.barsAbove). Kept here and
+    /// handed to each slot as it is made, as `joined` is.
+    var barsAbove = false {
+        didSet { for slot in slots where barsAbove != oldValue { slot.barsAbove = barsAbove } }
     }
     /// The ground under each page's card, a layer of the stage's own behind
     /// the page — never the page's, which is cut to its corners. It cast a
@@ -447,6 +455,7 @@ final class PaneStage: NSView {
             let slot = StageView()
             slot.corner = corner
             slot.joined = joined
+            slot.barsAbove = barsAbove
             slot.onLeans = { [weak self] in self?.leansChanged() }
             addSubview(slot, positioned: .below, relativeTo: divider)
             slots.append(slot)

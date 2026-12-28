@@ -4751,11 +4751,13 @@ final class PageView: WKWebView {
             pulls += 1
             upright = false
             // One the page never answered for too: it is asked no more, and
-            // its disc would stay, dark, until the next swipe.
+            // its disc would stay, dark, until the next swipe, over a page
+            // still leaning.
             if going || released {
                 going = false
                 released = false
                 onPull?(nil)
+                stage?.lean(by: 0)
             }
             // Its first event can have moved already.
             if event.phase == .began { track(event) }
@@ -4985,10 +4987,10 @@ final class PageView: WKWebView {
         }
     }
 
-    /// Let go, and it counts: the disc turns to ink and the page stands up
-    /// at once, before the page is asked anything. Asked first, the disc
-    /// stood as it was until the page answered, up to a second on a busy
-    /// one, and people swiped again.
+    /// Let go, and it counts: the disc turns to ink at once, before the page
+    /// is asked anything. Asked first, the disc stood as it was until the
+    /// page answered, up to a second on a busy one, and people swiped again.
+    /// The page keeps its lean meanwhile, and stands up as the disc leaves.
     private func letGo() {
         released = true
         settle(Pull(back: back, travel: travel, armed: armedNow, going: false, released: true, stops: stops, picked: picked,

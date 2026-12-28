@@ -1102,7 +1102,7 @@ struct ContentView: View {
                 .environment(\.spaceTint, browser.washSpace.tint)
         } else if browser.prefs.splitView {
             SplitStage(browser: browser, ahead: browser.ahead, corner: cardCorner, squareTop: topCard || rowsInCard,
-                       joined: joined, immersed: fullscreenTab?.id, leans: { [leans] in leans.on = $0 })
+                       joined: joined, barsAbove: barsAbove, immersed: fullscreenTab?.id, leans: { [leans] in leans.on = $0 })
         } else if let tab = browser.active {
             Page(tab: tab, corner: cardCorner, browser: browser)
                 .overlay {
@@ -1312,6 +1312,12 @@ struct ContentView: View {
     /// page in the tab's place has none read.
     private var joined: Bool {
         browser.prefs.pageColourAddress && toolbarShown && lab.shownIn != ObjectIdentifier(browser)
+    }
+
+    /// Something of Lun's lies right along the page's top: the card's own
+    /// first rows or, edge to edge, whatever is above the page.
+    private var barsAbove: Bool {
+        topCard || rowsInCard || cardCorner == 0 && chrome.height + revealed > 0
     }
 
     private var toolbarHeight: CGFloat {

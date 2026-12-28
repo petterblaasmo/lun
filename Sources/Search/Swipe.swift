@@ -8,7 +8,7 @@ import WebKit
 // comes in from the edge you are pulling from, and past a certain point it is
 // armed. Let go then, and the page simply goes back. Let go before, and it
 // slips out again. Nothing slides, nothing is kept in memory to slide: the
-// page only leans a few points under the hand, and stands up as it lets go.
+// page only leans a few points under the hand, and stands up as the disc goes.
 //
 // The one hard question is whether a sideways swipe belongs to the page — a
 // carousel, a wide table, a map, a canvas — or is free to mean something. The
@@ -350,8 +350,9 @@ struct Pull: Equatable {
     /// the trackpad tapped, and people pulled on for the rest.
     var grown: CGFloat { armed ? 1 : wound }
     /// How far the page leans from its place: right going back, left going
-    /// forward, and upright again the moment the fingers lift.
-    var lean: CGFloat { released || going ? 0 : (back ? 1 : -1) * Motion.lean(travel) }
+    /// forward, and upright again as the disc leaves. Let go, with the page
+    /// yet to say whose the swipe was, the two wait where they are.
+    var lean: CGFloat { going ? 0 : (back ? 1 : -1) * Motion.lean(travel) }
 }
 
 /// A page in the list a held swipe shows.

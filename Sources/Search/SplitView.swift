@@ -16,6 +16,8 @@ struct SplitStage: View {
     var squareTop = false
     /// The rows above are in the page's colour (PaneStage.joined).
     var joined = false
+    /// A bar lies along the pages' top (StageView.barsAbove).
+    var barsAbove = false
     /// The page lent to WebKit's full screen window, as the window has it:
     /// told with the rest of the chrome, in the same pass (see
     /// ContentView.immersing), never on the stage's own.
@@ -87,6 +89,7 @@ struct SplitStage: View {
             pairing: browser.applePairing.map { (browser, $0) },
             corner: corner,
             joined: joined,
+            barsAbove: barsAbove,
             immersed: immersed,
             leans: leans
         )

@@ -3,8 +3,8 @@ import WebKit
 import XCTest
 @testable import Search
 
-/// The page leans with a back or forward swipe and stands up as the fingers
-/// lift. How it looks on the way is a probe's to see: here are how far, and
+/// The page leans with a back or forward swipe and stands up as its disc
+/// leaves. How it looks on the way is a probe's to see: here are how far, and
 /// what is left behind.
 @MainActor
 final class SwipeLeanTests: XCTestCase {
@@ -43,10 +43,10 @@ final class SwipeLeanTests: XCTestCase {
         }
     }
 
-    func testRightGoingBackLeftGoingForwardUprightOnceLetGo() {
+    func testRightGoingBackLeftGoingForwardUprightAsTheDiscLeaves() {
         XCTAssertEqual(pull(70).lean, 8.5, accuracy: 0.05)
         XCTAssertEqual(pull(70, back: false).lean, -8.5, accuracy: 0.05)
-        XCTAssertEqual(pull(70, armed: true, released: true).lean, 0)
+        XCTAssertEqual(pull(70, armed: true, released: true).lean, 8.5, accuracy: 0.05, "the page is yet to answer")
         XCTAssertEqual(pull(70, armed: true, going: true).lean, 0)
     }
 
@@ -243,11 +243,62 @@ final class SwipeLeanTests: XCTestCase {
         }
     }
 
-    func testItStandsUpAsTheFingersLift() throws {
-        // Let go where it counts, before the page has said a word, and too soon.
-        for steps in [[40.0, 40], [20.0]] {
-            try swiped(steps, lift: true) { _, stage in XCTAssertEqual(stage.lean, 0, "\(steps)") }
+    func testLetGoTooSoonItStandsUpAtOnce() throws {
+        try swiped([20], lift: true) { _, stage in XCTAssertEqual(stage.lean, 0) }
+    }
+
+    /// Let go where it counts, it waits with the disc for the page's answer,
+    /// and stands up as the disc leaves.
+    func testLetGoItStandsUpAsTheDiscLeaves() throws {
+        try swiped([40, 40], lift: true) { web, stage in
+            XCTAssertEqual(stage.lean, Motion.lean(80), accuracy: 0.51)
+            var going = false
+            web.onPull = { going = going || $0?.going == true }
+            // An empty page answers at once, and one that says nothing is
+            // given up after a second.
+            let end = Date().addingTimeInterval(5)
+            while !going, Date() < end { RunLoop.main.run(until: Date().addingTimeInterval(0.02)) }
+            XCTAssertTrue(going)
+            XCTAssertEqual(stage.lean, 0)
         }
+    }
+
+    /// A page that has yet to answer, and the fingers down again.
+    func testANewSwipeFindsThePageUpright() throws {
+        try swiped([40, 40], lift: true) { web, stage in
+            XCTAssertNotEqual(stage.lean, 0)
+            try SwipeAnswerTests.send(128, to: web)
+            XCTAssertEqual(stage.lean, 0)
+        }
+    }
+
+    // MARK: under a bar
+
+    /// Round at the top it left a wedge of the window's ground under the
+    /// bar's end; standing up it has the corners it had.
+    func testUnderABarItIsSquareAsItLeans() throws {
+        Motion.testReduceMotion = true
+        let stage = PaneStage(frame: NSRect(x: 0, y: 0, width: 800, height: 600))
+        let window = NSWindow(contentRect: NSRect(x: -20_000, y: -20_000, width: 800, height: 600),
+                              styleMask: .borderless, backing: .buffered, defer: false)
+        window.isReleasedWhenClosed = false
+        defer { window.close() }
+        window.contentView = stage
+        stage.corner = 8
+        stage.barsAbove = true
+        let tab = Search.Tab()
+        stage.show([tab], split: nil, focused: tab.id)
+        stage.layoutSubtreeIfNeeded()
+        let slot = try XCTUnwrap(stage.subviews.compactMap { $0 as? StageView }.first)
+        XCTAssertEqual(slot.layer?.maskedCorners.rawValue, 15)
+        slot.lean(by: 8)
+        let foot: CACornerMask = slot.isFlipped ? [.layerMinXMaxYCorner, .layerMaxXMaxYCorner] : [.layerMinXMinYCorner, .layerMaxXMinYCorner]
+        XCTAssertEqual((slot.layer?.mask).map { $0.maskedCorners }, foot)
+        stage.barsAbove = false
+        slot.layoutSubtreeIfNeeded()
+        XCTAssertEqual((slot.layer?.mask).map { $0.maskedCorners.rawValue }, 15)
+        slot.lean(by: 0)
+        XCTAssertEqual(slot.layer?.maskedCorners.rawValue, 15)
     }
 
     /// The fingers go on over a page that has just come in: it is not the
