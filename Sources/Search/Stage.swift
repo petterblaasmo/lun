@@ -306,7 +306,7 @@ private struct HistoryList: View {
                 .background(
                     // The card's corner less the gap to it (16 − 5).
                     RoundedRectangle(cornerRadius: Radius.card, style: .continuous)
-                        .fill(Palette.ink.opacity(index == pull.picked ? 0.10 : 0))
+                        .fill(Palette.picked.opacity(index == pull.picked ? 1 : 0))
                 )
             }
         }
@@ -741,7 +741,10 @@ final class PinnedDrawing {
     func place(_ web: WKWebView?, in stage: NSView) -> CGFloat {
         // Still fading after the slide, unless the window has another size.
         if let ghost, !ghost.goingAway || abs(ghost.over - stage.bounds.width) >= 1 { dropGhost() }
-        guard let web, let window = stage.window, !window.inLiveResize, !Motion.reduced,
+        // Where the column fades, as with its slide: the page grows under
+        // it, and what isn't drawn yet is to be where the column still
+        // stands, not bare at the far side (Browser.moveColumn).
+        guard let web, let window = stage.window, !window.inLiveResize, !Motion.reduced || Motion.fadesColumn,
               let root = web.layer, let clip = Self.frameClip(web) else { return letGo(rest: nil) }
         // Where WebKit last drew the page, in the web view's own terms.
         let drawn = root.convert(clip.bounds, from: clip).size

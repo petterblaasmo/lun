@@ -101,6 +101,8 @@ enum TestWorld {
     /// TEST_LEAKS=1 prints what each test had left changed, by name.
     @MainActor
     static func reset(after last: String?) {
+        // The Mac's text size as every test starts with it: the default.
+        MacTextSize.testSize = nil
         var left = KeptSettings.putBack().map { "setting \($0)" }
         // An agent's Lab or room left up by the last test, put away: the
         // next one's "nothing shown" checks count them, though they are

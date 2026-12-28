@@ -166,7 +166,7 @@ struct KeyFace: View {
             // The wash over the box's own white, not in place of it.
             .background(listening ? Palette.fillHover : hovering ? Palette.fill : .clear, in: shape)
             .background(Palette.ground, in: shape)
-            .overlay(shape.strokeBorder(listening ? Palette.ink.opacity(0.4) : Palette.hairline, lineWidth: 1))
+            .overlay(shape.strokeBorder(listening ? Palette.waiting : Palette.hairline, lineWidth: 1))
             .contentShape(Rectangle())
     }
 }

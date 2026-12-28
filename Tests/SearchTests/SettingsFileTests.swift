@@ -37,7 +37,7 @@ final class SettingsFileTests: XCTestCase {
             "Self.agentsOffKey": Preferences.agentsOffKey,
             "DevMode.localKey": DevMode.localKey, "Motion.lightKey": Motion.lightKey,
             "Motion.makesRoomKey": Motion.makesRoomKey,
-            "Motion.slidesKey": Motion.slidesKey, "PageTranslator.alwaysKey": PageTranslator.alwaysKey,
+            "PageTranslator.alwaysKey": PageTranslator.alwaysKey,
             "Preferences.backspaceKey": Preferences.backspaceKey, "Preferences.confirmQuitKey": Preferences.confirmQuitKey,
             "Preferences.tabLinksKey": Preferences.tabLinksKey,
             "Preferences.freshKey": Preferences.freshKey, "Preferences.littleKey": Preferences.littleKey,

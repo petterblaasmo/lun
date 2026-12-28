@@ -102,14 +102,15 @@ struct SideBar: View {
         /// The rows' own height, the bookmarks over them included, as last
         /// laid out.
         var drawn: CGFloat = 0
-        /// The tab in front and the room when the rows last fitted in a
-        /// room measured: the column on screen, a plain stack at its top.
-        var fitted: (active: Tab.ID?, height: CGFloat)?
+        /// The tab in front, the room and whether the rows were the taller
+        /// ones when they last fitted in a room measured: the column on
+        /// screen, a plain stack at its top.
+        var fitted: (active: Tab.ID?, height: CGFloat, roomy: Bool)?
         /// When a space last came into the scroll (the rows' onChange).
         var arrived: Date?
     }
 
-    /// A tab's line: taller with roomier tabs turned on.
+    /// A tab's line: taller while the Mac's text size is larger.
     private var rowHeight: CGFloat { layout.sideRow }
     /// The column's width: the setting, or where the edge is while it is held.
     private var width: CGFloat { live ?? layout.columnWidth }
@@ -661,7 +662,7 @@ struct SideBar: View {
                 if let place, browser.editingInline {
                     let line = geometry[place]
                     let width = AddressCard.width(for: line.width)
-                    AddressCard(browser: browser, height: layout.sideRow, width: width, line: line.width)
+                    AddressCard(browser: browser, height: layout.sideRow, width: width, line: line.width, size: prefs.sideTitle)
                         .offset(x: prefs.sidePosition == .right ? line.maxX - width : line.minX, y: line.minY)
                 }
             }
@@ -1010,6 +1011,15 @@ struct SideBar: View {
                                     // scroll stopped where its first one left it.
                                     withAnimation(Store.testing ? nil : Motion.glide) { scroll(proxy, to: representative) }
                                 }
+                                // Every row taller or shorter at once (the
+                                // Mac's text size): the tab you are on stays
+                                // in sight, where the scroll kept its place
+                                // in points and showed other tabs there.
+                                .onChange(of: prefs.roomyTabs) {
+                                    guard !icons, let id = browser.activeSplit?.left ?? browser.activeID else { return }
+                                    withAnimation(Store.testing ? nil : Motion.glide) { scroll(proxy, to: id) }
+                                    scrollOnceStill(proxy)
+                                }
                                 // A turn of the run loop later, as the row across
                                 // the top does it (TabBar.reveal): the folded
                                 // column comes out mid-animation, and asked at
@@ -1022,11 +1032,16 @@ struct SideBar: View {
                                 // opened: the stack was at its top, and
                                 // the scroll that takes over starts there too,
                                 // where Arc leaves it (a folder opened is
-                                // opened in place).
+                                // opened in place). Grown past it because
+                                // every row did (the Mac's text size), the
+                                // tab is gone to.
                                 .onAppear {
                                     scrolledSpace = browser.spaceID
-                                    let stayed = room.fitted.map { $0.active == browser.activeID && $0.height == room.height } ?? false
+                                    let grew = room.fitted.map { $0.roomy != prefs.roomyTabs } ?? false
+                                    let stayed = !grew
+                                        && room.fitted.map { $0.active == browser.activeID && $0.height == room.height } ?? false
                                     room.fitted = nil
+                                    if grew { scrollOnceStill(proxy) }
                                     guard !stayed, let id = browser.activeID else { return }
                                     // At once too, so a space whose row has just
                                     // grown too long to fit doesn't show its top
@@ -1107,7 +1122,7 @@ struct SideBar: View {
 
     private func refit() {
         let now = max(room.needed, room.drawn) <= room.height
-        if now, room.height.isFinite { room.fitted = (browser.activeID, room.height) }
+        if now, room.height.isFinite { room.fitted = (browser.activeID, room.height, prefs.roomyTabs) }
         if Store.testing { SideBar.measured = ["room": room.height, "needed": room.needed, "drawn": room.drawn, "fits": now ? 1 : 0] }
         if fits != now { fits = now }
     }
@@ -2607,6 +2622,16 @@ struct SideBar: View {
         }
     }
 
+    /// The tab in front in sight once every row has glided to another
+    /// height (Motion.glide takes about half a second to settle): asked for
+    /// while they move, the scroll goes by where they are just then.
+    private func scrollOnceStill(_ proxy: ScrollViewProxy) {
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) {
+            guard let id = browser.activeSplit?.left ?? browser.activeID else { return }
+            withAnimation(Store.testing ? nil : Motion.glide) { scroll(proxy, to: id) }
+        }
+    }
+
     @ViewBuilder
     private func groupWash(_ colour: Int?) -> some View {
         if let colour, let opacity = Spaces.wash(colour, dark: colourScheme == .dark) {
@@ -3046,7 +3071,7 @@ struct SideBar: View {
                 Quiet(icon: "plus", title: "", height: rowHeight, size: prefs.sideTitle, centred: true) { browser.launch() }
                     .shortcutHelp("New Tab", "file.newTab")
             } else {
-                Quiet(icon: "plus", title: "New Tab", height: rowHeight, size: prefs.sideTitle) { browser.launch() }
+                Quiet(icon: "plus", title: "New Tab", height: rowHeight, size: prefs.sideTitle, mark: prefs.sideMark) { browser.launch() }
                     .shortcutHelp("New Tab", "file.newTab")
             }
         }
@@ -3576,13 +3601,15 @@ private struct PinSquare: View, Equatable {
         // row's is: a hidden probe has no pointer.
         .onAppear { Bench.rowAppeared(tab.id, hover: { hovering = $0 }) }
         .onDisappear { Bench.rowDisappeared(tab.id) }
-        .contextMenu { TabMenu(browser: browser, tab: tab, close: { browser.close(tab) }) }
         // Another space's page draws its squares too: only this space's say
         // where they are.
         .modifier(SiteCardPanel.Square(id: tab.id, on: browser.tabs.contains { $0 === tab }))
         // Its name, which a square has no room for. A card with a picture of
         // the page covered the page for a tab only passed over.
         .help(tab.label)
+        .modifier(SpokenTab(tab, in: browser, live: live, editing: lettering, unread: prefs.showsPinCounts ? tab.unread : nil,
+                            peeked: peek != nil) { browser.close(tab) })
+        .contextMenu { TabMenu(browser: browser, tab: tab, close: { browser.close(tab) }) }
         .animation(nil, value: hovering)
         .transition(.row(from: .center))
     }
@@ -3596,7 +3623,7 @@ private struct LooseRow: Identifiable {
     let tab: Tab
 }
 
-/// Whether a grouped row holding no page is drawn dimmed (SideRow.putAway).
+/// Whether a grouped row holding no page has its icon dimmed (SideRow.putAway).
 enum PutAwayDim {
     static func on(grouped: Bool, asleep: Bool, live: Bool, hovering: Bool) -> Bool {
         grouped && asleep && !live && !hovering
@@ -3702,15 +3729,16 @@ private struct SideRow: View, Equatable {
     }
     private var closable: Bool { end != .none }
     /// A grouped tab holding no page — put away with its minus (Browser.putAway),
-    /// put to sleep, or not opened since launch: the row stays, dimmed as a
-    /// pin put down is, so the minus is seen to have done something. Lit
-    /// under the pointer, as any other row is: only its ground lit up, its
-    /// title and icon stayed dimmed.
+    /// put to sleep, or not opened since launch: the row stays, its icon
+    /// dimmed as a pin put down is, so the minus is seen to have done
+    /// something. The icon alone: the title is there to be read, and dimmed
+    /// with it was about 2:1 on the column. Lit under the pointer, as any
+    /// other row is.
     /// Read from the tab here, not when the column made the row: the column
     /// isn't drawn again when one of its tabs lets its page go.
     private var putAway: Bool { PutAwayDim.on(grouped: grouped, asleep: tab.asleep, live: live, hovering: hovering) }
-    /// Any other tab asleep, with Dim sleeping tabs on: faded until the
-    /// pointer is on it. Fixed off (RetiredSettings): asleep or awake, a
+    /// Any other tab asleep, with Dim sleeping tabs on: its icon faded until
+    /// the pointer is on it. Fixed off (RetiredSettings): asleep or awake, a
     /// row looks the same, as in Arc.
     private var dim: Bool { prefs.dimsSleepingTabs && tab.asleep && !live && !hovering && !putAway }
     /// The cross's key, set into the row's end: laid out 7 points from it.
@@ -3737,13 +3765,13 @@ private struct SideRow: View, Equatable {
         HStack(spacing: 8) {
             let title = HStack(spacing: 8) {
                 if editing {
-                    TabAddressField(browser: browser)
-                        .frame(height: 16)
+                    TabAddressField(browser: browser, size: prefs.sideTitle - 0.5)
+                        .frame(height: prefs.sideMark)
                 } else {
                     // The site's icon, or with Letters its letter: beside the
                     // title either way, as Settings says (#919).
                     if !tab.isBlank || prefs.glyph == .icons {
-                        Mark(icon: prefs.glyph == .icons ? tab.icon : nil, letter: tab.monogram, size: prefs.roomyTabs ? 18 : 16,
+                        Mark(icon: prefs.glyph == .icons ? tab.icon : nil, letter: tab.monogram, size: prefs.sideMark,
                              dim: putAway || dim, contrast: prefs.highContrastText, globe: prefs.glyph == .icons)
                             // A coding agent at work here: a dot on the
                             // icon's corner, the row as it was.
@@ -3783,7 +3811,7 @@ private struct SideRow: View, Equatable {
                     // The page is translated (Translate.swift).
                     if tab.translation != nil { TranslateSign(tab: tab, colour: colour) }
                     TitleAtRest(label: tab.label, rest: rest, shown: atRest, hovering: hovering,
-                                size: prefs.sideTitle, colour: ink, roomy: true, dim: putAway || dim, live: live)
+                                size: prefs.sideTitle, colour: colour, roomy: true, live: live)
                 }
             }
             .stepsBack(overCross && hovering && closable)
@@ -3922,6 +3950,7 @@ private struct SideRow: View, Equatable {
             Bench.rowDisappeared(was)
             Bench.rowAppeared(now, hover: hover)
         }
+        .modifier(SpokenTab(tab, in: browser, live: live, editing: editing, end: end, rest: rest, peeked: peek != nil, close: close))
         .contextMenu { TabMenu(browser: browser, tab: tab, close: close) }
         .animation(nil, value: hovering)
         .animation(Motion.glide, value: editing)
@@ -3977,15 +4006,12 @@ private struct SideRow: View, Equatable {
         }
     }
 
-    /// The row's ink before a put-away row's dim. The title takes that dim
-    /// as a fade of its own (TitleAtRest.dim), as the icon does, since the
-    /// ink changes at once under the pointer.
-    private var ink: Color {
+    /// The row's ink: its title's and its small signs', whether or not it
+    /// holds a page (see putAway).
+    private var colour: Color {
         if live || prefs.highContrastText { return Palette.ink }
         return hovering ? Palette.ink : greys.muted
     }
-
-    private var colour: Color { putAway ? ink.opacity(0.45) : ink }
 }
 
 /// A row that is an action rather than a page. Quiet until the pointer is on it.
@@ -3995,6 +4021,8 @@ struct Quiet: View {
     let title: String
     var height: CGFloat = 28
     var size: CGFloat = 12.5
+    /// The width a tab's icon has in the rows around it, so the titles line up.
+    var mark: CGFloat = 16
     /// The icon alone, in the middle: the column of icons' new tab.
     var centred = false
     let act: () -> Void
@@ -4006,8 +4034,8 @@ struct Quiet: View {
             HStack(spacing: 8) {
                 if centred { Spacer(minLength: 0) }
                 Image(systemName: icon)
-                    .font(.system(size: 12))
-                    .frame(width: 16)
+                    .font(.system(size: mark * 0.75))
+                    .frame(width: mark)
                 if !title.isEmpty {
                     Text(title)
                         .font(.system(size: size))
@@ -4098,7 +4126,7 @@ struct Speaker: View {
                 .font(.system(size: 8))
                 .foregroundStyle(Palette.muted)
                 .frame(width: 15, height: 15)
-                .background(Palette.ink.opacity(hovering ? 0.07 : 0), in: Circle())
+                .background(Palette.touched.opacity(hovering ? 1 : 0), in: Circle())
                 .contentShape(Circle())
         }
         // No larger to land on than it is drawn: what is around it in a

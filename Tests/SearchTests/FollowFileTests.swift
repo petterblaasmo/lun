@@ -23,14 +23,14 @@ final class FollowFileTests: XCTestCase {
         let read = Set(source[start.upperBound..<end.lowerBound].components(separatedBy: "take(\\.").dropFirst()
             .map { String($0.prefix { $0.isLetter || $0.isNumber }) })
         XCTAssertEqual(read, [
-            "look", "navigationLeft", "defaultSidebar", "sidePosition", "sideHides", "roomyTabs", "sideIcons", "sideWidth",
+            "look", "navigationLeft", "defaultSidebar", "sidePosition", "sideHides", "sideIcons", "sideWidth",
             "sidePanelWidth", "cards", "glyph", "tabsGive", "showsTabShortcuts", "bookmarksBar", "alwaysShowsDownloads",
             "foldsToIcons", "compactStrip",
             // Look and layout settings added since, each read again as it was
-            // added: the column's slide, buttons at the top, the card in full
-            // screen, the address bar and its width, the scroll bars, the glass window and the
+            // added: buttons at the top, the card in full screen, the address
+            // bar and its width, the scroll bars, the glass window and the
             // Liquid Glass tab, the bounce, and ⌘1–⌘9 for spaces.
-            "slidesColumn", "doorsUp", "cardsInFullScreen", "addressLine", "scrollbarsFade", "addressWidth", "glass", "glassGrain",
+            "doorsUp", "cardsInFullScreen", "addressLine", "scrollbarsFade", "addressWidth", "glass", "glassGrain",
             "glassClear", "glassDark", "glassStyle", "liquidTabs", "bounces", "spacesOnCommand",
             // The column narrowed to icons, and the sidebar button beside the
             // window's buttons (#1360, #1351).
@@ -68,15 +68,15 @@ final class FollowFileTests: XCTestCase {
 
     func testAProtectionWrittenFromOutsideWaitsForLaunch() {
         let prefs = Preferences()
-        let keys = ["shield", "tabs.address", "sidebar.roomy"]
+        let keys = ["shield", "tabs.address", "sidebar.icons"]
         defer { keys.forEach(Store.settings.removeObject) }
         Store.settings.set(false, forKey: "shield")
         Store.settings.set(false, forKey: "tabs.address")
-        Store.settings.set(true, forKey: "sidebar.roomy")
+        Store.settings.set(true, forKey: "sidebar.icons")
         prefs.reread()
         XCTAssertTrue(prefs.shielded)
         XCTAssertTrue(prefs.showsAddress)
-        XCTAssertTrue(prefs.roomyTabs)
+        XCTAssertTrue(prefs.sideIcons)
     }
 
     func testAFileNothingChangedInSetsNothing() {

@@ -501,7 +501,7 @@ final class PaneStage: NSView {
         let card = corner > 0
         for line in dividers { line.card = card }
         effectiveAppearance.performAsCurrentDrawingAppearance {
-            let edge = NSColor.labelColor.withAlphaComponent(CardEdge.edge).cgColor
+            let edge = Palette.NS.paneEdge.cgColor
             let ground = Palette.NS.ground.cgColor
             paintGround()
             let hairline = 1 / max(1, window?.backingScaleFactor ?? 2)

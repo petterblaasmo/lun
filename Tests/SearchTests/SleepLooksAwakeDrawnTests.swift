@@ -62,6 +62,29 @@ final class SleepLooksAwakeDrawnTests: XCTestCase {
         }
     }
 
+    /// In a group too, where a tab holding no page has its icon dimmed: its
+    /// title was dimmed with it, to under half of the grey beside it.
+    func testAPutAwayTitleInAGroupIsDrawnAsAnyOther() async throws {
+        let put = browser.tabs.filter { ["Trappers", "Fjords"].contains($0.title) }
+        XCTAssertEqual(put.count, 2)
+        let group = browser.addTabGroup(containing: try XCTUnwrap(put.first))
+        defer { browser.removeTabGroup(group) }
+        browser.move(try XCTUnwrap(put.last), toGroup: group)
+        browser.renameTabGroup(group, to: "Norwegian weather")
+        browser.editingGroupID = nil
+        XCTAssertTrue(put.allSatisfy { $0.asleep && $0.groupID == group })
+        for dark in [false, true] {
+            let rep = try await picture(dark: dark, name: "put-away-rows")
+            // Past the icons of the rows set in under their heading.
+            let lines = Self.titleStrengths(rep, from: 54)
+            XCTAssertGreaterThanOrEqual(lines.count, 6, "dark \(dark): \(lines)")
+            let strongest = try XCTUnwrap(lines.max()), weakest = try XCTUnwrap(lines.min())
+            // The quiet grey is about two thirds of the live tab's ink; at
+            // 0.45 of that a put-away title was under a third.
+            XCTAssertGreaterThan(weakest / strongest, 0.5, "dark \(dark): a title drawn faded among \(lines)")
+        }
+    }
+
     private func picture(dark: Bool, name: String) async throws -> NSBitmapImageRep {
         let host = NSHostingView(rootView: SideBar(browser: browser, prefs: browser.prefs))
         host.appearance = NSAppearance(named: dark ? .darkAqua : .aqua)
@@ -81,7 +104,7 @@ final class SleepLooksAwakeDrawnTests: XCTestCase {
 
     /// For each line of text in the titles' band, above the foot: the most
     /// any of its pixels stands apart from the line's own ground.
-    private static func titleStrengths(_ rep: NSBitmapImageRep) -> [CGFloat] {
+    private static func titleStrengths(_ rep: NSBitmapImageRep, from: CGFloat = 44) -> [CGFloat] {
         let w = rep.pixelsWide, h = rep.pixelsHigh
         let scale = CGFloat(w) / rep.size.width
         func lum(_ x: Int, _ y: Int) -> CGFloat {
@@ -89,7 +112,7 @@ final class SleepLooksAwakeDrawnTests: XCTestCase {
             return 0.2126 * c.redComponent + 0.7152 * c.greenComponent + 0.0722 * c.blueComponent
         }
         // From past the icons to short of the numbers and crosses.
-        let xs = Array(stride(from: Int(44 * scale), to: Int(CGFloat(w) * 0.6), by: 1))
+        let xs = Array(stride(from: Int(from * scale), to: Int(CGFloat(w) * 0.6), by: 1))
         var lines: [CGFloat] = []
         var current: CGFloat?
         for y in 0..<(h - Int(120 * scale)) {
