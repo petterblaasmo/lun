@@ -2555,6 +2555,7 @@ struct TabMenu: View {
         } else {
             Button("Share…") {}.disabled(true)
         }
+        OtherBrowsersMenu(tab)
         if browser.prefs.sitesInPanel {
             Button("Open in Side Panel") { browser.openInSidePanel(tab) }
                 .disabled(!tab.isWeb || tab.shy)

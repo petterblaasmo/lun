@@ -3621,6 +3621,8 @@ final class PageView: WKWebView {
     required init?(coder: NSCoder) { nil }
 
     var draftFrames: [WKFrameInfo] = []
+    /// The link the last press of the mouse was on (OtherBrowsers.offer).
+    var pressedLink: (url: URL, at: Date)?
 
     /// Counted as seen in the room off every screen (PageRoom.seen), until
     /// it is in a window of its own again.
@@ -3749,6 +3751,7 @@ final class PageView: WKWebView {
                       menu.items[at].isAlternate || menu.items[at].identifier?.rawValue == "SearchOpenLinkInSplitView" { at += 1 }
                 menu.insertItem(shy, at: at)
             }
+            OtherBrowsers.offer(in: menu, after: index, for: self)
             openLink = (item.target, item.action)
             item.title = "Open Link in New Tab"
             item.keyEquivalentModifierMask = []

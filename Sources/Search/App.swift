@@ -178,6 +178,7 @@ struct SearchApp: App {
                 Button("Share…") { browser.share() }
                     .shortcut("file.share")
                     .disabled(browser.filed()?.shareLink == nil)
+                OtherBrowsersMenu(browser.filed())
                 Button("Save Page As…") { browser.savePage() }
                     .shortcut("file.savePage")
                     .disabled(!page)
