@@ -175,6 +175,51 @@ final class TabGroupDragOutTests: XCTestCase {
         XCTAssertEqual(browser.tabs(in: group).map(\.id), [t[1].id], "the other stays")
     }
 
+    /// A group several screens tall has only its rows in sight made
+    /// (SideBar.groupRows): one of them is carried along it, out of it and
+    /// back into it all the same, counted among all the group's tabs.
+    func testCarriedInAGroupSeveralScreensTall() async throws {
+        let browser = makeBrowser()
+        let loose = browser.tabs
+        let group = browser.addTabGroup(containing: loose[0])
+        for number in 1..<80 {
+            browser.newTab()
+            let tab = try XCTUnwrap(browser.tabs.last)
+            tab.restore(url: URL(string: "about:blank#in\(number)")!, title: "in \(number)")
+            browser.move(tab, toGroup: group)
+        }
+        browser.editingGroupID = nil
+        browser.select(loose[4])
+        let window = makeWindow(browser)
+        try await settle()
+        try scrollToEnd(window)
+        try await settle()
+        TabDrag.testPointer = NSPoint(x: window.frame.midX, y: window.frame.midY)
+        let members = { browser.tabs(in: group).map(\.id) }
+        let all = members()
+        XCTAssertEqual(all.count, 80)
+        let made = all.filter { row($0, in: window) != nil }
+        XCTAssertNotNil(row(all[79], in: window), "the end of it is in sight")
+        XCTAssertNil(row(all[20], in: window), "far above it isn't made")
+        XCTAssertLessThan(made.count, 60)
+
+        // Two places up along it.
+        let held = all[78]
+        try await carry(held, to: XCTUnwrap(row(all[76], in: window)), in: window)
+        XCTAssertEqual(members(), Array(all[..<76]) + [held, all[76], all[77], all[79]])
+
+        // Out of it, down among the tabs in none.
+        try await carry(held, to: XCTUnwrap(row(loose[2].id, in: window)), in: window)
+        XCTAssertNil(browser.tabs.first { $0.id == held }.flatMap(browser.group(of:)), "out of the group")
+        XCTAssertEqual(members().count, 79)
+
+        // And in again, where a tab of it is.
+        try await carry(held, to: XCTUnwrap(row(all[77], in: window)), in: window)
+        XCTAssertEqual(browser.tabs.first { $0.id == held }.flatMap(browser.group(of:)), group, "in the group")
+        let at = try XCTUnwrap(members().firstIndex(of: held))
+        XCTAssertTrue((75...78).contains(at), "among the tabs it was let go at, not \(at)")
+    }
+
     func testCarriedOutOfItsGroupAlongTheTop() async throws {
         let browser = makeBrowser()
         let t = browser.tabs
@@ -260,6 +305,42 @@ final class TabGroupDragOutTests: XCTestCase {
             try await send(.leftMouseDragged, at: point(y: y, in: window), in: window)
         }
         try await send(.leftMouseUp, at: point(y: to, in: window), in: window)
+        try await settle()
+    }
+
+    /// The middle of `tab`'s row in the window, nil while it isn't made: a
+    /// row's one view of AppKit's own says whose it is (MiddleClick.drop).
+    private func row(_ tab: UUID, in window: NSWindow) -> NSPoint? {
+        func find(_ view: NSView) -> NSView? {
+            if let row = view as? MiddleClick.Catch, row.tab?.id == tab { return row }
+            for child in view.subviews { if let found = find(child) { return found } }
+            return nil
+        }
+        return window.contentView.flatMap(find).map { $0.convert(NSPoint(x: 70, y: $0.bounds.midY), to: nil) }
+    }
+
+    private func scrollToEnd(_ window: NSWindow) throws {
+        func find(_ view: NSView) -> NSScrollView? {
+            if let scroll = view as? NSScrollView, scroll.documentView.map({ $0.frame.height > scroll.frame.height }) == true { return scroll }
+            for child in view.subviews { if let found = find(child) { return found } }
+            return nil
+        }
+        let scroll = try XCTUnwrap(window.contentView.flatMap(find))
+        let document = try XCTUnwrap(scroll.documentView)
+        scroll.contentView.scroll(to: NSPoint(x: 0, y: document.frame.height - scroll.contentView.bounds.height))
+        scroll.reflectScrolledClipView(scroll.contentView)
+    }
+
+    /// `tab`'s row carried from its middle to `end` by hand.
+    private func carry(_ tab: UUID, to end: NSPoint, in window: NSWindow) async throws {
+        let start = try XCTUnwrap(row(tab, in: window))
+        try await send(.leftMouseDown, at: start, in: window)
+        let steps = max(1, Int(abs(end.y - start.y) / 4))
+        for step in 1...steps {
+            let y = start.y + (end.y - start.y) * CGFloat(step) / CGFloat(steps)
+            try await send(.leftMouseDragged, at: NSPoint(x: start.x, y: y), in: window)
+        }
+        try await send(.leftMouseUp, at: end, in: window)
         try await settle()
     }
 

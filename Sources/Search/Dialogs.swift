@@ -431,6 +431,7 @@ extension Browser {
 
     private func pageProcessEnded(_ webView: WKWebView, _ end: PageEnd) {
         cancelDisplay(for: webView)
+        pictureEnded(webView)
         if let asking = certificateTab(for: webView) { dropCertificateAsks(for: asking.id) }
         // A peek's and another space's page too (popupTab), not only the
         // row's and the small windows': those stayed white (#1561).

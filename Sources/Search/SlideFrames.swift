@@ -35,7 +35,6 @@ enum SlideFrames {
         // and Low Power Mode, kept afterwards.
         if request.keys.contains("reduceMotion") { Motion.testReduceMotion = request["reduceMotion"] as? Bool }
         if request.keys.contains("lowPower") { Motion.testLowPower = request["lowPower"] as? Bool }
-        if let instant = request["instant"] as? Bool { browser.prefs.instantMotion = instant }
         let kind = request["host"] as? String ?? "FindHost"
         let acts = (request["acts"] as? [[Any]] ?? []).compactMap { act -> (Double, String)? in
             guard act.count == 2, let at = act[0] as? Double, let what = act[1] as? String else { return nil }

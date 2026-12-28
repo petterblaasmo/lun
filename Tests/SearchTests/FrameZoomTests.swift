@@ -24,7 +24,7 @@ final class FrameZoomTests: XCTestCase {
         let tab = Tab(bench: true, configuration: config)
         _ = tab.web
         tab.arm(hiding: "")
-        let script = try XCTUnwrap(controller.userScripts.first { $0.source == FrameZoom.script })
+        let script = try XCTUnwrap(controller.userScripts.first { $0.source == LightScript.of(FrameZoom.script) })
         XCTAssertFalse(script.isForMainFrameOnly)
         XCTAssertEqual(script.injectionTime, .atDocumentStart)
         tab.close()

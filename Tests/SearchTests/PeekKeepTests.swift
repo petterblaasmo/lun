@@ -11,7 +11,6 @@ final class PeekKeepTests: XCTestCase {
     private var browser: Browser!
     private var windows: [NSWindow] = []
     private var stays = false
-    private var instant = false
 
     override class func setUp() {
         TestWorld.enter()
@@ -20,8 +19,6 @@ final class PeekKeepTests: XCTestCase {
 
     override func setUp() async throws {
         _ = NSApplication.shared
-        instant = Motion.instant
-        Motion.instant = false
         // Whatever the Mac running the tests has chosen.
         Motion.testReduceMotion = false
         Motion.testLowPower = false
@@ -38,7 +35,6 @@ final class PeekKeepTests: XCTestCase {
         windows.removeAll()
         browser.closeAll()
         browser = nil
-        Motion.instant = instant
         Motion.testReduceMotion = nil
         Motion.testLowPower = nil
     }

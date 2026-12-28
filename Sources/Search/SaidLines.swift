@@ -29,6 +29,8 @@ struct SaidLines {
         var file: URL? = nil
         var tab: Tab.ID? = nil
         var popup: (tab: Tab.ID, popup: BlockedPopup)? = nil
+        /// An agent's plan its Undo takes back.
+        var plan: UUID? = nil
         /// How long it stays with nothing behind it.
         var stay: TimeInterval = 1.7
 

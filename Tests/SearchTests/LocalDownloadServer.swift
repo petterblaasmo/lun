@@ -10,10 +10,27 @@ final class LocalDownloadServer {
         let cookie: String?
     }
 
+    /// An answer of a test's own.
+    struct Answer {
+        /// The file's name, as the header has it.
+        var disposition = "attachment; filename=\"fixture.bin\""
+        /// How much of the payload it is.
+        var bytes = 64 * 1024
+        /// Whether the file's length is said.
+        var saysLength = true
+        /// Not before this path has been asked for too: two answered in the
+        /// same moment.
+        var with: String?
+        /// Half of it is sent, and the rest once this is signalled: one that
+        /// is still coming in for as long as a test needs it to.
+        var gate: DispatchSemaphore?
+    }
+
     private let socket: Int32
     private let source: DispatchSourceRead
     private let requestsLock = NSLock()
     private var requests: [Request] = []
+    private var answers: [String: Answer] = [:]
     private var completedPaths: [String] = []
     private var stopped = false
     private let cancelTransferGate = DispatchSemaphore(value: 0)
@@ -76,6 +93,12 @@ final class LocalDownloadServer {
 
     func url(_ path: String) -> URL {
         baseURL.appendingPathComponent(String(path.drop(while: { $0 == "/" })))
+    }
+
+    func answer(_ path: String, _ answer: Answer) {
+        requestsLock.lock()
+        defer { requestsLock.unlock() }
+        answers[path] = answer
     }
 
     func count(_ path: String) -> Int {
@@ -147,7 +170,32 @@ final class LocalDownloadServer {
         requests.append(request)
         let attempt = requests.filter { $0.path == request.path }.count
         let shouldTruncate = ["/failure.bin", "/retry.bin"].contains(request.path) && attempt == 1
+        let told = answers[request.path]
         requestsLock.unlock()
+
+        if let told {
+            if let other = told.with {
+                let end = Date().addingTimeInterval(5)
+                while count(other) == 0, Date() < end { Thread.sleep(forTimeInterval: 0.001) }
+            }
+            let body = payload.prefix(told.bytes)
+            let headers = "HTTP/1.1 200 OK\r\n"
+                + "Content-Type: application/octet-stream\r\n"
+                + "Content-Disposition: \(told.disposition)\r\n"
+                + (told.saysLength ? "Content-Length: \(body.count)\r\n" : "Transfer-Encoding: chunked\r\n")
+                + "Connection: close\r\n\r\n"
+            let sent = told.saysLength ? body
+                : Data("\(String(body.count, radix: 16))\r\n".utf8) + body + Data("\r\n0\r\n\r\n".utf8)
+            let half = told.gate == nil ? 0 : sent.count / 2
+            guard sendAll(client, Data(headers.utf8)), sendAll(client, sent.prefix(half)) else { return }
+            told.gate?.wait()
+            if sendAll(client, sent.dropFirst(half)) {
+                requestsLock.lock()
+                completedPaths.append(request.path)
+                requestsLock.unlock()
+            }
+            return
+        }
 
         if request.path == "/page" {
             let body = Data("<!doctype html><title>Download fixture</title><p>Local test page</p>".utf8)

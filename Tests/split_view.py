@@ -140,6 +140,8 @@ def wipe():
             continue
         subprocess.run(["rm", "-rf", path])
     subprocess.run(["rm", "-rf", SUPPORT]); subprocess.run(["defaults", "delete", SUITE], capture_output=True)
+    # Sleeping tabs' pictures, left by a run that was killed (KeptPicture).
+    subprocess.run(["rm", "-rf", f"{HOME}/Library/Caches/{copy_apart.identifier(APP) or copy_apart.DEV}/Sleeping Pages ({W})"])
 def probe(pid):
     names = subprocess.run(["lsof", "-a", "-U", "-p", pid, "-Fn"], capture_output=True, text=True).stdout
     return any(n.startswith("n") and "/Lun (" in n and n.endswith("/bench.sock") for n in names.splitlines())

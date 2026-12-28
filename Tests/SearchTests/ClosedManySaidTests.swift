@@ -99,14 +99,14 @@ final class ClosedManySaidTests: XCTestCase {
 
     // MARK: - no key where it would not be true
 
-    /// Close Other Tabs is remembered one tab at a time.
-    func testCloseOtherTabsSaysNoKey() {
+    /// Close Other Tabs is remembered as one, as Close Tabs Below is.
+    func testCloseOtherTabs() {
         withBrowser { browser, tabs in
+            let before = tabs.map(\.address)
             browser.closeOthers(but: tabs[1])
-            XCTAssertEqual(browser.announcement, "3 tabs closed")
-            XCTAssertFalse(browser.offersUndo)
-            browser.undoClose()
-            XCTAssertEqual(browser.tabs.count, 2, "⌘Z has only the last of them")
+            XCTAssertEqual(browser.announcement, "3 tabs closed · ⌘Z")
+            XCTAssertTrue(browser.offersUndo)
+            undo(browser, brings: before)
         }
     }
 

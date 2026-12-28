@@ -49,15 +49,11 @@ public protocol SearchDevToolsHost: NSObjectProtocol {
     func invalidate()
 
     /// How the host's own interface is moving, so a package's moves the
-    /// same. Asked each time something is about to move. Optional, so the
-    /// version stands: a host from before them says nothing, and the
-    /// package goes by the Mac's own setting.
-    ///
-    /// Nothing travels: the Mac's Reduce Motion, or Reduce animations in
-    /// the host's Settings.
+    /// same: under the Mac's Reduce Motion, nothing travels. Asked each
+    /// time something is about to move. Optional, so the version stands: a
+    /// host from before it says nothing, and the package goes by the Mac's
+    /// own setting.
     @objc optional var reducesMotion: Bool { get }
-    /// Nothing fades either: Reduce animations in the host's Settings.
-    @objc optional var stillsMotion: Bool { get }
     /// Springs are a short ease-out: the Mac is in Low Power Mode, or too
     /// hot to keep its pace.
     @objc optional var lightensMotion: Bool { get }

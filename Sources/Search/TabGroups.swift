@@ -136,11 +136,17 @@ struct GroupHeading: View {
     }
 
     var body: some View {
-        if compact { short } else { long }
+        if inMap {
+            // Another space's, ready for a swipe: only its picture (see
+            // SideRow's body).
+            if compact { shortFace } else { longFace }
+        } else {
+            if compact { short } else { long }
+        }
     }
 
     /// The column of icons' heading: the letter, a fold mark beside it.
-    private var short: some View {
+    private var shortFace: some View {
         HStack(spacing: 2) {
             Text(group.name.first.map { String($0).uppercased() } ?? "•")
                 .font(.system(size: 9.5, weight: .semibold))
@@ -153,6 +159,10 @@ struct GroupHeading: View {
         .frame(height: Self.compactHeight)
         .background(RoundedRectangle(cornerRadius: 6, style: .continuous)
             .fill(dropping ? greys.wash : (hovering ? greys.tileHover : greys.tile)))
+    }
+
+    private var short: some View {
+        shortFace
         .contentShape(RoundedRectangle(cornerRadius: 6, style: .continuous))
         .onTapGesture { withAnimation(Motion.settle) { browser.toggleTabGroup(group.id) } }
         .modifier(GroupHeadingShared(browser: browser, group: group, dragSpace: dragSpace, dropping: $dropping,
@@ -178,7 +188,7 @@ struct GroupHeading: View {
         }
     }
 
-    private var long: some View {
+    private var longFace: some View {
         HStack(spacing: 8) {
             if editing {
                 TextField("Group name", text: $draft)
@@ -216,6 +226,10 @@ struct GroupHeading: View {
         .fixedSize(horizontal: horizontal, vertical: false)
         .background(RoundedRectangle(cornerRadius: 10, style: .continuous)
             .fill(dropping ? greys.wash : (hovering ? greys.hover : .clear)))
+    }
+
+    private var long: some View {
+        longFace
         .contentShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
         .onTapGesture { if !editing { withAnimation(Motion.settle) { browser.toggleTabGroup(group.id) } } }
         .modifier(GroupHeadingShared(browser: browser, group: group, dragSpace: dragSpace, dropping: $dropping,

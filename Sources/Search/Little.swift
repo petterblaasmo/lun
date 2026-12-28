@@ -293,9 +293,10 @@ final class LittleWindow: NSObject, NSWindowDelegate {
         for little in open where little.browser === leaving {
             little.browser = heir
             // Its page answers to the window that has it now, or nobody hears
-            // it crash. Only the delegate: prepare would undo what this
-            // window set on the tab after it (leave, onZoom).
+            // it crash, or its address change. Not prepare: that would undo
+            // what this window set on the tab after it (leave, onZoom).
             little.tab.delegate = heir
+            heir.listen(to: little.tab)
             if let space = little.liftedSpace, !heir.spaces.contains(where: { $0.id == space }) {
                 little.liftedSpace = heir.spaceID
             }
@@ -1057,7 +1058,12 @@ struct LittleView: View {
                 }
         }
         .background(Palette.frame)
-        .overlay(alignment: .bottom) { if let note { LittleToast(note: note) } }
+        .overlay(alignment: .bottom) {
+            VStack(spacing: 0) {
+                if let note { LittleToast(note: note) }
+                SavingLine().padding(.bottom, 24)
+            }
+        }
         .ignoresSafeArea()
     }
 
@@ -1174,7 +1180,7 @@ final class LittleFile: ObservableObject {
     func began(_ download: WKDownload) {
         self.download = download
         let asked = download.originalRequest?.url?.lastPathComponent ?? ""
-        name = asked.isEmpty || asked == "/" ? "A file" : asked
+        name = asked.isEmpty || asked == "/" ? "A file" : DownloadNames.clean(asked)
         state = .coming
     }
 

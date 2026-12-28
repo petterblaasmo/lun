@@ -14,10 +14,12 @@ final class QuitConfirmationTests: XCTestCase {
     override func setUp() async throws {
         _ = NSApplication.shared
         Links.downloading = { true }
+        Links.unsaved = { nil }
     }
 
     override func tearDown() async throws {
         Links.downloading = { Shared.fetches.downloading }
+        Links.unsaved = { Disk.unsaved() }
     }
 
     /// Lun decides: always asked, the switch gone whatever it held
@@ -52,6 +54,25 @@ final class QuitConfirmationTests: XCTestCase {
             XCTAssertEqual(question?.returnCancels, true)
             self.press(keyCode: 36, "\r")
         })
+    }
+
+    /// Tabs that can't be saved don't open again, so it says that instead, and
+    /// Return keeps Lun open.
+    func testWhatCantBeSavedIsAskedAbout() {
+        for (trouble, coming) in [(Disk.Trouble.full, false), (.other, false), (.full, true)] {
+            Links.unsaved = { trouble }
+            Links.downloading = { coming }
+            XCTAssertFalse(answer {
+                let question = (NSApp.modalWindow as? QuestionSheet)?.question
+                XCTAssertEqual(question?.detail?.contains("couldn't save your latest tabs"), true)
+                XCTAssertEqual(question?.detail?.contains("disk is full"), trouble == .full)
+                XCTAssertEqual(question?.detail?.contains("download"), coming)
+                XCTAssertEqual(question?.detail?.contains("open again"), false)
+                XCTAssertEqual(question?.destructive, true)
+                self.press(keyCode: 36, "\r")
+            })
+            XCTAssertTrue(answer("Quit"))
+        }
     }
 
     func testEscapeDeclinesQuit() {

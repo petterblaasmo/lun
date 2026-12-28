@@ -78,7 +78,7 @@ extension Browser {
         let tab = Tab(configuration: Web.configuration(space: spaceID))
         prepare(tab)
         tab.restore(url: removed.page, title: removed.title, name: removed.name, state: ghost?.keepsake?.state)
-        tab.muted = ghost?.muted ?? false
+        tab.mutedByHand = ghost?.muted ?? false
         tab.pin = removed.letter
         tab.home = removed.home
         tab.pinID = removed.pinID

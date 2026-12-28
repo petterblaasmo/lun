@@ -133,8 +133,9 @@ final class SettingsIndexTests: XCTestCase {
             XCTAssertFalse(prefs.looksLikeArc)
             // The five from 1.0.7, closing tabs after 12 hours, swipe back
             // closing a link's tab and Favorites; float and peek are on
-            // already. And Send links to a space, off by default.
-            XCTAssertEqual(prefs.setUpLikeArc().count, 9)
+            // already. And Send links to a space and the same tabs in every
+            // window, off by default.
+            XCTAssertEqual(prefs.setUpLikeArc().count, 10)
             XCTAssertTrue(prefs.looksLikeArc)
             prefs.restore(before)
             XCTAssertEqual(prefs.tabsLayout, layout)
@@ -142,6 +143,7 @@ final class SettingsIndexTests: XCTestCase {
             XCTAssertEqual(prefs.tabLife, .never)
             XCTAssertFalse(prefs.swipeBackCloses)
             XCTAssertFalse(prefs.sendsLinksToSpaces)
+            XCTAssertFalse(prefs.mirrorsTabs)
         }
     }
 

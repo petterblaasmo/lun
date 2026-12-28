@@ -220,53 +220,53 @@ private struct SplitTabHalf: View {
             .contentShape(Rectangle())
     }
 
+    /// Picked with ⌘ or ⇧: its edge.
+    private func ringed(_ content: some View) -> some View {
+        content.overlay {
+            if browser.selectedTabIDs.contains(tab.id) {
+                RoundedRectangle(cornerRadius: 10, style: .continuous)
+                    .strokeBorder(Palette.ring, lineWidth: 1)
+                    .allowsHitTesting(false)
+            }
+        }
+    }
+
     private var handled: some View {
-        laidOut
+        ringed(laidOut
             .modifier(OneClick(double: false) {
-                guard interactive, !stacked || !selectedOnPress, TabClick.flags.intersection([.command, .shift, .option]).isEmpty else { return }
+                guard !stacked || !selectedOnPress, TabClick.flags.intersection([.command, .shift, .option]).isEmpty else { return }
                 browser.clearTabSelection()
                 if focused { browser.beginTabEdit(tab) }
                 else { browser.focusPane(tab) }
             })
             .modifier(ModifiedTabClick {
-                if interactive && !editing { browser.extendTabSelection(to: tab, modifiers: $0) }
+                if !editing { browser.extendTabSelection(to: tab, modifiers: $0) }
             })
-            .modifier(OptionClick { if interactive && !editing { browser.optionClick(tab) } })
-            .overlay {
-                if browser.selectedTabIDs.contains(tab.id) {
-                    RoundedRectangle(cornerRadius: 10, style: .continuous)
-                        .strokeBorder(Palette.ring, lineWidth: 1)
-                        .allowsHitTesting(false)
-                }
-            }
-            .overlay {
-                if interactive { MiddleClick(tap: true) { browser.closeTab(tab) } }
-            }
+            .modifier(OptionClick { if !editing { browser.optionClick(tab) } }))
+            .overlay { MiddleClick(tap: true, drop: browser.prefs.splitView ? (browser, tab) : nil) { browser.closeTab(tab) } }
             .onHover { over in
                 if over { hovered = tab.id }
                 // In the column each line is on its own; across the top the
                 // item clears it, so a half keeps its cross till another takes it.
                 else if stacked, hovered == tab.id { hovered = nil }
             }
-            .contextMenu {
-                if interactive { TabMenu(browser: browser, tab: tab, close: { browser.closeTab(tab) }) }
-            }
-            .background {
-                if interactive && browser.prefs.splitView {
-                    SplitDropZone(browser: browser, tab: tab, kind: .strip)
-                }
-            }
+            .contextMenu { TabMenu(browser: browser, tab: tab, close: { browser.closeTab(tab) }) }
     }
 
     var body: some View {
-        handled
-            .accessibilityElement(children: editing ? .contain : .ignore)
-            .accessibilityLabel(title)
-            .accessibilityValue(focused ? "Focused page" : "")
-            .accessibilityHint(interactive ? "Click to focus this page; right-click for tab actions" : "")
-            .accessibilityAction(named: "Focus page") { browser.focusPane(tab) }
-            .accessibilityAction(named: "Close tab") { if interactive { browser.closeTab(tab) } }
-            .help(title)
+        if interactive {
+            handled
+                .accessibilityElement(children: editing ? .contain : .ignore)
+                .accessibilityLabel(title)
+                .accessibilityValue(focused ? "Focused page" : "")
+                .accessibilityHint("Click to focus this page; right-click for tab actions")
+                .accessibilityAction(named: "Focus page") { browser.focusPane(tab) }
+                .accessibilityAction(named: "Close tab") { browser.closeTab(tab) }
+                .help(title)
+        } else {
+            // One of the map's: only its picture (see SideRow's body).
+            ringed(laidOut)
+        }
     }
 
     /// The grey's shape: round, but square on the side it shares with the
@@ -359,8 +359,8 @@ private struct SplitTabHalf: View {
                         .foregroundStyle(greys.muted)
                 }
                 if !narrow {
-                    PopupSign(browser: browser, tab: tab)
-                    TranslateSign(tab: tab)
+                    if !tab.blockedPopups.isEmpty { PopupSign(browser: browser, tab: tab) }
+                    if tab.translation != nil { TranslateSign(tab: tab) }
                 }
                 // The page is asking something, over its half of the stage.
                 if browser.paneQuestions.contains(where: { $0.tab == tab.id }) {
