@@ -19,9 +19,13 @@ final class NoWindowsTests: XCTestCase {
         return entry[kCGWindowAlpha as String] as? Double
     }
 
-    func testWindowsPanelsAndPopoversAreTransparentOnScreen() {
+    func testWindowsPanelsAndPopoversAreTransparentOnScreen() throws {
         _ = NSApplication.shared
-        let frame = NSRect(x: 40, y: 40, width: 320, height: 200)
+        // In the middle of the screen, clear of the menu bar and the Dock:
+        // AppKit itself moves a titled window that lies under either, and
+        // near the corner of a small screen the Dock was there.
+        let room = try XCTUnwrap(NSScreen.screens.first).visibleFrame
+        let frame = NSRect(x: room.midX.rounded() - 160, y: room.midY.rounded() - 100, width: 320, height: 200)
         let window = NSWindow(contentRect: frame, styleMask: [.titled], backing: .buffered, defer: false)
         // Deferred: its window in the window server is made on ordering in.
         let panel = NSPanel(contentRect: frame, styleMask: [.titled, .nonactivatingPanel],
@@ -47,6 +51,6 @@ final class NoWindowsTests: XCTestCase {
             XCTAssertTrue(shown.isVisible)
             XCTAssertEqual(serverAlpha(shown), 0, "\(shown) is drawn on the screen")
         }
-        XCTAssertEqual(window.contentRect(forFrameRect: window.frame), frame)
+        XCTAssertEqual(window.contentRect(forFrameRect: window.frame), frame, "moved from where it was put")
     }
 }
