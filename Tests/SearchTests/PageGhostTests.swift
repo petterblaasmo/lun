@@ -32,6 +32,20 @@ final class PageGhostTests: XCTestCase {
         return page
     }
 
+    /// A page's tiles meet, and WebKit leaves their edges hard: smoothed in
+    /// the copy, each was a line down the page as it got smaller.
+    func testItsTilesMeetWithNoSeam() throws {
+        let page = CALayer(), tile = CALayer()
+        page.frame = CGRect(x: 0, y: 0, width: 100, height: 100)
+        tile.frame = CGRect(x: 0, y: 0, width: 50, height: 100)
+        tile.edgeAntialiasingMask = []
+        page.addSublayer(tile)
+        let ghost = try XCTUnwrap(PageGhost.make(of: page, drawn: page.bounds.size, laid: 100))
+        let copied = try XCTUnwrap(ghost.layer?.sublayers?.first?.sublayers?.first)
+        XCTAssertEqual(copied.frame, tile.frame)
+        XCTAssertEqual(copied.edgeAntialiasingMask, [])
+    }
+
     func testItHoldsWhatThePageShows() throws {
         let page = page()
         let ghost = try XCTUnwrap(PageGhost.make(of: page, drawn: page.bounds.size, laid: 400))

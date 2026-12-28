@@ -8,20 +8,14 @@ final class SettingsSuitesTests: XCTestCase {
     private static let allowed: [String: (Int, String)] = [
         "MemoryDefaultsTests.swift": (1, "the real suite it is compared with, in the run's own folder"),
         "SyncDefaultTests.swift": (1, "one for the run, in its own folder: MemoryDefaults() once #1885, which changes the lines round it, is in"),
-        "IPhoneAskTests.swift": (1, "skipped in Lun, and gone with #1834"),
-        "OptInTests.swift": (2, "skipped in Lun, and gone with #1834; one comes with #1852"),
-        "VaultAndUpdaterTests.swift": (1, "one name, only read, and gone with #1834"),
-        "WhatsNewTests.swift": (1, "left for a release to change: the release notes' files are its own"),
+        "WhatsNewTests.swift": (2, "left for a release to change: the release notes' files are its own"),
         // Written before this was here, in pull requests still open on
         // 28 Dec 2026: to be MemoryDefaults() once they are in.
         "AsChromeTests.swift": (1, "#1858"),
         "BetaFeedTests.swift": (1, "#1871"),
         "BookmarkKeyTests.swift": (1, "#1921"),
-        "CaptivePortalTests.swift": (1, "#1852"),
         "DefaultForAWeekTests.swift": (1, "#1847"),
         "DownloadFlightTests.swift": (1, "#1866"),
-        "DuskOfferTests.swift": (1, "#1916"),
-        "ExtensionOptionalGrantsTests.swift": (1, "#1821"),
         "FirstWeekTests.swift": (1, "#1916"),
         "FolderSyncGoneTests.swift": (1, "#1886"),
         "RetiredSettingsTests.swift": (1, "#1912"),

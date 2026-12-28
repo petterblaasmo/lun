@@ -165,7 +165,7 @@ final class Bookmarks {
         // The address starting with what was typed first, then the name,
         // then a word anywhere, then a typo; among equals, the shorter
         // address.
-        let typed = words.map { Array($0.utf8) }
+        let typed = words.map { Fuzzy.Word($0) }
         var best: [(site: Site, score: Int)] = []
         for site in sites ?? [] {
             guard let found = Fuzzy.match(typed, in: site.findable) else { continue }
@@ -225,13 +225,6 @@ final class Bookmarks {
 
     func bookmark(_ id: Bookmark.ID) -> Bookmark? {
         first { $0.id == id }
-    }
-
-    /// The sites of the top-level folder called Home, for a blank tab's grid
-    /// (HomeGrid.swift): sixteen at most, four to a row.
-    var homeSites: [Bookmark] {
-        let home = roots.first { $0.isFolder && $0.title.trimmingCharacters(in: .whitespaces).caseInsensitiveCompare("Home") == .orderedSame }
-        return Array((home?.children ?? []).filter { !$0.isFolder && $0.address != nil }.prefix(16))
     }
 
     private func first(where test: (Bookmark) -> Bool) -> Bookmark? {
@@ -792,11 +785,9 @@ final class Bookmarks {
     }
 
     private func load() {
-        guard let data = try? Data(contentsOf: file) else { return }
-        guard let list = try? JSONDecoder().decode([Bookmark].self, from: data) else {
-            Store.quarantine(file)
-            return
-        }
+        // There and not readable, it is set aside or left as it is, never
+        // taken for no bookmarks and written over by the next one added.
+        guard let list = Store.read(file, { try? JSONDecoder().decode([Bookmark].self, from: $0) }) else { return }
         roots = list
     }
 
@@ -940,7 +931,7 @@ struct BookmarkOutline: View {
         .onDrag {
             dragging = node.id
             settleWhenLetGo()
-            return NSItemProvider(object: node.id.uuidString as NSString)
+            return OwnDrag.carry(node.id.uuidString)
         }
         .modifier(Landing(
             isFolder: node.isFolder,
@@ -999,7 +990,7 @@ struct BookmarkOutline: View {
         let expanded = $expanded
         let work = DispatchWorkItem { withAnimation(Motion.settle) { _ = expanded.wrappedValue.insert(id) } }
         spring = work
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.7, execute: work)
+        DispatchQueue.main.asyncAfter(deadline: .now() + SpringHold.wait, execute: work)
     }
 
     /// SwiftUI says when a row lands on the list, not when it is let go
@@ -1374,6 +1365,7 @@ struct BookmarkCard: View {
             .contentShape(Rectangle())
         }
         .menuStyle(.button)
+        // Plain: its menu comes up on the press itself, with nothing to give.
         .buttonStyle(.plain)
         .menuIndicator(.hidden)
         .hovers($overFolder)
@@ -1850,7 +1842,7 @@ final class BookmarkMenu: NSObject, NSMenuDelegate {
 
     @objc private func openAll(_ item: NSMenuItem) {
         guard let urls = item.representedObject as? [URL], let browser = shown else { return }
-        for url in urls { browser.open(url, foreground: false, atEnd: true, from: browser.active, mayWait: true) }
+        for url in urls { browser.landed(browser.open(url, foreground: false, atEnd: true, from: browser.active, mayWait: true)) }
     }
 
     /// SwiftUI's delegate, with the bookmarks put in after its update.

@@ -261,25 +261,6 @@ final class Preferences: ObservableObject {
     /// View › Toggle Dark Mode (#1744): the same setting, light or dark. Back
     /// to following the Mac is Settings › Appearance's.
     func toggleLook() { look = look.opposite(darkNow: Dusk.frameIsDark) }
-    /// The painted wall behind the blank tab (see HomeTheme). Off unless chosen.
-    @Published var homeTheme: HomeTheme {
-        didSet { store.set(homeTheme.rawValue, forKey: "home.theme") }
-    }
-    /// The sliders and colours behind it: intensity, density, scale, pack.
-    @Published var homeTuning: HomeTuning {
-        didSet { store.set(homeTuning.text, forKey: "home.tuning") }
-    }
-    /// A different wall or sticker pack each day, from the chosen family.
-    @Published var homeShuffle: Bool {
-        didSet { store.set(homeShuffle, forKey: "home.shuffle") }
-    }
-    /// Where the chosen picture's copy lives, for the image theme.
-    @Published var homeThemeImage: String? {
-        didSet {
-            if let homeThemeImage { store.set(homeThemeImage, forKey: "home.theme.image") }
-            else { store.removeObject(forKey: "home.theme.image") }
-        }
-    }
     /// Titles down a side instead of across the top, for every window:
     /// what Settings and the welcome choose. Each window has its own, which
     /// starts as this and ⇧⌘S turns over for that window alone (see
@@ -309,16 +290,11 @@ final class Preferences: ObservableObject {
     @Published var sideHides: Bool {
         didSet { store.set(sideHides, forKey: "sidebar.hides") }
     }
-    /// The column slides out and back in a longer, eased slide (Motion.slidesColumn),
-    /// where it otherwise snaps out on a short spring. Off unless asked for.
-    @Published var slidesColumn: Bool {
-        didSet { store.set(slidesColumn, forKey: Motion.slidesKey) }
-    }
     /// Taller lines and larger titles in the column, for anyone who finds
-    /// the default hard to read (#570). Off unless asked for.
-    @Published var roomyTabs: Bool {
-        didSet { store.set(roomyTabs, forKey: "sidebar.roomy") }
-    }
+    /// the default hard to read (#570): while the text size set for the Mac
+    /// is larger than its default (MacTextSize). No choice of Lun's, so
+    /// nothing is read from the store or kept there.
+    @Published var roomyTabs: Bool
     /// The foot's doors — spaces, extensions, bookmarks, downloads — up in
     /// the lights' row, right of back, forward and reload, and no foot.
     /// Only where they fit; a column too narrow keeps them at the bottom.
@@ -384,6 +360,9 @@ final class Preferences: ObservableObject {
     }
     /// The size a tab's title is set in, in the column.
     var sideTitle: CGFloat { roomyTabs ? 14 : 13 }
+    /// The size of the site's icon beside it. A pin's and a folder's, drawn
+    /// a point smaller, take it from here too.
+    var sideMark: CGFloat { roomyTabs ? 18 : 16 }
     /// How wide the column is. Pulled by its edge, and remembered.
     @Published var sideWidth: CGFloat {
         didSet { store.set(Double(sideWidth), forKey: "sidebar.width") }
@@ -610,16 +589,6 @@ final class Preferences: ObservableObject {
     @Published var closesTabUnderField: Bool {
         didSet { store.set(closesTabUnderField, forKey: "field.closesTab") }
     }
-    /// A blank tab shows the sites of the bookmark folder called Home
-    /// (HomeGrid.swift). On unless turned off.
-    @Published var homeGrid: Bool {
-        didSet { store.set(homeGrid, forKey: "home.grid") }
-    }
-    /// A blank tab's site tiles, with icons, editable there (HomeTiles.swift).
-    /// Off unless asked for.
-    @Published var homeTiles: Bool {
-        didSet { store.set(homeTiles, forKey: "home.tiles") }
-    }
     /// ⌘Z reopens the tab just closed, as in Safari, while closing it is
     /// still the last thing done (Browser.lastClose). On unless turned off.
     @Published var undoReopensTab: Bool {
@@ -707,12 +676,6 @@ final class Preferences: ObservableObject {
     @Published var developerLocal: Bool {
         didSet { store.set(developerLocal, forKey: DevMode.localKey) }
     }
-    /// A card with a picture of a tab's page, and what it says is waiting,
-    /// when the pointer rests on its pin or row (PinPreview.swift). On
-    /// unless turned off.
-    @Published var pinPreviews: Bool {
-        didSet { store.set(pinPreviews, forKey: "pins.preview") }
-    }
     /// The pinned squares at the top of the column as in Arc (issue 380):
     /// a sleeping one keeps its icon at full strength, and the live one is
     /// a solid card edged in its icon's colours (PinColour.swift). Off
@@ -740,7 +703,7 @@ final class Preferences: ObservableObject {
         didSet { store.set(showsAddress, forKey: "tabs.address") }
     }
     /// A click on the tab you're on opens its address to edit and nothing
-    /// else: no site card under it. Site Information… in the tab's menu
+    /// else: no site card under it. Site Settings… in the tab's menu
     /// still shows the card. Off unless turned on (idea 951).
     @Published var tabClickAddressOnly: Bool {
         didSet { store.set(tabClickAddressOnly, forKey: "tabs.clickAddressOnly") }
@@ -903,7 +866,11 @@ final class Preferences: ObservableObject {
     /// The first launch has been walked through. Until then the welcome
     /// stands over the window.
     @Published var welcomed: Bool {
-        didSet { store.set(welcomed, forKey: "welcomed") }
+        didSet {
+            store.set(welcomed, forKey: "welcomed")
+            // Only a new install gets here with it off: its first week.
+            if welcomed, !oldValue { FirstWeek.shared.begin() }
+        }
     }
     /// macOS's own autocorrect, inside web pages: the little "Not ×" that
     /// capitalises what you meant to leave lower-case. As the Mac has it
@@ -945,7 +912,8 @@ final class Preferences: ObservableObject {
     static let zooms: [Double] = stride(from: 50, through: 300, by: 5).map { Double($0) / 100 }
 
     /// Pages with no dark look of their own darkened while the frame is
-    /// dark (see Dusk.swift). Off unless asked for.
+    /// dark (see Dusk.swift). Off unless asked for, by Always in the offer
+    /// (DuskOffer) or on its row, which Settings draws only while it is on.
     @Published var darkensPages: Bool {
         didSet {
             store.set(darkensPages, forKey: "pages.dusk")
@@ -1064,14 +1032,6 @@ final class Preferences: ObservableObject {
     @Published var lightMotion: Bool {
         didSet { store.set(lightMotion, forKey: Motion.lightKey) }
     }
-    /// Every transition immediate, whatever the Mac's Reduce Motion says
-    /// (see Motion.instant). Off unless turned on.
-    @Published var instantMotion: Bool {
-        didSet {
-            store.set(instantMotion, forKey: Motion.instantKey)
-            Motion.instant = instantMotion
-        }
-    }
     /// A new download's file arcs from the click into the downloads button,
     /// and a check shows in the button once it is in (DownloadFlight.swift).
     /// Off unless turned on; Reduce Motion skips both.
@@ -1150,9 +1110,9 @@ final class Preferences: ObservableObject {
     @Published var readsTwins: Bool {
         didSet { store.set(readsTwins, forKey: "reader.twins") }
     }
-    /// Reading mode goes dark with the window, with a light/dark/window
-    /// switch in its corner (see ReaderLook). On unless turned off; off, the
-    /// article is white, as it always was.
+    /// Reading mode goes dark with the window, with its ground, its letters
+    /// and their size chosen in its corner (see ReaderLook). On unless turned
+    /// off; off, the article is white, as it always was.
     @Published var readerFollowsLook: Bool {
         didSet { store.set(readerFollowsLook, forKey: "reader.follows") }
     }
@@ -1323,6 +1283,11 @@ final class Preferences: ObservableObject {
     @Published var panelSite: String {
         didSet { store.set(panelSite, forKey: "panel.site") }
     }
+    /// The last few put there, newest first (PanelSites): one list for every
+    /// profile, as the one above is. The menu reads `panelSites`, both.
+    @Published var panelRecent: [PanelSites.Site] {
+        didSet { store.set(panelRecent.map(\.plist), forKey: "panel.recent") }
+    }
     /// Which window a floating video goes into: Search's own, as it always
     /// was, or macOS's picture in picture (see NativePiP.swift).
     @Published var floatStyle: FloatStyle {
@@ -1355,8 +1320,8 @@ final class Preferences: ObservableObject {
         }
     }
     /// A newer build is fetched, checked and put in place on its own, as it
-    /// always was. Off, Search still looks every hour and says so, and waits
-    /// for Install in Settings (see Updater.installsOnItsOwn).
+    /// always was. Off, Search still looks as often (Updater.beat) and says
+    /// so, and waits for Install in Settings (see Updater.installsOnItsOwn).
     @Published var installsUpdates: Bool {
         didSet {
             store.set(installsUpdates, forKey: Updater.installKey)
@@ -1597,10 +1562,6 @@ final class Preferences: ObservableObject {
         }
         let chosen = store.string(forKey: "look").flatMap(Look.init) ?? .system
         look = chosen
-        homeTheme = store.string(forKey: "home.theme").flatMap(HomeTheme.stored) ?? .off
-        homeThemeImage = store.string(forKey: "home.theme.image")
-        homeShuffle = store.bool(forKey: "home.shuffle")
-        homeTuning = HomeTuning.read(store.string(forKey: "home.tuning")) ?? HomeTuning()
         // Before the first window, and not deferred: the window that is about
         // to be made should be made in the right appearance. Through `shared`
         // rather than `NSApp`: on macOS 14 SwiftUI builds this before it has
@@ -1614,8 +1575,7 @@ final class Preferences: ObservableObject {
             ?? SidebarDefault.fresh(testing: Store.testing)
         sidePosition = store.string(forKey: "sidebar.position").flatMap(SidebarPosition.init) ?? .left
         sideHides = store.bool(forKey: "sidebar.hides")
-        slidesColumn = store.bool(forKey: Motion.slidesKey)
-        roomyTabs = store.bool(forKey: "sidebar.roomy")
+        roomyTabs = MacTextSize.now.isLarger
         doorsUp = store.bool(forKey: "sidebar.doorsUp")
         foldButton = store.object(forKey: "sidebar.foldButton") as? Bool ?? true
         sideIcons = store.bool(forKey: "sidebar.icons")
@@ -1683,9 +1643,6 @@ final class Preferences: ObservableObject {
         closesTabUnderField = store.bool(forKey: "field.closesTab")
         // On for everyone who never touched it (Drice, 25 Nov 2026).
         undoReopensTab = store.object(forKey: "tabs.undoReopens") as? Bool ?? true
-        // On for everyone who never touched it (Drice, 25 Nov 2026).
-        homeGrid = store.object(forKey: "home.grid") as? Bool ?? true
-        homeTiles = store.bool(forKey: "home.tiles")
         switcherBehindFirst = store.bool(forKey: "tabs.switcherBehindFirst")
         switcherLeavesOutPins = store.bool(forKey: "tabs.switcherLeavesOutPins")
         tabKeyPins = store.string(forKey: TabKeyPins.key).flatMap(TabKeyPins.init(rawValue:)) ?? .all
@@ -1706,7 +1663,6 @@ final class Preferences: ObservableObject {
         // On by default, but off in test runs unless a test asks, so no
         // other probe's pages on 127.0.0.1 wear the bar.
         developerLocal = store.object(forKey: DevMode.localKey) as? Bool ?? !Store.testing
-        pinPreviews = store.object(forKey: "pins.preview") as? Bool ?? true
         pinColours = store.bool(forKey: "pins.colour")
         screenshotsInDownloads = store.bool(forKey: Screenshots.key)
         // The Mac's own Increase Contrast decides, where a switch of Lun's
@@ -1840,6 +1796,7 @@ final class Preferences: ObservableObject {
         floatsAway = store.bool(forKey: "float.away")
         floatsOnLeave = store.object(forKey: "float.leave") as? Bool ?? true
         panelSite = store.string(forKey: "panel.site") ?? ""
+        panelRecent = (store.array(forKey: "panel.recent") ?? []).compactMap(PanelSites.Site.init(plist:))
         floatStyle = store.string(forKey: "float.style").flatMap(FloatStyle.init(rawValue:)) ?? .search
         escapeTwice = store.bool(forKey: "fullscreen.escapeTwice")
         keepsWindow = store.bool(forKey: "fullscreen.keepsWindow")
@@ -1932,9 +1889,6 @@ final class Preferences: ObservableObject {
         // On for everyone who never touched it (Drice, 25 Nov 2026).
         lightMotion = store.object(forKey: Motion.lightKey) as? Bool ?? true
         animatesDownloads = store.bool(forKey: "motion.downloads")
-        let instant = store.bool(forKey: Motion.instantKey)
-        instantMotion = instant
-        Motion.instant = instant
         // Left behind by the Web Inspector's switch, from before it was
         // always there.
         store.removeObject(forKey: "inspector")
@@ -1960,6 +1914,18 @@ final class Preferences: ObservableObject {
             store.removeObject(forKey: key)
         }
         if !Store.testing { followContrast() }
+        MacTextSize.follow { [weak self] in self?.takeTextSize() }
+    }
+
+    /// The Mac's text size looked at again: past its default, or back, the
+    /// column's rows glide to their other height, as they did when it was a
+    /// switch. The same as before, nothing is set and nothing drawn. Without
+    /// the glide on a test run, unless it is asked for: a hidden probe's
+    /// window draws no frames to glide in.
+    func takeTextSize(_ motion: Animation? = Store.testing ? nil : Motion.glide) {
+        let larger = MacTextSize.now.isLarger
+        guard larger != roomyTabs else { return }
+        withAnimation(motion) { roomyTabs = larger }
     }
 
     /// Increase Contrast turned on or off in System Settings while Lun
@@ -2013,10 +1979,6 @@ final class Preferences: ObservableObject {
     /// written back.
     func reread() {
         take(\.look, "look", store.string(forKey: "look").flatMap(Look.init), or: .system)
-        take(\.homeTheme, "home.theme", store.string(forKey: "home.theme").flatMap(HomeTheme.stored), or: .off)
-        take(\.homeThemeImage, store.string(forKey: "home.theme.image"))
-        take(\.homeShuffle, store.bool(forKey: "home.shuffle"))
-        take(\.homeTuning, "home.tuning", HomeTuning.read(store.string(forKey: "home.tuning")), or: HomeTuning())
         take(\.navigationLeft, store.bool(forKey: "toolbar.left"))
         take(\.compactStrip, store.bool(forKey: "tabs.compact"))
         take(\.defaultSidebar, "sidebar", store.object(forKey: "sidebar") as? Bool,
@@ -2024,8 +1986,6 @@ final class Preferences: ObservableObject {
         take(\.sidePosition, "sidebar.position", store.string(forKey: "sidebar.position").flatMap(SidebarPosition.init),
              or: .left)
         take(\.sideHides, store.bool(forKey: "sidebar.hides"))
-        take(\.slidesColumn, store.bool(forKey: Motion.slidesKey))
-        take(\.roomyTabs, store.bool(forKey: "sidebar.roomy"))
         take(\.doorsUp, store.bool(forKey: "sidebar.doorsUp"))
         take(\.foldButton, store.object(forKey: "sidebar.foldButton") as? Bool ?? true)
         take(\.showsNewTabRow, store.object(forKey: "sidebar.newTabRow") as? Bool ?? true)
@@ -2069,7 +2029,6 @@ final class Preferences: ObservableObject {
         take(\.tabClickKeepsName, store.bool(forKey: "tabs.clickKeepsName"))
         take(\.tabClickRenames, store.bool(forKey: "tabs.clickRenames"))
         take(\.clearKeepsFront, store.bool(forKey: "tabs.clearKeepsFront"))
-        take(\.instantMotion, store.bool(forKey: Motion.instantKey))
         take(\.showsTabShortcuts, store.bool(forKey: "tabs.shortcuts"))
         take(\.spacesOnCommand, store.bool(forKey: Preferences.spacesOnCommandKey))
         take(\.bookmarksBar, store.bool(forKey: "bookmarks.bar"))

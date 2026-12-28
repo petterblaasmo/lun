@@ -19,6 +19,7 @@ final class PageRideRestTests: XCTestCase {
     }
 
     override func tearDown() async throws {
+        Motion.testReduceMotion = nil
         for window in windows { window.contentView = nil; window.close() }
         for browser in browsers { browser.closeAll() }
         windows.removeAll()
@@ -54,6 +55,15 @@ final class PageRideRestTests: XCTestCase {
         }
     }
 
+    func testAndTwoPagesOneAboveTheOther() throws {
+        let pair = try stages(pages: 2, axis: .vertical)
+        for width in [160, 213.5, 301.25] as [CGFloat] {
+            for right in [false, true] {
+                for away in [true, false] { try slide(pair, scale: 2, column: width, right: right, away: away) }
+            }
+        }
+    }
+
     /// Room for two only with the column away: one on the way back, never
     /// a page of no width or less.
     func testTwoPagesInAWindowTooNarrowWithTheColumn() throws {
@@ -72,14 +82,14 @@ final class PageRideRestTests: XCTestCase {
     }
 
     /// Two stages with as many pages: one ⌘S slides, and one it never does.
-    private func stages(pages: Int) throws -> (slid: Staged, still: Staged) {
+    private func stages(pages: Int, axis: TabSplit.Axis = .horizontal) throws -> (slid: Staged, still: Staged) {
         _ = NSApplication.shared
         let browser = Browser(record: WindowRecord())
         browsers.append(browser)
         func one() throws -> Staged {
             let tabs = (0..<pages).map { _ in browser.benchOpen(URL(string: "about:blank")!) }
             let stage = PaneStage(frame: CGRect(x: 0, y: 0, width: 1100, height: 600))
-            stage.show(tabs, split: pages == 2 ? TabSplit(left: tabs[0].id, right: tabs[1].id) : nil, focused: tabs[0].id)
+            stage.show(tabs, split: pages == 2 ? TabSplit(tabs: tabs.map(\.id), axis: axis) : nil, focused: tabs[0].id)
             // In a window of its own size, the stage free to take others.
             let holder = NSView(frame: stage.frame)
             holder.addSubview(stage)
@@ -167,16 +177,61 @@ final class PageRideRestTests: XCTestCase {
         let (browser, window, web) = try await page()
         let gone = try await still(browser, window, web, folded: true)
         let out = try await still(browser, window, web, folded: false)
-        for presses in 2...5 {
-            let start = browser.folded
-            for _ in 0..<presses {
-                browser.toggleFold()
-                try await Task.sleep(for: .milliseconds(45))
+        // Sliding, and fading as under Reduce Motion.
+        for fades in [false, true] {
+            Motion.testReduceMotion = fades
+            for presses in 2...5 {
+                let start = browser.folded
+                for _ in 0..<presses {
+                    browser.toggleFold()
+                    try await Task.sleep(for: .milliseconds(45))
+                }
+                try await rested()
+                let what = "\(presses) presses, fades \(fades)"
+                XCTAssertEqual(browser.folded, presses % 2 == 0 ? start : !start, what)
+                XCTAssertFalse(browser.fadeHeld || browser.fadeWaits, what)
+                XCTAssertEqual(place(of: web), browser.folded ? gone : out, what)
+                settled(web, what)
             }
+        }
+    }
+
+    /// Under Reduce Motion the column fades over a page that has its room at
+    /// once: laid out one time, and what WebKit has yet to draw of it is
+    /// where the column still stands, whole, not a flat band in the open
+    /// (idea 1254).
+    func testTheColumnStandsUntilThePageUnderItIsDrawn() async throws {
+        let (browser, window, web) = try await page()
+        Motion.testReduceMotion = true
+        for side in [SidebarPosition.left, .right] {
+            browser.prefs.sidePosition = side
+            let gone = try await still(browser, window, web, folded: true)
+            let out = try await still(browser, window, web, folded: false)
+            browser.toggleFold()
+            XCTAssertTrue(browser.folded, "\(side): the page has the room")
+            XCTAssertTrue(browser.fadeWaits && browser.fadeHeld, "\(side): the column stands there")
+            XCTAssertFalse(browser.foldingAway, "\(side)")
+            XCTAssertFalse(browser.columnFloats, "\(side): as it stood, not as the card it is once away")
+            var widths: [CGFloat] = [], beside = 0.0
+            for _ in 0..<400 where browser.fadeHeld {
+                if widths.last != web.frame.width { widths.append(web.frame.width) }
+                beside = max(beside, Bench.band(web, in: browser).beside)
+                try await Task.sleep(for: .milliseconds(5))
+            }
+            XCTAssertFalse(browser.fadeHeld || browser.fadeWaits, "\(side): over")
+            XCTAssertEqual(widths, [out.width, gone.width], "\(side): laid out once")
+            // The card's own gap, which the page takes as well.
+            XCTAssertLessThanOrEqual(beside, 20, "\(side): a flat band beside the column")
+            XCTAssertEqual(browser.columnFloats, browser.asCards, "\(side)")
             try await rested()
-            XCTAssertEqual(browser.folded, presses % 2 == 0 ? start : !start)
-            XCTAssertEqual(place(of: web), browser.folded ? gone : out, "\(presses) presses")
-            settled(web, "\(presses) presses")
+            XCTAssertEqual(place(of: web), gone, "\(side)")
+            settled(web, "\(side), away")
+
+            browser.toggleFold()
+            try await rested()
+            XCTAssertFalse(browser.folded || browser.fadeHeld || browser.fadeWaits, "\(side)")
+            XCTAssertEqual(place(of: web), out, "\(side)")
+            settled(web, "\(side), back")
         }
     }
 
@@ -251,12 +306,12 @@ final class PageRideRestTests: XCTestCase {
         settled(web, "kept on the way")
     }
 
-    /// Nothing slides: the page has its room first, as with ⌘S.
+    /// Nothing slides: the page has its room at once, and the column fades,
+    /// as with ⌘S.
     func testALookUnderReduceMotion() async throws {
         let (browser, window, web) = try await page()
         browser.prefs.sideMakesRoom = true
         Motion.testReduceMotion = true
-        defer { Motion.testReduceMotion = nil }
         let out = try await still(browser, window, web, folded: false)
         let gone = try await still(browser, window, web, folded: true)
         browser.peek(true)
@@ -264,23 +319,23 @@ final class PageRideRestTests: XCTestCase {
         XCTAssertEqual(place(of: web), out)
         browser.peek(false)
         try await rested()
-        XCTAssertFalse(browser.peeking || browser.foldingAway)
+        XCTAssertFalse(browser.peeking || browser.fadeHeld || browser.fadeWaits)
         XCTAssertEqual(place(of: web), gone)
         // Asked back while it waits for the page to be drawn without it.
         browser.peek(true)
         try await rested()
         browser.peek(false)
-        XCTAssertTrue(browser.foldingAway)
+        XCTAssertTrue(browser.fadeWaits)
         browser.peek(true)
         try await rested()
         XCTAssertTrue(browser.peeking)
         XCTAssertEqual(place(of: web), out)
         // And kept by ⌘S while it does.
         browser.peek(false)
-        XCTAssertTrue(browser.foldingAway)
+        XCTAssertTrue(browser.fadeWaits)
         browser.toggleFold()
         try await rested()
-        XCTAssertFalse(browser.folded || browser.peeking || browser.foldingAway)
+        XCTAssertFalse(browser.folded || browser.peeking || browser.fadeHeld || browser.fadeWaits)
         XCTAssertEqual(place(of: web), out)
     }
 

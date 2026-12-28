@@ -4,13 +4,17 @@ Thank you for looking. Lun is small on purpose, and most of the work is in keepi
 
 ## Reporting a bug or an idea
 
-Open an [issue](https://github.com/petterblaasmo/lun/issues/new/choose). For a bug, say what you did, what you expected and what happened, with the version from Lun › About. Send Feedback in the app opens a draft with the version already filled in.
+Open an [issue](https://github.com/petterblaasmo/lun/issues/new/choose). For a bug, say what you did, what you expected and what happened, with the version from Lun › About. Send Feedback in the app opens a draft with the version already filled in. Without a GitHub account, it writes an email to hello@lunbrowser.com instead.
+
+For a page that is slow, Help › Report a Slow Page… measures it for ten seconds and writes the report, for you to read first.
 
 A question (how to do something, or whether Lun can) goes in [Discussions](https://github.com/petterblaasmo/lun/discussions/categories/q-a) instead.
 
 Security problems go through [SECURITY.md](SECURITY.md), not an issue.
 
 How issues are sorted into releases is in [docs/RELEASES.md](docs/RELEASES.md).
+
+Lun began from the browser Search. What is still kept in step with it, and how its releases are read, is in [UPSTREAM.md](UPSTREAM.md).
 
 Everyone here keeps to the [code of conduct](CODE_OF_CONDUCT.md).
 

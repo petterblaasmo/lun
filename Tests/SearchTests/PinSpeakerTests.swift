@@ -42,7 +42,7 @@ final class PinSpeakerTests: XCTestCase {
         tab.noisy = true
         XCTAssertTrue(CornerSpeaker.shows(for: tab), "a page playing sound")
         tab.noisy = false
-        tab.muted = true
+        tab.mutedByHand = true
         XCTAssertTrue(CornerSpeaker.shows(for: tab), "a muted page: its speaker unmutes it")
     }
 
@@ -75,20 +75,20 @@ final class PinSpeakerTests: XCTestCase {
             prefs.sideWidth = Metrics.side
             let column = try show(Column(browser: browser, prefs: prefs), width: Metrics.side, height: 240, dark: dark)
             playing.noisy = false
-            playing.muted = false
+            playing.mutedByHand = false
             let quiet = try await picture(column, "column-quiet-\(look)")
             playing.noisy = true
             let loud = try await picture(column, "column-playing-\(look)")
             XCTAssertGreaterThan(differs(quiet, loud), 20, "\(look): the column's square says it plays")
             playing.noisy = false
-            playing.muted = true
+            playing.mutedByHand = true
             let muted = try await picture(column, "column-muted-\(look)")
             XCTAssertGreaterThan(differs(loud, muted), 4, "\(look): the muted speaker is another")
             close(column)
 
             prefs.defaultSidebar = false
             let strip = try show(Strip(browser: browser, prefs: prefs), width: 900, height: Shared.prefs.defaultLayout.strip, dark: dark)
-            playing.muted = false
+            playing.mutedByHand = false
             let top = try await picture(strip, "strip-quiet-\(look)")
             playing.noisy = true
             let topLoud = try await picture(strip, "strip-playing-\(look)")

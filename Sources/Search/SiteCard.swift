@@ -22,6 +22,14 @@ enum SiteCardPanel {
     private static var resign: Any?
 
     static var isShown: Bool { panel != nil }
+    /// The middle of what the card hangs from, on the screen.
+    private static var hung: NSPoint?
+    /// Where the card that is up in `window` hangs from, on the screen: the
+    /// folded tabs stay out while it is one of theirs (Fold.holding).
+    static func from(in window: NSWindow?) -> NSPoint? {
+        guard let panel, let window, panel.parent === window else { return nil }
+        return hung
+    }
     /// The tab the card that is up is about.
     private(set) static weak var shownTab: Tab?
 
@@ -40,7 +48,7 @@ enum SiteCardPanel {
     /// Kept as a place rather than as a view of the square's own: SwiftUI
     /// let go of those views as it drew the squares again — for a pin
     /// brought back at launch, the one you are on, or one put down — and
-    /// Site Information… did nothing on them (idea 1118).
+    /// Site Settings… did nothing on them (idea 1118).
     private static var squares: [Tab.ID: (frame: CGRect, owner: UUID)] = [:]
     /// What the card hangs from under a square: a view of no size to speak
     /// of, never hit, moved onto the square each time.
@@ -97,7 +105,7 @@ enum SiteCardPanel {
         override func hitTest(_ point: NSPoint) -> NSView? { nil }
     }
 
-    /// The card under a pin's square, from its menu's Site Information…;
+    /// The card under a pin's square, from its menu's Site Settings…;
     /// a click anywhere but the card puts it away, as the address bar's
     /// button's does.
     static func show(for tab: Tab, in browser: Browser) {
@@ -201,9 +209,11 @@ enum SiteCardPanel {
     private static var follower: Timer?
     private static func keepUnder(_ browser: Browser) {
         follower?.invalidate()
-        follower = Timer.scheduledTimer(withTimeInterval: 0.05, repeats: true) { [weak browser] _ in
+        follower = Timer.scheduledTimer(withTimeInterval: 0.05, repeats: true) { [weak browser] timer in
             MainActor.assumeIsolated {
-                guard let browser, let panel, let field = field(in: browser), let spot = spot(of: field) else { return }
+                // The window or the card gone: nothing left to follow.
+                guard let browser, let panel else { return timer.invalidate() }
+                guard let field = field(in: browser), let spot = spot(of: field) else { return }
                 let (origin, _) = placement(panel.frame.size, under: spot, on: field.window?.screen)
                 if panel.frame.origin != origin { panel.setFrameOrigin(origin) }
             }
@@ -269,7 +279,9 @@ enum SiteCardPanel {
         panel.hasShadow = true
         panel.becomesKeyOnlyIfNeeded = true
         panel.hidesOnDeactivate = true
-        let (origin, above) = placement(size, under: window.convertToScreen(field.convert(field.bounds, to: nil)), on: window.screen, trailing: trailing)
+        let under = window.convertToScreen(field.convert(field.bounds, to: nil))
+        hung = NSPoint(x: under.midX, y: under.midY)
+        let (origin, above) = placement(size, under: under, on: window.screen, trailing: trailing)
         panel.setFrameOrigin(origin)
         window.addChildWindow(panel, ordered: .above)
         // Its size follows the card, keeping the edge nearest the address
@@ -336,6 +348,9 @@ struct SiteCard: View {
     let browser: Browser
     @ObservedObject var prefs: Preferences
     @ObservedObject var tab: Tab
+    /// Not read: the certificate and what came unsecured are the page's
+    /// view's, which are all there once it has loaded.
+    @ObservedObject var nav: Navigation
     let close: () -> Void
 
     /// One step in: the connection, said in full.
@@ -352,6 +367,7 @@ struct SiteCard: View {
         self.browser = browser
         self.prefs = browser.prefs
         self.tab = tab
+        nav = tab.nav
         self.close = close
         _deeper = State(initialValue: deeper)
     }
@@ -433,6 +449,7 @@ struct SiteCard: View {
                     // the rest a step in.
                     ForEach(answered(origin)) { kind in Permission(browser: browser, prefs: prefs, kind: kind, origin: origin) }
                 }
+                heard
                 sound
                 grounded
                 darken
@@ -460,6 +477,15 @@ struct SiteCard: View {
                 }
             }
             VStack(spacing: 0) {
+                // Always there for a web page, article or not: finding out
+                // takes a look at the whole page, so it is done once asked
+                // for, and a page with nothing to read says so then.
+                if Self.reads(tab) {
+                    Row(Self.reading(tab), keys: ShortcutStore.shared.key(for: "view.reader")?.display ?? "") {
+                        after { browser.toggleReader(tab) }
+                    }
+                    .help("The article alone, with your own text size and colours")
+                }
                 Row("Copy Address", keys: ShortcutStore.shared.key(for: "tabs.copyAddress")?.display ?? "") { after { browser.copyAddress() } }
                 Row("Print…", keys: ShortcutStore.shared.key(for: "file.print")?.display ?? "") { after { browser.printPage() } }
                 if origin != nil {
@@ -542,6 +568,7 @@ struct SiteCard: View {
                     PopUpFace(shows: now, hovering: hovering)
                 }
                 .menuStyle(.button)
+                // Plain: its menu comes up on the press itself, with nothing to give.
                 .buttonStyle(.plain)
                 .menuIndicator(.hidden)
                 .fixedSize()
@@ -551,7 +578,8 @@ struct SiteCard: View {
         }
     }
 
-    /// Whether the site's videos float out on their own (see Grounded).
+    /// Whether the site's videos float out on their own (see Grounded), and
+    /// whether they do as you scroll past them (ScrolledPast).
     /// Only on a streaming site, or one playing a video now (they float
     /// from any site since idea 1248), with one of Settings › General's
     /// Float the video switches on, and not in a private tab.
@@ -578,24 +606,44 @@ struct SiteCard: View {
     /// as the blocker is decided for a page as it starts (#861).
     @ViewBuilder private var blocker: some View {
         if let host = Self.blockerHost(tab, browser) {
-            Blocker(host: host) { tab.reload() }
+            Blocker(host: host) { browser.block($0, on: host, reloading: tab, asking: close, then: $1) }
         }
     }
 
-    /// The site the blocker line is about, when the card has that line.
+    /// Whether the card has the Reading Mode row: a page that came as a web
+    /// page, from the web or from a file. A PDF is laid out as it is, and so
+    /// is a feed or JSON (DataPages.swift).
+    static func reads(_ tab: Tab) -> Bool {
+        guard tab.isWeb, !tab.showingPDF, tab.showsData == nil else { return false }
+        return ["http", "https", "file"].contains(tab.pageAddress?.scheme?.lowercased())
+    }
+
+    /// What that row says: the words change with what a press will do.
+    static func reading(_ tab: Tab) -> String { tab.reader ? "Leave Reading Mode" : "Reading Mode" }
+
+    /// The site the blocker line is about, when the card has that line: of a
+    /// page the blocker stopped whole, the site it would have been on, not the
+    /// page still underneath.
     static func blockerHost(_ tab: Tab, _ browser: Browser) -> String? {
         guard !tab.shy, browser.prefs.shielded, Shield.shared.trouble == nil,
-              let url = tab.pageAddress, ["http", "https"].contains(url.scheme?.lowercased())
+              let url = tab.failure != nil ? tab.shownURL : tab.pageAddress, ["http", "https"].contains(url.scheme?.lowercased())
         else { return nil }
         return browser.curtain.host(of: url)
     }
 
+    /// Whether the site is heard at all (see MutedSites): off, no tab on it
+    /// is. Not in a private tab, which remembers nothing.
+    @ViewBuilder private var heard: some View {
+        if let site = MutedSites.offered(for: tab) { Heard(site: site) }
+    }
+
     /// Whether the site may play sound by itself (see Autoplay), a switch at
     /// the end of its line. Not in a private tab, which remembers nothing,
-    /// and only under Settings › Auto-play's Stop Media with Sound: Never
-    /// lets no site play, and Allow All lets every one.
+    /// nor on a muted site, where it says nothing, and only under Settings ›
+    /// Auto-play's Stop Media with Sound: Never lets no site play, and Allow
+    /// All lets every one.
     @ViewBuilder private var sound: some View {
-        if !tab.shy, !Store.settings.bool(forKey: Preferences.waitsKey),
+        if !tab.shy, !MutedSites.holds(tab.pageAddress), !Store.settings.bool(forKey: Preferences.waitsKey),
            !Store.settings.bool(forKey: Preferences.soundKey),
            let url = tab.pageAddress, ["http", "https"].contains(url.scheme?.lowercased()),
            let host = url.host() {
@@ -632,6 +680,25 @@ struct SiteCard: View {
         }
     }
 
+    /// Its line. On is heard; it holds at once, in every tab on the site.
+    private struct Heard: View {
+        let site: String
+        @State private var on: Bool
+
+        init(site: String) {
+            self.site = site
+            _on = State(initialValue: !MutedSites.all.contains(site))
+        }
+
+        var body: some View {
+            Line("Sound") {
+                Switch(on: $on)
+            }
+            .help("Turn off to mute every tab on \(site)")
+            .onChange(of: on) { _, value in MutedSites.mute(site, !value) }
+        }
+    }
+
     /// The line itself. WebKit takes it as a page loads, so a page already
     /// open stays as it came, and the line says so once flipped.
     private struct Sound: View {
@@ -662,43 +729,57 @@ struct SiteCard: View {
     /// Its line: on is the blocker at work here.
     private struct Blocker: View {
         let host: String
-        let reload: () -> Void
+        let turn: (Bool, @escaping () -> Void) -> Void
         @State private var on: Bool
 
-        init(host: String, reload: @escaping () -> Void) {
+        init(host: String, turn: @escaping (Bool, @escaping () -> Void) -> Void) {
             self.host = host
-            self.reload = reload
+            self.turn = turn
             _on = State(initialValue: !Shield.shared.isPaused(on: host))
         }
 
         var body: some View {
             Line("Block Ads and Trackers") {
-                Switch(on: $on)
+                // It moves once the page may go: asked first about something
+                // typed, Cancel finds it where it was.
+                Switch(on: Binding(get: { on }, set: { value in
+                    turn(value) { withAnimation(Motion.settle) { on = value } }
+                }))
             }
             .help("Turn off here if the site breaks; the page reloads")
-            .onChange(of: on) { _, value in
-                Shield.shared.pause(host, !value)
-                reload()
-            }
         }
     }
 
     /// Its line. Asked each time a video would float, so it holds at once,
-    /// for the page already open too.
+    /// for the page already open too. And under it, unless that is on and
+    /// nothing floats here, the one that has the video come along as you
+    /// scroll past it (ScrolledPast), off until it is asked for.
     private struct Ground: View {
         let host: String
         @State private var on: Bool
+        @State private var scrolls: Bool
 
         init(host: String) {
             self.host = host
             _on = State(initialValue: Grounded.holds(host))
+            _scrolls = State(initialValue: ScrolledPast.holds(host))
         }
 
         var body: some View {
             Line("Don't Float Videos Here") {
                 Switch(on: $on)
             }
-            .onChange(of: on) { _, value in Grounded.set(value, for: host) }
+            .onChange(of: on) { _, value in
+                Grounded.set(value, for: host)
+                ScrolledPast.changed(host)
+            }
+            if !on {
+                Line("Float Videos as You Scroll") {
+                    Switch(on: $scrolls)
+                }
+                .help("Scroll past a video playing on this site and it goes into picture in picture, and back into the page once you scroll to it")
+                .onChange(of: scrolls) { _, value in ScrolledPast.set(value, for: host) }
+            }
         }
     }
 
@@ -813,7 +894,7 @@ struct SiteCard: View {
             VStack(spacing: 0) {
                 if let trust = safety.trust {
                     Row(certified == false ? "Show Certificate (Not Valid)…" : "Show Certificate…") {
-                        after { SiteCard.show(trust) }
+                        after { SiteCard.show(trust, over: Links.window) }
                     }
                 }
             }
@@ -881,10 +962,12 @@ struct SiteCard: View {
         }
     }
 
-    /// The system's own certificate sheet, over the window.
-    private static func show(_ trust: SecTrust) {
-        guard let window = Links.window else { return }
-        SFCertificatePanel.shared().beginSheet(
+    /// The system's own certificate sheet, over the window, or over a
+    /// question about that very certificate (Browser.askTrust).
+    static func show(_ trust: SecTrust, over window: NSWindow?) {
+        // One panel for the whole app: up already, it can't come up again.
+        guard let window, let panel = SFCertificatePanel.shared(), !panel.isVisible else { return }
+        panel.beginSheet(
             for: window, modalDelegate: nil, didEnd: nil, contextInfo: nil, trust: trust, showGroup: false
         )
     }
@@ -1124,13 +1207,13 @@ enum MenuMetrics {
 }
 
 extension Browser {
-    /// Whether a tab's menu offers Site Information…: a tab with a page,
+    /// Whether a tab's menu offers Site Settings…: a tab with a page,
     /// a pin's too (idea 1081), whose blocker and the rest were out of reach.
     static func offersSiteInformation(_ tab: Tab) -> Bool {
         !tab.isBlank && tab.address != nil
     }
 
-    /// The tab's menu › Site Information…: the card a click on the tab you
+    /// The tab's menu › Site Settings…: the card a click on the tab you
     /// are on shows under its address. A pin drawn as a square has no
     /// address to open, and its own click goes back to its page: the card
     /// hangs from the square instead.
@@ -1143,6 +1226,40 @@ extension Browser {
             SiteCardPanel.show(for: tab, in: self)
         } else {
             beginTabEdit(tab, card: true)
+        }
+    }
+}
+
+// MARK: - what loads the page again
+
+extension Browser {
+    /// `act`, which loads the tab's page again: at once, unless it has
+    /// unsaved form entries. Then asked first, as Move to Space asks, and
+    /// Cancel leaves everything as it was. A form that won't send is the
+    /// usual reason to turn the blocker off, and what was written in it was
+    /// gone with no word said. `asking`, before the question comes up: the
+    /// card it came from goes first (see SiteCard.after).
+    func askUnsaved(reloading tab: Tab, _ title: String, detail: String, confirm: String,
+                    asking: @escaping () -> Void = {}, then act: @escaping () -> Void) {
+        tab.unsaved(onPage: true) { unsaved in
+            guard unsaved else { return act() }
+            asking()
+            DispatchQueue.main.async { Ask.sure(title, detail: detail, confirm: confirm, then: act) }
+        }
+    }
+
+    /// Site Information's Block Ads and Trackers, turned for `host`. `done`
+    /// once it is, and never after Cancel.
+    func block(_ on: Bool, on host: String, reloading tab: Tab, asking: @escaping () -> Void = {},
+               then done: @escaping () -> Void = {}) {
+        askUnsaved(
+            reloading: tab, "Reload Page?",
+            detail: "This page has unsaved form entries. It will reload with the blocker \(on ? "on" : "off") for this site, so the entries may be lost.",
+            confirm: "Reload", asking: asking
+        ) { [weak tab] in
+            Shield.shared.pause(host, !on)
+            tab?.reload()
+            done()
         }
     }
 }

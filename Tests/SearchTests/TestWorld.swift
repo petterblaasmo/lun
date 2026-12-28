@@ -57,6 +57,9 @@ enum TestWorld {
             // none — so saving writes the windows open and nothing more.
             try? FileManager.default.removeItem(at: Store.file("windows.json"))
             Browsers.restoreOnce()
+            // Someone who knows what ⌘S does: its line, said once ever, would
+            // be up in whichever test folds first (FoldToldTests).
+            Store.settings.set(true, forKey: Browser.foldTold)
             KeptSettings.take()
             spacesAtStart = Spaces.read()
             settleShield()
@@ -90,13 +93,20 @@ enum TestWorld {
     ///   its tabs are the profile's session files, and the next test's window
     ///   opened with them: five tabs asked for, nineteen in the row.
     /// - The pins, which every window of a space shows.
+    /// - The Archive, which every tab a test closes goes into.
+    /// - The windows closed, for ⇧⌘T, and their file.
     /// - The spaces: spaces.json and Spaces.known. A test that wrote a
     ///   space before the home (ProfilesTests) had the next test's window
     ///   open in that space.
+    /// - The copies of all of them (Backups).
+    /// - What is remembered of a list that didn't read: held for the rest of
+    ///   the run (Store.held), and to be told to the sync (Store.misread).
     ///
     /// TEST_LEAKS=1 prints what each test had left changed, by name.
     @MainActor
     static func reset(after last: String?) {
+        // The Mac's text size as every test starts with it: the default.
+        MacTextSize.testSize = nil
         var left = KeptSettings.putBack().map { "setting \($0)" }
         // An agent's Lab or room left up by the last test, put away: the
         // next one's "nothing shown" checks count them, though they are
@@ -109,7 +119,13 @@ enum TestWorld {
             PageRoom.headless.window?.orderOut(nil)
             left.append("agents' room")
         }
+        if !Archive.of(Profile.personalID).tabs.isEmpty {
+            Archive.of(Profile.personalID).clear()
+            left.append("archive")
+        }
         Disk.drain()
+        Store.holdNothing()
+        Store.misread = []
         let folder = Store.folder
         for name in (try? FileManager.default.contentsOfDirectory(atPath: folder.path)) ?? []
         where name.hasPrefix("session") && name.hasSuffix(".json") {
@@ -120,6 +136,10 @@ enum TestWorld {
             Pins.forget(space)
             left.append("pins")
         }
+        for profile in Set(Browsers.closed.map(\.profile)) {
+            Browsers.forgetClosed(of: profile, since: .distantPast)
+            left.append("closed windows")
+        }
         // After the settings: how spaces.json reads depends on them.
         let startKnown = Dictionary(spacesAtStart.map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
         if Spaces.read() != spacesAtStart || Spaces.known != startKnown {
@@ -127,6 +147,10 @@ enum TestWorld {
             left.append("spaces")
         }
         Disk.drain()
+        // And the copies of all of these, which a file that doesn't read
+        // goes back to: another test's lists.
+        Backups.tidying.sync {}
+        try? FileManager.default.removeItem(at: Backups.own.folder)
         if let last, !left.isEmpty, ProcessInfo.processInfo.environment["TEST_LEAKS"] != nil {
             print("LEFT by \(last): \(left.joined(separator: ", "))")
         }

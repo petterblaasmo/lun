@@ -237,25 +237,25 @@ enum WebKitBrowser {
 
     // MARK: - history
 
-    static func places(in source: Source, profile: String? = nil, limit: Int = 3000) -> [Chromium.Place] {
+    static func places(in source: Source, profile: String? = nil, fewest: Int = LongHistory.fewest) -> [Chromium.Place] {
         var out: [Chromium.Place] = []
         for folder in source.profiles(only: profile) {
             if source.kind == .safari {
-                out += safariPlaces(folder.appendingPathComponent("History.db"), limit: limit)
+                out += safariPlaces(folder.appendingPathComponent("History.db"))
                 continue
             }
             let file = folder.appendingPathComponent("history")
             guard FileManager.default.fileExists(atPath: file.path) else { continue }
-            out += orionPlaces(file, limit: limit)
+            out += orionPlaces(file)
         }
-        return Array(out.sorted { $0.last > $1.last }.prefix(limit))
+        return Chromium.Place.worth(out, fewest: fewest)
     }
 
     /// Seconds since 2001, Apple's reference date, to a date.
     static let appleEpoch: TimeInterval = 978_307_200
 
-    static func orionPlaces(_ file: URL, limit: Int) -> [Chromium.Place] {
-        rows(in: file, sql: "SELECT URL, TITLE, VISIT_COUNT, LAST_VISIT_TIME FROM history_items ORDER BY ID DESC LIMIT \(max(limit, 1) * 4)") { statement in
+    static func orionPlaces(_ file: URL) -> [Chromium.Place] {
+        rows(in: file, sql: "SELECT URL, TITLE, VISIT_COUNT, LAST_VISIT_TIME FROM history_items") { statement in
             guard let raw = sqlite3_column_text(statement, 0), let url = Arc.page(String(cString: raw)) else { return nil }
             let title = sqlite3_column_text(statement, 1).map { String(cString: $0) } ?? ""
             let count = Int(sqlite3_column_int(statement, 2))
@@ -273,11 +273,11 @@ enum WebKitBrowser {
     }
 
     /// Safari's places, each with its latest visit's title and time.
-    static func safariPlaces(_ file: URL, limit: Int) -> [Chromium.Place] {
+    static func safariPlaces(_ file: URL) -> [Chromium.Place] {
         guard FileManager.default.fileExists(atPath: file.path) else { return [] }
         return rows(in: file, sql: """
         SELECT i.url, v.title, i.visit_count, MAX(v.visit_time) FROM history_items i
-        JOIN history_visits v ON v.history_item = i.id GROUP BY i.id ORDER BY 4 DESC LIMIT \(max(limit, 1))
+        JOIN history_visits v ON v.history_item = i.id GROUP BY i.id
         """) { statement in
             guard let raw = sqlite3_column_text(statement, 0), let url = Arc.page(String(cString: raw)) else { return nil }
             let title = sqlite3_column_text(statement, 1).map { String(cString: $0) } ?? ""
@@ -287,15 +287,19 @@ enum WebKitBrowser {
         }
     }
 
+    // Made once: a year of places has a hundred thousand dates.
+    private static let iso = ISO8601DateFormatter()
+    private static let forms = ["yyyy-MM-dd HH:mm:ss.SSS", "yyyy-MM-dd HH:mm:ss", "yyyy-MM-dd'T'HH:mm:ss"].map { pattern in
+        let form = DateFormatter()
+        form.locale = Locale(identifier: "en_US_POSIX")
+        form.dateFormat = pattern
+        return form
+    }
+
     /// A date Orion wrote out: ISO 8601, or "yyyy-MM-dd HH:mm:ss".
     static func written(_ text: String) -> Date? {
-        if let date = ISO8601DateFormatter().date(from: text) { return date }
-        let format = DateFormatter()
-        format.locale = Locale(identifier: "en_US_POSIX")
-        for pattern in ["yyyy-MM-dd HH:mm:ss.SSS", "yyyy-MM-dd HH:mm:ss", "yyyy-MM-dd'T'HH:mm:ss"] {
-            format.dateFormat = pattern
-            if let date = format.date(from: text) { return date }
-        }
+        if let date = iso.date(from: text) { return date }
+        for form in forms { if let date = form.date(from: text) { return date } }
         if let seconds = Double(text), seconds > 0 { return Date(timeIntervalSince1970: seconds + appleEpoch) }
         return nil
     }
@@ -317,8 +321,8 @@ enum WebKitBrowser {
         return out
     }
 
-    static func preview(of source: Source, profile: String?, limit: Int = 3000) -> ImportSource.Preview {
+    static func preview(of source: Source, profile: String?) -> ImportSource.Preview {
         ImportSource.Preview(bookmarks: Bookmarks.count(bookmarkRead(in: source, profile: profile).nodes),
-                             places: places(in: source, profile: profile, limit: limit).count)
+                             places: places(in: source, profile: profile).count)
     }
 }

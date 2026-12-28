@@ -143,7 +143,7 @@ final class NewSpaceButtonTests: XCTestCase {
         let folder = browser.layout.showsPinFolders ? ["New Folder"] : []
         XCTAssertEqual(titles(browser), ["New Space…"] + folder + ["New Tab"])
         prefs.usesSpaces = false
-        XCTAssertEqual(titles(browser), folder + ["New Tab"], "spaces off")
+        XCTAssertEqual(titles(browser), ["New Space…"] + folder + ["New Tab"], "spaces off: the space made turns them on")
         prefs.usesSpaces = true
         XCTAssertEqual(titles(make(privately: true)), ["New Tab"], "a private window has no spaces and no folders")
     }

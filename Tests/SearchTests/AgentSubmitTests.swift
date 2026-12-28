@@ -1,4 +1,5 @@
 import AppKit
+import WebKit
 import XCTest
 @testable import Search
 
@@ -119,6 +120,107 @@ final class AgentSubmitTests: XCTestCase {
         // Submit now: its next try goes through without asking again.
         AgentAsk.shared.allow(form)
         XCTAssertTrue(hold(form), "the answer kept for its next try")
+    }
+
+    /// Which navigations out of an agent's page wait: a form's, on a site
+    /// you chose, and nothing else.
+    func testOnlyAFormOnASiteYouChoseIsHeldAsItLeaves() {
+        func holds(_ type: WKNavigationType, redirect: Bool = false, chose: Bool = true, yours: Bool = false) -> Bool {
+            AgentAsk.holds(type, redirect: redirect, chose: chose, yours: yours)
+        }
+        XCTAssertTrue(holds(.formSubmitted))
+        XCTAssertTrue(holds(.formResubmitted), "going back to a page a form led to sends it again")
+        for type in [WKNavigationType.linkActivated, .backForward, .reload, .other] { XCTAssertFalse(holds(type), "\(type.rawValue)") }
+        XCTAssertFalse(holds(.formSubmitted, chose: false), "a site you never chose")
+        XCTAssertFalse(holds(.formSubmitted, redirect: true), "already let through, and sent on")
+        XCTAssertFalse(holds(.formSubmitted, yours: true), "yours, while you have the page")
+    }
+
+    /// A yes to the step that sends a form is the yes to that form: one, of
+    /// that agent's, before its next step.
+    func testAYesToAStepCoversTheOneFormItSends() throws {
+        let form = try XCTUnwrap(window(["https://\(site)/form"]).tabs.first)
+        let asks = AgentAsk.shared
+        func yes() {
+            XCTAssertFalse(hold(form))
+            asks.allow(form)
+            XCTAssertTrue(hold(form))
+        }
+        XCTAssertFalse(asks.pass(form, Self.agent), "nothing said yet")
+        yes()
+        XCTAssertTrue(asks.pass(form, Self.agent))
+        XCTAssertFalse(asks.pass(form, Self.agent), "one form")
+        yes()
+        XCTAssertFalse(asks.pass(form, UUID()), "another agent's")
+        yes()
+        asks.stepped(Self.agent)
+        XCTAssertFalse(asks.pass(form, Self.agent), "its next step")
+        yes()
+        asks.forget(session: Self.agent)
+        XCTAssertFalse(asks.pass(form, Self.agent), "gone")
+        XCTAssertFalse(hold(form))
+        asks.deny(form)
+        XCTAssertFalse(asks.pass(form, Self.agent), "a no is none")
+
+        let now = Date(), pass = AgentAsk.Pass(session: Self.agent, until: now)
+        XCTAssertTrue(pass.covers(Self.agent, at: now.addingTimeInterval(-1)))
+        XCTAssertFalse(pass.covers(Self.agent, at: now), "soon, or not at all")
+    }
+
+    /// A form held as it leaves is answered once, whatever becomes of it,
+    /// and only your Submit is a yes.
+    func testAFormHeldIsAnsweredOnceAndOnlyYouLetItGo() throws {
+        let form = try XCTUnwrap(window(["https://\(site)/form"]).tabs.first)
+        let asks = AgentAsk.shared
+        let ends: [(String, Bool, () -> Void)] = [
+            ("Submit", true, { asks.allow(form) }),
+            ("Don’t Submit", false, { asks.deny(form) }),
+            ("its page went on, or closed", false, { asks.dropForm(in: form.id) }),
+            ("the agent gone", false, { asks.forget(session: Self.agent) }),
+            ("its tabs gone", false, { asks.forget([form.id]) }),
+            ("called off", false, { asks.withdraw(session: Self.agent) }),
+            ("another form after it", false, { asks.hold(form, client: "", session: Self.agent, host: self.site, to: nil) { _ in } }),
+            ("a step asked about after it", false, { _ = self.hold(form) }),
+        ]
+        for (what, goes, end) in ends {
+            var said: [Bool] = []
+            let question = asks.hold(form, client: "Claude Code", session: Self.agent, host: site, to: nil) { said.append($0) }
+            XCTAssertTrue(asks.held(form.id) === question, what)
+            XCTAssertTrue(question.waiting, "\(what): it goes the moment you say so")
+            XCTAssertEqual(AgentNeeds.shared.all.map(\.kind), [.submit], what)
+            XCTAssertEqual(said, [], what)
+            end()
+            XCTAssertEqual(said, [goes], what)
+            asks.allow(form)
+            asks.deny(form)
+            asks.forget([form.id])
+            XCTAssertEqual(said, [goes], "\(what): and once")
+            XCTAssertNil(asks.question(for: form), what)
+            XCTAssertTrue(AgentNeeds.shared.all.isEmpty, what)
+            XCTAssertFalse(asks.pass(form, Self.agent), "\(what): no yes kept for another form")
+        }
+
+        var dropped: [Bool] = []
+        _ = AgentAsk.Leaving { dropped.append($0) }
+        XCTAssertEqual(dropped, [false], "let go of unanswered")
+    }
+
+    /// Its words: what is known of the form, and where it goes when that is
+    /// another site; a password in it only said to be there.
+    func testAFormHeldIsNamedByWhereItGoes() throws {
+        let form = try XCTUnwrap(window(["https://\(site)/form"]).tabs.first)
+        let asks = AgentAsk.shared
+        let question = asks.hold(form, client: "Claude Code", session: Self.agent, host: site, to: "pay.example") { _ in }
+        XCTAssertEqual(question.title, "Let Claude Code submit a form?")
+        XCTAssertEqual(question.short, "Submit a form?")
+        XCTAssertEqual(question.place, "On \(site), to pay.example")
+        XCTAssertEqual(question.said, "It would send a form on \(site), to pay.example.")
+        asks.tell(form, form: AgentAskForm(["fields": [["label": "Password", "secret": true, "filled": true]]]))
+        XCTAssertEqual(question.title, "Let Claude Code submit this form?")
+        XCTAssertEqual(question.form?.fields.map(\.value.said), ["Filled in, hidden"])
+        asks.deny(form)
+        XCTAssertEqual(asks.hold(form, client: "", session: Self.agent, host: site, to: nil) { _ in }.place, "On \(site)")
+        asks.dropForm(in: form.id)
     }
 
     /// What a form would send, as its card says it: an empty field said to

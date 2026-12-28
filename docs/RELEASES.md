@@ -13,7 +13,7 @@ One or more of `sites`, `tabs`, `extensions`, `passwords`, `performance`, `secur
 
 ## Release
 
-A release is a milestone, named for its version, with a one-line theme. Each takes a handful of issues that go together, so it can ship in a day or two:
+A release is a milestone, named for its version, with a one-line theme. Each takes a handful of issues that go together:
 
 - The lowest open version holds the pull requests in review.
 - The next ones are bugs first: sites that break, then passwords and extensions.
@@ -28,9 +28,45 @@ When a release ships, close its milestone. Move anything left to the next one ra
 
 An issue is closed, with a line saying why, when:
 
-- Lun doesn't have the bug: an upstream copy of something Lun never took, or a setting Lun doesn't have. Name the commit or the file.
-- There is too little to act on: no site, no steps, nothing to compare with Safari. A copied issue's reporter can't answer here, so it isn't kept waiting for one.
+- Lun doesn't have the bug: it is in something of Search's that Lun never took, or behind a setting Lun doesn't have. Name the commit or the file.
+- There is too little to act on: no site, no steps, nothing to compare with Safari.
 - It's a setting Lun has chosen not to have (`RetiredSettings.swift`).
 - It's done in Lun already: say where.
 
-`scripts/upstream_issues.py` copies issues opened upstream into Lun and labels each one `triage`; a closed copy is never copied again.
+Issues opened on upstream Search are not copied here. What a release of Search changed is read once, as one tick list ([UPSTREAM.md](../UPSTREAM.md)).
+
+## A beta
+
+`./release.sh --beta` makes a beta the way a release is made, from any branch whose commit is on GitHub, and drafts it as a pre-release. It is named for the release it leads to and numbered: `v0.6.15-beta.1`. Nobody is offered it until the draft is published, with "Set as a pre-release" left ticked. `./release.sh --beta --try` makes the same files, unnotarised, and uploads nothing.
+
+Only a Lun that was told to take betas looks for them:
+
+```sh
+defaults write com.lunbrowser.lun update.beta -bool true
+```
+
+Choose Check for Updates… in the Lun menu, or wait for Lun to look by itself. From then on it takes the newer of the newest beta and the newest release, so a beta is followed by the next one and then by the release. Everyone else, the site and Homebrew go by GitHub's latest release, which a pre-release never is. What's New opens for the release, not for its betas.
+
+To leave:
+
+```sh
+defaults delete com.lunbrowser.lun update.beta
+```
+
+Lun stays on the beta it has until a newer release is out.
+
+## The Intel build
+
+`./release.sh` builds for Intel in a minor version (0.7.0), and in any other when it is asked: `./release.sh --intel`. Ask for one when a fix can't wait for Intel Macs, or when somebody with one says so.
+
+A release without an Intel build carries the last one's disk image and feed on, as they were made and signed. An Intel Lun goes by the feed in the newest release, and the README, the site and Homebrew by the disk image there, so all of them go on working: an Intel Lun is told it is up to date until there is a newer Intel build. Its page on GitHub says which version the Intel download is.
+
+## Reading a crash report
+
+The app people run has no names in it, only addresses. From 0.6.15 each release has the names beside it, one ZIP for each chip it was built for: `Lun-0.6.15-dSYM-arm64.zip` for Apple silicon, `Lun-0.6.15-dSYM-x86_64.zip` for Intel. Unzip the one for the report's version and chip, and ask:
+
+```sh
+atos -o Lun-0.6.15-dSYM-arm64/Lun.app.dSYM/Contents/Resources/DWARF/Search -arch arm64 -l 0x1004c0000 0x1012c5bc8
+```
+
+`-l` is the address Lun was loaded at in the report, and after it come the addresses to name, as many as there are. For offsets into Lun rather than addresses, `-offset` takes the place of `-l` and its address. The names are the right ones when `dwarfdump --uuid Lun-0.6.15-dSYM-arm64/Lun.app.dSYM` says the report's UUID for Lun. A crash in Developer Tools is read the same way from `DevToolsFull.bundle.dSYM` in the same ZIP.

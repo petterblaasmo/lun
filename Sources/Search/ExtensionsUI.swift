@@ -112,7 +112,7 @@ struct ExtensionsPage: View {
                     Card {
                         ForEach(Array(extensions.installed.enumerated()), id: \.element.id) { index, item in
                             if index > 0 { Rule() }
-                            Row(item: item, extensions: extensions)
+                            Row(item: item, extensions: extensions, costs: extensions.costs)
                         }
                     }
                     Text("Each extension stays out of private tabs until you allow it in its … menu. One you allow can tell which tabs are private, but may still keep what you visit in them.")
@@ -130,6 +130,13 @@ struct ExtensionsPage: View {
                 }
 
                 FromSafariApps(extensions: extensions)
+            }
+            // What each one costs, looked at only while this is on screen.
+            .task(id: ObjectIdentifier(extensions)) {
+                while !Task.isCancelled {
+                    await extensions.costs.weigh()
+                    try? await Task.sleep(for: .seconds(5))
+                }
             }
         }
 
@@ -253,6 +260,7 @@ struct ExtensionsPage: View {
     private struct Row: View {
         let item: Installed
         @ObservedObject var extensions: Extensions
+        @ObservedObject var costs: ExtensionCosts
         @State private var hovering = false
 
         var body: some View {
@@ -277,25 +285,24 @@ struct ExtensionsPage: View {
                             .font(.system(size: 12))
                             .foregroundStyle(Palette.muted)
                             .lineLimit(1)
-                            .help(item.source ?? "")
+                            .help([item.source ?? "", costs.more(item.id)].filter { !$0.isEmpty }.joined(separator: "\n"))
                         // Switched on and not running: said as such, with
                         // WebKit's reason, not a row like any other (#1208).
                         if item.enabled, context == nil, let reason = extensions.notStarted[item.id] {
-                            Text("Couldn’t start: \(reason)")
-                                .font(.system(size: 12))
-                                .foregroundStyle(Palette.unsafe)
-                                .lineLimit(3)
-                                .fixedSize(horizontal: false, vertical: true)
-                                .textSelection(.enabled)
+                            trouble("Couldn’t start: \(reason)")
+                        }
+                        // It kept stopping, and Lun no longer brings it back.
+                        if item.enabled, let line = extensions.stoodDown[item.id] {
+                            trouble(line)
+                        }
+                        // Switched off by Lun: why, and that the switch
+                        // brings it back.
+                        if !item.enabled, let pace = item.paused {
+                            trouble("Paused: it was stuck in a loop, asking Lun for something \(ExtensionCosts.about(pace)) times a second, and a restart didn’t help. Switch it on to try again.")
                         }
                         // Running, but without what it is for (#1208).
                         if let limit = context.flatMap({ Extensions.cantDo($0.webExtension.manifest) }) {
-                            Text(limit)
-                                .font(.system(size: 12))
-                                .foregroundStyle(Palette.unsafe)
-                                .lineLimit(3)
-                                .fixedSize(horizontal: false, vertical: true)
-                                .textSelection(.enabled)
+                            trouble(limit)
                         }
                     }
                     Spacer(minLength: 8)
@@ -330,6 +337,15 @@ struct ExtensionsPage: View {
             .background(hovering ? Palette.fillHover : .clear)
             .hovers($hovering)
             .contextMenu { actions(context) }
+        }
+
+        private func trouble(_ text: String) -> some View {
+            Text(text)
+                .font(.system(size: 12))
+                .foregroundStyle(Palette.unsafe)
+                .lineLimit(3)
+                .fixedSize(horizontal: false, vertical: true)
+                .textSelection(.enabled)
         }
 
         @ViewBuilder
@@ -380,12 +396,13 @@ struct ExtensionsPage: View {
         private func detail(_ context: WKWebExtensionContext?) -> String {
             var parts = ["Version \(item.version)", item.fromStore ? "Chrome Web Store" : folder]
             if let held = item.heldUpdate { parts.append("update \(held) waiting for your OK") }
-            if item.enabled, context == nil, extensions.notStarted[item.id] == nil { parts.append("couldn't start") }
+            if item.enabled, context == nil, extensions.notStarted[item.id] == nil { parts.append(Launch.careful ? "starts next time" : "couldn't start") }
+            if context != nil, let holds = costs.weights[item.id]?.line { parts.append(holds) }
             if extensions.newTabPageID == item.id {
                 parts.append("shows in new tabs")
             }
             if context?.hasAccessToPrivateData == true { parts.append("allowed in private tabs") }
-            if let errors = context.map(Extensions.errors(of:)), !errors.isEmpty { parts.append("\(errors.count) warning\(errors.count == 1 ? "" : "s")") }
+            if let errors = context.map(Extensions.errorCount(of:)), errors > 0 { parts.append("\(errors) warning\(errors == 1 ? "" : "s")") }
             return parts.joined(separator: " · ")
         }
     }

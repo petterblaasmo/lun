@@ -317,6 +317,38 @@ final class HostPipeTests: XCTestCase {
         pipe.stop()
     }
 
+    // A message to a host may be far longer than one from it: 64 MiB, as in
+    // Chrome, where 1 MB was the most both ways.
+    func testMessageOverAMegabyteReachesTheHost() async throws {
+        let (script, _) = try host("""
+        send({"got": len(read()["blob"])})
+        """)
+        let pipe = pipe(script, exits: Counter())
+        try pipe.start()
+        let blob = String(repeating: "x", count: 3 * HostPipe.frameCap)
+        let reply = try await result(Task { try await pipe.request(["blob": blob]) }).get() as? [String: Any]
+        XCTAssertEqual(reply?["got"] as? Int, blob.count)
+        pipe.stop()
+    }
+
+    // Past that it isn't sent, and says so; the host is still there.
+    func testMessagePastWhatChromeSendsIsRefused() async throws {
+        let (script, pidFile) = try host("""
+        send({"got": read()["n"]})
+        """)
+        let pipe = pipe(script, exits: Counter())
+        try pipe.start()
+        let long = String(repeating: "x", count: HostPipe.sendCap)
+        guard case .failure(let error) = await result(Task { try await pipe.request(["blob": long]) }) else {
+            return XCTFail("a message past the cap was sent")
+        }
+        XCTAssertEqual(error.localizedDescription, "Message exceeded maximum allowed size of 64MiB.")
+        let reply = try await result(Task { try await pipe.request(["n": 1]) }).get() as? [String: Any]
+        XCTAssertEqual(reply?["got"] as? Int, 1, "nothing of the long one reached it")
+        XCTAssertNotNil(pid(pidFile))
+        pipe.stop()
+    }
+
     // (g) a host that exits while a child of its own holds its output open.
     func testHostExitingWithOutputHeldOpenEndsAfterGrace() async throws {
         let childFile = folder.appendingPathComponent("\(UUID().uuidString).pid")
@@ -574,7 +606,7 @@ final class HostPipeTests: XCTestCase {
 @available(macOS 15.4, *)
 extension HostPipeTests {
     // (k) idea 1549 review: a quit never waits on a write stuck on a host
-    // that doesn't read. The write holds the input's lock until the host is
+    // that doesn't read. The write held the input's lock until the host was
     // signalled; stopAll took that lock before signalling, and Lun hung
     // in applicationWillTerminate.
     func testStopAllIsNotHeldByAWriteStuckOnAHostThatDoesNotRead() throws {
@@ -741,5 +773,210 @@ extension HostPipeTests {
         XCTAssertTrue(settle(HostPipe.graces.kill + 5) { self.openDescriptors() <= baseline + 2 },
                       "descriptors left open by 24 connections: \(openDescriptors()), \(baseline) before")
         withExtendedLifetime(kept) {}
+    }
+}
+
+// (o) A connected host that stops reading (hung, or stopped in a debugger).
+// Its pipe holds 64 KB; the message after that was written with a write that
+// waited, on the main thread, where a port's messages arrive: every window
+// hung until the host read on or died, and what would have stopped it needed
+// the main thread too.
+@available(macOS 15.4, *)
+extension HostPipeTests {
+    /// A host that never reads and ignores SIGTERM: only SIGKILL ends it.
+    private func deaf() throws -> (URL, URL) {
+        try host("""
+        import signal
+        signal.signal(signal.SIGTERM, signal.SIG_IGN)
+        send({"ready": True})
+        while True: time.sleep(60)
+        """)
+    }
+
+    /// Runs `body` on a thread of its own, so that a write that waits fails
+    /// the test rather than hanging the whole run. False if it took longer.
+    private func returns(within seconds: TimeInterval, _ body: @escaping @Sendable () -> Void) -> Bool {
+        let done = DispatchSemaphore(value: 0)
+        Thread.detachNewThread { body(); done.signal() }
+        return done.wait(timeout: .now() + seconds) == .success
+    }
+
+    /// A stuck host is stopped, and nothing that waited for it is kept.
+    private func gone(_ pipe: HostPipe, _ pidFile: URL) {
+        XCTAssertTrue(settle(HostPipe.lastWords + HostPipe.killGrace + 5) { !self.alive(pidFile) }, "the host was left running")
+        XCTAssertTrue(settle { pipe.held == 0 }, "messages were kept for a host that has gone")
+    }
+
+    // Four at once, so that an end of each one's pipe left open shows among
+    // the few descriptors the rest of the app opens meanwhile.
+    func testAHostThatStopsReadingNeverHoldsUpWhoeverWrites() throws {
+        let descriptors = openDescriptors()
+        let exits = Counter(), messages = Counter()
+        let hosts = try (0..<4).map { _ in
+            let (script, pidFile) = try deaf()
+            return (pipe: pipe(script, exits: exits, messages: messages), pidFile: pidFile)
+        }
+        for host in hosts { try host.pipe.start() }
+        XCTAssertTrue(settle(10) { messages.all.count == hosts.count })
+        let big = String(repeating: "x", count: 500_000)
+        for host in hosts {
+            guard returns(within: 5, { for _ in 0..<8 { try? host.pipe.write(big) } }) else { return XCTFail("a write waited for a host that doesn't read") }
+            // Only behind so far: nothing is lost and the connection stands.
+            XCTAssertGreaterThan(host.pipe.held, 3_000_000)
+            XCTAssertTrue(alive(host.pidFile))
+        }
+        XCTAssertEqual(exits.count, 0)
+        // Their ports go with all that still waiting.
+        XCTAssertTrue(returns(within: 5) { hosts.forEach { $0.pipe.stop() } }, "stopping waited for a host that doesn't read")
+        for host in hosts { gone(host.pipe, host.pidFile) }
+        XCTAssertTrue(settle { exits.count == hosts.count })
+        XCTAssertTrue(settle { self.openDescriptors() <= descriptors + 2 }, "an end of a pipe was left open")
+    }
+
+    // The same from a child that left the host's group and holds the pipe:
+    // the host itself has long exited.
+    func testAChildThatStopsReadingIsStoppedWithItsPort() throws {
+        let childFile = folder.appendingPathComponent("child.pid")
+        pids.append(childFile)
+        let (script, _) = try host("""
+        import signal
+        if os.fork() == 0:
+            os.setsid()
+            signal.signal(signal.SIGTERM, signal.SIG_IGN)
+            open(\(String(reflecting: childFile.path)), "w").write(str(os.getpid()))
+            send({"ready": True})
+            while True: time.sleep(60)
+        """)
+        let exits = Counter(), messages = Counter()
+        let pipe = pipe(script, exits: exits, messages: messages)
+        try pipe.start()
+        XCTAssertTrue(settle { messages.all.count == 1 })
+        let big = String(repeating: "x", count: 500_000)
+        guard returns(within: 5, { for _ in 0..<3 { try? pipe.write(big) } }) else { return XCTFail("a write waited for a host that doesn't read") }
+        XCTAssertTrue(returns(within: 5) { pipe.stop() })
+        gone(pipe, childFile)
+        XCTAssertTrue(settle { exits.count == 1 })
+    }
+
+    // What waits goes in order and whole once the host reads on, small
+    // messages behind large ones, and nothing is kept of it afterwards.
+    func testASlowHostGetsEveryMessageInOrder() async throws {
+        let (script, _) = try host("""
+        n = 0
+        while True:
+            m = read()
+            if m is None: break
+            if n % 40 == 0: time.sleep(0.05)
+            n += 1
+            send({"n": m["n"], "size": len(m["pad"])})
+        """)
+        let exits = Counter(), messages = Counter()
+        let pipe = pipe(script, exits: exits, messages: messages)
+        try pipe.start()
+        let sizes = (0..<400).map { $0 % 25 == 0 ? 200_000 : $0 * 7 }
+        for (n, size) in sizes.enumerated() { try pipe.write(["n": n, "pad": String(repeating: "p", count: size)]) }
+        XCTAssertGreaterThan(pipe.held, 0, "the host is meant to be behind")
+        XCTAssertTrue(settle(30) { messages.all.count == sizes.count }, "\(messages.all.count) of \(sizes.count) came back")
+        let echoed = messages.all.compactMap { $0 as? [String: Int] }
+        XCTAssertEqual(echoed.map { $0["n"] }, Array(0..<sizes.count))
+        XCTAssertEqual(echoed.map { $0["size"] }, sizes)
+        XCTAssertEqual(pipe.held, 0, "messages were kept after they had gone")
+        // A megabyte, asked and answered.
+        let most = HostPipe.frameCap - "{\"n\":1000,\"pad\":\"\"}".count
+        let reply = try await result(Task { try await pipe.request(["n": 1000, "pad": String(repeating: "p", count: most)]) }).get() as? [String: Int]
+        XCTAssertEqual(reply, ["n": 1000, "size": most])
+        XCTAssertEqual(exits.count, 0)
+        pipe.stop()
+        XCTAssertTrue(settle { exits.count == 1 })
+    }
+
+    // More waiting than any host at work is behind with: the connection ends,
+    // the port is told (onExit), and nothing of it stays in memory.
+    func testPastTheCapTheConnectionEnds() throws {
+        let (script, pidFile) = try deaf()
+        let exits = Counter(), messages = Counter(), sent = Counter(), refused = Counter()
+        let pipe = pipe(script, exits: exits, messages: messages)
+        try pipe.start()
+        XCTAssertTrue(settle { messages.all.count == 1 })
+        let big = String(repeating: "x", count: 1_000_000)
+        let most = HostPipe.waitingCap / big.count + 2
+        guard returns(within: 30, {
+            for _ in 0..<most {
+                do { try pipe.write(big); sent.bump() } catch { return refused.add(error.localizedDescription) }
+            }
+        }) else { return XCTFail("a write waited for a host that doesn't read") }
+        XCTAssertEqual(refused.all as? [String], ["Native host stopped reading, with 64 MB waiting for it"])
+        XCTAssertGreaterThan(sent.count, 60, "ended with less waiting than is allowed")
+        // Told at once, not when the host is killed.
+        XCTAssertTrue(settle(1) { exits.count == 1 }, "the port wasn't told")
+        XCTAssertThrowsError(try pipe.write(["after": true])) { XCTAssertEqual($0.localizedDescription, "Native host has exited.") }
+        gone(pipe, pidFile)
+        XCTAssertEqual(exits.count, 1)
+    }
+
+    // One as long as a message may be goes with others waiting before it: the
+    // cap is on what already waits, not on the message that comes.
+    func testTheLongestMessageGoesBehindOthers() throws {
+        let (script, pidFile) = try deaf()
+        let exits = Counter(), messages = Counter()
+        let pipe = pipe(script, exits: exits, messages: messages)
+        try pipe.start()
+        XCTAssertTrue(settle { messages.all.count == 1 })
+        try pipe.write(String(repeating: "x", count: 1_000_000))
+        try pipe.write(String(repeating: "x", count: HostPipe.sendCap - 2))
+        XCTAssertGreaterThan(pipe.held, HostPipe.waitingCap)
+        XCTAssertEqual(exits.count, 0)
+        pipe.stop()
+        gone(pipe, pidFile)
+    }
+
+    // An extension that hands its app something and lets go of the port at
+    // once: a host that reads has all of it before it is asked to stop.
+    func testWhatWasSentJustBeforeTheStopIsHeard() throws {
+        let heard = folder.appendingPathComponent("heard")
+        let (script, pidFile) = try host("""
+        import signal
+        def note(s):
+            with open(\(String(reflecting: heard.path)), "a") as f: f.write(s + "\\n")
+        signal.signal(signal.SIGTERM, lambda *a: note("term"))
+        send({"ready": True})
+        while True:
+            m = read()
+            if m is None: break
+            note(str(len(m)))
+        note("end")
+        """)
+        let exits = Counter(), messages = Counter()
+        let pipe = pipe(script, exits: exits, messages: messages)
+        try pipe.start()
+        XCTAssertTrue(settle { messages.all.count == 1 })
+        try pipe.write("small")
+        try pipe.write(String(repeating: "x", count: 700_000))
+        try pipe.write("last")
+        pipe.stop()
+        XCTAssertThrowsError(try pipe.write("late")) { XCTAssertEqual($0.localizedDescription, "Native host has exited.") }
+        XCTAssertTrue(settle { !self.alive(pidFile) })
+        let lines = try String(contentsOf: heard, encoding: .utf8).split(separator: "\n").map(String.init)
+        XCTAssertEqual(lines.filter { $0 != "term" }, ["5", "700000", "4", "end"])
+        XCTAssertTrue(settle { exits.count == 1 })
+    }
+
+    // A message that only partly went when its host stopped listening: whoever
+    // asked is told, although the write itself returned long before.
+    func testARequestHearsThatItsMessageCouldNotBeWritten() async throws {
+        let (script, pidFile) = try host("""
+        time.sleep(0.3)
+        os.close(0)
+        time.sleep(60)
+        """)
+        let exits = Counter()
+        let pipe = pipe(script, exits: exits)
+        try pipe.start()
+        let asked = Task { try await pipe.request(String(repeating: "x", count: 500_000)) }
+        guard case .failure(let error) = await result(asked) else { return XCTFail("got a reply") }
+        XCTAssertEqual(error.localizedDescription, "Error when communicating with the native messaging host.")
+        XCTAssertEqual(pipe.held, 0)
+        pipe.stop()
+        XCTAssertTrue(settle { !self.alive(pidFile) })
     }
 }

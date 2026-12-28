@@ -77,34 +77,38 @@ struct RowInk: Equatable {
     /// itself or on a button's ground over it. A hair over WCAG's 4.5, for
     /// what rounding to eight bits takes.
     static let least = 4.56
+    /// The same with Increase Contrast on: 7:1, or on a mid-tone, where
+    /// neither black nor white is, all there is.
+    static let leastMore = 7.06
 
     let ink: PageColour.Shade
     let muted: PageColour.Shade
     let hover: PageColour.Shade
     let wash: PageColour.Shade
 
-    init(on page: PageColour) {
+    init(on page: PageColour, more: Bool = false) {
+        let least = more ? RowInk.leastMore : RowInk.least
         let black = page.contrast(PageColour(red: 0, green: 0, blue: 0)) >= page.contrast(PageColour(red: 1, green: 1, blue: 1))
         // A button's ground is the ink let through, as everywhere, unless
         // that takes the ink under the least: then its opposite, which only
         // adds to it.
         func ground(_ alpha: Double) -> PageColour.Shade {
             let same = PageColour.Shade(black: black, alpha: alpha)
-            return RowInk.contrast(.init(black: black, alpha: 1), on: page.under(same)) >= RowInk.least
+            return RowInk.contrast(.init(black: black, alpha: 1), on: page.under(same)) >= least
                 ? same : .init(black: !black, alpha: alpha)
         }
-        let hover = ground(black ? 0.04 : 0.05), wash = ground(black ? 0.07 : 0.08)
+        let hover = ground(more ? 0.09 : black ? 0.04 : 0.05), wash = ground(more ? 0.14 : black ? 0.07 : 0.08)
         let grounds = [page, page.under(hover), page.under(wash)]
-        func strong(_ least: Double) -> PageColour.Shade {
-            var alpha = least
-            while alpha < 1, grounds.contains(where: { RowInk.contrast(.init(black: black, alpha: alpha), on: $0) < RowInk.least }) {
+        func strong(_ start: Double) -> PageColour.Shade {
+            var alpha = start
+            while alpha < 1, grounds.contains(where: { RowInk.contrast(.init(black: black, alpha: alpha), on: $0) < least }) {
                 alpha += 0.01
             }
             return .init(black: black, alpha: min(alpha, 1))
         }
         // Palette's ink and Greys' muted, as black or white let through.
         ink = strong(black ? 0.91 : 0.93)
-        muted = strong(black ? 0.647 : 0.5955)
+        muted = strong(more ? (black ? 0.80 : 0.88) : black ? 0.647 : 0.5955)
         self.hover = hover
         self.wash = wash
     }

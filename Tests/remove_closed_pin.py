@@ -62,7 +62,7 @@ def case_rows(t):
     before = order()
     got = end(b, press=True)
     t.ok("one click: the pin is gone", b not in [x for x, _ in order()], order())
-    t.ok("…and says so", got["announcement"] == "Pin removed", got)
+    t.ok("…and says so", got["announcement"] == "Pin removed · ⌘Z", got)
     t.ok("…and can be undone", got["canUndo"], got)
     t.ok("…you stay where you were", got["activeID"] == front, got)
     cmd_z()

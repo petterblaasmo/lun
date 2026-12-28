@@ -6,7 +6,7 @@ import WebKit
 /// store it was asked with live only for this process; neither is part of
 /// the saved history.
 @MainActor
-final class FetchEntry: ObservableObject, Identifiable {
+final class FetchEntry: ObservableObject, Identifiable, ComingIn {
     enum State: Equatable {
         case downloading
         case pausing
@@ -21,12 +21,23 @@ final class FetchEntry: ObservableObject, Identifiable {
     }
 
     let id = UUID()
+    /// What an extension knows it by, and the file after it (Keep.number).
+    /// Nil for a private one, which no extension is told of.
+    var number: Int?
+    /// The profile it was asked for in: its extensions hear of it.
+    var profile: UUID?
+    let started = Date()
     @Published private(set) var state: State = .downloading
     @Published private(set) var name: String
     @Published private(set) var fraction: Double?
     @Published private(set) var completedBytes: Int64 = 0
     @Published private(set) var totalBytes: Int64 = 0
     @Published private(set) var errorDescription: String?
+    /// What it failed with, for what an extension is told (interruption).
+    private(set) var failure: Error?
+    /// Failed, but about to be asked for again without you (see
+    /// Browser.asksAgain, movesAfterRefusal): not yet the end of it.
+    @Published var goesOn = false
     /// Still downloading, but nothing has come in for `stallAfter`: a
     /// server gone quiet or a connection dropped without an error, which
     /// WebKit can take minutes to give up on. Only the row's word changes.
@@ -86,13 +97,28 @@ final class FetchEntry: ObservableObject, Identifiable {
     let page: URL?
     private(set) var store: WKWebsiteDataStore?
     var destination: URL?
+    /// Its name is its own from when it is given until it has ended (see
+    /// DownloadNames). A paused one may still have no file: nothing had come.
+    var claim: URL? { state == .failed ? nil : destination }
     /// The name asked for, before " 2" and so on: a retry is numbered afresh.
     var retryName: String
+    /// False for a private window's, which no list ever shows.
+    fileprivate(set) var listed = true
     /// Going to the downloads folder of its own accord, not to one you
     /// picked: a refusal there is the folder's, and is asked about once.
     var inDefaultFolder = false
     /// Already asked about once after the folder refused it (idea 1324).
     var askedAfterRefusal = false
+    /// Given another name once, its own having been taken on the way.
+    var tookAnotherName = false
+    /// Asked for by a page or from its menu: the one that may be asked about
+    /// first, when its file is here already (SameDownload.swift).
+    var byHand = false
+    /// It may be asked about, so it hasn't been thrown at the button yet.
+    var waitsToFly = false
+    /// Asked for again while it comes in: lit, so you find it in the list.
+    @Published private(set) var lit = false
+    private var dimming: Task<Void, Never>?
     /// The question where to save it is up; and when it was answered. A
     /// server may hang up meanwhile (see Browser.asksAgain, #1749).
     var asking = false
@@ -120,9 +146,22 @@ final class FetchEntry: ObservableObject, Identifiable {
         pendingStop = nil
         resumeData = nil
         errorDescription = nil
+        failure = nil
+        if goesOn { goesOn = false }
         state = .downloading
         self.operationID = UUID()
         watchForStall()
+    }
+
+    /// For as long as it takes to find the row, once the list is open.
+    static let litFor: TimeInterval = 2
+    func light() {
+        lit = true
+        dimming?.cancel()
+        dimming = Task { [weak self] in
+            try? await Task.sleep(for: .seconds(Self.litFor))
+            if !Task.isCancelled { self?.lit = false }
+        }
     }
 
     /// Starts the count again from now; each byte that comes in calls it.
@@ -247,6 +286,7 @@ final class FetchEntry: ObservableObject, Identifiable {
         // file would only fail again: Retry starts it fresh instead.
         self.resumeData = Self.failedWritingFile(error) ? nil : resumeData
         errorDescription = Self.reason(for: error)
+        failure = error
         state = .failed
     }
 
@@ -306,8 +346,11 @@ final class FetchEntry: ObservableObject, Identifiable {
     /// The folder said no: WebKit's "Cannot create file" (the Networking
     /// process writes the file, and macOS's Files and Folders privacy can
     /// keep it out of Downloads even when Search itself may write there),
-    /// or a permission error from the file system, as itself or beneath.
+    /// or a permission error from the file system, as itself or beneath. Not
+    /// when what is beneath is about the name: one that is taken, too long,
+    /// or not one this disk can write. Another folder is no answer to that.
     nonisolated static func refusedByFolder(_ error: Error) -> Bool {
+        if let why = DownloadNames.posix(error), [EEXIST, ENAMETOOLONG, EILSEQ, EINVAL].contains(why) { return false }
         var error: NSError? = error as NSError
         while let found = error {
             switch found.domain {
@@ -354,6 +397,14 @@ final class FetchEntry: ObservableObject, Identifiable {
 @MainActor
 final class Fetches: ObservableObject {
     @Published private(set) var entries: [FetchEntry] = []
+
+    /// Everything with a file on its way in, a private window's and a coding
+    /// agent's too. Each says itself whether its name is still its own, and
+    /// none is kept here, so no name can stay taken after its download.
+    private let comingIn = NSHashTable<AnyObject>.weakObjects()
+    func follow(_ one: ComingIn) { comingIn.add(one) }
+    /// The places given out, whether or not their files are there yet.
+    var claims: [URL] { comingIn.allObjects.compactMap { ($0 as? ComingIn)?.claim } }
 
     /// A running download, or one just done: the circle is up.
     @Published private(set) var showing = false
@@ -442,16 +493,21 @@ final class Fetches: ObservableObject {
             entry = continuing
         } else {
             let request = download.originalRequest.map { $0 as URLRequest }
-            let suggested = request?.url?.lastPathComponent
-            let name = suggested.flatMap { $0.isEmpty ? nil : $0 } ?? "download"
-            let made = FetchEntry(name: name, request: request, webView: webView)
+            // Until the server says what it is called.
+            let made = FetchEntry(name: DownloadNames.clean(request?.url?.lastPathComponent), request: request, webView: webView)
             made.download = download
-            if listed { entries.append(made) }
+            made.listed = listed
+            follow(made)
+            if listed {
+                made.number = Loot.nextNumber()
+                made.profile = owner.profileID
+                entries.append(made)
+            }
             entry = made
             started += 1
         }
 
-        let item = Running(download, entry: entry, owner: owner, helper: helper, listed: listed || continuing != nil)
+        let item = Running(download, entry: entry, owner: owner, helper: helper, listed: listed)
         running[ObjectIdentifier(download)] = item
         leaving?.cancel()
         leaving = nil
@@ -550,7 +606,7 @@ final class Fetches: ObservableObject {
             entry.lostPartialFile()
             return nil
         }
-        let (webView, helper) = Self.view(for: entry, store: store)
+        let (webView, helper) = Self.view(on: entry.webView, store: store)
         let token = entry.preparingToStart()
         return StartOperation(entry: entry, webView: webView, helper: helper, request: entry.request, resumeData: data, operationID: token)
     }
@@ -560,7 +616,7 @@ final class Fetches: ObservableObject {
     func beginRetry(_ entry: FetchEntry, destination: () -> URL) -> StartOperation? {
         guard entry.canRetry, let request = entry.request, let store = entry.store else { return nil }
         entry.discardOwnedPartialFile()
-        let (webView, helper) = Self.view(for: entry, store: store)
+        let (webView, helper) = Self.view(on: entry.webView, store: store)
         let token = entry.preparingToStart(destination: destination())
         entry.resumeData = nil
         entry.resetProgress()
@@ -570,8 +626,8 @@ final class Fetches: ObservableObject {
     /// The page's view while its tab is open; once it has closed, a view of
     /// the attempt's own on the same store, so the same cookies go with it
     /// and no others. It shows no page and runs no extension.
-    private static func view(for entry: FetchEntry, store: WKWebsiteDataStore) -> (WKWebView, Bool) {
-        if let page = entry.webView, page.configuration.websiteDataStore === store { return (page, false) }
+    static func view(on page: WKWebView?, store: WKWebsiteDataStore) -> (WKWebView, Bool) {
+        if let page, page.configuration.websiteDataStore === store { return (page, false) }
         Store.network()
         let configuration = WKWebViewConfiguration()
         configuration.websiteDataStore = store
@@ -848,8 +904,8 @@ struct FetchDoor: View {
                 )
                 .contentShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
             }
-            .buttonStyle(.plain)
-            .hovers($hovering)
+            .buttonStyle(Gives(to: 0.88))
+            .onHover { hovering = $0 }
             .shortcutHelp(library == nil ? "Downloads" : "Library", library == nil ? "history.downloads" : nil)
             .accessibilityLabel(library == nil ? "Downloads" : "Library")
             .accessibilityAddTraits(library == true ? .isSelected : [])
@@ -890,7 +946,7 @@ struct FetchDoor: View {
             .animation(Motion.quick, value: fetches.done)
             .animation(Motion.checkFade, value: checkGone)
             .animation(Motion.quick, value: fetches.showing)
-            .animation(Motion.quick, value: hovering)
+            .hoverGround(hovering)
         }
     }
 }

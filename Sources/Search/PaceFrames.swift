@@ -28,7 +28,10 @@ enum PaceFrames {
     }
 
     static var hitNames: [String] = []
-    static func run(_ browser: Browser, _ request: [String: Any], _ answer: @escaping ([String: Any]) -> Void) {
+    /// "do": another bench command ("inner"), done by `does`, with the frames
+    /// it moves on timed as the rest are: a split made or undone, say.
+    static func run(_ browser: Browser, _ request: [String: Any], does: @escaping @MainActor ([String: Any]) -> Void = { _ in },
+                    _ answer: @escaping ([String: Any]) -> Void) {
         guard NSApp.isHidden else { answer(["error": "needs a hidden probe"]); return }
         guard let window = browser.window else { answer(["error": "no window"]); return }
         if request["stage"] as? Bool ?? true, !FoldFrames.stage(window) { answer(["error": "not staged"]); return }
@@ -115,7 +118,11 @@ enum PaceFrames {
                             "offsetFrom": offs.first ?? -1, "hit": hitNames, "offsetTo": offs.last ?? -1])
                 }
             }
-            if kind == "swipe" {
+            if kind == "do" {
+                does(request["inner"] as? [String: Any] ?? [:])
+                stepMs.append((CACurrentMediaTime() - started) * 1000)
+                finish()
+            } else if kind == "swipe" {
                 let t0 = CFAbsoluteTimeGetCurrent()
                 SpaceSwipe.shared.start(for: browser)
                 SpaceSwipe.shared.began()

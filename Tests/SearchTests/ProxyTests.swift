@@ -201,4 +201,13 @@ final class ProxyTests: XCTestCase {
         try proxy.save(named, password: "two")
         XCTAssertFalse(withOne === ProxyNetwork.session)
     }
+
+    /// The look for a newer Lun goes to GitHub, which hands out an ID that
+    /// lasts a year. Lun neither keeps it nor sends it back.
+    func testLunsOwnRequestsCarryNoCookies() {
+        let configuration = ProxyNetwork.session.configuration
+        XCTAssertNil(configuration.httpCookieStorage)
+        XCTAssertFalse(configuration.httpShouldSetCookies)
+        XCTAssertEqual(configuration.httpCookieAcceptPolicy, .never)
+    }
 }

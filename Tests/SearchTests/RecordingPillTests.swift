@@ -132,6 +132,53 @@ final class RecordingPillTests: XCTestCase {
         XCTAssertEqual(indicator.shown.map(\.id), ["meet"], "a new share shows again")
     }
 
+    /// The pill fades as it leaves. Something recording again before it has
+    /// gone has the same pill back, and the end of the fade it was on, when
+    /// that comes, takes nothing away.
+    func testAPillWantedAgainWhileItFadesStays() {
+        let indicator = RecordingIndicator()
+        let loom = RecordingLine(id: "loom", name: "Loom", what: "is recording your screen")
+        var ends: [@MainActor () -> Void] = []
+        indicator.leave = { ends.append($1) }
+        indicator.update([loom])
+        XCTAssertEqual(indicator.stand, .up)
+        indicator.update([])
+        XCTAssertEqual(indicator.stand, .leaving)
+        // Told again that nothing records: one fade, not two.
+        indicator.update([])
+        XCTAssertEqual(ends.count, 1)
+
+        indicator.update([loom])
+        XCTAssertEqual(indicator.stand, .up)
+        ends[0]()
+        XCTAssertEqual(indicator.stand, .up, "an old fade's end takes nothing off the screen")
+
+        // Out again: only its own end puts it away, never the one before.
+        indicator.update([])
+        XCTAssertEqual(ends.count, 2)
+        ends[0]()
+        XCTAssertEqual(indicator.stand, .leaving)
+        ends[1]()
+        XCTAssertEqual(indicator.stand, .away)
+        indicator.update([loom])
+        XCTAssertEqual(indicator.stand, .up)
+        indicator.update([])
+        ends.last?()
+        XCTAssertEqual(indicator.stand, .away)
+    }
+
+    /// Nothing records any more, and the pill says what it said until it is
+    /// gone: with no lines it would have shrunk to an empty one.
+    func testAPillOnItsWayOutKeepsItsLines() {
+        let indicator = RecordingIndicator()
+        let loom = RecordingLine(id: "loom", name: "Loom", what: "is recording your screen")
+        indicator.update([loom])
+        let said = NSHostingView(rootView: PillView(indicator: indicator)).fittingSize
+        indicator.update([])
+        XCTAssertEqual(NSHostingView(rootView: PillView(indicator: indicator, kept: [loom])).fittingSize, said)
+        XCTAssertLessThan(NSHostingView(rootView: PillView(indicator: indicator)).fittingSize.width, said.width)
+    }
+
     /// The ✕ is pressed, not taken for the grip.
     func testTheCrossIsNoGrip() throws {
         let indicator = RecordingIndicator()

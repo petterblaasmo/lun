@@ -137,18 +137,20 @@ final class WakeLatencyTests: XCTestCase {
         var off: CFTimeInterval?
         var stillOn: Bool?
         tab.$committed.dropFirst().sink { if $0 != nil, arrived == nil { arrived = CACurrentMediaTime() } }.store(in: &watching)
-        tab.$painted.dropFirst().sink {
-            guard $0, drawn == nil else { return }
+        tab.$cover.dropFirst().sink { if $0 == nil, off == nil { off = CACurrentMediaTime() } }.store(in: &watching)
+
+        tab.wake()
+        XCTAssertNotNil(tab.cover, "The picture covers the page while it comes back")
+        let told = tab.web.onFirstFrame
+        tab.web.onFirstFrame = {
+            told?()
+            guard drawn == nil else { return }
             drawn = CACurrentMediaTime()
             // Looked at by a timer of the test's own, due after the one that
             // takes the picture off and before the half second is up. A busy
             // Mac runs them both late, and still one before the other.
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) { stillOn = tab.cover != nil }
-        }.store(in: &watching)
-        tab.$cover.dropFirst().sink { if $0 == nil, off == nil { off = CACurrentMediaTime() } }.store(in: &watching)
-
-        tab.wake()
-        XCTAssertNotNil(tab.cover, "The picture covers the page while it comes back")
+        }
         attach(tab)
         spin(for: 15) { off != nil && stillOn != nil }
 

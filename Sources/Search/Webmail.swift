@@ -34,7 +34,8 @@ enum Webmail: String, CaseIterable, Identifiable {
         return compose(exactly: fitted)
     }
 
-    private func compose(exactly draft: MailDraft) -> URL? {
+    /// However long that is (see Feedback.fits).
+    func compose(exactly draft: MailDraft) -> URL? {
         let to = draft.to.joined(separator: ","), cc = draft.cc.joined(separator: ","), bcc = draft.bcc.joined(separator: ",")
         func query(_ pairs: [(String, String)]) -> String {
             pairs.filter { !$0.1.isEmpty }.map { "\($0.0)=\(MailDraft.encode($0.1))" }.joined(separator: "&")
@@ -190,16 +191,33 @@ enum Mail {
     /// made the Mac's email app, and then None picked. It goes to the next
     /// app that takes email links, never back to Search (any copy of it): the
     /// Mac's own default when that isn't Search, else Mail, else the first.
-    static func handToSystem(_ url: URL) {
+    /// False when there is no such app.
+    @discardableResult
+    static func handToSystem(_ url: URL) -> Bool {
         guard let app = otherMailApp(for: url) else {
             if Store.testing { seen.append("system: none") }
-            return
+            return false
         }
         if Store.testing {
             seen.append("system: " + name(of: app))
-            return
+            return true
         }
         NSWorkspace.shared.open([url], withApplicationAt: app, configuration: NSWorkspace.OpenConfiguration())
+        return true
+    }
+
+    /// An email of Lun's own to write (Send Feedback, a report): where a
+    /// link in a page would go, the webmail chosen, in a tab in front, or
+    /// else the Mac's mail app. False when there is neither.
+    @discardableResult
+    static func write(_ draft: MailDraft) -> Bool {
+        if Store.testing { seen.append("draft: " + draft.mailto) }
+        if let compose = webmail.compose(draft) {
+            Browsers.ensureWindow().openCompose(compose, beside: nil)
+            return true
+        }
+        guard let url = URL(string: draft.mailto) else { return false }
+        return handToSystem(url)
     }
 
     static func otherMailApp(for url: URL) -> URL? {
@@ -238,7 +256,7 @@ enum Mail {
         }
     }
 
-    private static func name(of app: URL) -> String {
+    static func name(of app: URL) -> String {
         FileManager.default.displayName(atPath: app.path).replacingOccurrences(of: ".app", with: "")
     }
 }

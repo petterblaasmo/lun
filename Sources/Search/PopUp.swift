@@ -37,6 +37,7 @@ struct PopUp<Value: Hashable, Content: View>: View {
             PopUpFace(shows: shows, hovering: hovering)
         }
         .menuStyle(.button)
+        // Plain: its menu comes up on the press itself, with nothing to give.
         .buttonStyle(.plain)
         .menuIndicator(.hidden)
         .fixedSize()

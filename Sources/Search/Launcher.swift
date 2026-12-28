@@ -224,6 +224,10 @@ final class Launcher: NSObject, ObservableObject, NSWindowDelegate {
         offers = []
         ending = nil
         picked = nil
+        // At once, though it fades in. It is the key window over an app that
+        // is still the one in front, and macOS gives the keys back to that
+        // app only as the panel is taken off the screen: nothing lets go of
+        // them sooner. Faded first, it would have had what is typed next.
         panel?.orderOut(nil)
         if let clicks { NSEvent.removeMonitor(clicks) }
         clicks = nil
@@ -403,6 +407,8 @@ final class Launcher: NSObject, ObservableObject, NSWindowDelegate {
     /// raised over. The same order as Browser.submit.
     func submit(address: URL? = nil) {
         guard up, let target = target ?? Browsers.front else { return }
+        // Return goes to the row for a list of links before it opens them.
+        if address == nil, picked == nil, offers.first?.links != nil { picked = 0; pickedByTyping = true; return }
         let chosen = address == nil ? picked.flatMap { offers.indices.contains($0) ? offers[$0] : nil } : nil
 
         if let chosen, let id = chosen.tab,
@@ -413,6 +419,7 @@ final class Launcher: NSObject, ObservableObject, NSWindowDelegate {
             return
         }
 
+        if address == nil, let new = (chosen ?? offers.first)?.newDocument { return submit(address: new.url) }
         // A command is only ever on top, and there it is what Return does.
         if address == nil, case .command(let command) = (chosen ?? offers.first)?.kind {
             dismiss(keeping: false)
@@ -454,7 +461,7 @@ final class Launcher: NSObject, ObservableObject, NSWindowDelegate {
             // lower than the open pages reach: that tab, not a second one.
             go(to: open.id, in: open.owner)
         } else {
-            Links.land(url)
+            Links.land(url, typed: true)
         }
         comeForward()
     }
@@ -672,7 +679,7 @@ private struct LauncherField: NSViewRepresentable {
             window.makeFirstResponder(field)
             guard let editor = field.currentEditor() as? NSTextView else { return }
             editor.selectedTextAttributes = [
-                .backgroundColor: NSColor(Palette.ink.opacity(0.12)),
+                .backgroundColor: Palette.NS.selection,
                 .foregroundColor: Palette.NS.ink,
             ]
             editor.selectAll(nil)

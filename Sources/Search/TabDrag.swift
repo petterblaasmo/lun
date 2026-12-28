@@ -1,6 +1,16 @@
 import AppKit
 import SwiftUI
 
+/// A view a carried tab asks where it is and what it stands for: a passive
+/// marker (SplitDropZone), or in the column the view each row already has
+/// for its middle button (MiddleClick).
+@MainActor
+protocol TabDropTarget: NSView {
+    var browser: Browser? { get }
+    var tab: Tab? { get }
+    var kind: SplitDropZone.Kind { get }
+}
+
 /// A tab's existing drag gesture asks these passive markers what is under the
 /// pointer. They never receive a mouse event or create a second drag session.
 struct SplitDropZone: NSViewRepresentable {
@@ -33,7 +43,7 @@ struct SplitDropZone: NSViewRepresentable {
         TabDrag.shared.unregister(view)
     }
 
-    final class Marker: NSView {
+    final class Marker: NSView, TabDropTarget {
         weak var browser: Browser?
         weak var tab: Tab?
         var kind: Kind = .strip
@@ -85,18 +95,16 @@ protocol TabDragClock {
 final class TabDrag: ObservableObject {
     static let shared = TabDrag()
 
-    enum Side: Equatable { case left, right }
-
     struct Preview: Equatable {
         let browserID: ObjectIdentifier
         let targetID: Tab.ID
-        let side: Side
+        let side: TabSplit.Edge
         /// The tab being carried, to name it in the half it would take.
         var sourceID: Tab.ID? = nil
     }
 
     enum Drop {
-        case stage(Tab, onLeft: Bool)
+        case stage(Tab, TabSplit.Edge)
         case strip(Tab?)
         /// Onto another tab in the column: the two side by side (TabJoin).
         case onto(Tab)
@@ -115,11 +123,13 @@ final class TabDrag: ObservableObject {
     struct Over: Equatable {
         let browserID: ObjectIdentifier
         let targetID: Tab.ID
+        /// Those of its edges the tab may go to (Browser.edges).
+        var edges: Set<TabSplit.Edge> = []
     }
 
     private final class WeakMarker {
-        weak var view: SplitDropZone.Marker?
-        init(_ view: SplitDropZone.Marker) { self.view = view }
+        weak var view: (any TabDropTarget)?
+        init(_ view: any TabDropTarget) { self.view = view }
     }
 
     private var markers: [ObjectIdentifier: WeakMarker] = [:]
@@ -145,12 +155,8 @@ final class TabDrag: ObservableObject {
     private var joinCheck: DispatchWorkItem?
     private var escapeMonitor: Any?
 
-    /// Only a page's edges split it, a band of either side about a quarter
-    /// of its width, and no narrower than this: carried across the middle
-    /// of a page on its way elsewhere, a tab splits nothing.
-    static let band: CGFloat = 120
-    static let bandShare: CGFloat = 0.24
-    /// How far out of the band the pointer goes before a shown split lets go.
+    /// How far out of the band (TabSplit.Edge.reach) the pointer goes before
+    /// a shown split lets go.
     static let slack: CGFloat = 20
     /// The pointer at rest in a band — moved less than this in `still` — is
     /// what shows the split. No fixed wait, and no flicker from a tab
@@ -181,11 +187,11 @@ final class TabDrag: ObservableObject {
 
     private init() {}
 
-    func register(_ view: SplitDropZone.Marker) {
+    func register(_ view: any TabDropTarget) {
         markers[ObjectIdentifier(view)] = WeakMarker(view)
     }
 
-    func unregister(_ view: SplitDropZone.Marker) {
+    func unregister(_ view: any TabDropTarget) {
         markers[ObjectIdentifier(view)] = nil
     }
 
@@ -212,22 +218,22 @@ final class TabDrag: ObservableObject {
     private func look(browser: Browser, at point: NSPoint) -> Bool {
         guard let sourceTab else { return false }
         let page = splittablePage(browser: browser, source: sourceTab, at: point)
-        let now = page.map { Over(browserID: ObjectIdentifier(browser), targetID: $0.id) }
+        let now = page.map { Over(browserID: ObjectIdentifier(browser), targetID: $0.id, edges: browser.edges(for: sourceTab, beside: $0)) }
         if over != now { over = now }
         let matched = match(browser: browser, source: sourceTab, at: point)
         target = matched
         if case .strip(let place) = matched {
-            if preview != nil { preview = nil }
+            if preview != nil { preview = nil; Touch.tap(.unlatch) }
             separate(sourceTab, before: place, browser: browser, at: point)
             return false
         }
-        if separation != nil { showSeparation(nil) }
-        guard case .stage(let page, let onLeft) = matched else {
+        if separation != nil { showSeparation(nil); Touch.tap(.unlatch) }
+        guard case .stage(let page, let edge) = matched else {
             recheck?.cancel()
-            if preview != nil { preview = nil }
+            if preview != nil { preview = nil; Touch.tap(.unlatch) }
             return false
         }
-        let wanted = Preview(browserID: ObjectIdentifier(browser), targetID: page.id, side: onLeft ? .left : .right, sourceID: sourceTab.id)
+        let wanted = Preview(browserID: ObjectIdentifier(browser), targetID: page.id, side: edge, sourceID: sourceTab.id)
         if preview == wanted { return true }
         guard settled(at: point) else {
             // Look again once it may have stopped: a hand at rest sends
@@ -242,7 +248,7 @@ final class TabDrag: ObservableObject {
             return true
         }
         preview = wanted
-        NSHapticFeedbackManager.defaultPerformer.perform(.alignment, performanceTime: .now)
+        Touch.tap(.latch)
         return true
     }
 
@@ -253,7 +259,7 @@ final class TabDrag: ObservableObject {
     /// nothing, and the pair is let go of as one (#883).
     private func separate(_ half: Tab, before place: Tab?, browser: Browser, at point: NSPoint) {
         if let separation, separation.leaving == half.id, separation.before == place?.id { return }
-        if separation != nil { showSeparation(nil) }
+        if separation != nil { showSeparation(nil); Touch.tap(.unlatch) }
         // Known for less than that, the hand has only just set off: a
         // single point isn't a hand at rest.
         let now = self.now
@@ -269,7 +275,7 @@ final class TabDrag: ObservableObject {
             return
         }
         showSeparation((half.id, place?.id))
-        NSHapticFeedbackManager.defaultPerformer.perform(.alignment, performanceTime: .now)
+        Touch.tap(.latch)
     }
 
     /// Told at every move of a tab carried down the column, after `update`:
@@ -281,9 +287,9 @@ final class TabDrag: ObservableObject {
     func lies(across target: Tab?, browser: Browser, tab: Tab) {
         guard sourceBrowser === browser, gestureTab === tab, cancelledID != tab.id, let source = sourceTab,
               let target, joins(source, target, in: browser) else {
-            return join(nil)
+            return moveOff()
         }
-        if across != target.id { join(nil) }
+        if across != target.id { moveOff() }
         across = target.id
         let wanted = TabJoin.Shown(browserID: ObjectIdentifier(browser), targetID: target.id, sourceID: source.id)
         guard TabJoin.shared.shown != wanted else { return }
@@ -302,7 +308,7 @@ final class TabDrag: ObservableObject {
         }
         joinCheck?.cancel()
         TabJoin.shared.shown = wanted
-        NSHapticFeedbackManager.defaultPerformer.perform(.alignment, performanceTime: .now)
+        Touch.tap(.latch)
     }
 
     /// Whether `source`, carried, may become a split with `target` by being
@@ -312,6 +318,13 @@ final class TabDrag: ObservableObject {
     private func joins(_ source: Tab, _ target: Tab, in browser: Browser) -> Bool {
         preview == nil && source.pin == nil && target.pin == nil
             && browser.split(for: source) == nil && browser.canJoin(source, beside: target)
+    }
+
+    /// The hand carried on from the tab it lay across: a split shown there is
+    /// taken back, by touch too. Let go or called off, it just goes (join).
+    private func moveOff() {
+        if TabJoin.shared.shown != nil { Touch.tap(.unlatch) }
+        join(nil)
     }
 
     private func join(_ shown: TabJoin.Shown?) {
@@ -352,8 +365,8 @@ final class TabDrag: ObservableObject {
         } else if sourceBrowser === browser && gestureTab === tab {
             result = match(browser: browser, source: source, at: point)
             // A split only where one was shown.
-            if case .stage(let page, let onLeft) = result,
-               preview != Preview(browserID: ObjectIdentifier(browser), targetID: page.id, side: onLeft ? .left : .right, sourceID: sourceTab?.id) {
+            if case .stage(let page, let edge) = result,
+               preview != Preview(browserID: ObjectIdentifier(browser), targetID: page.id, side: edge, sourceID: sourceTab?.id) {
                 result = .outside
             }
             // A pair apart only where that was shown.
@@ -531,13 +544,12 @@ final class TabDrag: ObservableObject {
             view.kind == .stage && view.tab.map { browser.canJoin(source, beside: $0) } == true
         }), let page = stage.tab {
             let frame = window.convertToScreen(stage.convert(stage.bounds, to: nil))
-            let band = max(TabDrag.band, frame.width * TabDrag.bandShare)
             // The side shown keeps a little more room before it lets go.
             let shown = preview?.targetID == page.id ? preview?.side : nil
-            let left = band + (shown == .left ? TabDrag.slack : 0)
-            let right = band + (shown == .right ? TabDrag.slack : 0)
-            if point.x <= frame.minX + left { return .stage(page, onLeft: true) }
-            if point.x >= frame.maxX - right { return .stage(page, onLeft: false) }
+            if let edge = TabSplit.Edge.at(CGPoint(x: point.x - frame.minX, y: frame.maxY - point.y), on: frame.size,
+                                           of: browser.edges(for: source, beside: page), shown: shown, slack: TabDrag.slack) {
+                return .stage(page, edge)
+            }
         }
         guard browser.split(for: source) != nil else { return .outside }
         let pair = browser.split(for: source)

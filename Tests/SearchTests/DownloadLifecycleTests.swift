@@ -112,6 +112,46 @@ final class DownloadLifecycleTests: XCTestCase {
         XCTAssertTrue(fixture.cookies("/failure.bin").allSatisfy { $0?.contains("download-session=fixture-cookie") == true })
     }
 
+    /// The number an extension is given for a download is the file's in the
+    /// list, whichever of several is done first; a failed one keeps its own.
+    /// One that listens is told each one's end under that number.
+    @available(macOS 15.4, *)
+    func testDownloadsAtOnceKeepTheirNumbersIntoTheList() async throws {
+        var told: [[String: Any]] = []
+        let ear = ExtensionEar(extensionID: "saver", say: { told.append($0) }, hears: { true })
+        let watch = Extensions.of(browser.profileID).downloadWatch
+        watch.add(ear, waitingFor: [])
+        defer { watch.remove(ear) }
+        func states(_ number: Int) -> [String] {
+            told.compactMap { news in
+                guard let delta = news["changed"] as? [String: Any], delta["id"] as? Int == number else { return nil }
+                return (delta["state"] as? [String: Any])?["current"] as? String
+            }
+        }
+
+        let tab = try await openFixturePage()
+        let slow = try await startDownload("/cancel.bin", in: tab)
+        let failing = try await startDownload("/failure.bin", in: tab)
+        let quick = try await startDownload("/range.bin", in: tab)
+        let numbers = try [slow, failing, quick].map { try XCTUnwrap($0.number) }
+        XCTAssertEqual(numbers, numbers.sorted())
+        XCTAssertEqual(Set(numbers).count, 3)
+        XCTAssertEqual(quick.profile, browser.profileID)
+        try await waitUntil { browser.loot.kept.contains { $0.number == numbers[2] } && failing.state == .failed }
+        XCTAssertEqual(browser.loot.kept.map(\.number), [numbers[2]])
+        XCTAssertEqual(browser.loot.kept.first?.address, fixture.url("/range.bin").absoluteString)
+
+        XCTAssertEqual(ExtensionDownload(failing)?.id, numbers[1])
+        XCTAssertEqual(ExtensionDownload(failing)?.state, .interrupted)
+        XCTAssertEqual(ExtensionDownload(slow)?.state, .going)
+        try await waitUntil { states(numbers[1]) == ["interrupted"] && states(numbers[2]) == ["complete"] }
+        browser.resumeDownload(failing)
+        try await waitUntil { browser.loot.kept.contains { $0.number == numbers[1] } }
+        browser.cancelDownload(slow)
+        try await waitUntil { states(numbers[0]) == ["interrupted"] && states(numbers[1]).last == "complete" }
+        XCTAssertEqual(told.compactMap { ($0["created"] as? [String: Any])?["id"] as? Int }, numbers)
+    }
+
     func testPauseResumeKeepsBytesAndDestination() async throws {
         let tab = try await openFixturePage()
         fixture.hold("/range.bin")
@@ -154,6 +194,67 @@ final class DownloadLifecycleTests: XCTestCase {
         XCTAssertEqual(try Data(contentsOf: destination), fixture.expectedBytes())
         XCTAssertTrue(fixture.ranges("/range.bin").contains { Self.rangeOffset($0) > 0 })
         XCTAssertTrue(fixture.cookies("/range.bin").allSatisfy { $0?.contains("download-session=fixture-cookie") == true })
+    }
+
+    /// Restart, When It's Done (RestartQuestion.swift): once the file is in,
+    /// and not a moment before.
+    func testARestartThatWaitsComesOnceTheDownloadIsIn() async throws {
+        let tab = try await openFixturePage()
+        _ = try await startDownload("/range.bin", in: tab)
+        var answers: [Bool] = []
+        let waiting = RestartWhenDone(browser.fetches, told: RestartLoss(download: true)) { answers.append($0) }
+        XCTAssertEqual(answers, [])
+        try await waitUntil { !answers.isEmpty }
+        XCTAssertEqual(answers, [true])
+        XCTAssertFalse(browser.fetches.downloading)
+        XCTAssertEqual(browser.loot.kept.count, 1, "the file is listed before Lun goes")
+        withExtendedLifetime(waiting) {}
+    }
+
+    /// Paused, or failed: the half that is there, and Resume, live only as
+    /// long as this Lun does, so it doesn't restart over them.
+    func testARestartThatWaitsIsGivenUpWhenTheDownloadDoesNotArrive() async throws {
+        let tab = try await openFixturePage()
+        let entry = try await startDownload("/range.bin", in: tab)
+        try await waitUntil { entry.completedBytes >= 64 * 1024 && entry.destination != nil }
+        var answers: [Bool] = []
+        let waiting = RestartWhenDone(browser.fetches, told: RestartLoss(download: true)) { answers.append($0) }
+        browser.pauseDownload(entry)
+        try await waitUntil { entry.state == .paused && !answers.isEmpty }
+        XCTAssertEqual(answers, [false])
+
+        let failing = try await startDownload("/failure.bin", in: tab)
+        let second = RestartWhenDone(browser.fetches, told: RestartLoss(download: true)) { answers.append($0) }
+        try await waitUntil { failing.state == .failed && answers.count == 2 }
+        XCTAssertEqual(answers, [false, false])
+        withExtendedLifetime((waiting, second)) {}
+    }
+
+    /// One paused before goes with a restart too: said first, or it isn't
+    /// restarted over. And never over tabs that can't be saved.
+    func testARestartThatWaitsAsksAgainForWhatWasNotSaid() async throws {
+        let tab = try await openFixturePage()
+        let paused = try await startDownload("/range.bin", in: tab)
+        try await waitUntil { paused.completedBytes >= 64 * 1024 && paused.destination != nil }
+        XCTAssertFalse(RestartLoss.now.halfway)
+        browser.pauseDownload(paused)
+        try await waitUntil { paused.state == .paused }
+        XCTAssertEqual(RestartLoss.now, RestartLoss(halfway: true))
+        defer { Links.unsaved = { Disk.unsaved() } }
+        var answers: [Bool] = []
+        let cases: [(RestartLoss, Disk.Trouble?, Bool)] = [
+            (RestartLoss(download: true), nil, false), (RestartLoss(download: true, halfway: true), nil, true),
+            (RestartLoss(download: true, halfway: true, unsaved: .full), .full, false),
+        ]
+        for (told, unsaved, restarts) in cases {
+            _ = try await startDownload("/range.bin", in: tab)
+            Links.unsaved = { unsaved }
+            answers = []
+            let waiting = RestartWhenDone(browser.fetches, told: told) { answers.append($0) }
+            try await waitUntil { !answers.isEmpty }
+            XCTAssertEqual(answers, [restarts])
+            withExtendedLifetime(waiting) {}
+        }
     }
 
     func testFailureWithoutResumeDataKeepsReasonAndCanRetryFromStart() async throws {
@@ -582,8 +683,9 @@ final class DownloadLifecycleTests: XCTestCase {
         try await waitUntil { fixture.completed("/page") == 1 }
 
         let before = browser.fetches.started
-        _ = try await requestDownload("/private.bin", from: tab.web)
+        let download = try await requestDownload("/private.bin", from: tab.web)
         XCTAssertEqual(browser.fetches.started, before + 1, "a private download puts up the ring, so it pulses too")
+        XCTAssertNil(browser.fetches.entry(for: download)?.number, "no extension hears of it")
         XCTAssertTrue(browser.fetches.entries.isEmpty)
         try await waitUntil { fixture.completed("/private.bin") == 1 && browser.downloading.isEmpty }
     }
@@ -655,7 +757,8 @@ final class DownloadLifecycleTests: XCTestCase {
         let shy = try privateTab()
         browser.webView(shy.web, saveDataToFile: pdf, suggestedFilename: "shy.pdf",
                         mimeType: "application/pdf", originatingURL: address)
-        XCTAssertEqual(browser.announcement, "Saved shy.pdf")
+        // Another file's line, so it waits until "Saved kept.pdf" has been read.
+        try await waitUntil { browser.announcement == "Saved shy.pdf" }
         XCTAssertNil(MarkDownloadedTests.whereFrom(downloadFolder.appendingPathComponent("shy.pdf")), "a private tab's PDF said where it was from")
         XCTAssertEqual(MarkDownloadedTests.whereFrom(downloadFolder.appendingPathComponent("kept.pdf")), address.map { [$0.absoluteString] })
         XCTAssertTrue(FileManager.default.fileExists(atPath: downloadFolder.appendingPathComponent("shy.pdf").path))
@@ -668,7 +771,7 @@ final class DownloadLifecycleTests: XCTestCase {
         configuration.websiteDataStore = .nonPersistent()
         browser.webView(WKWebView(frame: .zero, configuration: configuration), saveDataToFile: pdf,
                         suggestedFilename: "unkept.pdf", mimeType: "application/pdf", originatingURL: address)
-        XCTAssertEqual(browser.announcement, "Saved unkept.pdf")
+        try await waitUntil { browser.announcement == "Saved unkept.pdf" }
         XCTAssertTrue(browser.loot.kept.isEmpty, "a PDF from a store that isn't kept was listed")
     }
 

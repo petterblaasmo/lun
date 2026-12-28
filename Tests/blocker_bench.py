@@ -6,7 +6,8 @@ five setups, each in a fresh launch of the same world
 (SEARCH_PROBE=blocker-bench):
 
     none         Shield off, no extensions: the page as it comes
-    shield       Search's own content rule list (Shield.swift), no extensions
+    shield       Search's own content rule lists, EasyList and EasyPrivacy
+                 compiled (Shield.swift, FilterLists.swift), no extensions
     ubol         uBlock Origin Lite from the Chrome Web Store, as Search runs
                  it, with the shim (ExtensionShims.swift) in its worker and pages
     ubol-bare    the same uBOL with the shim's scripts emptied and its worker's
@@ -465,6 +466,9 @@ def main():
         time.sleep(0.5)
         print("warming the HTTP cache…")
         for site in sites: load(site, measure=False)
+        # Compiled now, as they are on a Mac left alone for half a minute: a
+        # probe never does it by itself.
+        if "shield" in setups: cmd({"do": "filterlists", "now": True}, timeout=240)
         quit()
         if "store" in kinds:
             shutil.copytree(installed_folder(UBOL), keep / "shim", symlinks=True)

@@ -8,7 +8,8 @@ import WebKit
 // area, click an element — outlined under the pointer as Hide Elements
 // outlines it — or press Whole Page. Escape, or the command again, and
 // nothing is taken. The layer is gone before WebKit draws the picture, so
-// it is never in it. The picture goes on this Mac's clipboard (not to your
+// it is never in it. With Frame lit in its bar the picture is framed on the
+// space's colour (CaptureFrame.swift). The picture goes on this Mac's clipboard (not to your
 // other devices') and into your downloads folder as a PNG (only the
 // clipboard with Copy captures only on), and that is all:
 // nothing is sent anywhere, and from a private tab nothing else is kept —
@@ -34,15 +35,18 @@ enum SnapGeometry {
         /// a pinch zoom (WKWebView.magnification) moves and scales it.
         var offset: CGPoint = .zero
         var scale: CGFloat = 1
+        /// Frame was lit in the bar (CaptureFrame.swift).
+        var framed = false
 
         init(kind: Kind, rect: CGRect = .zero, scroll: CGPoint = .zero, document: CGSize = .zero,
-             offset: CGPoint = .zero, scale: CGFloat = 1) {
+             offset: CGPoint = .zero, scale: CGFloat = 1, framed: Bool = false) {
             self.kind = kind
             self.rect = rect
             self.scroll = scroll
             self.document = document
             self.offset = offset
             self.scale = scale
+            self.framed = framed
         }
 
         /// As the page posts it. Nil for anything else, a cancel included.
@@ -57,7 +61,8 @@ enum SnapGeometry {
                       scroll: CGPoint(x: number("sx"), y: number("sy")),
                       document: CGSize(width: number("dw"), height: number("dh")),
                       offset: CGPoint(x: number("vx"), y: number("vy")),
-                      scale: number("vs") > 0 ? number("vs") : 1)
+                      scale: number("vs") > 0 ? number("vs") : 1,
+                      framed: found["framed"] as? Bool ?? false)
         }
     }
 
@@ -177,8 +182,8 @@ enum SnapGeometry {
 
     /// Where a capture is saved in `folder`: nowhere with Copy captures
     /// only on, when the clipboard is all it goes to.
-    static func file(copyOnly: Bool, in folder: URL, at date: Date = Date()) -> URL? {
-        copyOnly ? nil : Browser.free(fileName(date), in: folder)
+    @MainActor static func file(copyOnly: Bool, in folder: URL, at date: Date = Date()) -> URL? {
+        copyOnly ? nil : DownloadNames.free(fileName(date), in: folder)
     }
 
     /// The picture as a PNG at its full resolution, tagged with its size in
@@ -224,9 +229,12 @@ enum SnapGeometry {
     (function () {
       if (window.__officeCapture) return;
       var host = null, frame = null, tag = null, band = null, bar = null;
+      var setFrame = function () {};
       var live = false, done = null, start = null, dragging = false, target = null;
       // The Mac's accent colour, as "r, g, b" (see SnapGeometry.accent).
       var accent = '10, 132, 255';
+      // Frame lit, and what the picture is framed on, as CSS has it.
+      var framed = false, wash = '#8a8a8e';
 
       function css(el, text) { el.style.cssText = text; return el; }
 
@@ -246,6 +254,8 @@ enum SnapGeometry {
           '.band{position:fixed;pointer-events:none;box-sizing:border-box;display:none;' +
           'border:2px solid rgb(' + accent + ');background:rgba(' + accent + ',.08);' +
           'box-shadow:0 0 0 1px rgba(255,255,255,.9),0 0 0 2px rgba(0,0,0,.35),0 0 0 100vmax rgba(0,0,0,.22)}' +
+          // Round as the picture will be, with Frame lit.
+          '.round{border-radius:14px}' +
           '@media (prefers-color-scheme: dark){' +
           '.frame{background:rgba(' + accent + ',.24)}' +
           '.band{background:rgba(' + accent + ',.14);' +
@@ -269,20 +279,50 @@ enum SnapGeometry {
           'box-shadow:0 0 0 1px rgba(255,255,255,.16),0 6px 18px rgba(0,0,0,.18)');
         var hint = document.createElement('span');
         hint.textContent = 'Drag an area or click an element';
+        // Frame: a small page on the colours it will lie on, grey until lit.
+        var frames = css(document.createElement('div'),
+          'display:flex;align-items:center;gap:6px;padding:4px 10px 4px 8px;border-radius:7px;cursor:pointer;' +
+          'transition:background .12s,color .12s');
+        var swatch = css(document.createElement('div'),
+          'box-sizing:border-box;width:16px;height:14px;padding:3px;border-radius:4px;transition:filter .12s');
+        swatch.style.background = wash;
+        swatch.appendChild(css(document.createElement('div'), 'height:100%;border-radius:2px;background:#fff'));
+        frames.appendChild(swatch);
+        frames.appendChild(document.createTextNode('Frame'));
+        frames.setAttribute('role', 'button');
+        // As wide for either word, so nothing moves under the pointer.
         var whole = css(document.createElement('div'),
+          'box-sizing:border-box;min-width:94px;text-align:center;' +
           'padding:4px 10px;border-radius:7px;background:#fff;color:#171717;cursor:pointer');
-        whole.textContent = 'Whole Page';
+        setFrame = function (on) {
+          framed = on;
+          frames.setAttribute('aria-pressed', on ? 'true' : 'false');
+          frames.style.background = on ? 'rgba(255,255,255,.26)' : 'rgba(255,255,255,.1)';
+          frames.style.color = on ? '#fff' : 'rgba(255,255,255,.75)';
+          swatch.style.filter = on ? 'none' : 'grayscale(1) opacity(.6)';
+          // A long page in a frame is a strip: what you see is what is shown.
+          whole.textContent = on ? 'Visible Page' : 'Whole Page';
+          frame.classList.toggle('round', on);
+          band.classList.toggle('round', on);
+        };
+        setFrame(false);
+        frames.addEventListener('click', function (e) {
+          e.preventDefault();
+          e.stopPropagation();
+          setFrame(!framed);
+        });
         whole.setAttribute('role', 'button');
         whole.addEventListener('click', function (e) {
           e.preventDefault();
           e.stopPropagation();
-          finish(pageChoice('page'));
+          finish(framed ? visible() : pageChoice('page'));
         });
         var esc = css(document.createElement('div'),
           'padding:4px 8px 4px 2px;color:rgba(255,255,255,.5);cursor:pointer');
         esc.textContent = 'esc';
         esc.addEventListener('click', function (e) { e.stopPropagation(); off(); });
         bar.appendChild(hint);
+        bar.appendChild(frames);
         bar.appendChild(whole);
         bar.appendChild(esc);
         root.appendChild(band);
@@ -330,13 +370,20 @@ enum SnapGeometry {
         var doc = document.documentElement, body = document.body;
         var vv = window.visualViewport;
         return {
-          kind: kind,
+          kind: kind, framed: framed,
           x: r ? r.left : 0, y: r ? r.top : 0, w: r ? r.width : 0, h: r ? r.height : 0,
           sx: window.scrollX, sy: window.scrollY,
           dw: Math.max(doc.scrollWidth, body ? body.scrollWidth : 0, doc.clientWidth),
           dh: Math.max(doc.scrollHeight, body ? body.scrollHeight : 0, doc.clientHeight),
           vx: vv ? vv.offsetLeft : 0, vy: vv ? vv.offsetTop : 0, vs: vv ? vv.scale : 1
         };
+      }
+
+      // The page as you see it: an area as big as the window has of it.
+      function visible() {
+        var vv = window.visualViewport;
+        return pageChoice('area', vv ? { left: vv.offsetLeft, top: vv.offsetTop, width: vv.width, height: vv.height }
+                                     : { left: 0, top: 0, width: window.innerWidth, height: window.innerHeight });
       }
 
       function ours(e) { return e.target === host; }
@@ -460,6 +507,8 @@ enum SnapGeometry {
         target = null;
         listen(false);
         document.documentElement.style.cursor = '';
+        // Nor an empty style attribute left on a page that had none.
+        if (!document.documentElement.getAttribute('style')) document.documentElement.removeAttribute('style');
         if (host && host.parentNode) host.parentNode.removeChild(host);
         host = null;
       }
@@ -474,9 +523,10 @@ enum SnapGeometry {
       function off() { finish(null); }
 
       window.__officeCapture = {
-        on: function (answer, colour) {
+        on: function (answer, colour, ground) {
           if (live) finish(null);
           if (colour) accent = colour;
+          if (ground) wash = ground;
           done = answer;
           live = true;
           build();
@@ -491,7 +541,8 @@ enum SnapGeometry {
           if (el) finish(pageChoice('element', el.getBoundingClientRect()));
           else off();
         },
-        page: function () { finish(pageChoice('page')); },
+        page: function () { finish(framed ? visible() : pageChoice('page')); },
+        frame: function (on) { setFrame(on); },
         live: function () { return live; }
       };
     })();
@@ -511,8 +562,8 @@ extension Browser {
         snapTab = tab
         tab.web.callInSearch(SnapGeometry.script + """
 
-        return await new Promise(function (answer) { window.__officeCapture.on(answer, accent); });
-        """, arguments: ["accent": SnapGeometry.accent]) { [weak self, weak tab] value in
+        return await new Promise(function (answer) { window.__officeCapture.on(answer, accent, wash); });
+        """, arguments: ["accent": SnapGeometry.accent, "wash": captureWash(for: tab).css]) { [weak self, weak tab] value in
             guard let self, let tab, snapTab === tab else { return }
             snapping = false
             snapTab = nil
@@ -558,14 +609,15 @@ extension Browser {
             self?.announce("Couldn't capture this page")
             finished?(["error": reason ?? "no picture"])
         }
-        let done: (NSImage, Bool) -> Void = { [weak self] image, cropped in
-            self?.keep(image, cropped: cropped, rect: plan.rect, passing: passing, file: file, board: board,
+        let done: (NSImage, Bool) -> Void = { [weak self, weak tab] image, cropped in
+            guard let self else { return }
+            keep(tab.map { self.framed(image, choice, of: $0) } ?? image, cropped: cropped, rect: plan.rect, passing: passing, file: file, board: board,
                        failed: failed, finished: finished)
         }
         // The whole page: as a PDF, which has all of it, drawn at the
         // screen's scale. takeSnapshot leaves white what is off screen.
         if choice.kind == .page {
-            web.createPDF(configuration: WKPDFConfiguration()) { result in
+            PDFUnclip.pdf(of: web) { result in
                 MainActor.assumeIsolated {
                     switch result {
                     case .success(let pdf):

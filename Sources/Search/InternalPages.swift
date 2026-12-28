@@ -55,7 +55,7 @@ struct InternalPage: Equatable {
         case .downloads: return "Downloads"
         case .bookmarks: return "Bookmarks"
         case .passwords: return "Passwords"
-        case .archive: return "Archived Tabs"
+        case .archive: return "Archive"
         case .extensions: return "Extensions"
         case .importing: return "Bring Things Over"
         case .notes: return "What's New"
@@ -141,7 +141,7 @@ struct InternalPageView: View {
         content
             .environment(\.asTab, true)
             // A private window's lists ask no site for its icon (SiteIcons).
-            .environment(\.asksSitesForIcons, !browser.isPrivate && !tab.shy)
+            .asksSitesForIcons(in: browser, shy: tab.shy)
             .environment(\.pageLook, browser.wash)
             // In English, as the words are: symbols the Mac draws per
             // language (textformat.size) came out as 大小 for someone whose

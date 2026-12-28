@@ -26,7 +26,7 @@ enum When {
         let days = calendar.dateComponents([.day], from: calendar.startOfDay(for: min(date, now)), to: calendar.startOfDay(for: now)).day ?? 0
         if days <= 1 { return "Yesterday" }
         if days < 7 { return "\(days) days ago" }
-        return plain(date)
+        return plain(date, now: now, calendar: calendar)
     }
 
     /// The time of day. Once a list is grouped by day, that is all a row needs.
@@ -39,12 +39,31 @@ enum When {
         if let yesterday = calendar.date(byAdding: .day, value: -1, to: now), calendar.isDate(date, inSameDayAs: yesterday) {
             return "Yesterday"
         }
-        return plain(date)
+        return plain(date, now: now, calendar: calendar)
+    }
+
+    /// "Tuesday 17 November": a day of a list that has the room.
+    static func weekday(_ date: Date, now: Date = Date(), calendar: Calendar = .current) -> String {
+        let style = english(calendar)
+        return date.formatted(style.weekday(.wide).day().month(.wide)) + year(date, now: now, calendar: calendar)
     }
 
     /// "17 November": the day and the month, in English.
-    private static func plain(_ date: Date) -> String {
-        date.formatted(Date.FormatStyle(locale: Locale(identifier: "en_GB")).day().month(.wide))
+    private static func plain(_ date: Date, now: Date, calendar: Calendar) -> String {
+        date.formatted(english(calendar).day().month(.wide)) + year(date, now: now, calendar: calendar)
+    }
+
+    private static func english(_ calendar: Calendar) -> Date.FormatStyle {
+        Date.FormatStyle(locale: Locale(identifier: "en_GB"), calendar: calendar, timeZone: calendar.timeZone)
+    }
+
+    /// " 2025" after a date from another year than this one, nothing after
+    /// this year's: history goes back a year, and "17 November" alone was
+    /// taken for the one just past. Put after the rest rather than asked
+    /// for with it, which sets a comma after the weekday this year's has not.
+    private static func year(_ date: Date, now: Date, calendar: Calendar) -> String {
+        guard !calendar.isDate(date, equalTo: now, toGranularity: .year) else { return "" }
+        return " " + date.formatted(english(calendar).year())
     }
 }
 
@@ -52,62 +71,34 @@ struct HistoryPanel: View {
     @ObservedObject var browser: Browser
 
     @FocusState private var hunting: Bool
-    @State private var traces: [History.Trace] = []
-    /// The list as drawn: each day's name, then its pages. Worked out when
-    /// the history or the search changes, not each time the panel is drawn.
-    @State private var lines: [Listed] = []
+    /// The list, read a stretch at a time, and which of it is chosen
+    /// (HistoryListing.swift). Drawn by HistoryRows.
+    @StateObject private var listing = HistoryListing()
     /// Which history Clear takes: nil for every space's, as Safari's All
     /// Profiles; shown only when a signed-out space keeps one of its own.
     @State private var clearsIn: UUID?
     /// How far back Clear goes, as Safari asks (HistoryRange.swift).
     @State private var clearsRange: HistoryRange = HistoryClearing.lastChosen
     private var clearing: Bool { browser.recallMode == .clearing }
-
-    /// Which days the list is of.
-    private enum Span: CaseIterable, Identifiable {
-        case all, today, yesterday, week, earlier
-        var id: Self { self }
-        var title: String {
-            switch self {
-            case .all: return "Everything"
-            case .today: return "Today"
-            case .yesterday: return "Yesterday"
-            case .week: return "This Week"
-            case .earlier: return "Earlier"
-            }
-        }
-
-        func holds(_ date: Date) -> Bool {
-            let calendar = Calendar.current
-            switch self {
-            case .all: return true
-            case .today: return calendar.isDateInToday(date)
-            case .yesterday: return calendar.isDateInYesterday(date)
-            case .week: return calendar.isDate(date, equalTo: Date(), toGranularity: .weekOfYear)
-            case .earlier: return !calendar.isDate(date, equalTo: Date(), toGranularity: .weekOfYear)
-            }
-        }
-    }
-    @State private var span: Span = .all
-    /// One site alone.
-    @State private var site: String?
-    /// How many there are of each, before one is picked.
-    @State private var counts: [Span: Int] = [:]
-    /// The sites been to most, by how often.
-    @State private var most: [(host: String, visits: Int)] = []
     @State private var width: CGFloat = 900
 
     var body: some View {
-        Plate("History", width: 600, tools: AnyView(tools), close: { browser.recalling = false }) {
+        // A row reads the click's keys; watched from here too, so a window
+        // whose tabs were never drawn still reads them.
+        _ = TabClick.watching
+        // Another space may keep a history of its own (Spaces.history).
+        let history = browser.history
+        let asked = listing.asked(browser.recallHunt, of: history)
+        return Plate("History", width: 600, tools: AnyView(tools), close: { browser.recalling = false }) {
             HStack(alignment: .top, spacing: 32) {
                 if width > 620, !clearing { sides.frame(width: 200) }
                 VStack(alignment: .leading, spacing: 14) {
                     if clearing {
                         sweeps
-                    } else if lines.isEmpty {
-                        Nothing(browser.recallHunt.isEmpty ? "Nothing yet." : "Nothing matches.")
+                    } else if listing.lines.isEmpty, listing.settled {
+                        Nothing(listing.searched ? "Nothing matches." : "Nothing yet.")
                     } else {
-                        list
+                        HistoryRows(listing: listing)
                     }
                 }
                 .frame(maxWidth: .infinity, alignment: .topLeading)
@@ -118,13 +109,13 @@ struct HistoryPanel: View {
         .animation(Motion.settle, value: clearing)
         .onAppear {
             hunting = true
-            refresh()
+            listing.browser = browser
+            if Store.testing { HistoryListing.bench = listing }
         }
-        .onChange(of: browser.recallHunt) { _, _ in refresh() }
-        .onChange(of: span) { _, _ in refresh() }
-        .onChange(of: site) { _, _ in refresh() }
-        // Another space may keep a history of its own (Spaces.history).
-        .onChange(of: browser.spaceID) { _, _ in refresh() }
+        // A new question calls off the last one, and the list stays as it is
+        // until its answer is in.
+        .task(id: asked) { await listing.show(asked, of: history) }
+        .onChange(of: listing.toSearch) { _, _ in hunting = true }
     }
 
     private var tools: some View {
@@ -133,6 +124,14 @@ struct HistoryPanel: View {
                 Pill("Back") { withAnimation(Motion.settle) { browser.recallMode = .history } }
             } else {
                 Hunt(text: $browser.recallHunt, prompt: "Search titles and addresses", focus: $hunting)
+                    // ↓ goes down into the list, unless it is walking the
+                    // words an input method offers.
+                    .onKeyPress(keys: [.downArrow]) { press in
+                        guard press.modifiers.isDisjoint(with: [.shift, .command, .option, .control]),
+                              (browser.window?.firstResponder as? NSTextView)?.hasMarkedText() != true,
+                              listing.enter() else { return .ignored }
+                        return .handled
+                    }
                     .frame(width: 300)
                 Pill("Export…") { browser.exportHistory() }
                 Pill("Clear…") { withAnimation(Motion.settle) { browser.recallMode = .clearing } }
@@ -143,17 +142,17 @@ struct HistoryPanel: View {
     private var sides: some View {
         VStack(alignment: .leading, spacing: 2) {
             heading("When")
-            ForEach(Span.allCases) { choice in
-                SideChoice(title: choice.title, count: counts[choice] ?? 0, on: span == choice && site == nil) {
-                    span = choice
-                    site = nil
+            ForEach(HistorySpan.allCases) { choice in
+                SideChoice(title: choice.title, count: listing.counts[choice], on: listing.span == choice && listing.site == nil) {
+                    listing.span = choice
+                    listing.site = nil
                 }
             }
-            if !most.isEmpty {
+            if !listing.most.isEmpty {
                 heading("Most visited").padding(.top, 16)
-                ForEach(most, id: \.host) { one in
-                    SiteChoice(host: one.host, count: one.visits, on: site == one.host) {
-                        site = site == one.host ? nil : one.host
+                ForEach(listing.most, id: \.host) { one in
+                    SiteChoice(host: one.host, count: one.visits, on: listing.site == one.host) {
+                        listing.site = listing.site == one.host ? nil : one.host
                     }
                 }
             }
@@ -167,39 +166,6 @@ struct HistoryPanel: View {
             .padding(.leading, 10)
             .padding(.bottom, 4)
             .accessibilityAddTraits(.isHeader)
-    }
-
-    private var list: some View {
-        // Lazy: only the lines in view are made. Two thousand of
-        // them, each with its icon, took the panel a third of a
-        // second to open, and scrolling redrew them all.
-        ScrollView {
-            LazyVStack(alignment: .leading, spacing: 0) {
-                ForEach(lines) { line in
-                    switch line.kind {
-                    case .day(let day, let date):
-                        ListHeading(day, detail: date.isEmpty ? nil : date)
-                            .padding(.top, line.id == lines.first?.id ? 0 : 20)
-                            .padding(.bottom, 4)
-                    case .trace(let trace):
-                        Row(
-                            trace: trace,
-                            go: {
-                                // In this tab, as Chrome's
-                                // history does: Back returns here.
-                                (browser.pageTab(.history) ?? browser.active)?.go(to: trace.url)
-                            },
-                            forget: {
-                                browser.history.forget(trace.key)
-                                refresh()
-                            }
-                        )
-                    }
-                }
-            }
-            .padding(.bottom, 2)
-        }
-        .listHeight(420)
     }
 
     /// Three separate things, worded so nobody has to guess which one signs
@@ -223,7 +189,7 @@ struct HistoryPanel: View {
                         HistoryClearing.lastChosen = clearsRange
                         browser.clearHistory(in: scopes.contains { $0.space == clearsIn } ? clearsIn : nil, range: clearsRange)
                         clearsIn = nil
-                        refresh()
+                        listing.refresh()
                         withAnimation(Motion.settle) { browser.recallMode = .history }
                     }
                 }
@@ -247,39 +213,6 @@ struct HistoryPanel: View {
         return "Where you have been in \(scope.name)"
     }
 
-    private func refresh() {
-        let all = browser.history.everything(matching: browser.recallHunt)
-        counts = Dictionary(uniqueKeysWithValues: Span.allCases.map { span in (span, all.lazy.filter { span.holds($0.last) }.count) })
-        var visits: [String: Int] = [:]
-        for trace in all { if let host = trace.url.host() { visits[host, default: 0] += trace.count } }
-        most = visits.sorted { $0.value == $1.value ? $0.key < $1.key : $0.value > $1.value }.prefix(6).map { ($0.key, $0.value) }
-        traces = all.filter { span.holds($0.last) && (site == nil || $0.url.host() == site) }
-        let calendar = Calendar.current
-        let grouped = Dictionary(grouping: traces) { calendar.startOfDay(for: $0.last) }
-        var made: [Listed] = []
-        for day in grouped.keys.sorted(by: >) {
-            let rows = grouped[day]!.sorted { $0.last > $1.last }
-            let named = calendar.isDateInToday(day) || calendar.isDateInYesterday(day)
-            // In English, as the words around it are.
-            let long = day.formatted(Date.FormatStyle(locale: Locale(identifier: "en_GB")).weekday(.wide).day().month(.wide))
-            made.append(Listed(id: "day " + day.description, kind: .day(named ? When.day(day) : long, named ? long : "")))
-            for trace in rows {
-                made.append(Listed(id: trace.id, kind: .trace(trace)))
-            }
-        }
-        lines = made
-    }
-
-    /// One line of the list: a day's name, or a page under it.
-    struct Listed: Identifiable {
-        enum Kind {
-            case day(String, String)
-            case trace(History.Trace)
-        }
-        let id: String
-        let kind: Kind
-    }
-
     /// One of the most visited sites, by its icon: asked of the site while
     /// it is on screen when none is kept (SiteIcons). History keeps only
     /// the host here, so the site is asked over https.
@@ -290,70 +223,12 @@ struct HistoryPanel: View {
         let act: () -> Void
 
         @ObservedObject private var icons = SiteIcons.shared
-        @Environment(\.asksSitesForIcons) private var allowed
 
         private var asks: URL? { URL(string: "https://" + host) }
 
         var body: some View {
             SideChoice(title: Address.withoutWWW(host), icon: icons.icon(host: host), globe: true, count: count, on: on, act: act)
-                .onAppear { if allowed { icons.want(asks) } }
-                .onDisappear { if allowed { icons.unwant(asks) } }
-        }
-    }
-
-    /// One line. A title, where it came from, and when — the three things you
-    /// scan for, in the order you scan them.
-    private struct Row: View {
-        let trace: History.Trace
-        let go: () -> Void
-        let forget: () -> Void
-
-        @State private var hovering = false
-
-        var body: some View {
-            // The row is the button that opens the visit; forgetting it is
-            // a cross at its end, beside the count and the time and not in
-            // their place: a red Remove stood where they had been as soon
-            // as the pointer came.
-            RowButton(hovering: $hovering, ground: true, action: go) {
-                HStack(spacing: 10) {
-                    RowIcon(url: trace.url, size: 16)
-                    Text(trace.title.isEmpty ? Address.withoutWWW(trace.address) : trace.title)
-                        .font(.system(size: 13))
-                        .foregroundStyle(Palette.ink)
-                        .lineLimit(1)
-                        .layoutPriority(1)
-                    Text(Address.withoutWWW(trace.address))
-                        .font(.system(size: 12))
-                        .foregroundStyle(Palette.muted)
-                        .lineLimit(1)
-                        .truncationMode(.middle)
-                    Spacer(minLength: 8)
-                    if trace.count > 1 {
-                        Text("\(trace.count) visits")
-                            .font(.system(size: 12))
-                            .foregroundStyle(Palette.muted)
-                            .padding(.horizontal, 8)
-                            .frame(height: 18)
-                            .background(Palette.fill, in: Capsule())
-                            .fixedSize()
-                    }
-                    Text(When.clock(trace.last))
-                        .font(.system(size: 12))
-                        .foregroundStyle(Palette.muted)
-                        .monospacedDigit()
-                        .fixedSize()
-                }
-                .padding(.leading, 14)
-                .frame(height: Metrics.pageRow)
-            } trailing: {
-                // Its room is kept while it is out of sight, so the time
-                // doesn't step aside for it.
-                IconButton("xmark", label: "Remove from History", glyph: 9, weight: .semibold, size: 22, action: forget)
-                    .opacity(hovering ? 1 : 0)
-                    .padding(.leading, 4)
-                    .padding(.trailing, 8)
-            }
+                .asksForIcon(of: asks)
         }
     }
 }
@@ -850,7 +725,22 @@ struct DownloadsPanel: View {
         }
 
         var body: some View {
-            if onPage { line } else { block }
+            Group {
+                if onPage { line } else { block }
+            }
+            .background { wash }
+        }
+
+        /// Asked for again while it comes in: this one. The wash the rows
+        /// under it have when they are chosen or pointed at (RowButton).
+        private var wash: some View {
+            // The downloads card keeps its rows in from its edge itself.
+            let onCard = side < 14
+            return RoundedRectangle(cornerRadius: onPage || onCard ? Radius.card : Radius.row, style: .continuous)
+                .fill(entry.lit ? (onPage ? Palette.wash : Palette.fillHover) : .clear)
+                .padding(.horizontal, onPage || onCard ? 0 : RowButton<EmptyView, EmptyView>.inset)
+                .padding(.vertical, onPage ? 0 : 2)
+                .animation(entry.lit ? Motion.quick : Motion.dissolve, value: entry.lit)
         }
 
         /// On the page: the file's icon, its name, how far it has come in
@@ -897,7 +787,7 @@ struct DownloadsPanel: View {
 
             var body: some View {
                 Capsule()
-                    .fill(Palette.hairline)
+                    .fill(Palette.undone)
                     .overlay(alignment: .leading) {
                         GeometryReader { room in
                             Capsule()
@@ -930,10 +820,10 @@ struct DownloadsPanel: View {
                         if let fraction = entry.fraction {
                             // Grey, as the ring in the chrome is.
                             Capsule()
-                                .fill(Palette.hairline)
+                                .fill(Palette.undone)
                                 .overlay(alignment: .leading) {
                                     Capsule()
-                                        .fill(Palette.ink.opacity(0.6))
+                                        .fill(Palette.done)
                                         .frame(width: 68 * min(1, max(0, fraction)))
                                 }
                                 .frame(width: 68, height: 3)
@@ -1149,8 +1039,10 @@ struct DownloadsPanel: View {
             } trailing: {
                 if hovering {
                     HStack(spacing: 12) {
-                        if keep.stillThere { Quick("Show in Finder", act: reveal) }
-                        Quick("Remove", tint: Palette.danger, act: forget)
+                        // Solid, the two alike: on the lit row over a
+                        // strong space's colour no red can be read.
+                        if keep.stillThere { Quick("Show in Finder", solid: true, act: reveal) }
+                        Quick("Remove", tint: Palette.danger, solid: true, act: forget)
                     }
                     .padding(.leading, 12)
                     .padding(.trailing, onCard ? 12 : 14)

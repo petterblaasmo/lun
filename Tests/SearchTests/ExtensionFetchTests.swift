@@ -18,7 +18,8 @@ final class ExtensionFetchTests: XCTestCase {
     }
 
     private func sends(_ cookie: HTTPCookie, _ address: String) -> Bool {
-        ExtensionFetch.sends(cookie, to: URL(string: address)!, at: now)
+        guard let request = ExtensionFetch.CookieRequest(URL(string: address)!) else { return false }
+        return ExtensionFetch.sends(cookie, with: request, at: now)
     }
 
     func testHostOnlyCookieGoesToItsHostAlone() {
@@ -79,6 +80,85 @@ final class ExtensionFetchTests: XCTestCase {
         let empty = cookie(domain: "claude.ai", extra: [HTTPCookiePropertyKey("StoragePartition"): ""])
         XCTAssertFalse(ExtensionFetch.partitioned(empty), "an empty partition is none")
         XCTAssertTrue(sends(empty, "https://claude.ai/"))
+    }
+
+    /// The rule in full for one cookie and one address, each part of it
+    /// asked every time and in no order that saves anything (RFC 6265, 5.1.3
+    /// and 5.1.4): what `sends` has to agree with.
+    private func plainly(_ cookie: HTTPCookie, _ url: URL) -> Bool {
+        let host = (url.host ?? "").lowercased(), domain = cookie.domain.lowercased()
+        let bare = domain.hasPrefix(".") ? String(domain.dropFirst()) : domain
+        let itsHost = !host.isEmpty && !bare.isEmpty && (host == bare || (domain.hasPrefix(".") && host.hasSuffix("." + bare)))
+        let current = cookie.expiresDate.map { $0 > now } ?? true
+        let mayBeSeen = !cookie.isSecure || url.scheme?.lowercased() == "https"
+        var path = URLComponents(url: url, resolvingAgainstBaseURL: false)?.percentEncodedPath ?? ""
+        if path.isEmpty { path = "/" }
+        let folder = cookie.path.hasSuffix("/") ? cookie.path : cookie.path + "/"
+        let itsPath = path == cookie.path || path.hasPrefix(folder)
+        let kept = cookie.properties?[HTTPCookiePropertyKey("StoragePartition")] as? String ?? ""
+        return itsHost && current && mayBeSeen && itsPath && kept.isEmpty
+    }
+
+    /// Every mix of domain, path, Secure, expiry and partition against
+    /// addresses of every kind: the order the tests are asked in changes no
+    /// answer.
+    func testTheOrderOfTheTestsChangesNoAnswer() {
+        var jar: [HTTPCookie] = []
+        for domain in ["claude.ai", ".claude.ai", "www.claude.ai", ".www.claude.ai", ".ai", "evilclaude.ai", ".other.example", "localhost", "127.0.0.1", "."] {
+            for path in ["/", "/api", "/api/", "/api/v1", "/a%2Fb", "/other"] {
+                for secure in [false, true] {
+                    for expires in [nil, now.addingTimeInterval(-1), now, now.addingTimeInterval(60)] {
+                        for partition in [nil, "", "https://other.example"] {
+                            let extra = partition.map { [HTTPCookiePropertyKey("StoragePartition"): $0] } ?? [:]
+                            jar.append(cookie(domain: domain, path: path, secure: secure, expires: expires, extra: extra))
+                        }
+                    }
+                }
+            }
+        }
+        let addresses = [
+            "https://claude.ai", "https://claude.ai/", "http://claude.ai/api", "https://CLAUDE.ai/api/", "https://claude.ai/api/v1?x=/other#y",
+            "https://claude.ai/apiary", "https://claude.ai/a%2Fb/c", "https://claude.ai/a/b", "https://www.claude.ai/api", "http://a.www.claude.ai/",
+            "https://evilclaude.ai/", "https://claude.ai.evil.example/", "https://ai/", "https://other.example/other", "http://localhost:8080/api",
+            "http://127.0.0.1/", "https://claude.ai:8443/api", "file:///api",
+        ]
+        var sent = 0
+        for address in addresses {
+            for cookie in jar {
+                let expected = plainly(cookie, URL(string: address)!)
+                if expected { sent += 1 }
+                XCTAssertEqual(sends(cookie, address), expected, "\(cookie.properties ?? [:]) to \(address)")
+            }
+        }
+        XCTAssertGreaterThan(sent, 100, "some of them do go")
+        XCTAssertLessThan(sent, jar.count * addresses.count / 2, "and most don't")
+    }
+
+    /// A cookie that says when its properties are asked for: the dictionary
+    /// is built anew each time, which is what made the partition slow.
+    private final class Watched: HTTPCookie, @unchecked Sendable {
+        nonisolated(unsafe) static var looks = 0
+        override var properties: [HTTPCookiePropertyKey: Any]? {
+            Watched.looks += 1
+            return super.properties
+        }
+    }
+
+    /// Other sites' cookies are turned away before their partition is read.
+    func testAPartitionIsAskedOnlyOfACookieThatWouldGo() throws {
+        func watched(_ domain: String, path: String = "/", expires: Date? = nil) throws -> HTTPCookie {
+            var properties: [HTTPCookiePropertyKey: Any] = [.name: "s", .value: "1", .domain: domain, .path: path]
+            if let expires { properties[.expires] = expires }
+            return try XCTUnwrap(Watched(properties: properties))
+        }
+        let others = try (0..<50).map { try watched(".other\($0).example") }
+            + [watched("claude.ai", path: "/other"), watched("claude.ai", expires: now)]
+        let own = try watched("claude.ai", path: "/api")
+        Watched.looks = 0
+        XCTAssertFalse(others.contains { sends($0, "https://claude.ai/api/bootstrap") })
+        XCTAssertEqual(Watched.looks, 0)
+        XCTAssertTrue(sends(own, "https://claude.ai/api/bootstrap"))
+        XCTAssertEqual(Watched.looks, 1)
     }
 
     func testResponsesSplitAtCookiesNotAtDates() {

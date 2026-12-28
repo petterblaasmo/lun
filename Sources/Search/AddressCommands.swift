@@ -28,6 +28,10 @@ enum AddressCommand: Equatable {
     case menu(String)
     /// A Settings page, opened on that page.
     case page(SettingsPanel.Page)
+    /// A new document in a service you use (NewDocuments.swift).
+    case document(NewDocument)
+    /// Several links pasted in the field (PastedLinks.swift).
+    case links(PastedLinks)
 
     /// The words, which run on Return when typed whole.
     static let allCases: [AddressCommand] = [
@@ -49,12 +53,14 @@ enum AddressCommand: Equatable {
         case .menu(let id): return [Command.named(id)?.title ?? id]
         // By the names its parts had as pages of their own, too.
         case .page(let page): return ([page.title] + page.former).map { "\($0) Settings" }
+        case .document(let new): return [new.words]
+        case .links(let list): return [list.title]
         }
     }
 
     var title: String {
         switch self {
-        case .menu, .page: return aliases[0]
+        case .menu, .page, .links: return aliases[0]
         default: return aliases[0].localizedCapitalized
         }
     }
@@ -71,7 +77,7 @@ enum AddressCommand: Equatable {
         case .passwords: return "app.passwords"
         case .toggleSidebar: return "view.sidebar"
         case .menu(let id): return id
-        case .newSpace, .page: return nil
+        case .newSpace, .page, .document, .links: return nil
         }
     }
 
@@ -81,8 +87,9 @@ enum AddressCommand: Equatable {
     /// Some only mean something once the feature behind them is even on.
     func available(in browser: Browser) -> Bool {
         switch self {
-        case .newSpace: return browser.showsSpaces
+        case .newSpace: return browser.canMakeSpace
         case .menu(let id): return Self.offers(id, in: browser)
+        case .document(let new): return new.available(in: browser)
         default: return true
         }
     }
@@ -102,6 +109,8 @@ enum AddressCommand: Equatable {
         case .page(let page):
             browser.settingsPage = page
             browser.tuning = true
+        case .document(let new): browser.open(new.url, foreground: true)
+        case .links(let list): browser.open(list)
         }
     }
 
@@ -111,6 +120,7 @@ enum AddressCommand: Equatable {
     static func matching(_ typed: String, in browser: Browser) -> AddressCommand? {
         let needle = typed.trimmingCharacters(in: .whitespaces).lowercased()
         return allCases.first { $0.available(in: browser) && $0.aliases.contains(needle) }
+            ?? NewDocument.typed(needle, in: browser)
     }
 
     /// A command that partly matches: "down", "dwn" or "downlaods" for
@@ -118,13 +128,13 @@ enum AddressCommand: Equatable {
     static func near(_ typed: String, in browser: Browser) -> AddressCommand? {
         let needle = typed.trimmingCharacters(in: .whitespaces).lowercased()
         guard needle.count >= 3, matching(needle, in: browser) == nil else { return nil }
-        let letters = Array(needle.utf8)
+        let word = Fuzzy.Word(needle)
         let available = allCases.filter { $0.available(in: browser) }
         // Closest match first, then the order above.
         let tests: [(String) -> Bool] = [
             { $0.hasPrefix(needle) || $0.split(separator: " ").contains { $0.hasPrefix(needle) } },
             { $0.split(separator: " ").contains { Fuzzy.abbreviates(needle, $0) } },
-            { Fuzzy.nearly(letters, in: $0) },
+            { Fuzzy.nearly(word, in: $0) },
         ]
         for test in tests {
             if let found = available.first(where: { $0.aliases.contains(where: test) }) { return found }
@@ -140,18 +150,21 @@ enum AddressCommand: Equatable {
     /// Those the menu greys out without a web page in front.
     private static let needsPage: Set<String> = [
         "file.share", "file.savePage", "file.exportPDF", "file.print", "edit.copyCleanLink", "view.reader",
-        "tabs.duplicate", "tabs.copyMarkdown", "bookmarks.add",
-        "view.style", "view.developerMode", "view.agentNotes", "view.agentCompare",
+        "tabs.duplicate", "tabs.copyMarkdown", "tabs.copyPage", "bookmarks.add",
+        "view.style", "view.developerMode", "view.agentNotes", "view.agentCompare", "view.watch",
     ]
     /// More words for a few, the ones other browsers use.
     private static let alsoCalled: [String: String] = [
         "view.reader": "reader view", "tabs.mute": "mute", "view.float": "picture in picture pip",
         "view.inspector": "devtools developer tools", "bookmarks.add": "bookmark", "view.hide": "zapper",
         "view.style": "boost css", "view.developerMode": "dev localhost cache inspector",
-        "view.agentNotes": "point comment feedback claude code",
+        "view.agentNotes": "point comment feedback claude code", "view.watch": "notify monitor track changes price",
         "view.clearSiteData": "cookies storage reset", "view.look": "light theme appearance",
+        "history.archive": "archived closed tabs put away groups",
         // Its name until it opened a window (#352).
         "file.newPrivateTab": "tab incognito",
+        // Names that changed, for whoever learned the old one.
+        "file.import": "bring things over", "view.peekColumn": "peek at", "tabs.sleep": "away",
     ]
 
     /// A menu command, offered only where the menu has it, and enabled.
@@ -163,12 +176,14 @@ enum AddressCommand: Equatable {
         if Command.split.contains(id) {
             guard prefs.splitView else { return false }
             if id != "tabs.split", browser.activeSplit == nil { return false }
+            // The pair of the two that goes the way the pages lie.
+            let lying = browser.activeSplit?.axis == .vertical
+            if [lying ? "tabs.focusLeftPane" : "tabs.focusUpperPane", lying ? "tabs.focusRightPane" : "tabs.focusLowerPane"].contains(id) { return false }
         }
         if Command.dusk.contains(id), !Command.duskListed(id, darkensPages: prefs.darkensPages, tab: browser.active) { return false }
-        if Command.archive.contains(id), prefs.tabLife == .never { return false }
         if Command.capture.contains(id), !prefs.capturesPages { return false }
         if Command.styles.contains(id), BoostDoor.host(for: browser.active) == nil { return false }
-        if id == "view.sitePanel", !prefs.sitesInPanel { return false }
+        if id == "view.sitePanel", !browser.canToggleSitePanel { return false }
         if id == "tabs.pinRow", !browser.layout.showsPinRows { return false }
         if id == "tabs.sleep", browser.frontSleep == nil { return false }
         if id == "tabs.addPane", !browser.canAddPane { return false }
@@ -177,6 +192,8 @@ enum AddressCommand: Equatable {
         if id == "view.clearSiteData", !browser.canClearSiteData { return false }
         if id == "tabs.backHistory", !Rewind.any(back: true, in: browser) { return false }
         if id == "tabs.forwardHistory", !Rewind.any(back: false, in: browser) { return false }
+        if id == "tabs.visitedBack", !browser.canJumpTab(back: true) { return false }
+        if id == "tabs.visitedForward", !browser.canJumpTab(back: false) { return false }
         if id == "view.foldGroups", !browser.canFoldAllGroups { return false }
         if id == "view.unfoldGroups", !browser.canUnfoldAllGroups { return false }
         if needsPage.contains(id), browser.active?.isWeb != true { return false }
@@ -196,11 +213,13 @@ enum AddressCommand: Equatable {
         let taken = Set([matching(needle, in: browser), near(needle, in: browser)].compactMap { $0?.commandID })
         let candidates = Command.all.map { AddressCommand.menu($0.id) }
             + SettingsPanel.Page.allCases.map { AddressCommand.page($0) }
+            + NewDocument.all.filter { $0.words != needle }.map { AddressCommand.document($0) }
         var first: [AddressCommand] = [], rest: [AddressCommand] = []
         for candidate in candidates {
             if let id = candidate.commandID, taken.contains(id) { continue }
             let name = candidate.title.lowercased().replacingOccurrences(of: "…", with: "")
-            let extra = candidate.commandID.flatMap { alsoCalled[$0] } ?? ""
+            var extra = candidate.commandID.flatMap { alsoCalled[$0] } ?? ""
+            if case .document(let new) = candidate { extra = new.also }
             let words = (name + " " + extra).split(separator: " ")
             guard asked.allSatisfy({ typed in words.contains { $0.hasPrefix(typed) } }),
                   candidate.available(in: browser) else { continue }

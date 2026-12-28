@@ -515,7 +515,7 @@ struct BookmarksPanel: View {
     private func carry(_ node: Bookmark) -> NSItemProvider {
         dragging = node.id
         settleWhenLetGo()
-        return NSItemProvider(object: node.id.uuidString as NSString)
+        return OwnDrag.carry(node.id.uuidString)
     }
 
     private func landing(over target: Bookmark.ID?, tree: Bool, across: Bool = false, folder: Bool = true, edges: Bool = true) -> TakesDrop {
@@ -542,7 +542,7 @@ struct BookmarksPanel: View {
         let expanded = $expanded
         let work = DispatchWorkItem { withAnimation(Motion.settle) { _ = expanded.wrappedValue.insert(id) } }
         spring = work
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.7, execute: work)
+        DispatchQueue.main.asyncAfter(deadline: .now() + SpringHold.wait, execute: work)
     }
 
     /// SwiftUI says when something lands here, not when it is let go

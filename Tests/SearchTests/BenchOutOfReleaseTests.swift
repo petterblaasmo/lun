@@ -119,10 +119,19 @@ final class BenchOutOfReleaseTests: XCTestCase {
             """)
     }
 
+    /// Bench.swift, and what its verbs keep in files of their own: by the
+    /// name, so that the next one isn't forgotten.
+    private static func isBenchs(_ file: String) -> Bool {
+        file != "BenchShared.swift" && (file.hasPrefix("Bench") || file.hasSuffix("Bench.swift") || file.hasSuffix("Frames.swift"))
+    }
+
     /// The whole of each file, so nothing in it is left in a release.
     func testTheBenchIsInDevBuildsOnly() throws {
-        for (file, text) in try Self.sources() where ["Bench.swift", "BenchSeams.swift"].contains(file) {
-            XCTAssertEqual(Self.lines(of: text).filter(\.release).map(\.text), [], file)
+        let files = try Self.sources().filter { Self.isBenchs($0.file) }
+        XCTAssertGreaterThan(files.count, 5)
+        for (file, text) in files {
+            XCTAssertEqual(Self.lines(of: text).filter(\.release).map(\.text).prefix(1), [],
+                           "\(file) is only for the probes: put #if BENCH on its first line and #endif on its last")
         }
     }
 

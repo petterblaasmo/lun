@@ -161,6 +161,9 @@ final class ImportSidebarsTests: XCTestCase {
             ])),
         ])
         XCTAssertEqual(spaces[1].pinned, [.item(.init(title: "CI", url: url("https://ci.example.com/")))])
+        // What its window has open, with no times kept beside it.
+        XCTAssertEqual(home.open, [.init(item: .init(title: "Open", url: url("https://open.example.com/")), group: nil)])
+        XCTAssertEqual(spaces[1].open, [])
     }
 
     /// A Dia-shaped sidebar database, 80 bytes kept at the end of each page

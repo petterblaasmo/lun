@@ -35,10 +35,7 @@ final class ListsSetAsideTests: XCTestCase {
         where ["profiles", "windows", "boosts", "hidden"].contains(where: { name.hasPrefix($0 + ".") }) {
             try? files.removeItem(at: Store.file(name))
         }
-        _ = Profiles.read()
-        _ = Browsers.read()
-        _ = Curtain()
-        _ = SiteStyles(file: Store.file("boosts.json"))
+        Store.holdNothing()
     }
 
     /// `text` as one of the files, cut off as a write that stopped halfway
@@ -60,7 +57,7 @@ final class ListsSetAsideTests: XCTestCase {
 
     /// `work` with a folder that takes no rename, as it is while the file
     /// is first read; it takes writes again after, so that only Lun's own
-    /// guard is left to keep the file.
+    /// guard is left to keep the file: the next save puts it aside first.
     private func whileLocked(_ work: () -> Void) throws {
         try files.setAttributes([.posixPermissions: 0o555], ofItemAtPath: Store.folder.path)
         work()
@@ -87,11 +84,19 @@ final class ListsSetAsideTests: XCTestCase {
     func testProfilesThatCantBeSetAsideAreNeitherWrittenOverNorRemoved() throws {
         let bad = try damage("profiles.json", cutProfiles)
         try whileLocked { XCTAssertEqual(Profiles.read(), [.personal]) }
-
         let made = Profiles.shared.add(named: "New")
-        XCTAssertEqual(try? Data(contentsOf: Store.file("profiles.json")), bad, "written over")
+        XCTAssertEqual(try aside("profiles.json"), [bad], "written over")
+        XCTAssertEqual(Profiles.read().map(\.name), ["Personal", "New"])
         Profiles.shared.delete(made.id)
-        XCTAssertEqual(try? Data(contentsOf: Store.file("profiles.json")), bad, "removed")
+
+        // Held, and back to Personal alone, which is no file at all.
+        sweep()
+        let other = Profiles.shared.add(named: "Other")
+        try? files.removeItem(at: Backups.own.folder)
+        try damage("profiles.json", cutProfiles)
+        try whileLocked { XCTAssertEqual(Profiles.read(), [.personal]) }
+        Profiles.shared.delete(other.id)
+        XCTAssertEqual(try aside("profiles.json"), [bad], "removed")
     }
 
     func testNoProfilesAnEmptyFileAndAReadableOneReadAsBefore() throws {
@@ -175,17 +180,22 @@ final class ListsSetAsideTests: XCTestCase {
         XCTAssertTrue(Browsers.read().contains { $0.id == browser.record.id }, "the windows open are saved as a new list")
     }
 
-    func testWindowsThatCantBeSetAsideAreNotWrittenOver() throws {
+    func testWindowsThatCantBeSetAsideAreSoBeforeTheNextSave() throws {
         let browser = window()
         defer { close(browser) }
         Disk.drain()
+        // No copy of it to go back to (BackupsTests has that).
+        try? files.removeItem(at: Backups.own.folder)
         let bad = try damage("windows.json", cutWindows)
-        try whileLocked { XCTAssertTrue(Browsers.read().isEmpty) }
-
+        try whileLocked {
+            XCTAssertTrue(Browsers.read().isEmpty)
+            Browsers.save(now: true)
+            Browsers.startFresh()
+        }
+        XCTAssertEqual(try? Data(contentsOf: Store.file("windows.json")), bad)
         Browsers.save(now: true)
-        XCTAssertEqual(try? Data(contentsOf: Store.file("windows.json")), bad)
-        Browsers.startFresh()
-        XCTAssertEqual(try? Data(contentsOf: Store.file("windows.json")), bad)
+        XCTAssertEqual(try aside("windows.json"), [bad])
+        XCTAssertTrue(Browsers.read().contains { $0.id == browser.record.id })
     }
 
     func testNoWindowsAnEmptyFileAndAnOlderOneReadAsBefore() throws {
@@ -222,13 +232,14 @@ final class ListsSetAsideTests: XCTestCase {
         XCTAssertEqual(try aside("boosts.json"), [bad])
     }
 
-    func testBoostsThatCantBeSetAsideAreNotWrittenOver() throws {
+    func testBoostsThatCantBeSetAsideAreSoBeforeTheNextSave() throws {
         let bad = try damage("boosts.json", cutBoosts)
         var styles: SiteStyles?
         try whileLocked { styles = SiteStyles(file: Store.file("boosts.json")) }
         styles?.set("b {}", on: "new.example")
         styles?.writeNow()
-        XCTAssertEqual(try? Data(contentsOf: Store.file("boosts.json")), bad)
+        XCTAssertEqual(try aside("boosts.json"), [bad])
+        XCTAssertEqual(SiteStyles(file: Store.file("boosts.json")).hosts, ["new.example"])
     }
 
     func testNoBoostsAnEmptyFileAndAnOlderOneReadAsBefore() throws {
@@ -265,12 +276,13 @@ final class ListsSetAsideTests: XCTestCase {
         XCTAssertEqual(Curtain().byHost.keys.sorted(), ["new.example"])
     }
 
-    func testHiddenElementsThatCantBeSetAsideAreNotWrittenOver() throws {
+    func testHiddenElementsThatCantBeSetAsideAreSoBeforeTheNextSave() throws {
         let bad = try damage("hidden.json", cutHidden)
         var curtain: Curtain?
         try whileLocked { curtain = Curtain() }
         if let curtain { hide(curtain) }
-        XCTAssertEqual(try? Data(contentsOf: Store.file("hidden.json")), bad)
+        XCTAssertEqual(try aside("hidden.json"), [bad])
+        XCTAssertEqual(Curtain().byHost.keys.sorted(), ["new.example"])
     }
 
     func testNoHiddenElementsAnEmptyFileAndAnOlderOneReadAsBefore() throws {

@@ -101,6 +101,9 @@ enum PageScripts {
         !/^(checkbox|radio|submit|button|reset|image|file|range|color|hidden)$/i.test(el.type || 'text');
     }
     function wanted(el) {
+      // The folds of a feed or JSON that Lun draws (DataPages.swift): one
+      // for every other line, all open, and nothing of the page's.
+      if (globalThis.__lunData && el.localName === 'summary') return null;
       var r = role(el);
       if (ROLES[r]) return r;
       var ti = el.getAttribute('tabindex');
@@ -168,7 +171,8 @@ enum PageScripts {
         });
         if (el.disabled || el.getAttribute('aria-disabled') === 'true') n.disabled = true;
         if (el.readOnly) n.readonly = true;
-        if (el.tagName === 'A' && el.href) n.href = String(el.href).slice(0, 300);
+        // By localName: an XML document's names are not in capitals.
+        if (el.localName === 'a' && el.href && typeof el.href === 'string') n.href = String(el.href).slice(0, 300);
         if (el.getRootNode() !== document) n.shadow = true;
         n.box = [Math.round(r.left), Math.round(r.top), Math.round(r.width), Math.round(r.height)];
         n.inView = r.bottom > 0 && r.right > 0 && r.top < vh && r.left < vw;
@@ -185,6 +189,63 @@ enum PageScripts {
       }
       return JSON.stringify(out);
     })
+    """#
+
+    /// The press about to come on `el`, watched: a click's, once touch has
+    /// found where it goes. It takes the focus from the field that has it,
+    /// and a page may draw the button's label again as the field lets go, as
+    /// Apple's contact form does on every blur. WebKit, Safari's too, gives
+    /// no click to a press whose text is gone when it ends (Chrome and
+    /// Firefox do for a new text, w3c/pointerevents#576), so Send message
+    /// did nothing.
+    ///
+    /// `el` is clicked once when it was pressed and let go of, something
+    /// that was under the pointer went in between, and no click came, a
+    /// real one or the page's own: WebKit sends the real one in the same
+    /// turn as the release, so a turn later it isn't coming. Nothing is
+    /// clicked for a page that answers the press itself: one that cancels
+    /// it, or that draws the label again only as it is let go. Your own
+    /// clicks are left as Safari has them.
+    private static let pressWatch = #"""
+    function watchPress(el) {
+      var press = null, under = [], gone = false, clicked = false;
+      // By the path, which goes into open shadow roots: out here, what is
+      // pressed in one is only its host.
+      function on(e) { return e.composedPath().indexOf(el) >= 0; }
+      // Before the page hears of the release.
+      function look() { gone = under.some(function (n) { return !n.isConnected; }); }
+      var heard = {
+        mousedown: function (e) {
+          if (!on(e)) return;
+          press = e;
+          var path = e.composedPath(), spot = path[0];
+          var inside = spot.assignedNodes ? spot.assignedNodes({ flatten: true }) : spot.childNodes;
+          under = path.slice(0, path.indexOf(el)).concat(Array.prototype.slice.call(inside));
+        },
+        pointerup: look,
+        // While you hold your own mouse button down, WebKit sends the
+        // release as a move: it asks the mouse, not the event.
+        pointermove: look,
+        mouseup: function (e) {
+          if (!press) return;
+          var lost = gone && on(e) && !press.defaultPrevented;
+          setTimeout(function () {
+            if (lost && !clicked && el.isConnected && !el.disabled) el.click();
+            done();
+          }, 0);
+        },
+        click: function (e) { if (on(e)) clicked = true; }
+      };
+      function done() {
+        clearTimeout(late);
+        for (var type in heard) removeEventListener(type, heard[type], true);
+      }
+      for (var type in heard) addEventListener(type, heard[type], true);
+      // A press that never comes: its agent was stopped just then. One on
+      // its way can be seconds behind this, on a busy Mac.
+      var late = setTimeout(done, 10000);
+    }
+
     """#
 
     private static let touchBody = #"""
@@ -267,6 +328,7 @@ enum PageScripts {
           q = parts.join(' > ');
           if (document.querySelector(q) !== el) q = null;
         }
+        watchPress(el);
         return JSON.stringify({ ok: true, selector: q, at: [Math.round(x), Math.round(y)], box: boxOf(el) });
       }
       // Ticked or not, as asked, through a click of its own when it isn't.
@@ -483,7 +545,7 @@ enum PageScripts {
     /// fields. A nil text for "verify" checks against what "focus" kept.
     static func touch(key: String, snap: Int, index: Int, how: String, text: String?,
                       replace: Bool, strict: Bool = false) -> String {
-        call(touchBody, [key, snap, index, how, text ?? NSNull(), replace, strict])
+        call(pressWatch + touchBody, [key, snap, index, how, text ?? NSNull(), replace, strict])
     }
 
     static func check(_ condition: [String: Any]) -> String {

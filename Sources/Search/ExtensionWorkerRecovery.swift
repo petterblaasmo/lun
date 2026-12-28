@@ -16,6 +16,12 @@ final class ExtensionWorkerRecovery {
     }
     private var waiting: [String: [String: Observation]] = [:]
     static let observerLimit = 4096
+    /// Told of every worker that starts, and every port a script in a
+    /// website opens: each is counted (ExtensionCosts).
+    var started: ((String) -> Void)?
+    var opened: ((String, WKWebView?) -> Void)?
+    /// And of big files an extension put into a frame of a page.
+    var injected: ((String, [String], WKWebView) -> Void)?
 
     private final class WeakContext {
         weak var value: WKWebExtensionContext?
@@ -30,6 +36,9 @@ final class ExtensionWorkerRecovery {
     /// Written into newly installed shims. Worker-only wake does not advance
     /// it: a new page must not mistake earlier idle wakes for its own restart.
     func generation(for id: String) -> Int { generations[id, default: 0] }
+
+    /// The background view an extension has now, if it runs.
+    func background(of id: String) -> WKWebView? { backgrounds[id]?.view }
 
     func attach(_ controller: WKUserContentController) {
         guard !controllers.contains(controller) else { return }
@@ -98,6 +107,15 @@ final class ExtensionWorkerRecovery {
         }
     }
 
+    /// For a port whose worker is known to be gone, in a page nobody is
+    /// looking at (see the shim's `observeWorker`): it hears of the next worker, and
+    /// at once if that one is there already.
+    func observeNext(_ id: String, generation: Int, token: String, running: Bool, reply: @escaping (Int?) -> Void) {
+        guard !running else { reply(self.generation(for: id)); return }
+        // A lifetime of nobody's: every worker made from now on is another.
+        observe(id, generation: generation, token: token, lifetime: UUID(), reply: reply)
+    }
+
     func cancel(_ id: String, token: String) {
         waiting[id]?.removeValue(forKey: token)?.reply(nil)
         if waiting[id]?.isEmpty == true { waiting[id] = nil }
@@ -117,12 +135,60 @@ final class ExtensionWorkerRecovery {
               backgrounds[id]?.view !== view else { return }
         let background = Background(view)
         backgrounds[id] = background
+        started?(id)
         // The worker before this one is gone, and its hosts with it.
         let scope = Extensions.owner(of: context)?.scoped(id) ?? id
         ExtensionNative.stopWorkerHosts(of: scope)
         ExtensionWatch.workerGone(of: scope)
         ExtensionProxyAuth.workerGone(of: scope)
+        watchRetirement(of: view, id: id, lifetime: background.lifetime, settled: Self.settled)
         createdWorker(id, lifetime: background.lifetime)
+    }
+
+    /// A worker gone sooner than this never got going: WebKit couldn't start
+    /// it, or it crashed as it started. A page told of that connects again at
+    /// once, which starts the worker again, which fails again, thousands of
+    /// times a second (React Developer Tools, #1785). Its ports hear of it
+    /// with the next worker instead.
+    static let settled: TimeInterval = 10
+
+    nonisolated(unsafe) private static var sentinelKey: UInt8 = 0
+
+    /// Released with the background view it hangs on: WebKit closes and drops
+    /// that view when the worker unloads, before any replacement exists.
+    private final class Sentinel {
+        let gone: @MainActor () -> Void
+        init(_ gone: @escaping @MainActor () -> Void) { self.gone = gone }
+        deinit { let gone = gone; Task { @MainActor in gone() } }
+    }
+
+    /// WebKit closes and releases a worker's view when it unloads it after
+    /// idling; nothing tells the content scripts' ports. The sentinel goes
+    /// with the view, so they hear onDisconnect then, as in Chrome, unless
+    /// it went before it had `settled`.
+    func watchRetirement(of view: AnyObject, id: String, lifetime: UUID, settled: TimeInterval = 0) {
+        let born = ContinuousClock.now
+        objc_setAssociatedObject(view, &Self.sentinelKey, Sentinel { [weak self] in
+            self?.retired(id, lifetime: lifetime, telling: ContinuousClock.now - born >= .seconds(settled))
+        }, .OBJC_ASSOCIATION_RETAIN_NONATOMIC)
+    }
+
+    /// The worker that `lifetime` names is gone. As in Chrome, its ports
+    /// hear onDisconnect now, not when something later wakes a new worker.
+    /// Only its own: one that connected to another worker, or waits for the
+    /// next, is left alone, since a healthy port told so would drop what it
+    /// was doing. Not `telling`: they stay as they are, and hear of it with
+    /// the next worker (`createdWorker`).
+    func retired(_ id: String, lifetime: UUID, telling: Bool = true) {
+        if backgrounds[id]?.lifetime == lifetime { backgrounds[id] = nil }
+        guard telling else { return }
+        var replies: [(Int?) -> Void] = []
+        for (token, observation) in waiting[id] ?? [:] where observation.lifetime == lifetime {
+            waiting[id]?.removeValue(forKey: token)
+            replies.append(observation.reply)
+        }
+        if waiting[id]?.isEmpty == true { waiting[id] = nil }
+        replies.forEach { $0(generation(for: id)) }
     }
 
     func createdWorker(_ id: String, lifetime: UUID) {
@@ -175,6 +241,12 @@ final class ExtensionWorkerRecovery {
         func userContentController(_ userContentController: WKUserContentController,
                                    didReceive message: WKScriptMessage,
                                    replyHandler: @escaping @MainActor (Any?, String?) -> Void) {
+            // A copy more of its files in this page (the shim's executeScript).
+            if let files = (message.body as? [String: Any])?["files"] as? [String] {
+                if let owner, owner.handlers[id] === self, let view = message.webView { owner.injected?(id, files, view) }
+                replyHandler(nil, nil)
+                return
+            }
             guard let request = message.body as? [String: Any], let token = request["token"] as? String,
                   !token.isEmpty, token.count <= 128 else { replyHandler(nil, "Invalid observer"); return }
             guard let owner, owner.handlers[id] === self else {
@@ -190,9 +262,15 @@ final class ExtensionWorkerRecovery {
                 replyHandler(nil, "Extension context is not loaded")
                 return
             }
+            owner.opened?(id, message.webView)
             guard let generation = request["generation"] as? Int, generation >= 0,
                   generation <= owner.generation(for: id) else { replyHandler(nil, "Invalid worker generation"); return }
-            owner.observe(id, generation: generation, token: token, lifetime: owner.lifetime(for: id)) { replyHandler($0, nil) }
+            let lifetime = owner.lifetime(for: id)
+            if request["gone"] as? Bool == true {
+                owner.observeNext(id, generation: generation, token: token, running: lifetime != nil) { replyHandler($0, nil) }
+                return
+            }
+            owner.observe(id, generation: generation, token: token, lifetime: lifetime) { replyHandler($0, nil) }
         }
     }
 }

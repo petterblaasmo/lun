@@ -123,6 +123,53 @@ final class MarkdownTests: XCTestCase {
         XCTAssertEqual(out, "<pre><code class=\"language-bash\">echo &quot;&lt;hi&gt;&quot; *x*</code></pre>")
     }
 
+    func testAnExampleInALongerFenceKeepsItsLinesAndItsLinks() {
+        let out = html("""
+        ````markdown
+        ```swift
+        [manual]: https://example.test/example
+        ```
+        See [manual].
+        ````
+
+        [manual]: https://example.test/ours
+        Read [the manual][manual].
+        """)
+        XCTAssertEqual(out, """
+        <pre><code class="language-markdown">```swift
+        [manual]: https://example.test/example
+        ```
+        See [manual].</code></pre>
+        <p>Read <a href="https://example.test/ours">the manual</a>.</p>
+        """)
+    }
+
+    func testOnlyTheMarkThatOpenedABlockClosesIt() {
+        // Tildes round ticks, with a tick fence left open in the example.
+        XCTAssertEqual(html("~~~\n```\n[a]: https://x.test/1\n~~~\n\n[a]: https://x.test/2\n[a]"),
+                       "<pre><code>```\n[a]: https://x.test/1</code></pre>\n<p><a href=\"https://x.test/2\">a</a></p>")
+        // Ticks round tildes; a longer fence closes too.
+        XCTAssertEqual(html("```\n~~~\n[a]: https://x.test/1\n`````\n\n[a]: https://x.test/2\n[a]"),
+                       "<pre><code>~~~\n[a]: https://x.test/1</code></pre>\n<p><a href=\"https://x.test/2\">a</a></p>")
+        // One with a language after it opens a block, and never closes one.
+        XCTAssertEqual(html("```\n```js\n[a]: https://x.test/1\n```\n\n[a]: https://x.test/2\n[a]"),
+                       "<pre><code>```js\n[a]: https://x.test/1</code></pre>\n<p><a href=\"https://x.test/2\">a</a></p>")
+        // Code in a line of text that happens to start with three ticks.
+        XCTAssertEqual(html("```a``` first\n\n[a]: https://x.test/2\n[a]"),
+                       "<p><code>a</code> first</p>\n<p><a href=\"https://x.test/2\">a</a></p>")
+    }
+
+    func testAnUnclosedFenceRunsToTheEnd() {
+        XCTAssertEqual(html("[a]\n\n````\n```\n[a]: https://x.test/1\n```"),
+                       "<p>[a]</p>\n<pre><code>```\n[a]: https://x.test/1\n```</code></pre>")
+    }
+
+    func testAnIndentedFenceIsClosedByOneOfItsOwn() {
+        let out = html("1. Write:\n\n   ````md\n   ```\n   [a]: https://x.test/1\n   ```\n   ````\n\n2. See [a].\n\n[a]: https://x.test/2")
+        XCTAssertTrue(out.contains("<pre><code class=\"language-md\">```\n[a]: https://x.test/1\n```</code></pre>"), out)
+        XCTAssertTrue(out.contains("See <a href=\"https://x.test/2\">a</a>."), out)
+    }
+
     func testFourSpacesIsNotCode() {
         XCTAssertEqual(html("    Indented, as MDX does."), "<p>Indented, as MDX does.</p>")
     }

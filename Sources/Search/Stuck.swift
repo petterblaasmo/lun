@@ -1,7 +1,8 @@
 import Darwin
 import WebKit
 
-/// A page process still running flat out after its tab let it go.
+/// A page process still there, flat out or stopped dead, after its tab let
+/// it go.
 ///
 /// Closing or sleeping a tab drops its view, and WebKit then asks the page's
 /// process to wind down. A process whose main thread never comes back to
@@ -12,16 +13,25 @@ import WebKit
 /// the loop itself waits on Apple. What Search can do is not leave it
 /// burning a core all night with nothing to blame.
 ///
+/// A process can also be out of threads. WebKit decodes each large animated
+/// image on a thread of its own, which waits there between frames, and macOS
+/// allows a process 512: a wiki's page of GIFs takes them all. Nothing is left
+/// to run the close on, nor WebKit's own timer that ends a process which
+/// doesn't answer it, and macOS then suspends it, at no CPU and with all its
+/// memory (3.6 GB, Search's #2757), until Lun quits.
+///
 /// A while after the view goes, the process is looked at once. Only one
-/// that spent most of that time on the CPU, that is still a WebKit page
-/// process, and that no other view of Search's still uses is ended. An idle
-/// one WebKit keeps around for reuse is left alone.
+/// that spent most of that time on the CPU or has no thread left, that is
+/// still a WebKit page process, and that no other view of Search's still uses
+/// is ended. An idle one WebKit keeps around for reuse is left alone.
 @MainActor
 enum Stuck {
     /// Time for a healthy page to wind down after its view is gone.
     static let wait: TimeInterval = 10
     /// Share of one core that counts as stuck over `wait`.
     static let busy = 0.8
+    /// Threads macOS lets a process have for queued work (kern.wq_max_threads).
+    static let mostThreads = 512
 
     private static let key = "_webProcessIdentifier"
 
@@ -36,7 +46,7 @@ enum Stuck {
         DispatchQueue.main.asyncAfter(deadline: .now() + wait) {
             MainActor.assumeIsolated {
                 guard let end = cpu(pid), end >= start,
-                      Double(end - start) / 1e9 >= wait * busy,
+                      Double(end - start) / 1e9 >= wait * busy || outOfThreads(pid),
                       isPage(pid) else { return }
                 // A page a link opened can share its opener's process; that
                 // one is still somebody's.
@@ -60,7 +70,7 @@ enum Stuck {
 
     /// CPU time the process has used, in nanoseconds. The kernel counts it
     /// in Mach ticks, which on Apple silicon aren't nanoseconds.
-    private static func cpu(_ pid: pid_t) -> UInt64? {
+    static func cpu(_ pid: pid_t) -> UInt64? {
         var usage = rusage_info_v2()
         let read = withUnsafeMutablePointer(to: &usage) {
             $0.withMemoryRebound(to: rusage_info_t?.self, capacity: 1) {
@@ -75,20 +85,40 @@ enum Stuck {
         return ticks.multipliedReportingOverflow(by: UInt64(base.numer)).partialValue / UInt64(base.denom)
     }
 
+    /// Whether the process has as many threads as macOS allows it.
+    static func outOfThreads(_ pid: pid_t) -> Bool {
+        var info = proc_taskinfo()
+        let size = Int32(MemoryLayout<proc_taskinfo>.size)
+        guard proc_pidinfo(pid, PROC_PIDTASKINFO, 0, &info, size) == size else { return false }
+        return Int(info.pti_threadnum) >= mostThreads
+    }
+
     /// When the process started, in microseconds: with its number, which
     /// process it is.
-    private static func started(_ pid: pid_t) -> UInt64? {
+    static func started(_ pid: pid_t) -> UInt64? {
         var info = proc_bsdinfo()
         let size = Int32(MemoryLayout<proc_bsdinfo>.size)
         guard proc_pidinfo(pid, PROC_PIDTBSDINFO, 0, &info, size) == size else { return nil }
         return info.pbi_start_tvsec &* 1_000_000 &+ info.pbi_start_tvusec
     }
 
-    /// End only a WebKit page process.
+    /// Ends a process that no longer hears WebKit, and so would never wind
+    /// down: an extension's, stuck in a loop (ExtensionCosts).
+    static func end(_ pid: pid_t) {
+        if isPage(pid) { kill(pid, SIGKILL) }
+    }
+
+    /// End only a WebKit page process: any of its page programs, as a
+    /// hardened page (AgentHardening) has one of its own.
     private static func isPage(_ pid: pid_t) -> Bool {
+        program(pid)?.hasPrefix("com.apple.WebKit.WebContent") == true
+    }
+
+    /// The name of the program a process runs.
+    static func program(_ pid: pid_t) -> String? {
         var path = [UInt8](repeating: 0, count: 4 * Int(MAXPATHLEN))
         let length = proc_pidpath(pid, &path, UInt32(path.count))
-        guard length > 0 else { return false }
-        return String(decoding: path.prefix(Int(length)), as: UTF8.self).hasSuffix("/com.apple.WebKit.WebContent")
+        guard length > 0 else { return nil }
+        return String(decoding: path.prefix(Int(length)), as: UTF8.self).components(separatedBy: "/").last
     }
 }

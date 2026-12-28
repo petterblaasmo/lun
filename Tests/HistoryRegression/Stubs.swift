@@ -6,7 +6,9 @@ import Foundation
 protocol ObservableObject {}
 
 final class ChangePublisher {
-    func send() {}
+    /// How many changes were announced, for the runner to wait on a load.
+    nonisolated(unsafe) static var sent = 0
+    func send() { ChangePublisher.sent += 1 }
 }
 
 extension ObservableObject {
@@ -34,7 +36,9 @@ enum Store {
         return URL(fileURLWithPath: path, isDirectory: true)
     }()
 
-    private(set) static var folder = testRoot
+    /// YEAR_STORE names the one a parent uses (Year.swift).
+    nonisolated(unsafe) private(set) static var folder = ProcessInfo.processInfo.environment["YEAR_STORE"]
+        .map { testRoot.appendingPathComponent($0, isDirectory: true) } ?? testRoot
 
     static func use(_ name: String) {
         folder = testRoot.appendingPathComponent(name, isDirectory: true)
@@ -49,8 +53,11 @@ enum Store {
         folder.appendingPathComponent(name)
     }
 
-    static func quarantine(_ url: URL) {
+    static func read<T>(_ url: URL, _ decode: (Data) -> T?, from open: (URL) throws -> Data) -> T? {
+        guard let data = try? open(url) else { return nil }
+        if let kept = decode(data) { return kept }
         try? FileManager.default.moveItem(at: url, to: url.appendingPathExtension("corrupt"))
+        return nil
     }
 }
 
@@ -66,6 +73,8 @@ enum Disk {
     static func remove(_ file: URL) {
         try? FileManager.default.removeItem(at: file)
     }
+
+    static func drain() {}
 }
 
 /// Address.swift names Search's own pages' scheme (see InternalPages.swift).
@@ -77,6 +86,24 @@ enum Passkeys { static let publicSuffix: ((CFString) -> Bool)? = nil }
 
 @MainActor
 final class Extensions {
-    static let shared = Extensions()
+    static let front = Extensions()
     let newTabPage: URL? = nil
+}
+
+/// Backups.swift keeps the dated copy of history.json. Here only where and how.
+struct Backups: Sendable {
+    static let own = Backups()
+    var folder: URL { Store.folder.appendingPathComponent("Backups", isDirectory: true) }
+
+    func keepOnce(_ name: String) {
+        let day = folder.appendingPathComponent("2026-12-28", isDirectory: true)
+        try? FileManager.default.createDirectory(at: day, withIntermediateDirectories: true)
+        try? FileManager.default.copyItem(at: Store.file(name), to: day.appendingPathComponent(name))
+    }
+
+    func dropDays(of name: String) {
+        for day in (try? FileManager.default.contentsOfDirectory(at: folder, includingPropertiesForKeys: nil)) ?? [] {
+            try? FileManager.default.removeItem(at: day.appendingPathComponent(name))
+        }
+    }
 }

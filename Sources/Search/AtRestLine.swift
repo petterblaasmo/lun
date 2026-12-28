@@ -100,7 +100,6 @@ struct TitleAtRest: View {
     /// In the column, with room for "Not secure" and the subdomain; across
     /// the top a lock says the first and the site alone stands for the host.
     let roomy: Bool
-    var dim = false
     /// The tab you're on, in the heavier weight.
     var live = false
     /// The tab it is on, for a row drawn for the bench (RecordsTitle).
@@ -122,9 +121,7 @@ struct TitleAtRest: View {
                     .transition(.opacity)
             }
         }
-        .opacity(dim ? 0.45 : 1)
         .animation(Motion.dissolve, value: on)
-        .animation(Motion.quick, value: dim)
         .animation(nil, value: hovering)
     }
 }

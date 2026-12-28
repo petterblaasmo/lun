@@ -1,12 +1,12 @@
 #!/usr/bin/env python3
-"""File › Export History… writes the profile's history as Safari's history
+"""File › Export › History… writes the profile's history as Safari's history
 file (#1322), in a hidden probe.
 
 Build first (`./build.sh`), then `/usr/bin/python3 Tests/history_export.py`.
 The app starts hidden in a world of its own, is driven through ./bench's
 socket, and is quit; its world is removed afterwards. No window is made or
 shown, and no save panel: the bench answers the panel with a file in the
-test world's folder, then presses the File menu's own Export History… item.
+test world's folder, then presses File › Export's own History… item.
 
 Pages are visited through real tabs (a bench tab's visits never enter
 history): one in the first space, one in a signed-out space, one in a
@@ -103,7 +103,7 @@ def main():
         t.ok("…its page loaded", tabs()[shy]["url"].endswith("/private-secret"), tabs()[shy])
 
         answer, data, text = export("export-menu.json")
-        t.ok("the File menu has Export History…", answer.get("item") == "Export History…", answer)
+        t.ok("File › Export has History…", answer.get("item") == "History…", answer)
         t.ok("…and it is enabled", answer.get("enabled") is True, answer)
         t.ok("…its command is in Settings › Shortcuts", answer.get("command") == "Export History…", answer)
         t.ok("pressing it writes the file", bool(data), answer)

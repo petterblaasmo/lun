@@ -10,7 +10,8 @@ checkout's build/Lun.app hidden, in a world of its own (SEARCH_PROBE,
 see fresh.sh): its own folder, settings and website data, nothing of the
 browser someone is using in reach. Every other tool takes that session.
 Nothing here reaches a Search this server didn't start: not the installed
-one, which has no bench, and not a test world someone else has open. Every request first checks that the world's socket is held by the
+one, which has no bench, and not a test world someone else has open. Every
+request first checks that the world's socket is held by the
 process the session launched.
 
 The contract is ArcMod's (github.com/CryogenicPlanet/arc, notes/computer-

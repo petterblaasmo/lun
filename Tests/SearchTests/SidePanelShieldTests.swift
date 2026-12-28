@@ -22,7 +22,7 @@ final class SidePanelShieldTests: XCTestCase {
             Shield.shared.whenReady { ready.resume() }
         }
         let shield = Shield.shared
-        guard shield.list != nil else { throw XCTSkip("Shield's list didn't compile: \(shield.trouble ?? "")") }
+        guard !shield.lists.isEmpty else { throw XCTSkip("Shield's list didn't compile: \(shield.trouble ?? "")") }
         let host = "example.invalid"
         let was = shield.enabled
         let paused = shield.isPaused(on: host)

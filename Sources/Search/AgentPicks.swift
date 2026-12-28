@@ -553,8 +553,10 @@ extension AgentPicks {
         }
     }
 
-    private static let picker = #"""
-    (function (words, fresh) {
+    /// `plain`: a colour, for a picker that is no agent's (WatchPicker): the
+    /// outline in it, saying what the element says rather than what it is.
+    static let picker = #"""
+    (function (words, fresh, plain) {
       if (window.__lunPicker) window.__lunPicker.stop('replaced');
       var host = document.createElement('div');
       host.style.cssText = 'position:fixed;inset:0;pointer-events:none;z-index:2147483647';
@@ -564,17 +566,22 @@ extension AgentPicks {
         '.box{position:fixed;box-sizing:border-box;border:2px solid #2563eb;background:rgba(37,99,235,.10);border-radius:3px;display:none}' +
         '.tag{position:absolute;left:-2px;top:-22px;background:#2563eb;color:#fff;font:600 11px -apple-system,system-ui,sans-serif;' +
         'padding:2px 6px;border-radius:3px;white-space:nowrap}' +
-        '.bar{position:fixed;left:50%;top:12px;transform:translateX(-50%);background:rgba(20,20,22,.92);color:#fff;' +
-        'font:500 13px -apple-system,system-ui,sans-serif;padding:8px 8px 8px 14px;border-radius:10px;box-shadow:0 4px 16px rgba(0,0,0,.25);white-space:nowrap;' +
-        'pointer-events:auto;display:flex;align-items:center}' +
-        '.bar b{font-weight:600}.bar span{opacity:.7;margin-left:10px}' +
-        '.bar button{all:unset;margin-left:12px;padding:3px 10px;border-radius:6px;background:rgba(255,255,255,.16);' +
+        // One line where there is room; half a split's page has less, and the
+        // words then go on to the next one, with Cancel still beside them.
+        '.bar{position:fixed;left:0;right:0;top:12px;margin:0 auto;width:max-content;max-width:calc(100% - 24px);box-sizing:border-box;' +
+        'background:rgba(20,20,22,.92);color:#fff;font:500 13px/1.4 -apple-system,system-ui,sans-serif;padding:8px 8px 8px 14px;' +
+        'border-radius:10px;box-shadow:0 4px 16px rgba(0,0,0,.25);pointer-events:auto;display:flex;align-items:center}' +
+        '.says{display:flex;flex-wrap:wrap;gap:2px 10px;min-width:0}.bar b{font-weight:600}.bar span{opacity:.7}' +
+        '.bar button{all:unset;flex:none;white-space:nowrap;margin-left:12px;padding:3px 10px;border-radius:6px;background:rgba(255,255,255,.16);' +
         'font:500 12px -apple-system,system-ui,sans-serif;color:#fff;cursor:default}';
+      if (plain) style.textContent += '.box{border-color:' + plain + ';background:color-mix(in srgb,' + plain + ' 12%,transparent)}' +
+        '.tag{background:' + plain + ';font-size:12px;top:-24px;max-width:40vw;overflow:hidden;text-overflow:ellipsis}';
       var box = document.createElement('div'); box.className = 'box';
       var tag = document.createElement('div'); tag.className = 'tag'; box.appendChild(tag);
       var bar = document.createElement('div'); bar.className = 'bar';
-      var said = document.createElement('b'); said.textContent = words; bar.appendChild(said);
-      var keys = document.createElement('span'); keys.textContent = '↑ ↓ parent and back · Esc to cancel'; bar.appendChild(keys);
+      var says = document.createElement('div'); says.className = 'says'; bar.appendChild(says);
+      var said = document.createElement('b'); said.textContent = words; says.appendChild(said);
+      var keys = document.createElement('span'); keys.textContent = '↑ ↓ parent and back · Esc to cancel'; says.appendChild(keys);
       var cancel = document.createElement('button'); cancel.textContent = 'Cancel'; bar.appendChild(cancel);
       root.appendChild(style); root.appendChild(box); root.appendChild(bar);
       document.documentElement.appendChild(host);
@@ -597,8 +604,9 @@ extension AgentPicks {
         box.style.width = Math.max(r.width, 2) + 'px'; box.style.height = Math.max(r.height, 2) + 'px';
         var name = el.tagName.toLowerCase() + (el.id ? '#' + el.id : '');
         if (typeof el.className === 'string' && el.className.trim()) name += '.' + el.className.trim().split(/\s+/).slice(0, 2).join('.');
-        tag.textContent = name + '  ' + Math.round(r.width) + ' × ' + Math.round(r.height);
-        tag.style.top = r.top < 24 ? (Math.max(r.height, 2) + 2) + 'px' : '-22px';
+        tag.textContent = plain ? String(el.innerText || '').replace(/\s+/g, ' ').trim().slice(0, 80) || 'No words here'
+          : name + '  ' + Math.round(r.width) + ' × ' + Math.round(r.height);
+        tag.style.top = r.top < 26 ? (Math.max(r.height, 2) + 2) + 'px' : plain ? '-24px' : '-22px';
       }
       function moved(e) {
         if (!e.isTrusted) return;

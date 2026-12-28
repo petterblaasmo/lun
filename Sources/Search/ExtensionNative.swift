@@ -96,8 +96,40 @@ enum ExtensionNative {
         ]
     }
 
+    /// Apps just looked for in vain, by extension and name, with what was
+    /// said. Looking reads some twenty folders, and an extension stuck in a
+    /// loop asks tens of thousands of times: that took every core Lun could
+    /// get. For a second only, so an app set up meanwhile is soon found.
+    final class Misses: @unchecked Sendable {
+        static let kept: TimeInterval = 1, most = 100
+        private let lock = NSLock()
+        private var said: [String: (why: String, at: TimeInterval)] = [:]
+
+        func why(_ key: String, at now: TimeInterval) -> String? {
+            lock.withLock { said[key].flatMap { now - $0.at < Self.kept ? $0.why : nil } }
+        }
+
+        func add(_ key: String, _ why: String, at now: TimeInterval) {
+            lock.withLock {
+                // Names without end are a loop as well: never more than so many.
+                if said[key] == nil, said.count >= Self.most { said = [:] }
+                said[key] = (why, now)
+            }
+        }
+    }
+    private static let misses = Misses()
+
     /// The program for `name`, if one is registered and lets this extension in.
     private static func host(_ name: String, for extensionID: String) throws -> URL {
+        let key = extensionID + "/" + name, now = ProcessInfo.processInfo.systemUptime
+        if let why = misses.why(key, at: now) { throw Refused(why: why) }
+        do { return try find(name, for: extensionID) } catch let refused as Refused {
+            misses.add(key, refused.why, at: now)
+            throw refused
+        }
+    }
+
+    private static func find(_ name: String, for extensionID: String) throws -> URL {
         guard name.range(of: #"^[a-z0-9_]+(\.[a-z0-9_]+)*$"#, options: .regularExpression) != nil else {
             throw Refused(why: "Invalid native messaging host name")
         }
@@ -204,11 +236,17 @@ enum ExtensionNative {
                         guard !port.isDisconnected else { timer.invalidate(); return }
                         port.sendMessage(["__searchNative": "alive"], completionHandler: nil)
                     }
+                    // Some slack lets macOS wake for this and others at once:
+                    // still far inside the two minutes.
+                    beating?.tolerance = 2.5
                 }
                 return
             }
             do { try pipe.write(message) } catch {
                 log.notice("A message to host \(name, privacy: .public) wasn't sent: \(error.localizedDescription, privacy: .public)")
+                // Dropped in silence, it left the extension waiting for an
+                // answer that never came: the connection ends instead.
+                if error is HostPipe.TooLong { port.disconnect(throwing: error); pipe.stop() }
             }
         }
         port.disconnectHandler = { error in
@@ -269,6 +307,12 @@ enum ExtensionNative {
     /// browser, as Chrome stops its hosts when it quits (idea 1549).
     static func stopAll() {
         HostPipe.stopAll()
+    }
+
+    /// The processes of the hosts connected to an extension, to be weighed
+    /// with it (ExtensionCosts).
+    @MainActor static func helpers(of extensionID: String) -> [pid_t] {
+        Live.pipes.values.filter { $0.extensionID == extensionID }.compactMap(\.pipe.pid)
     }
 
     /// Hosts that are connected, held until they end.
@@ -346,18 +390,56 @@ final class HostPipe: @unchecked Sendable {
     static let exitGrace: TimeInterval = 1.5
     /// How long a host has, once asked to stop, before it is killed, as in Chrome.
     static let killGrace: TimeInterval = 2
-    /// The most a host may send in one message, as in Chrome; a message to it is held to the same.
+    /// The most a host may send in one message, as in Chrome.
     static let frameCap = 1 << 20
+    /// The most a host may be sent in one, as in Chrome: far more than it
+    /// may answer with.
+    static let sendCap = 64 << 20
+    /// A message past that, in Chrome's own words.
+    struct TooLong: LocalizedError {
+        var errorDescription: String? { "Message exceeded maximum allowed size of 64MiB." }
+    }
+
+    /// The most that may wait in memory for a host that has fallen behind, or
+    /// stopped reading, before one more message ends the connection. Counted
+    /// before that message, so one as long as `sendCap` still goes. A host at
+    /// work is behind by a few at most, and Chrome, which has no limit here,
+    /// would let one that hangs take memory for as long as its extension
+    /// talks to it.
+    static let waitingCap = 64 << 20
+    /// The most a pipe holds, so the most that is written at a time.
+    private static let pipeful = 1 << 16
+    /// How long a host that is asked to stop may first go on taking what was
+    /// sent to it before that. One that keeps up has it all already.
+    static let lastWords: TimeInterval = 1
 
     private let process = Process()
     private let input = Ends()
     private let output = Ends()
     private var buffer = Data()
     private let lock = NSLock()
-    /// Held around each use of the input handle, so it is never written once closed.
+    /// Held around each use of the input handle, so it is never written once
+    /// closed, and around what waits for it. Never for long: no write waits.
     private let writing = NSLock()
+    /// What the host hasn't taken yet, in order, how much of the first piece
+    /// its pipe has, and how many bytes the pieces are. Nothing for a host
+    /// that keeps up. In pieces, each let go of once it has gone: one buffer
+    /// growing as they came left several times its size behind in the
+    /// allocator.
+    private var waiting: [Data] = []
+    private var taken = 0
+    private var kept = 0
+    /// Tells when the host's pipe has room again. Made for the first message
+    /// that didn't fit, and running only while something waits.
+    private var writer: DispatchSourceWrite?
+    private var writerRuns = false
+    /// No more messages are taken: the host is being stopped.
+    private var refusing = false
+    /// Stopped once what waits has gone (see stop).
+    private var endsOnceWritten = false
     /// The host's name, for the log only.
     var name = ""
+    var pid: pid_t? { process.isRunning ? process.processIdentifier : nil }
     var onMessage: ((Any) -> Void)?
     var onExit: (() -> Void)?
     /// Once the host's process has exited: how it ended (its status or the
@@ -402,6 +484,10 @@ final class HostPipe: @unchecked Sendable {
         // started — would take the browser with it: writing to its closed
         // pipe raises SIGPIPE. Refused, the write only fails.
         _ = fcntl(input.fileHandleForWriting.fileDescriptor, F_SETNOSIGPIPE, 1)
+        // A full pipe takes no more rather than making the writer wait: a
+        // port's messages are written on the main thread. Only our end; the
+        // host's reads wait as ever.
+        _ = fcntl(input.fileHandleForWriting.fileDescriptor, F_SETFL, O_NONBLOCK)
         // Never made: nothing to close, and nothing is written to it.
         if !input.made { inputClosed = true }
     }
@@ -522,10 +608,7 @@ final class HostPipe: @unchecked Sendable {
             // Every end let go, so nothing keeps a descriptor.
             stopReading()
             closeChildEnds()
-            writing.lock()
-            inputClosed = true
-            input.closeWriting()
-            writing.unlock()
+            closeInput()
             throw error
         }
         let pid = process.processIdentifier
@@ -558,7 +641,26 @@ final class HostPipe: @unchecked Sendable {
         reader?.cancel()
     }
 
-    deinit { reader?.cancel() }
+    /// Closes our end of the host's input, once, and lets go of what waited.
+    private func closeInput() {
+        writing.lock()
+        defer { writing.unlock() }
+        guard !inputClosed else { return }
+        inputClosed = true
+        forget()
+        // Watched, the descriptor is closed once the watching has ended (see
+        // watch): libdispatch takes the app down over one closed under it.
+        guard let writer else { return input.closeWriting() }
+        writer.cancel()
+        // One at rest never hears that it was cancelled.
+        if !writerRuns { writer.resume() }
+        self.writer = nil
+    }
+
+    deinit {
+        reader?.cancel()
+        closeInput()
+    }
 
     /// A connected host's processes that left its group yet still hold the
     /// other end of its pipes: a host may start a child that makes a session
@@ -689,15 +791,7 @@ final class HostPipe: @unchecked Sendable {
             pipe.ending = true
             pipe.lock.unlock()
             pipe.stopReading()
-            // Never waited on: a write stuck on a host that doesn't read
-            // holds `writing` until the signals free it (see end).
-            if pipe.writing.try() {
-                if !pipe.inputClosed {
-                    pipe.inputClosed = true
-                    pipe.input.closeWriting()
-                }
-                pipe.writing.unlock()
-            }
+            pipe.closeInput()
             pipe.signal(SIGTERM)
         }
         signal(strays, SIGTERM)
@@ -737,19 +831,127 @@ final class HostPipe: @unchecked Sendable {
         // once what holds the host's ends has been looked for.
         // Ended too when the host itself has already exited: what it left
         // running in its group goes with it.
-        if process.isRunning { end() } else { finish(); end() }
+        if !process.isRunning { finish() }
+        // What was sent before the stop is still written, as it was when a
+        // write waited: an extension may hand its app something long and let
+        // go of the port at once. Only for so long, for a host that hangs.
+        writing.lock()
+        refusing = true
+        endsOnceWritten = !waiting.isEmpty
+        let behind = endsOnceWritten
+        writing.unlock()
+        guard behind else { return end() }
+        DispatchQueue.global().asyncAfter(deadline: .now() + Self.lastWords) { self.end() }
     }
 
+    /// Hands the host a message, and never waits for it: what its pipe has no
+    /// room for goes on later, in order. A host that keeps up has a message
+    /// in its pipe by the time this returns, as in Chrome.
     func write(_ message: Any) throws {
         let json = try JSONSerialization.data(withJSONObject: message, options: [.fragmentsAllowed])
-        guard json.count <= Self.frameCap else { throw ExtensionNative.Refused(why: "Message too long for a native host") }
+        guard json.count <= Self.sendCap else { throw TooLong() }
         var length = UInt32(json.count).littleEndian
         var frame = Data(bytes: &length, count: 4)
         frame.append(json)
         writing.lock()
+        guard !inputClosed, !refusing else {
+            writing.unlock()
+            throw Self.exited
+        }
+        guard kept < Self.waitingCap else {
+            refusing = true
+            forget()
+            writing.unlock()
+            // As a host announcing a message past the cap: the connection
+            // ends, and the extension hears that its port has.
+            finish()
+            stop()
+            throw ExtensionNative.Refused(why: "Native host stopped reading, with \(Self.waitingCap >> 20) MB waiting for it")
+        }
         defer { writing.unlock() }
-        guard !inputClosed else { throw Self.exited }
-        try input.fileHandleForWriting.write(contentsOf: frame)
+        kept += frame.count
+        // Small ones share a piece, so that many of them go in one write.
+        if let last = waiting.indices.last, waiting[last].count + frame.count <= Self.pipeful {
+            return waiting[last].append(frame)
+        }
+        waiting.append(frame)
+        guard waiting.count == 1 else { return }
+        try push()
+        if !waiting.isEmpty { watch() }
+    }
+
+    /// How many bytes are kept for the host, for the tests.
+    var held: Int {
+        writing.lock()
+        defer { writing.unlock() }
+        return kept
+    }
+
+    /// Gives the host's pipe as much of what waits as it has room for now,
+    /// and no more than a pipe holds: a host that reads as fast as it is
+    /// written to would have the lock held for all of it. Called with
+    /// `writing` held.
+    private func push() throws {
+        guard let first = waiting.first else { return }
+        let fd = input.fileHandleForWriting.fileDescriptor
+        var count: Int
+        repeat {
+            count = first.withUnsafeBytes { Darwin.write(fd, $0.baseAddress! + taken, min($0.count - taken, Self.pipeful)) }
+        } while count < 0 && errno == EINTR
+        if count < 0 {
+            if errno == EAGAIN { return }
+            // Nobody reads it any more: what waits behind it can't go either.
+            forget()
+            throw ExtensionNative.Refused(why: "Error when communicating with the native messaging host.")
+        }
+        taken += count
+        guard taken == first.count else { return }
+        waiting.removeFirst()
+        kept -= first.count
+        taken = 0
+    }
+
+    /// Lets go of everything that waits. Called with `writing` held.
+    private func forget() {
+        waiting = []
+        taken = 0
+        kept = 0
+    }
+
+    /// Writes on as the host reads, on a queue of its own, until nothing
+    /// waits. Called with `writing` held.
+    private func watch() {
+        guard !writerRuns else { return }
+        writerRuns = true
+        if let writer { return writer.resume() }
+        let ends = input
+        let source = DispatchSource.makeWriteSource(fileDescriptor: input.fileHandleForWriting.fileDescriptor, queue: DispatchQueue(label: "HostPipe.input"))
+        source.setEventHandler { [weak self] in self?.writeOn() }
+        source.setCancelHandler { ends.closeWriting() }
+        writer = source
+        source.resume()
+    }
+
+    /// The host's pipe has room, or nobody reads it any more.
+    private func writeOn() {
+        writing.lock()
+        guard !inputClosed else { return writing.unlock() }
+        var failed: Error?
+        do { try push() } catch { failed = error }
+        let done = waiting.isEmpty
+        if done, writerRuns {
+            writerRuns = false
+            writer?.suspend()
+        }
+        let ends = done && endsOnceWritten
+        writing.unlock()
+        if let failed {
+            ExtensionNative.log.notice("What waited for host \(self.name, privacy: .public) wasn't sent: \(failed.localizedDescription, privacy: .public)")
+            // Whoever asked something hears it here: the write itself had
+            // long returned.
+            fail(failed)
+        }
+        if ends { end() }
     }
 
     func readOne() async throws -> Any? {
@@ -832,10 +1034,9 @@ final class HostPipe: @unchecked Sendable {
         ending = true
         lock.unlock()
         guard first else { return }
-        // Off the caller's thread: looking for strays takes a moment, and a
-        // write stuck on a host that doesn't read holds `writing` until the
-        // signals free it. Strays are looked for before our ends close: the
-        // kernel forgets which pipe was whose once one end has gone.
+        // Off the caller's thread: looking for strays takes a moment. They
+        // are looked for before our ends close: the kernel forgets which
+        // pipe was whose once one end has gone.
         DispatchQueue.global().async {
             let strays = self.strays()
             if !strays.isEmpty {
@@ -844,12 +1045,7 @@ final class HostPipe: @unchecked Sendable {
                 DispatchQueue.global().asyncAfter(deadline: .now() + Self.graces.kill) { Self.signal(strays, SIGKILL) }
             }
             self.stopReading()
-            self.writing.lock()
-            if !self.inputClosed {
-                self.inputClosed = true
-                self.input.closeWriting()
-            }
-            self.writing.unlock()
+            self.closeInput()
         }
         // The host and its group, even once the host itself has exited:
         // what it left in the group goes with it (see signal).
@@ -866,12 +1062,19 @@ final class HostPipe: @unchecked Sendable {
         lock.lock()
         guard !finished else { return lock.unlock() }
         finished = true
-        let pending = waiters
-        waiters = []
         let exit = onExit
         onExit = nil
         lock.unlock()
-        pending.forEach { $0.continuation.resume(throwing: Self.exited) }
+        fail(Self.exited)
         exit?()
+    }
+
+    /// Tells everyone waiting for a reply that none will come.
+    private func fail(_ error: Error) {
+        lock.lock()
+        let pending = waiters
+        waiters = []
+        lock.unlock()
+        pending.forEach { $0.continuation.resume(throwing: error) }
     }
 }
