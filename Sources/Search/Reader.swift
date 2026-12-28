@@ -84,6 +84,12 @@ enum Reader {
         "#office-reader a{color:var(--r-ink);text-underline-offset:3px}",
         "#office-reader h2,#office-reader h3{font:600 \(grown(20))/1.3 -apple-system,sans-serif;",
         "margin:2em 0 .6em}",
+        // In a narrow window a heading's long word can be wider than the page
+        // at the larger sizes. It is hyphenated where the page says its
+        // language, rather than cut between any two letters; a word that
+        // isn't long goes to the next line whole.
+        "@media (max-width:700px){#office-reader h1,#office-reader h2,#office-reader h3{",
+        "-webkit-hyphens:auto;hyphens:auto;-webkit-hyphenate-limit-before:6;-webkit-hyphenate-limit-after:6}}",
         "#office-reader h4,#office-reader h5,#office-reader h6{font:600 \(grown(16))/1.4 -apple-system,sans-serif;",
         "margin:1.8em 0 .5em}",
         "#office-reader pre,#office-reader code,#office-reader kbd{font-family:ui-monospace,monospace;",
@@ -515,6 +521,17 @@ enum Reader {
       var own = wrap.querySelector('h1');
       if (own && own.textContent.replace(/\\s+/g, ' ').trim().toLowerCase() ===
           title.replace(/\\s+/g, ' ').toLowerCase()) own.remove();
+
+      // A table too wide for the page scrolls in a box of its own, as those
+      // written in markdown do, rather than take the whole article sideways.
+      var tables = wrap.querySelectorAll('table');
+      for (var w = 0; w < tables.length; w++) {
+        if (tables[w].parentElement.closest('table')) continue;
+        var wide = document.createElement('div');
+        wide.className = 'office-wide';
+        tables[w].parentElement.replaceChild(wide, tables[w]);
+        wide.appendChild(tables[w]);
+      }
 
       present(wrap, title, location.host.replace(/^www\\./, ''), sheet);
       return 'read';
