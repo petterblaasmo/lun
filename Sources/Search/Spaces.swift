@@ -403,6 +403,7 @@ enum Spaces {
         eraseStore(store, id: id)
         // Its history goes with its cookies, opened this run or not.
         if let history = histories.removeValue(forKey: id) { history.retire() } else { History.remove(historyFile(id)) }
+        Archive.forget(space: id)
         // And its proxy, with the password in the keychain.
         BrowserProxy.shared.forget(route: SpaceProxy.key(space: id))
     }

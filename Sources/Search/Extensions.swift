@@ -3194,7 +3194,7 @@ final class ExtensionTab: NSObject, WKWebExtensionTab {
         try checkAccess(context)
         guard let tab else { return }
         if aside { return owner.closeAside(tab) }
-        browser?.close(tab)
+        browser?.close(tab, by: nil)
     }
 
     func takeSnapshot(using configuration: WKSnapshotConfiguration, for context: WKWebExtensionContext) async throws -> NSImage? {

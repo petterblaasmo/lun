@@ -3,10 +3,11 @@ import Combine
 
 /// Groups put away with Put Group Away (#1407): a named group and its tabs
 /// out of the row, with no page or web view of their own, kept here until
-/// brought back from Put-Away Groups (the column's menu, the History menu).
-/// One list for the whole app, so every window of a space offers the same
-/// groups and each is brought back once. Written whole at every change, as
-/// a space's row is, so a group put away is still there after a quit.
+/// brought back from the Archive (Archive.swift), which lists them among the
+/// tabs that closed. One list for the whole app, so every window of a space
+/// offers the same groups and each is brought back once. Written whole at
+/// every change, as a space's row is, so a group put away is still there
+/// after a quit.
 @MainActor
 final class PutAwayGroups: ObservableObject {
     static let shared = PutAwayGroups()
@@ -56,5 +57,33 @@ final class PutAwayGroups: ObservableObject {
     private func write() {
         let all = all
         Disk.write(file, now: true) { try? JSONEncoder().encode(all) }
+    }
+}
+
+extension PutAwayGroups.Kept {
+    /// How much went with it: "1 page", "4 pages".
+    var counted: String { shape.tabs.count == 1 ? "1 page" : "\(shape.tabs.count) pages" }
+
+    var colour: Int? { shape.groups?.first { $0.id == id }?.colour }
+
+    /// Every word typed, in the names of the group and those inside it, or
+    /// in one of its pages' titles and address.
+    func matches(_ hunt: String) -> Bool {
+        let words = hunt.lowercased().split(whereSeparator: \.isWhitespace)
+        guard !words.isEmpty else { return true }
+        let names = ([name] + (shape.groups ?? []).map(\.name)).joined(separator: " ")
+        let pages = shape.tabs.map { [$0.name ?? "", $0.title, $0.url].joined(separator: " ") }
+        return ([names] + pages).contains { text in
+            let text = text.lowercased()
+            return words.allSatisfy { text.contains($0) }
+        }
+    }
+}
+
+extension Browser {
+    /// The groups the Archive offers here: those put away from the space on
+    /// screen, the newest first, while there are groups to bring one back to.
+    var groupsAway: [PutAwayGroups.Kept] {
+        prefs.usesTabGroups && !isPrivate ? PutAwayGroups.shared.kept(in: spaceID) : []
     }
 }

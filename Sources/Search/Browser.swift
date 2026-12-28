@@ -2645,8 +2645,6 @@ final class Browser: NSObject, ObservableObject {
             forgotten = all
             // Everywhere you have been: the signed-out spaces' own histories too.
             for history in Spaces.histories(of: profileID) { history.forget() }
-            // The tabs Search closed by itself are pages you have been to.
-            archive.clear()
         }
         forgetClosed(with: space, since: .distantPast)
         // Where links went is a list of where you have been, too.
@@ -2670,7 +2668,6 @@ final class Browser: NSObject, ObservableObject {
             Spaces.history(for: space).forget(since: since)
         } else {
             for history in Spaces.histories(of: profileID) { history.forget(since: since) }
-            archive.clear(since: since)
         }
         forgetClosed(with: space, since: since)
         Shared.forgetDownloadAddresses(since: since)
@@ -2679,13 +2676,18 @@ final class Browser: NSObject, ObservableObject {
     }
 
     /// What was closed at `since` or after is where you have been, too: gone
-    /// from History › Recently Closed, ⇧⌘T and ⌘Z, in every window of the
-    /// profile and from its closed windows (#1391). `space` as clearHistory
-    /// has it: only what its history had, its own or the shared one.
+    /// from the Archive, and from History › Recently Closed, ⇧⌘T and ⌘Z, in
+    /// every window of the profile and from its closed windows (#1391).
+    /// `space` as clearHistory has it: only what its history had, its own or
+    /// the shared one.
     private func forgetClosed(with space: UUID?, since: Date) {
         let shared = space.map { !Spaces.ownsStore($0) } ?? true
         let spaces = space.map { space in
             shared ? Set(Spaces.read(profile: profileID).map(\.id).filter { !Spaces.ownsStore($0) }) : [space]
+        }
+        archive.clear(since: since) { tab in
+            guard let spaces else { return true }
+            return tab.space.map(spaces.contains) ?? shared
         }
         for browser in Browsers.all where browser.profileID == profileID {
             browser.forgetGhosts(since: since) { ghost in
@@ -3850,6 +3852,7 @@ final class Browser: NSObject, ObservableObject {
         if let removed = Browser.removedPin, let ghost = ghosts.last, ghost.id == removed.ghost {
             Browser.removedPin = nil
             ghosts.removeAll { $0.id == ghost.id }
+            archive.remove(pages: [ghost.url])
             putBack(removed, ghost: ghost)
             return
         }
@@ -6973,7 +6976,11 @@ final class Browser: NSObject, ObservableObject {
 
     /// `goingBack`: lands on the tab viewed before this one whatever Settings
     /// says, as a swipe back that closes a link's tab means to.
-    func close(_ tab: Tab, goingBack: Bool = false) {
+    ///
+    /// `closer`: who the Archive says closed it (Archive.swift). Nil keeps it
+    /// out of there: a page that closed itself, or that an extension did, or
+    /// one going somewhere it is kept already, isn't one you closed.
+    func close(_ tab: Tab, goingBack: Bool = false, by closer: Archived.Closer? = .you) {
         guard let index = tabs.firstIndex(where: { $0.id == tab.id }) else { return }
         // Its peek, hidden or not, goes with it.
         if peekFrom == tab.id { closePeek() }
@@ -7035,7 +7042,7 @@ final class Browser: NSObject, ObservableObject {
                 closeWindow()
             } else {
                 let fresh = Tab(configuration: Web.configuration(space: spaceID))
-                remember(tab, at: 0)
+                remember(tab, at: 0, by: closer)
                 tab.close()
                 adopt(fresh)
                 tabs = [fresh]
@@ -7092,7 +7099,7 @@ final class Browser: NSObject, ObservableObject {
             }
             let fresh = Tab(configuration: Web.configuration(space: spaceID))
             prepare(fresh)
-            remember(tab, at: index, partner: partner?.id, onLeft: pair?.isBefore(tab.id, partner?.id) ?? false)
+            remember(tab, at: index, partner: partner?.id, onLeft: pair?.isBefore(tab.id, partner?.id) ?? false, by: closer)
             tab.close()
             tabs[index] = fresh
             activeID = fresh.id
@@ -7113,7 +7120,7 @@ final class Browser: NSObject, ObservableObject {
             return
         }
 
-        remember(tab, at: index, partner: partner?.id, onLeft: pair?.isBefore(tab.id, partner?.id) ?? false)
+        remember(tab, at: index, partner: partner?.id, onLeft: pair?.isBefore(tab.id, partner?.id) ?? false, by: closer)
         tab.close()
         tabs.remove(at: index)
         removeEmptyGroup(tab.groupID)
@@ -7229,8 +7236,10 @@ final class Browser: NSObject, ObservableObject {
         select(keep)
         // The list is read once: closing walks the row and can add to it.
         let kept = split(for: keep)?.tabs ?? [keep.id]
-        for tab in tabs.filter({ !kept.contains($0.id) }) {
-            close(tab)
+        archive.together {
+            for tab in tabs.filter({ !kept.contains($0.id) }) {
+                close(tab)
+            }
         }
         select(keep)
     }
@@ -7242,8 +7251,10 @@ final class Browser: NSObject, ObservableObject {
         let kept = Set(keep.flatMap { split(for: $0)?.tabs ?? [$0.id] })
         let front = keep.first { $0.id == activeID } ?? first
         select(front)
-        for tab in tabs.filter({ !kept.contains($0.id) }) {
-            close(tab)
+        archive.together {
+            for tab in tabs.filter({ !kept.contains($0.id) }) {
+                close(tab)
+            }
         }
         select(front)
     }
@@ -7313,10 +7324,12 @@ final class Browser: NSObject, ObservableObject {
     /// last one was closed, with Settings › General › Start with a fresh
     /// window: fresh, as a launch leaves it (see Session.fresh). Pins,
     /// groups and named tabs stay; the others go together, so one ⇧⌘T
-    /// brings them back, and a New Tab is in front (#1060).
+    /// brings them back, and a New Tab is in front (#1060). Not in the
+    /// Archive, as those a launch leaves out aren't: you closed the window,
+    /// not each of them.
     func startFreshAgain() {
         let going = tabs.filter { $0.pin == nil && $0.name == nil && !$0.bench && group(of: $0) == nil }
-        if !going.isEmpty { closingTogether { batch in clear(going, batch: batch) } }
+        if !going.isEmpty { closingTogether { batch in clear(going, batch: batch, by: nil) } }
         if active?.isBlank != true { newTab() }
     }
 
@@ -7330,12 +7343,12 @@ final class Browser: NSObject, ObservableObject {
             batching = nil
             if let at = ghosts.lastIndex(where: { $0.batch == batch && $0.was == was }) { ghosts[at].front = true }
         }
-        close(batch)
+        archive.together { close(batch) }
     }
 
-    private func clear(_ going: [Tab], batch: UUID) {
+    private func clear(_ going: [Tab], batch: UUID, by closer: Archived.Closer? = .you) {
         lastClear = (batch, nil)
-        for tab in going where !visibleTabIDs.contains(tab.id) { close(tab) }
+        for tab in going where !visibleTabIDs.contains(tab.id) { close(tab, by: closer) }
         let onScreen = going.filter { visibleTabIDs.contains($0.id) }
         // Already an empty tab in front: that is where Clear leaves you.
         guard !onScreen.isEmpty, !(onScreen.count == 1 && onScreen[0].isBlank) else { return }
@@ -7345,7 +7358,7 @@ final class Browser: NSObject, ObservableObject {
         let had = Set(tabs.map(\.id))
         newTab()
         lastClear = (batch, activeID.flatMap { had.contains($0) ? nil : $0 })
-        for tab in onScreen where tab.id != activeID { close(tab) }
+        for tab in onScreen where tab.id != activeID { close(tab, by: closer) }
     }
 
     /// A link let go of over the tabs becomes a tab among them, `unless` it
@@ -7422,6 +7435,7 @@ final class Browser: NSObject, ObservableObject {
     private func reopen(batch: UUID) {
         let members = ghosts.filter { $0.batch == batch }
         ghosts.removeAll { $0.batch == batch }
+        archive.remove(pages: members.map(\.url))
         var back: [Tab.ID: Tab] = [:]
         var front: Tab?
         var regrouped = false
@@ -7473,6 +7487,7 @@ final class Browser: NSObject, ObservableObject {
             return
         }
         ghosts.removeAll { $0.id == ghost.id }
+        archive.remove(pages: [ghost.url])
         // One of Search's own pages: through show(_:), as ⌘, or ⌘Y opens it,
         // which keeps it one tab of its kind and readies what it lists.
         if let own = InternalPage(url: ghost.url) {
@@ -7540,11 +7555,14 @@ final class Browser: NSObject, ObservableObject {
         return (id, back)
     }
 
-    private func remember(_ tab: Tab, at index: Int, partner: Tab.ID? = nil, onLeft: Bool = false) {
+    /// A tab about to close, for ⇧⌘T, and for the Archive when `closer` says
+    /// who closed it (see close).
+    private func remember(_ tab: Tab, at index: Int, partner: Tab.ID? = nil, onLeft: Bool = false, by closer: Archived.Closer?) {
         // Search's own pages have no address, only their search:// one: kept
         // by that, so ⇧⌘T after closing History brings History back rather
         // than the tab closed before it.
         guard !tab.shy, let url = tab.address ?? tab.page?.url else { return }
+        if let closer { archive(tab, by: closer) }
         ghosts.append(Ghost(url: url, title: tab.title, index: index, groupID: tab.groupID,
                             space: Spaces.owner(of: tab.store), partner: partner, onLeft: onLeft, was: tab.id, batch: batching?.id,
                             kind: batching?.kind ?? .clear, muted: tab.muted,
@@ -7578,7 +7596,20 @@ final class Browser: NSObject, ObservableObject {
     /// it counts as after it.
     private func forgetGhosts(since: Date, where going: (Ghost) -> Bool) {
         let batches = Set(ghosts.filter { $0.at >= since }.compactMap(\.batch))
-        let gone = Set(ghosts.filter { going($0) && ($0.at >= since || $0.batch.map(batches.contains) == true) }.map(\.id))
+        drop(ghosts: Set(ghosts.filter { going($0) && ($0.at >= since || $0.batch.map(batches.contains) == true) }.map(\.id)))
+    }
+
+    /// Pages opened again from the Archive: gone from ⇧⌘T, ⌘Z and Recently
+    /// Closed in every window of the profile, which would each bring a
+    /// second one.
+    func forgetClosed(pages: [URL]) {
+        let back = Set(pages.compactMap(History.kept))
+        for browser in Browsers.all.filter({ $0 !== self && $0.profileID == profileID }) + [self] {
+            browser.drop(ghosts: Set(browser.ghosts.filter { History.kept($0.url).map(back.contains) == true }.map(\.id)))
+        }
+    }
+
+    private func drop(ghosts gone: Set<Ghost.ID>) {
         guard !gone.isEmpty else { return }
         ghosts.removeAll { gone.contains($0.id) }
         if let last = Browser.lastClose, gone.contains(last.ghost) { Browser.lastClose = nil }
@@ -8101,8 +8132,9 @@ final class Browser: NSObject, ObservableObject {
     }
 
     /// A lifted tab's small window closed: ⇧⌘T brings it back, at the end
-    /// of the row, as it would a tab closed there.
-    func rememberLifted(_ tab: Tab) { remember(tab, at: tabs.count) }
+    /// of the row, as it would a tab closed there. The Archive is the
+    /// column's, and has no small window's page.
+    func rememberLifted(_ tab: Tab) { remember(tab, at: tabs.count, by: nil) }
 
     /// Into the small window a link from another app uses (see Little.swift):
     /// the page as it is, beside this window. Open in Search puts it back.
@@ -8250,8 +8282,9 @@ final class Browser: NSObject, ObservableObject {
 
     /// Put Group Away, in a group's menu (#1407): the group, the groups
     /// inside it and their tabs out of the row, every page let go, kept in
-    /// PutAwayGroups until brought back. Not a close: nothing for ⇧⌘T, which
-    /// would bring back a second copy of what the list still holds.
+    /// PutAwayGroups until brought back from the Archive. Not a close: nothing
+    /// for ⇧⌘T, which would bring back a second copy of what the list still
+    /// holds, and no line there but the group's own.
     func putGroupAway(_ id: UUID) {
         guard prefs.usesTabGroups, !isPrivate, let group = tabGroups.first(where: { $0.id == id }) else { return }
         let inside = GroupTree.subtree(of: id, in: tabGroups)
@@ -8270,8 +8303,8 @@ final class Browser: NSObject, ObservableObject {
         var batch: UUID?
         closingTogether(.group) { closing in
             batch = closing
-            for tab in going where !visibleTabIDs.contains(tab.id) { close(tab) }
-            for tab in going where visibleTabIDs.contains(tab.id) { close(tab) }
+            for tab in going where !visibleTabIDs.contains(tab.id) { close(tab, by: nil) }
+            for tab in going where visibleTabIDs.contains(tab.id) { close(tab, by: nil) }
         }
         if let batch { ghosts.removeAll { $0.batch == batch } }
         if let last = Browser.lastClose, !ghosts.contains(where: { $0.id == last.ghost }) { Browser.lastClose = nil }
@@ -8279,7 +8312,7 @@ final class Browser: NSObject, ObservableObject {
         removeEmptyGroup(group.parent)
         dropClosedGroups()
         writeSession(now: true)
-        announce("Put \(group.name) Away")
+        announce("Put \(group.name) in the Archive")
     }
 
     /// A group put away, back at the end of the row as it was, open, its
@@ -13213,7 +13246,7 @@ extension Browser: WKNavigationDelegate, WKUIDelegate {
             select(home)
         }
         tab.pin = nil
-        close(tab)
+        close(tab, by: nil)
     }
 
     func webView(_ webView: WKWebView, didCommit navigation: WKNavigation!) {

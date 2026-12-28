@@ -16,8 +16,6 @@ struct SearchApp: App {
     @ObservedObject private var profiles = Profiles.shared
     /// Only for History's tabs on your other devices (Sync with iCloud).
     @ObservedObject private var icloud = ICloudSync.shared
-    /// Only for History's Put-Away Groups (PutAwayGroups.swift).
-    @ObservedObject private var putAway = PutAwayGroups.shared
     /// Only for Help › Search for iPhone…, for now (IPhoneAsk.swift).
     @ObservedObject private var iphoneAsk = IPhoneAskWatch.shared
     /// Links from other apps, and the Dock icon.
@@ -574,15 +572,6 @@ struct SearchApp: App {
                         }
                     }
                 }
-                // Groups put away from the space in front (#1407).
-                let kept = browser.prefs.usesTabGroups && !browser.isPrivate ? putAway.kept(in: browser.spaceID) : []
-                if !kept.isEmpty {
-                    Section("Put-Away Groups") {
-                        ForEach(kept) { group in
-                            Button(group.name) { browser.bringBack(group.id) }
-                        }
-                    }
-                }
                 // As Safari's iCloud Tabs: what is open on your iPhone and
                 // other Macs, a menu each, opened here only when picked.
                 if icloud.on, !icloud.devices.isEmpty {
@@ -618,11 +607,10 @@ struct SearchApp: App {
                     .shortcut("history.show")
                 Button("Downloads…") { browser.showDownloads(keyed: true) }
                     .shortcut("history.downloads")
-                // Only while tabs close by themselves (Closing.swift).
-                if browser.prefs.tabLife != .never {
-                    Button("Archived Tabs…") { browser.archiving = true }
-                        .shortcut("history.archive")
-                }
+                // The tabs that closed and the groups put away (Archive.swift):
+                // there as History and Downloads are, with something in it or not.
+                Button("Archive…") { browser.archiving = true }
+                    .shortcut("history.archive")
                 Divider()
                 Button("Clear Browsing Data…") { browser.clearBrowsingData() }
                     .shortcut("history.clearData")
@@ -2742,7 +2730,6 @@ struct ContentView: View {
                 if Command.split.contains(command.id), !browser.prefs.splitView { return false }
                 if Command.dusk.contains(command.id),
                    !Command.duskListed(command.id, darkensPages: browser.prefs.darkensPages, tab: browser.active) { return false }
-                if Command.archive.contains(command.id), browser.prefs.tabLife == .never { return false }
                 if Command.capture.contains(command.id), !browser.prefs.capturesPages { return false }
                 if Command.styles.contains(command.id), BoostDoor.host(for: browser.active) == nil { return false }
                 // An arrow the text system uses moves the caret, whichever

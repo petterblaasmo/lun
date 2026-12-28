@@ -150,6 +150,7 @@ enum AddressCommand: Equatable {
         "view.style": "boost css", "view.developerMode": "dev localhost cache inspector",
         "view.agentNotes": "point comment feedback claude code",
         "view.clearSiteData": "cookies storage reset", "view.look": "light theme appearance",
+        "history.archive": "archived closed tabs put away groups",
         // Its name until it opened a window (#352).
         "file.newPrivateTab": "tab incognito",
     ]
@@ -165,7 +166,6 @@ enum AddressCommand: Equatable {
             if id != "tabs.split", browser.activeSplit == nil { return false }
         }
         if Command.dusk.contains(id), !Command.duskListed(id, darkensPages: prefs.darkensPages, tab: browser.active) { return false }
-        if Command.archive.contains(id), prefs.tabLife == .never { return false }
         if Command.capture.contains(id), !prefs.capturesPages { return false }
         if Command.styles.contains(id), BoostDoor.host(for: browser.active) == nil { return false }
         if id == "view.sitePanel", !prefs.sitesInPanel { return false }

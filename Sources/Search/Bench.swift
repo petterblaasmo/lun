@@ -1943,10 +1943,10 @@ final class Bench {
                 "sheetReturn": browser.window?.attachedSheet?.defaultButtonCell?.title ?? "",
                 "history": browser.recalling,
                 "downloads": browser.hoarding,
-                // History › Archived Tabs…: up or not, and what it holds
-                // for this window's profile, newest first.
+                // History › Archive…: up or not, and the tabs it holds for
+                // this window's profile, newest first, and which you closed.
                 "archive": browser.archiving,
-                "archived": browser.archive.tabs.map { ["url": $0.url.absoluteString, "title": $0.title] },
+                "archived": browser.archive.tabs.map { ["url": $0.url.absoluteString, "title": $0.title, "yours": $0.closer == .you] as [String: Any] },
                 "bookmarks": browser.bookmarking,
                 // The dropdown off the button, the ⇧⌘B card in it, and how
                 // many are kept, for every window alike.
@@ -5123,7 +5123,7 @@ final class Bench {
                 guard let group else { answer(["error": "no group “\(named)”"]); return }
                 browser.putGroupAway(group.id)
             } else if request["bringBack"] as? Bool == true {
-                // One picked from Put-Away Groups, by its name.
+                // One picked from the Archive, by its name.
                 guard let kept = PutAwayGroups.shared.kept(in: browser.spaceID).first(where: { $0.name == named }) else {
                     answer(["error": "no group “\(named)” put away"]); return
                 }

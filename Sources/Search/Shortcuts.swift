@@ -411,7 +411,7 @@ struct Command: Identifiable {
 
         Command("history.show", "Show History…", .history, KeyCombo("y")) { $0.recalling = true },
         Command("history.downloads", "Downloads…", .history, KeyCombo("j", shift: true)) { $0.showDownloads(keyed: true) },
-        Command("history.archive", "Archived Tabs…", .history, nil) { $0.archiving = true },
+        Command("history.archive", "Archive…", .history, nil) { $0.archiving = true },
         Command("history.clearData", "Clear Browsing Data…", .history, KeyCombo("delete", shift: true)) { $0.clearBrowsingData() },
         Command("history.clear", "Clear History…", .history, nil) { HistoryClearing.ask(in: $0) },
     ] + (1...9).map { number in
@@ -798,8 +798,6 @@ extension Command {
     @MainActor static func duskListed(_ id: String, darkensPages: Bool, tab: Tab?) -> Bool {
         darkensPages || id == darken && BoostDoor.host(for: tab) != nil
     }
-    /// The archive's: with tabs never closing by themselves, not listed.
-    static let archive: Set<String> = ["history.archive"]
     /// Capture…: with Capture pages off, not listed, and its key goes on to the page.
     static let capture: Set<String> = ["view.capture"]
     /// Boost This Site…: where there is no site to boost (one of Lun's

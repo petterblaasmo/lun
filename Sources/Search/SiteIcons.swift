@@ -2,7 +2,7 @@ import AppKit
 import ImageIO
 import SwiftUI
 
-// History, Bookmarks, Archived Tabs and Downloads list sites by their icons,
+// History, Bookmarks, the Archive and Downloads list sites by their icons,
 // and only an open tab fetches one (Favicons.fetch): a site visited once a
 // month ago, or bookmarked on another Mac, wore a globe. A row on screen
 // whose site has no icon kept asks the site itself — its page's
