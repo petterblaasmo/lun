@@ -204,8 +204,8 @@ extension Browser {
         // once WebKit has drawn the page at that size: gone before the page
         // was drawn, its place was a flat band of the page's ground until
         // WebKit caught up (idea 1254). Not when it fades instead
-        // (Motion.fadesColumn), which gives the page its room at once,
-        // stands over it until it is drawn and then fades (moveColumn).
+        // (Motion.fadesColumn): the page has its room at once, and the
+        // column stands over it until it is drawn (moveColumn).
         let pages = shownPages
         if !out, layout.sidebar, Motion.reduced, !Motion.fadesColumn, !pages.isEmpty {
             let ticket = foldTicket
