@@ -66,9 +66,16 @@ extension Browser {
     /// The row as compared for ⌘Z: order, groups, folders and splits; for a
     /// split or its sizes the tab in front too, as for a close (closeScene),
     /// whichever page of a split has the keys.
+    /// A folder with the last pin above it: a pin moved past an empty one
+    /// changes nothing else.
     private func moveScene(_ kind: MoveUndo.Kind) -> [String] {
-        [spaceID.uuidString] + tabs.map { "\($0.id)/\($0.groupID?.uuidString ?? "")/\($0.pinFolder?.uuidString ?? "")" }
-            + tabGroups.map { "\($0.id)/\($0.collapsed)" } + pinFolders.map { "\($0.id)/\($0.parent?.uuidString ?? "")" }
+        let place = Dictionary(tabs.enumerated().map { ($0.element.id, $0.offset) }, uniquingKeysWith: { a, _ in a })
+        let folders = pinFolders.map { folder in
+            let above = (folder.pinsAbove ?? []).compactMap { place[$0] }.max() ?? -1
+            return "\(folder.id)/\(folder.parent?.uuidString ?? "")/\(above)"
+        }
+        return [spaceID.uuidString] + tabs.map { "\($0.id)/\($0.groupID?.uuidString ?? "")/\($0.pinFolder?.uuidString ?? "")" }
+            + tabGroups.map { "\($0.id)/\($0.collapsed)" } + folders
             + splits.map { "\($0.id)/\($0.tabs.map(\.uuidString))/\($0.sizes)" }
             + (kind == .move ? [] : [(activeSplit?.id ?? activeID)?.uuidString ?? ""])
     }
@@ -120,6 +127,11 @@ extension Browser {
         for tab in tabs {
             if let group = last.groupOf[tab.id] { tab.groupID = group }
             if let folder = last.folderOf[tab.id] { tab.pinFolder = folder }
+            // With the rows drawn as squares, a pin moved across the line
+            // between the two had become the other kind (see joins).
+            if last.kind == .move, tab.pin != nil, let marks = last.pins[tab.id], tab.listed != marks.listed {
+                tab.listed = marks.listed
+            }
         }
         let were = Set(last.row)
         if last.kind == .split {

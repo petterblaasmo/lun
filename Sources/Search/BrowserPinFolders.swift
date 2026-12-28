@@ -287,8 +287,9 @@ extension Browser {
         // still hold the order: past the folder's last pin, the next launch
         // would put it back.
         let folders = prefs.pinFolders ? Set(pinFolders.map(\.id)) : []
-        let folder = { (pin: Tab) in
-            pin.listed && !pin.everywhere ? pin.pinFolder.flatMap { folders.contains($0) ? $0 : nil } : nil
+        func folder(_ pin: Tab) -> UUID? {
+            guard pin.listed, !pin.everywhere, let id = pin.pinFolder, folders.contains(id) else { return nil }
+            return id
         }
         guard next.everywhere == tab.everywhere, folder(next) == folder(tab),
               let place = tabs.firstIndex(where: { $0.id == next.id }) else { return }
