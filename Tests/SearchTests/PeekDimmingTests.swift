@@ -45,8 +45,8 @@ final class PeekDimmingTests: XCTestCase {
         // The first page to 392.5, the gutter, the second from 399.5 to 792.
         let points = [CGPoint(x: 390, y: 150), CGPoint(x: 396, y: 150), CGPoint(x: 402, y: 150), CGPoint(x: 796, y: 150)]
         XCTAssertEqual(try dark(view, at: points, width: 800), [true, false, true, false])
-        XCTAssertNil(PaneStage.cards([0.5, 0.5], across: 400), "no room for two: the page in front has it all")
-        XCTAssertNil(PaneStage.cards([], across: 800))
+        XCTAssertNil(PaneStage.cards([0.5, 0.5], lying: .horizontal, in: CGSize(width: 400, height: 300)), "no room for two: the page in front has it all")
+        XCTAssertNil(PaneStage.cards([], lying: .horizontal, in: CGSize(width: 800, height: 300)))
     }
 
     /// AppKit asks the stage to draw itself whenever it likes: with cards,

@@ -559,8 +559,10 @@ struct PeekPanel: View {
         let rest = Self.rest(in: room.size)
         let frame = growth.map { Self.place($0, in: room) } ?? rest
         // Grown, it wears the page's corners and its edge and has come
-        // down onto the window, so nothing changes when it is the tab.
-        let shape = growth == nil ? Metrics.cardOutline(Self.corner) : Metrics.cardOutline(corner, squareTop: squareTop)
+        // down onto the window, so nothing changes when it is the tab. The
+        // lower page of a split is round at its top (PaneStage.squareTops).
+        let shape = growth == nil ? Metrics.cardOutline(Self.corner)
+            : Metrics.cardOutline(corner, squareTop: squareTop && frame.minY < 1)
         ZStack(alignment: .topLeading) {
             // Solid underneath, as the page in the window is (see
             // Stage): until the page draws its first frame, the

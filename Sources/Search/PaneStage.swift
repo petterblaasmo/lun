@@ -96,6 +96,7 @@ final class PaneStage: NSView {
             let top = index == 0 || axis == .horizontal || !paired
             slot.squaresTop = squareTop && top
             slot.joined = joined && top
+            slot.barsAbove = barsAbove && top
         }
     }
     /// The space's colour (StageView.tint).
@@ -105,7 +106,7 @@ final class PaneStage: NSView {
     /// A bar lies along the pages' top (StageView.barsAbove). Kept here and
     /// handed to each slot as it is made, as `joined` is.
     var barsAbove = false {
-        didSet { for slot in slots where barsAbove != oldValue { slot.barsAbove = barsAbove } }
+        didSet { if barsAbove != oldValue { squareTops() } }
     }
     /// The ground under each page's card, a layer of the stage's own behind
     /// the page — never the page's, which is cut to its corners. It cast a
