@@ -43,15 +43,17 @@ struct CaptureSign: View {
         (tab.capture.camera != .none ? 1 : 0) + (tab.capture.microphone != .none ? 1 : 0)
     }
 
-    /// For a tile's tooltip.
-    static func words(_ tab: Tab) -> [String] {
+    /// For a tile's tooltip, and for VoiceOver (TabSpoken).
+    static func words(_ tab: Tab) -> [String] { words(tab.capture) }
+
+    static func words(_ capture: Tab.Capture) -> [String] {
         var said: [String] = []
-        switch tab.capture.camera {
+        switch capture.camera {
         case .active: said.append("Using the camera")
         case .muted: said.append("Camera paused")
         default: break
         }
-        switch tab.capture.microphone {
+        switch capture.microphone {
         case .active: said.append("Using the microphone")
         case .muted: said.append("Microphone paused")
         default: break

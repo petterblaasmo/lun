@@ -597,6 +597,14 @@ struct AgentMark: View {
     @ObservedObject var tab: Tab
     @Environment(\.spaceTint) private var tint
 
+    /// What the dot or the ring says of a tab, in its tooltip and to
+    /// VoiceOver (TabSpoken); nil for one no agent has to do with.
+    static func words(_ tab: Tab) -> String? {
+        if tab.agentWorking { return "\(AgentControl.shared.name(on: tab) ?? "A coding agent") is working in this tab" }
+        if tab.agent { return "Opened by \(AgentControl.shared.name(on: tab) ?? "a coding agent")" }
+        return nil
+    }
+
     var body: some View {
         if tab.agentWorking {
             Circle()
@@ -606,7 +614,7 @@ struct AgentMark: View {
                 .background(Circle().fill(Palette.ground))
                 .offset(x: 3, y: 3)
                 .allowsHitTesting(false)
-                .help("\(AgentControl.shared.name(on: tab) ?? "A coding agent") is working in this tab")
+                .help(Self.words(tab) ?? "")
                 .transition(.opacity)
         } else if tab.agent {
             Circle()
@@ -616,7 +624,7 @@ struct AgentMark: View {
                 .background(Circle().fill(Palette.ground))
                 .offset(x: 3, y: 3)
                 .allowsHitTesting(false)
-                .help("Opened by \(AgentControl.shared.name(on: tab) ?? "a coding agent")")
+                .help(Self.words(tab) ?? "")
         }
     }
 }

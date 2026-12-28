@@ -71,6 +71,21 @@ enum BlockedPopups {
         return Array((list + [BlockedPopup(url: url)]).suffix(kept))
     }
 
+    /// How many were refused, as the sign, its menu and VoiceOver say it.
+    static func said(_ count: Int) -> String {
+        count == 1 ? "Pop-up blocked" : "\(count) pop-ups blocked"
+    }
+
+    /// The ones the sign offers to open, newest first.
+    static func offered(_ list: [BlockedPopup]) -> [(BlockedPopup, URL)] {
+        list.reversed().compactMap { popup in openable(popup.url).map { (popup, $0) } }
+    }
+
+    /// The sign's Always Allow, which in a private tab is for that tab only.
+    static func allowing(_ site: String, shy: Bool) -> String {
+        shy ? "Allow Pop-ups from \(site) in This Tab" : "Always Allow Pop-ups from \(site)"
+    }
+
     /// The address as the menu shows it: the host without www, then the
     /// path (the line cuts its middle when it's long).
     static func label(_ url: URL) -> String {
@@ -158,7 +173,7 @@ struct PopupSign: View {
             }
             .buttonStyle(.plain)
             .hovers($hovering)
-            .help(tab.blockedPopups.count == 1 ? "Pop-up blocked" : "\(tab.blockedPopups.count) pop-ups blocked")
+            .help(BlockedPopups.said(tab.blockedPopups.count))
             .accessibilityLabel("Pop-up blocked")
             .popover(isPresented: $showing, hangingFrom: .bottom) {
                 BlockedPopupsMenu(browser: browser, tab: tab) { showing = false }
@@ -178,11 +193,9 @@ struct BlockedPopupsMenu: View {
 
     var body: some View {
         let site = BlockedPopups.site(of: tab.pageAddress)
-        let openable = tab.blockedPopups.reversed().compactMap { popup in
-            BlockedPopups.openable(popup.url).map { (popup, $0) }
-        }
+        let openable = BlockedPopups.offered(tab.blockedPopups)
         VStack(alignment: .leading, spacing: 0) {
-            Text(tab.blockedPopups.count == 1 ? "Pop-up blocked" : "\(tab.blockedPopups.count) pop-ups blocked")
+            Text(BlockedPopups.said(tab.blockedPopups.count))
                 .font(.system(size: 12, weight: .medium))
                 .foregroundStyle(Palette.muted)
                 .padding(.horizontal, 16)
@@ -202,8 +215,7 @@ struct BlockedPopupsMenu: View {
             }
             if let site {
                 Divider().overlay(Palette.hairline)
-                Item(symbol: "checkmark.circle",
-                     title: tab.shy ? "Allow Pop-ups from \(site) in This Tab" : "Always Allow Pop-ups from \(site)", lines: 2) {
+                Item(symbol: "checkmark.circle", title: BlockedPopups.allowing(site, shy: tab.shy), lines: 2) {
                     browser.allowPopups(from: tab)
                     done()
                 }
