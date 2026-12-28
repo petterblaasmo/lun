@@ -28,6 +28,19 @@ t = sv.T()
 
 def intent(name="", **f): return sv.cmd({"do": "intent", "name": name, **f})
 def space(**f): return sv.cmd({"do": "space", **f})
+def windows(**f): return sv.cmd({"do": "windows", **f})["windows"]
+def private_in_front():
+    """A private window over the ordinary one, and how many tabs each has. A
+    hidden app's windows never become key by themselves, so the bench goes on
+    calling this one the front one whichever an action brings forward: what
+    the action did is looked for in the ordinary window."""
+    s = intent("private")
+    return s["private"], {w["n"]: len(w["tabs"]) for w in windows() if w["private"]}
+def ordinary():
+    """How the ordinary window stands, once it is the one in front."""
+    windows(action="front", n=next(w["n"] for w in windows() if not w["private"]))
+    return intent()
+def untouched(before): return before[0] and {w["n"]: len(w["tabs"]) for w in windows() if w["private"]} == before[1]
 
 
 try:
@@ -69,7 +82,8 @@ try:
     t.ok("New Tab with words searches for them", re.match(rf"{re.escape(sv.BASE)}/found\?q=cats(\+|%20)and(\+|%20)dogs$", s["active"]), s["active"])
     t.ok("…each in a tab of its own", s["tabs"] >= before + 1, (before, s["tabs"]))
     s = intent("tab", words="search://history")
-    t.ok("one of Lun's own pages in its own tab", s["active"].startswith("search://history"), s["active"])
+    own = [x["internal"] for x in sv.cmd({"do": "tabs"})["tabs"] if x.get("internal")]
+    t.ok("one of Lun's own pages in its own tab", len(own) == 1 and own[0].startswith("search://history"), own)
     intent("tab", words=f"{sv.BASE}/two")
     s = intent("tab")
     t.ok("New Tab with nothing: a new tab, or its field", s["launching"] or s["active"] in ("", "about:blank"), s)
@@ -91,14 +105,27 @@ try:
     s = intent("private")
     t.ok("New Private Window opens one, in front", s["private"] and s["windows"] == n + 1, s)
     t.ok("…that isn't a space to offer", len(s["spaces"]) == 2, s["spaces"])
-    s = intent("tab", words=f"{sv.BASE}/three")
-    t.ok("New Tab never goes to a private window", not s["private"] and s["active"] == f"{sv.BASE}/three", s)
-    intent("private")
-    s = intent("space", space="Work")
-    t.ok("Open Space never stops at a private window", not s["private"] and s["space"] == "Work", s)
-    intent("private")
-    s = intent("search", words="")
-    t.ok("Search Tabs never searches a private window", not s["private"] and s["searching"], s)
+    before = private_in_front()
+    intent("tab", words=f"{sv.BASE}/three")
+    same = untouched(before); s = ordinary()
+    t.ok("New Tab never goes to a private window", same and s["active"] == f"{sv.BASE}/three", (same, s))
+    space(action="go", index=1); time.sleep(1)
+    before = private_in_front()
+    intent("space", space="Work")
+    same = untouched(before); s = ordinary()
+    t.ok("Open Space from a private window: the ordinary one goes there", same and s["space"] == "Work", (same, s))
+    # Opened over Work it has Work for its space too, and is no place to go for it.
+    before = private_in_front(); ordinary()
+    space(action="go", index=1); time.sleep(1)
+    windows(action="front", n=max(before[1]))
+    intent("space", space="Work")
+    same = untouched(before); s = ordinary()
+    t.ok("…also when the private one was opened over that space", same and s["space"] == "Work", (same, s))
+    before = private_in_front()
+    found = intent("search", words="three")["found"]
+    same = untouched(before); s = ordinary()
+    t.ok("Search Tabs never searches a private window", same and s["searching"] and s["typed"] == "three"
+         and found == [["three", f"{sv.BASE}/three"]], (same, found, s))
 
     if len(sys.argv) > 1:
         data = (Path(sys.argv[1]) / "Contents/Resources/Metadata.appintents/extract.actionsdata").read_text()
