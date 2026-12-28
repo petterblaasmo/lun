@@ -116,7 +116,7 @@ def pasted_links():
     t.ok("…Return goes to it first", len(do()["tabs"]) == count, paths(do()))
     sv.cmd({"do": "launcher", "action": "submit"})
     st = do()
-    t.ok("…and then opens them", paths(st)[-2:] == ["/six", "/seven"], paths(st))
+    t.ok("…and then opens them, side by side", len(st["tabs"]) == count + 2 and "/six /seven" in " ".join(paths(st)), paths(st))
 
 
 def other_browsers():
@@ -147,7 +147,13 @@ def other_browsers():
     off = menu(a, 300, 300)
     t.ok("beside the link: not there", not any("Another Browser" in m for m in off), off)
     st = do("choose", name="Safari")
-    t.ok("one chosen gets the address, only written down here", st["handedOff"][-1:] == ["browser: com.apple.Safari"], st["handedOff"])
+    t.ok("one chosen in File gets the page's address, only written down here",
+         st["handedOff"][-1:] == [f"browser: com.apple.Safari {sv.BASE}/links"], st["handedOff"])
+    sv.ev(a, "location.href = '/after'")
+    time.sleep(1)
+    st = do("choose", name="Safari")
+    t.ok("…and the next page's once the tab has gone on",
+         st["handedOff"][-1:] == [f"browser: com.apple.Safari {sv.BASE}/after"], st["handedOff"])
 
     shy = sv.cmd({"do": "open", "url": f"{sv.BASE}/shy", "private": True})["id"]
     time.sleep(0.7)
@@ -155,6 +161,8 @@ def other_browsers():
     time.sleep(0.4)
     on = menu(shy, 40, 40)
     t.ok("in a private tab: not there", any("Open Link" in m for m in on) and not any("Another Browser" in m for m in on), on)
+    file = do("browsers")["file"]
+    t.ok("…nor in File", "Share…" in file and not any("Another Browser" in m for m in file), file)
     sv.cmd({"do": "close", "id": shy})
 
 
@@ -198,7 +206,9 @@ def tidied():
 
 
 try:
-    sv.setup(sidebar=True)
+    # ⌘T brings up the field over the page, as in a new Lun: a test world
+    # starts with it opening an empty tab.
+    sv.setup(sidebar=True, **{"newtab.floating": True})
     visited("https://docs.google.com/document/d/1/edit", "https://linear.app/acme/inbox")
     sv.launch()
     sv.page("first")

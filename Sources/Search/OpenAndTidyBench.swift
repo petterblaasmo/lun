@@ -46,9 +46,9 @@ enum OpenAndTidyBench {
             answer(["names": names, "menuMs": menu.max() ?? 0, "macOSMs": (0..<5).map { _ in ms { _ = InstalledBrowsers.look() } },
                     "file": titles(of: "File"), "bookmark": url.map { OtherBrowsers.entries($0, in: browser).count } ?? 0])
             return
-        // One of them chosen for the page in front, written down only.
+        // One of them chosen in the File menu, written down only.
         case "choose":
-            guard let menu = OtherBrowsers(browser.active?.address, from: browser.active)?.linkItem.submenu,
+            guard let menu = filled("File")?.items.first(where: { $0.title == "Open in Another Browser" })?.submenu,
                   let at = menu.items.firstIndex(where: { $0.title == request["name"] as? String }) else {
                 answer(["error": "no such browser in the menu"]); return
             }
@@ -72,11 +72,18 @@ enum OpenAndTidyBench {
          "tidy": TidyTabs.lines(for: browser).map(\.title), "said": browser.announcement ?? "", "handedOff": Browser.handedOff]
     }
 
-    /// A menu of the menu bar, a submenu's own lines after it.
+    /// A menu of the menu bar with its submenus, filled as SwiftUI does when
+    /// it opens.
+    private static func filled(_ name: String) -> NSMenu? {
+        guard let menu = NSApp.mainMenu?.items.first(where: { $0.title == name })?.submenu else { return nil }
+        menu.delegate?.menuNeedsUpdate?(menu)
+        for sub in menu.items.compactMap(\.submenu) { sub.delegate?.menuNeedsUpdate?(sub) }
+        return menu
+    }
+
+    /// Its lines, a submenu's own after it.
     private static func titles(of name: String) -> [String] {
-        guard let menu = NSApp.mainMenu?.items.first(where: { $0.title == name })?.submenu else { return [] }
-        menu.update()
-        return menu.items.filter { !$0.isSeparatorItem && !$0.isHidden }.map { item in
+        (filled(name)?.items ?? []).filter { !$0.isSeparatorItem && !$0.isHidden }.map { item in
             item.submenu.map { sub in item.title + " › " + sub.items.map(\.title).joined(separator: " | ") } ?? item.title
         }
     }

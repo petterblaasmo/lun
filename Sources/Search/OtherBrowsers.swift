@@ -35,7 +35,7 @@ struct OtherBrowsers {
     private func open(_ app: App) {
         // A probe writes the choice down and starts nothing.
         if getenv("SEARCH_PROBE") != nil {
-            Browser.handedOff.append("browser: " + app.id)
+            Browser.handedOff.append("browser: \(app.id) \(url.absoluteString)")
             return
         }
         NSWorkspace.shared.open([url], withApplicationAt: app.path, configuration: NSWorkspace.OpenConfiguration())
@@ -99,13 +99,19 @@ struct OtherBrowsers {
 /// The same in a SwiftUI menu, a tab's or the File menu's, drawn again when
 /// macOS has answered which browsers there are.
 struct OtherBrowsersMenu: View {
-    let tab: Tab?
+    private let tab: Tab?
+    // Kept beside the tab: a tab gone to another page is the same tab, and
+    // the File menu would go on offering the page before.
+    private let url: URL?
     @ObservedObject private var installed = InstalledBrowsers.shared
 
-    init(_ tab: Tab?) { self.tab = tab }
+    init(_ tab: Tab?) {
+        self.tab = tab
+        url = tab?.address
+    }
 
     var body: some View {
-        if let browsers = OtherBrowsers(tab?.address, from: tab) { browsers.menu }
+        if let browsers = OtherBrowsers(url, from: tab) { browsers.menu }
     }
 }
 
