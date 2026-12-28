@@ -40,9 +40,8 @@ t = sv.T()
 KEEP = len(sys.argv) > 1
 OUT = Path(sys.argv[1] if KEEP else Path(sv.SUPPORT) / "pictures").resolve()
 
-# A switch the bench can move, and its section: the first that is found on
-# the screen, near the top of its page, is the one looked at.
-SWITCHES = [("tabs.newEveryTime", "tabs"), ("sites.scripts", "privacy"), ("window.menuBarOver", "appearance")]
+# Settings' sections, in the order they are looked through for a switch.
+SECTIONS = ["general", "appearance", "tabs", "browsing", "privacy"]
 
 
 # --- reading a picture
@@ -149,21 +148,28 @@ def quieter(name, off, on, x0, x1, y0, y1, scale, least):
 
 
 def find_switch():
-    """Where a switch is drawn: what turning it on changes."""
-    for id, section in SWITCHES:
-        sv.cmd({"do": "ui", "show": f"search://settings/{section}"})
-        sv.cmd({"do": "settings", "set": id, "value": False}); time.sleep(0.8)
-        off, scale = settled("switch-off")
-        sv.cmd({"do": "settings", "set": id, "value": True}); time.sleep(0.8)
-        on, _ = settled("switch-on")
-        sv.cmd({"do": "settings", "set": id, "value": False}); time.sleep(0.8)
-        for name in ["switch-off", "switch-on"]: (OUT / f"{name}.png").unlink()
-        ys, xs = np.nonzero(abs(on - off).max(axis=2) > 8)
-        if len(xs):
-            box = (xs.min(), ys.min(), xs.max() + 1, ys.max() + 1)
-            if 24 <= (box[2] - box[0]) / scale <= 36 and 12 <= (box[3] - box[1]) / scale <= 24:
-                return id, box
-    return None, None
+    """The first switch turned off, in pixels, in a section where two lines
+    or more run between the rows: where VoiceOver finds it."""
+    seen = []
+    for section in SECTIONS:
+        sv.cmd({"do": "ui", "show": f"search://settings/{section}"}); time.sleep(0.8)
+        now, scale = settled("switch"); (OUT / "switch.png").unlink()
+        for one in sv.cmd({"do": "spoken"})["heard"]:
+            # What takes the press is 6 points wider than the switch all round.
+            if one["subrole"] != "AXToggle" or one["value"] != "Off" or not one["enabled"] or not one["frame"]: continue
+            x, y, wide, high = one["frame"]
+            box = [int(v * scale) for v in (x + 6, y + 6, x + wide - 6, y + high - 6)]
+            if box[3] > len(now): continue
+            lines = len(rules(now, *beside(box, scale), scale))
+            seen.append((section, one["label"], one["frame"], lines))
+            if lines >= 2: return f"{section}: {one['label']}", box, seen
+    return None, None, seen
+
+
+def beside(box, scale):
+    """Between a row's name and its switch, where only what runs the row's
+    whole width is."""
+    return int(box[0] - 160 * scale), int(box[0] - 40 * scale)
 
 
 def main():
@@ -182,16 +188,14 @@ def main():
                     int(60 * scale), int((pane["y"] + pane["height"] - 60) * scale), scale, 2)
 
         sv.cmd({"do": "ui", "look": "light", "settings": True}); time.sleep(1)
-        id, box = find_switch()
-        t.ok("Settings: a switch is found on the screen", box is not None, SWITCHES)
+        id, box, seen = find_switch()
+        t.ok("Settings: a switch is found on the screen", box is not None, seen)
         for look in ["light", "dark"] if box else []:
             sv.cmd({"do": "ui", "look": look}); time.sleep(1)
             off, on, scale = three(f"settings-{look}")
             was, now = luminance(off), luminance(on)
             left, top, right, bottom = box
-            # Between a row's name and its switch, where only what runs the
-            # row's whole width is.
-            x0, x1 = int(left - 160 * scale), int(left - 40 * scale)
+            x0, x1 = beside(box, scale)
             lines = rules(off, x0, x1, scale)
             mid = (x0 + x1) // 2
             pairs = [(y, round(float(ratio(was[y, mid], was[y - 1, mid])), 2), round(float(ratio(now[y, mid], now[y - 1, mid])), 2)) for y in lines]
