@@ -440,7 +440,7 @@ extension Browser {
         let here = parked.first { $0.value.tabs.contains { $0 === source } }?.key
             ?? LittleWindow.holding(source.id)?.chosenSpace ?? spaceID
         guard space.id != here, let target = SpaceRoutes.window(for: space, from: self) else { return false }
-        target.open(url, foreground: true)
+        target.open(url, foreground: true).errand.link = true
         if target !== self { Browsers.show(target) }
         return true
     }
@@ -462,7 +462,7 @@ extension Browser {
             if Spaces.known[space] == nil { LinkChooserPanel.shared.ask(url, sender: nil) }
             return true
         }
-        target.open(url, foreground: true)
+        target.open(url, foreground: true).errand.link = true
         if target !== self { Browsers.show(target) }
         return true
     }

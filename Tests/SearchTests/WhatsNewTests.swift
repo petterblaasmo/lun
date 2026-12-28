@@ -240,6 +240,19 @@ final class WhatsNewTests: XCTestCase {
         XCTAssertFalse(WhatsNew.lists("0.6.10", status: 404, body: page))
     }
 
+    func testTheChangelogIsAskedThroughTheProxyInSettings() throws {
+        let suite = "SearchChangelogProxyTests.\(UUID())"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let proxy = BrowserProxy(defaults: defaults, password: "", keep: { _ in }, forget: {})
+        defer { try? proxy.save(ProxySettingsValue(mode: .system), password: "") }
+        let before = WhatsNew.session
+        XCTAssertTrue(before.configuration.proxyConfigurations.isEmpty)
+        try proxy.save(ProxySettingsValue(mode: .socks5, host: "127.0.0.1", port: "1080"), password: "")
+        XCTAssertFalse(WhatsNew.session === before, "one made before the proxy isn't used after it")
+        XCTAssertEqual(WhatsNew.session.configuration.proxyConfigurations.count, 1)
+    }
+
     /// Whether the site has the version is asked without saying who asks: no
     /// cookies, no build, no languages, and nothing of it kept here.
     func testTheSiteIsAskedInFixedWordsWithNothingKept() async throws {

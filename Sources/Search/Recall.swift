@@ -290,14 +290,12 @@ struct HistoryPanel: View {
         let act: () -> Void
 
         @ObservedObject private var icons = SiteIcons.shared
-        @Environment(\.asksSitesForIcons) private var allowed
 
         private var asks: URL? { URL(string: "https://" + host) }
 
         var body: some View {
             SideChoice(title: Address.withoutWWW(host), icon: icons.icon(host: host), globe: true, count: count, on: on, act: act)
-                .onAppear { if allowed { icons.want(asks) } }
-                .onDisappear { if allowed { icons.unwant(asks) } }
+                .asksForIcon(of: asks)
         }
     }
 

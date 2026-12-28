@@ -413,7 +413,8 @@ extension Browser {
         if tab.noisy { return "playing sound" }
         if tab.floating || floating == tab.id || pictured == tab.id { return "its video is out" }
         if let web = tab.built, let reason = busy(web) { return reason }
-        if heldDialogs[tab.id]?.isEmpty == false || paneQuestions.contains(where: { $0.tab == tab.id }) {
+        if heldDialogs[tab.id]?.isEmpty == false || paneQuestions.contains(where: { $0.tab == tab.id })
+            || ShownQuestion.isUp(for: tab.id) {
             return "a question waiting"
         }
         // A sign-in window hands its answer back to the page that opened it.

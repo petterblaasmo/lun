@@ -23,6 +23,12 @@ enum Web {
     /// the page's own world, and nothing there leads back to it.
     @MainActor static let world = WKContentWorld.world(name: "Search")
 
+    /// The kinds of address a tab's page can have. Any other is a link for
+    /// another app, and is handed to it (Browser.handOff).
+    static func shows(scheme: String?) -> Bool {
+        ["http", "https", "file", "about", "data", "blob", "chrome-extension", "webkit-extension"].contains(scheme?.lowercased() ?? "")
+    }
+
     /// Called first thing in a `_doAfterNextPresentationUpdate:` block: the
     /// view outlives WebKit's call by one turn of the run loop. WebKit keeps
     /// the view for as long as the call is waiting and lets go of it as the
@@ -54,29 +60,50 @@ enum Web {
     /// What every view says it is after "AppleWebKit … (KHTML, like Gecko)"
     /// — web tabs and extension views alike (see Extensions.init).
     ///
-    /// The version is the Safari this Mac has, since its WebKit is the one
-    /// every tab runs on. A fixed number went out of date with every macOS:
-    /// a page told "Safari 26" by an engine that is Safari 18 sends what the
-    /// engine can't run.
+    /// The version is the Safari this Mac's WebKit belongs to. A fixed number
+    /// went out of date with every macOS, and the installed Safari's isn't it
+    /// either: on the two macOS before the newest, Safari is updated on its
+    /// own, with a WebKit of its own inside, while every other app keeps the
+    /// one macOS came with. On macOS 26 with Safari 27.3, a page told "Safari
+    /// 27.3" by an engine that is Safari 26's sent what the engine can't run:
+    /// Google Sheets broke at the first cell edited (#1437).
     static let userAgentName = "Version/\(safariVersion) Safari/605.1.15"
 
-    static var safariVersion: String {
+    /// Read once a run, not for each tab, extension view or agent's device.
+    static let safariVersion: String = {
+        // The WebKit this app runs on, wherever macOS keeps it.
+        let webKit = Bundle(for: WKWebView.self).infoDictionary?["CFBundleVersion"] as? String
+        let os = ProcessInfo.processInfo.operatingSystemVersion
         for path in ["/System/Cryptexes/App/System/Applications/Safari.app", "/Applications/Safari.app"] {
-            if let version = Bundle(path: path)?.infoDictionary?["CFBundleShortVersionString"] as? String {
-                return version
+            if let info = Bundle(path: path)?.infoDictionary, let version = info["CFBundleShortVersionString"] as? String {
+                return safariVersion(installed: version, build: info["CFBundleVersion"] as? String, webKit: webKit, os: os)
             }
         }
-        // Safari can't be read: say the Safari this macOS shipped with, the
-        // oldest its WebKit can be. Under-claiming gets a page older code
-        // that still runs; over-claiming is what this avoids.
-        //
-        // This hardly ever runs. Safari can't be removed from modern macOS,
-        // so reading the installed Safari above should always work. The
-        // formula only matters if that read fails.
-        //
-        // From macOS 26 Safari shares its number; before, it was 3 ahead (14 -> 17, 15 -> 18).
-        let os = ProcessInfo.processInfo.operatingSystemVersion.majorVersion
-        return os >= 26 ? "\(os).0" : "\(os + 3).0"
+        return safariVersion(installed: nil, build: nil, webKit: webKit, os: os)
+    }()
+
+    /// The installed Safari's version while macOS's own WebKit is as new as
+    /// the one it was built with; otherwise, or where Safari can't be read,
+    /// the Safari this macOS came with. That can be a little under what the
+    /// WebKit is: a page then sends older code that still runs, where saying
+    /// too much breaks it.
+    static func safariVersion(installed: String?, build: String?, webKit: String?, os: OperatingSystemVersion) -> String {
+        // 21624.4.5.11.5 is WebKit 624.4, with macOS 26's 21 before it (20
+        // for macOS 15, 22 for macOS 27: WebKit's Version.xcconfig). That
+        // says which macOS a build is for, not how new it is, so it is left
+        // out; and what follows 624.4 differs between builds of one release.
+        func release(_ build: String?) -> [Int]? {
+            let parts = (build ?? "").split(separator: ".").prefix(2).compactMap { Int($0) }
+            return parts.count == 2 ? [parts[0] % 1000, parts[1]] : nil
+        }
+        if let installed, let safari = release(build), let engine = release(webKit), !engine.lexicographicallyPrecedes(safari) {
+            return installed
+        }
+        // From macOS 26 Safari shares its number; before, it was 3 ahead
+        // (14 -> 17, 15 -> 18). The point release is macOS's, up to .6: the
+        // ones after bring security fixes and no newer Safari.
+        let major = os.majorVersion >= 26 ? os.majorVersion : os.majorVersion + 3
+        return "\(major).\(min(os.minorVersion, 6))"
     }
 
     /// One pool for every tab. The property is deprecated and said to do
@@ -485,6 +512,9 @@ final class Tab: ObservableObject, Identifiable, HandsKeysBack {
     }
     let extensionReturn = ExtensionReturnNavigation()
 
+    /// The address typed to get here, until its page is in (TypedVisit.swift).
+    var typedVisit: TypedVisit?
+
     /// Whether its page was made with the extension controller in it — every
     /// ordinary tab, and a private one only when extensions were allowed
     /// there as it was made (a controller can't be added to a page later).
@@ -520,6 +550,14 @@ final class Tab: ObservableObject, Identifiable, HandsKeysBack {
     }
     /// The stylesheet a page not yet built is to be armed with.
     private var veils = ""
+    /// What a private tab took off its page, written down nowhere and kept
+    /// for that page only: a new document, a reload of it too, starts with
+    /// none, and one that only changes its own address (#, pushState) keeps
+    /// them. Kept by the tab in its window, they were put on the next page
+    /// too as soon as something was taken off there, where the same name can
+    /// mean another thing (upstream Search #2593).
+    var passingVeils: [Veil] = []
+    var passingCSS: String { passingVeils.map { "\n" + $0.rule }.joined() }
 
     @Published private(set) var title = ""
     @Published private(set) var address: URL? { didSet { settleSound() } }
@@ -574,6 +612,7 @@ final class Tab: ObservableObject, Identifiable, HandsKeysBack {
 
     func didCommit() {
         documentGeneration &+= 1
+        passingVeils = []
         brokeOff = false
         if showingPDF { showingPDF = false }
         lastHeard = nil
@@ -674,6 +713,9 @@ final class Tab: ObservableObject, Identifiable, HandsKeysBack {
     /// (Address.url): tried over http:// once if https:// can't connect
     /// (HTTPSGuess, #1653). Cleared once used or replaced.
     var httpsGuess: URL?
+    /// The name and password last sent to a server asking for them, until a
+    /// page comes (HTTPAuthentication.swift).
+    var signInSent: SentSignIn?
     /// Tries at a page that failed on its lookup (DNSRetry.swift).
     private(set) lazy var dnsRetry: DNSRetry = {
         dnsRetryMade = true
@@ -1320,6 +1362,8 @@ final class Tab: ObservableObject, Identifiable, HandsKeysBack {
     /// The tab whose page opened this one, when a script did. Sign-in flows
     /// hand you back to it when they are done.
     var opener: Tab.ID?
+    /// The link it was opened for, if it was (LeftoverTabs.swift).
+    var errand = Errand()
 
     /// The pin ⌘T was pressed on to make this tab, for closing it to go
     /// back to (see Browser.close). Kept while the window is, not in the
@@ -1465,10 +1509,12 @@ final class Tab: ObservableObject, Identifiable, HandsKeysBack {
     /// comes back with Back and Forward and its place on the page, not as
     /// its address typed in again (see Browser.Ghost). Nothing while a page
     /// is still arriving, as `rehome` has it: the state then still holds the
-    /// page being left, and the tab would come back there.
+    /// page being left, and the tab would come back there. Nor where no page
+    /// ever came: a state with nothing in it wakes as a white page that asks
+    /// for nothing, where its address is asked for again.
     var keepsake: Any? {
         guard let built else { return memory }
-        return built.isLoading || unloaded ? nil : built.interactionState
+        return built.isLoading || unloaded || built.backForwardList.currentItem == nil ? nil : built.interactionState
     }
     /// The last picture of that page, compressed, for the moment it wakes:
     /// in a file, so the hundreds a long run leaves cost Lun none of its
@@ -1615,7 +1661,10 @@ final class Tab: ObservableObject, Identifiable, HandsKeysBack {
         web.onPull = { [weak self] pull in self?.pull = pull }
         web.onOpenStep = { [weak self] url, front in if let self { self.onOpenStep?(self, url, front) } }
         web.leave = leave
-        web.onTouch = { [weak self] in self?.uncover() }
+        web.onTouch = { [weak self] in
+            self?.errand.used = true
+            self?.uncover()
+        }
         web.onMenuClosed = { [weak self] in self?.popupGesture.menuClosed() }
         web.onKeys = { [weak self] in if let self { self.onKeys?(self) } }
         web.searchName = { [weak self] in self?.searchName?() }
@@ -1725,6 +1774,10 @@ final class Tab: ObservableObject, Identifiable, HandsKeysBack {
                     // a pinned tab lost the only thing that could bring it
                     // back, and vanished from the session altogether.
                     guard fresh.absoluteString != "about:blank" else { return }
+                    // Nor is another app's own link, where a server sent the
+                    // tab on: no page comes of it, and brought back with it
+                    // for its address, the tab stayed white.
+                    guard Web.shows(scheme: fresh.scheme) else { return }
                     if self.held != nil {
                         if fresh == self.heldOver { return }
                         self.held = nil
@@ -2610,6 +2663,9 @@ final class Tab: ObservableObject, Identifiable, HandsKeysBack {
         cover = nil
         adoptIcon()
         loadGeneration &+= 1
+        // The store's sign-ins on their way (inTurn waits for them) while
+        // Shield's list is waited for, not after it.
+        Store.network()
         // Not before Shield's list is ready, at launch (see Shield.whenReady).
         let token = loadGeneration
         let load: @MainActor () -> Void = { [weak self] in
@@ -2915,20 +2971,14 @@ final class Tab: ObservableObject, Identifiable, HandsKeysBack {
         loadGeneration &+= 1
         let token = loadGeneration
         let view = web
-        // A slept tab waking, or a page brought back after a crash: its
-        // sign-ins first. Session cookies lost with a network process that
-        // ended meanwhile come back before it loads (#700); at once when
-        // the process is the one it was.
-        let store = view.configuration.websiteDataStore
         // Not before Shield's list is ready, at launch (see Shield.whenReady).
         Shield.shared.whenReady { [weak self] in
-            SessionCookies.beforeLoad(in: store) { [weak self] in
-                guard let self else { return }
-                // Then what a slept page kept in sessionStorage, before its
-                // first document asks for it (KeptSession).
-                KeptSession.bringBack(self, into: view) { [weak self] in
-                    self?.continueLoadAndVerify(url, state: state, view: view, token: token, waited: false)
-                }
+            guard let self else { return }
+            // What a slept page kept in sessionStorage, before its first
+            // document asks for it (KeptSession). Its sign-ins are waited
+            // for with its turn (inTurn).
+            KeptSession.bringBack(self, into: view) { [weak self] in
+                self?.continueLoadAndVerify(url, state: state, view: view, token: token, waited: false)
             }
         }
     }
@@ -3017,20 +3067,36 @@ final class Tab: ObservableObject, Identifiable, HandsKeysBack {
     }
 
     /// `load` into this tab's view: now when the tab is on screen, in its
-    /// turn while it is out of sight (LoadTurns). Not at all once another
-    /// load has been asked for since `token`, or the view has gone.
+    /// turn while it is out of sight (LoadTurns), and its sign-ins first
+    /// (signedIn). Not at all once another load has been asked for since
+    /// `token`, or the view has gone.
     private func inTurn(_ kind: LoadTurns.Kind, _ token: UInt64, _ load: @escaping (PageView) -> Void) {
-        let view = web
         awaiting = token
-        LoadTurns.shared.start(view, kind, wanted: onScreen) { [weak self, weak view] in
-            guard let self else { return false }
-            if self.awaiting == token { self.awaiting = nil }
-            defer { self.sayLoading() }
-            guard let view, self.loadGeneration == token, self.built === view else { return false }
-            load(view)
-            return true
+        signedIn(token) { [weak self] view in
+            guard let self else { return }
+            LoadTurns.shared.start(view, kind, wanted: self.onScreen) { [weak self, weak view] in
+                guard let self else { return false }
+                if self.awaiting == token { self.awaiting = nil }
+                defer { self.sayLoading() }
+                guard let view, self.loadGeneration == token, self.built === view else { return false }
+                load(view)
+                return true
+            }
         }
         sayLoading()
+    }
+
+    /// `load` into this tab's view once its store holds the session cookies
+    /// it should: those of the last run at launch, those lost with a network
+    /// process that ended while the tab slept (#700). At once when there are
+    /// none to wait for (SessionCookies.beforeLoad). Not at all once another
+    /// load has been asked for since `token`, or the view has gone.
+    private func signedIn(_ token: UInt64, _ load: @escaping (PageView) -> Void) {
+        let view = web
+        SessionCookies.beforeLoad(in: view.configuration.websiteDataStore) { [weak self, weak view] in
+            guard let self, let view, self.loadGeneration == token, self.built === view else { return }
+            load(view)
+        }
     }
 
     /// The tab came to the front with its page still waiting its turn out
@@ -3060,7 +3126,7 @@ final class Tab: ObservableObject, Identifiable, HandsKeysBack {
         // address is what to show, and reload alone would have nothing to do.
         if hollow, let address {
             loadGeneration &+= 1
-            web.open(address)
+            signedIn(loadGeneration) { $0.open(address) }
             return
         }
         guard let built else { return }
@@ -3164,7 +3230,9 @@ final class Tab: ObservableObject, Identifiable, HandsKeysBack {
 
     /// A view that has lost its document is given the address back instead:
     /// there is nothing else for it to reload.
-    func reload(fromOrigin: Bool = false) {
+    /// `byHand` false for a load Lun tries again by itself.
+    func reload(fromOrigin: Bool = false, byHand: Bool = true) {
+        if byHand { errand.used = true }
         // Developer Mode's cache turned off for the site (DevMode.swift).
         let fromOrigin = fromOrigin || DevMode.shared.skipsCache(pageAddress)
         (delegate as? Browser)?.certificateDeclined.remove(id)
@@ -3490,6 +3558,8 @@ final class Tab: ObservableObject, Identifiable, HandsKeysBack {
     private func discard() {
         DevTabRecorder.shared.forget(id)
         loadGeneration &+= 1
+        typedVisit = nil
+        passingVeils = []
         seekingTwin = false
         sent = nil
         popupGesture.clear()
@@ -3534,6 +3604,9 @@ final class Tab: ObservableObject, Identifiable, HandsKeysBack {
         LoadTurns.shared.forget(web)
         DevToolsPackages.unload(web)
         (delegate as? Browser)?.cancelDisplay(for: web)
+        // Whichever way its page went, a peek's, a small window's and a
+        // deleted space's too: none of its questions stays up without it.
+        ShownQuestion.takeDown(for: id)
         built = nil
         // A process too busy to hear the view go would outlive it (#1264).
         Stuck.watch(web)

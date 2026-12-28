@@ -102,7 +102,7 @@ final class AgentDevicesTests: XCTestCase {
         XCTAssertEqual(AgentDevices.release("27"), "27.0")
         XCTAssertEqual(AgentDevices.iOSToken("17.5"), "17_5")
         XCTAssertEqual(AgentDevices.iOSToken("27.2"), "18_6")
-        // By default, this Mac's Safari, as Lun's own user agent says.
+        // By default, the Safari Lun's own user agent says.
         let version = AgentDevices.release(Web.safariVersion)
         XCTAssertTrue(Web.userAgentName.hasPrefix("Version/\(version)"), Web.userAgentName)
         XCTAssertTrue(AgentDevices.userAgent(.iPhone)?.contains("Version/\(version) Mobile/") == true)

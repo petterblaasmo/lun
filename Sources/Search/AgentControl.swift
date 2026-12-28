@@ -2133,6 +2133,35 @@ final class AgentControl: ObservableObject {
         }
     }
 
+    /// A navigation out of an agent's page, before WebKit is told whether it
+    /// may go (Browser.decide): whether it is a form held for your answer
+    /// (AgentAsk.hold), `answer` then called once with it. Going anywhere
+    /// else, the page leaves behind a form it still had waiting.
+    func holds(_ action: WKNavigationAction, in tab: Tab, _ answer: @escaping (Bool) -> Void) -> Bool {
+        let ask = AgentAsk.shared
+        if action.targetFrame?.isMainFrame == true { ask.dropForm(in: tab.id) }
+        guard let session = owner(of: tab) else { return false }
+        // The page's own site, or the frame's the form is in.
+        let source: WKFrameInfo? = action.sourceFrame
+        let host = [AgentAsk.site(tab.address), source.flatMap { AgentAsk.site(host: $0.securityOrigin.host) }]
+            .compactMap { $0 }.first(where: ask.sites.contains)
+        // WebKit's own word for a redirect, with no public name; without it
+        // every one is asked about.
+        let redirect = action.responds(to: NSSelectorFromString("_isRedirect")) && action.value(forKey: "_isRedirect") as? Bool == true
+        let form = AgentAsk.holds(action.navigationType, redirect: redirect, chose: host != nil,
+                                  yours: AgentWatch.shared.held(tab.id))
+        guard form, let host, !ask.pass(tab, session.id) else { return false }
+        let to = AgentAsk.site(action.request.url)
+        let question = ask.hold(tab, client: session.name, session: session.id, host: host, to: to == host ? nil : to, answer: answer)
+        // What it would send, as the page has it, for the question's card.
+        guard source?.isMainFrame == true else { return true }
+        page(tab, session, PageScripts.sending) { found in
+            guard ask.question(for: tab) === question, let now = try? found.get() else { return }
+            ask.tell(tab, form: AgentAskForm(now))
+        }
+        return true
+    }
+
     /// A headless page's inspector, connected; `done` once it records, or
     /// once it is clear it won't.
     private func inspect(_ tab: Tab, _ done: @escaping () -> Void) {
@@ -2307,6 +2336,7 @@ final class AgentControl: ObservableObject {
             end(session, "the window closed")
             return
         }
+        AgentAsk.shared.stepped(session.id)
         do {
             switch verb {
             case "status":
@@ -2790,6 +2820,7 @@ final class AgentControl: ObservableObject {
             out["dialog"] = said
         }
         if let failure = tab.failure { out["failure"] = AgentRules.scrubbed(failure) }
+        if AgentAsk.shared.held(tab.id) != nil { out["waiting_for_person"] = "a form, before it is sent" }
         return out
     }
 
@@ -2800,7 +2831,7 @@ final class AgentControl: ObservableObject {
                        tells: Bool = false, do act: @escaping () -> Void, _ answer: @escaping ([String: Any]) -> Void) {
         watch(tab, session, notes: tells) { [weak self] since in
             act()
-            self?.settle(tab, session, timeout: timeout, after: after, since: since) { [weak self] out in
+            self?.settle(tab, session, timeout: timeout, after: after, heeds: tells, since: since) { [weak self] out in
                 guard tells, let self else { return answer(out) }
                 tell(tab, session, out, answer)
             }
@@ -2811,7 +2842,7 @@ final class AgentControl: ObservableObject {
     /// (AgentChanges), or the outline of the page it led to. A page that is
     /// asking something, or too busy to say, goes without.
     private func tell(_ tab: Tab, _ session: AgentSession, _ out: [String: Any], _ answer: @escaping ([String: Any]) -> Void) {
-        guard dialogs[tab.id] == nil, tab.failure == nil, live(session) else { return answer(out) }
+        guard dialogs[tab.id] == nil, tab.failure == nil, out["error"] == nil, live(session) else { return answer(out) }
         var told = false
         let say: ([String: Any]) -> Void = { more in
             guard !told else { return }
@@ -2870,13 +2901,16 @@ final class AgentControl: ObservableObject {
 
     /// Once the page is done with what was asked of it (PageQuiet), or the
     /// time is up. `whole`: once everything on it has loaded, its pictures
-    /// too.
+    /// too. `heeds`: a form it sent and you are asked about is waited for,
+    /// and what you said is the answer.
     private func settle(_ tab: Tab, _ session: AgentSession, timeout: Double, after: PageQuiet.After = .load,
-                        whole: Bool = false, since: Int = 0, _ answer: @escaping ([String: Any]) -> Void) {
-        let limit = Date().addingTimeInterval(min(max(timeout, 0), 30))
+                        whole: Bool = false, heeds: Bool = false, since: Int = 0, _ answer: @escaping ([String: Any]) -> Void) {
+        var limit = Date().addingTimeInterval(min(max(timeout, 0), 30))
         let turn = session.turn
         var began = Date()
         var loaded = false
+        // A form it sent, held for your answer (AgentAsk.hold).
+        var held: AgentAsk.Question?
         // It went to another page: waited for as a load is.
         var went = after == .load
         var seen: PageQuiet?
@@ -2906,6 +2940,16 @@ final class AgentControl: ObservableObject {
             guard session.turn == turn else { return }
             // A page asking something waits on the answer: said now.
             if dialogs[tab.id] != nil { return answer(describe(tab, session)) }
+            // So does a form waiting for yours, and that time isn't the page's.
+            if heeds, let form = AgentAsk.shared.held(tab.id) {
+                guard AgentAsk.shared.waits(for: form) else { return answer(AgentAsk.waitingToSend(form.host).said) }
+                held = form
+                began = Date()
+                seen = nil
+                limit += 0.1
+                return DispatchQueue.main.asyncAfter(deadline: .now() + 0.1) { look() }
+            }
+            if let held, held.answered == false { return answer(AgentAsk.declined(held.host).said) }
             let loading = tab.loading || tab.address == nil
             if loading || seen?.arrived == true { went = true }
             // The wait after a load is counted from its end, and what the
@@ -3973,7 +4017,7 @@ final class AgentControl: ObservableObject {
             var over: (([String: Any]) -> Void)?
             watch(tab, session, notes: true) { since in
                 over = { [weak self] _ in
-                    self?.settle(tab, session, timeout: 5, after: .act, since: since) { self?.tell(tab, session, $0, done) }
+                    self?.settle(tab, session, timeout: 5, after: .act, heeds: true, since: since) { self?.tell(tab, session, $0, done) }
                 }
                 step(0) { over?($0) }
             }
