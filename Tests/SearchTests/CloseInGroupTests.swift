@@ -185,7 +185,9 @@ final class CloseInGroupTests: XCTestCase {
         (prefs.usesTabGroups, prefs.splitView, prefs.closeGoesBack) = (true, true, true)
         for number in 1...5 {
             if number > 1 { browser.newTab() }
-            browser.tabs.last?.restore(url: URL(string: "about:blank#\(number)")!, title: "Tab \(number)")
+            // As a website's: about:blank#1 closed is brought back as
+            // about:blank%231.
+            browser.tabs.last?.restore(url: URL(string: "https://page.test/\(number)")!, title: "Tab \(number)")
         }
         try body(browser, browser.tabs)
     }
