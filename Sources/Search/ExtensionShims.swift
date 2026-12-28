@@ -6353,6 +6353,50 @@ enum ExtensionShims {
         }
       }
 
+      // WebKit registers an extension's worker afresh each time it starts it,
+      // so the worker hears the service worker's own `install` at every wake,
+      // where Chrome says it once for each version. Proton Pass's worker
+      // imports its thirty files then, and its popup, which had just woken
+      // it, moves its own address meanwhile: WebKit crashed the process they
+      // share (WebCore::firstDOMWindow), and the popup stayed blank every
+      // time the worker had slept. So the worker's own listeners hear it only
+      // until a version has been through it. `activate` still comes at every
+      // start: clients.claim(), said there, is for that worker's pages.
+      if (background && worker && typeof root.addEventListener === "function") {
+        const add = root.addEventListener.bind(root), remove = root.removeEventListener?.bind(root);
+        const listeners = [];
+        let own = null, heard = false;
+        add("install", (event) => {
+          if (!own && !listeners.length) return;
+          // No answer in time is no reason to keep the worker from starting:
+          // it then hears `install`, as it always did.
+          const first = Promise.race([native("background.firstStart", []), new Promise((done) => setTimeout(done, 3000))]);
+          event.waitUntil(first.catch(() => {}).then((yes) => {
+            if (yes === false) return;
+            heard = true;
+            for (const f of [own, ...listeners]) {
+              try { if (typeof f === "function") f.call(root, event); else f?.handleEvent?.(event); } catch (e) { setTimeout(() => { throw e; }); }
+            }
+          }));
+        });
+        // It is through once it is activated: an install that failed is
+        // tried again at the next start.
+        add("activate", () => { if (heard) native("background.wentThroughInstall", []).catch(() => {}); });
+        put(root, "addEventListener", (type, f, ...rest) => {
+          if (type !== "install") return add(type, f, ...rest);
+          if (f && !listeners.includes(f)) listeners.push(f);
+        });
+        put(root, "removeEventListener", (type, f, ...rest) => {
+          if (type !== "install") return remove?.(type, f, ...rest);
+          const i = listeners.indexOf(f);
+          if (i >= 0) listeners.splice(i, 1);
+        });
+        try {
+          Object.defineProperty(root, "oninstall", { configurable: true, enumerable: true,
+            get: () => own, set: (f) => { own = typeof f === "function" ? f : null; } });
+        } catch (e) {}
+      }
+
       // WebKit says "install" for any load of the same version once the
       // browser has been up five seconds: a relaunch with many extensions,
       // a Reload, a worker brought back. Extensions open their welcome page
@@ -7843,6 +7887,13 @@ enum ExtensionShims {
         // "install", "update", or nothing to tell.
         case "background.installReason":
             return owner.installReason(id) ?? NSNull()
+        // Whether this version's worker has yet to go through the service
+        // worker's `install`, and that it has now (see the shim).
+        case "background.firstStart":
+            return !owner.wentThroughInstall(id, version: context.webExtension.version ?? "")
+        case "background.wentThroughInstall":
+            owner.noteInstall(id, version: context.webExtension.version ?? "")
+            return nil
         // A page found the worker gone though WebKit believes it runs (see
         // the shim's ping).
         case "background.revive":

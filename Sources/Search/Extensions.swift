@@ -1464,6 +1464,7 @@ final class Extensions: NSObject, ObservableObject {
                     browser?.announce("Couldn't replace \(original.name): \(error.localizedDescription)")
                     return
                 }
+                forgetInstall(id)
             }
             unload(id)
             errors[id] = nil
@@ -1519,6 +1520,22 @@ final class Extensions: NSObject, ObservableObject {
     func installReason(_ id: String) -> String? {
         if installing.remove(id) != nil { return "install" }
         return loadedBefore.contains(id) ? "update" : nil
+    }
+
+    /// The version whose worker has been through the service worker's own
+    /// `install`, kept across launches: WebKit says it at every start, and
+    /// the shim lets it by once for each version, as in Chrome. An unpacked
+    /// one hears it again after a Reload, as there.
+    func wentThroughInstall(_ id: String, version: String) -> Bool {
+        defaults.string(forKey: "extensions.workerInstalled.\(id)") == version
+    }
+
+    func noteInstall(_ id: String, version: String) {
+        defaults.set(version, forKey: "extensions.workerInstalled.\(id)")
+    }
+
+    private func forgetInstall(_ id: String) {
+        defaults.removeObject(forKey: "extensions.workerInstalled.\(id)")
     }
 
     /// Session rules the shim keeps as dynamic ones (see "Session rules,
@@ -1964,6 +1981,7 @@ final class Extensions: NSObject, ObservableObject {
         SiteAccess.forget(id, in: defaults)
         clickGrants[id] = nil
         defaults.removeObject(forKey: "extensions.kept.\(id)")
+        forgetInstall(id)
         ExtensionPopup.forget(id)
         if pinnedOrder.contains(id) { pinnedOrder.removeAll { $0 == id } }
         installed.removeAll { $0.id == id }

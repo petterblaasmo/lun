@@ -305,7 +305,7 @@ final class ExtensionWorkerPortTests: XCTestCase {
     }
 
     /// The shim in a worker, with `sockets`: every port it opens.
-    private func workerWithSockets() throws -> JSContext {
+    private func workerWithSockets(_ before: () -> String = { "" }) throws -> JSContext {
         let fixture = URL(fileURLWithPath: #filePath).deletingLastPathComponent()
             .deletingLastPathComponent().appendingPathComponent("ExtensionWorkerRecovery/shim-harness.js")
         let harness = try String(contentsOf: fixture, encoding: .utf8)
@@ -327,6 +327,7 @@ final class ExtensionWorkerPortTests: XCTestCase {
         const sockets = [];
         chrome.runtime.connectNative = (name) => { const port = fixture.makePort(); sockets.push(port); return port; };
         """)
+        js.evaluateScript(before())
         js.evaluateScript(ExtensionShims.script.replacingOccurrences(of: "__SEARCH_WORKER_GENERATION__", with: "0"))
         XCTAssertNil(js.exception?.toString())
         return js
@@ -386,6 +387,46 @@ final class ExtensionWorkerPortTests: XCTestCase {
         XCTAssertEqual(js.evaluateScript("closes")?.toString(), #"[{"close":1000,"reason":""},{"close":1000,"reason":""}]"#, "Said again once it opened")
         XCTAssertEqual(js.evaluateScript("JSON.stringify(seen)")?.toString(), #"["kept:open","closed:close 1006"]"#)
         XCTAssertEqual(js.evaluateScript("closed.readyState")?.toInt32(), 3)
+    }
+
+    /// The worker as WebKit starts it: `install` at every start. `first` is
+    /// what Lun says when asked; nil, it never answers.
+    private func workerTold(install first: Bool?) throws -> (heard: String?, told: Bool) {
+        let js = try workerWithSockets { """
+            const asked = chrome.runtime.sendNativeMessage;
+            chrome.runtime.sendNativeMessage = (application, message) =>
+              message.api === "background.firstStart" ? \(first.map { "Promise.resolve({ value: \($0) })" } ?? "new Promise(() => {})") : asked(application, message);
+            """ }
+        js.evaluateScript("""
+        globalThis.heard = [];
+        const gone = () => heard.push("gone");
+        addEventListener("install", (e) => { heard.push("listener"); e.waitUntil(Promise.resolve()); });
+        addEventListener("install", gone); removeEventListener("install", gone);
+        addEventListener("install", { handleEvent() { heard.push("object"); } });
+        oninstall = () => { heard.push("own"); throw new Error("its own mistake"); };
+        const waits = [], say = (type) => fixture.handlers[type].forEach((f) => f({ type, waitUntil: (p) => waits.push(p) }));
+        say("install");
+        """)
+        drain(js)
+        js.evaluateScript("fixture.timers.filter((t) => t.delay === 3000).forEach((t) => t.callback())")
+        drain(js)
+        js.evaluateScript("say('activate')")
+        drain(js)
+        return (js.evaluateScript("heard.join()")?.toString(), js.evaluateScript("fixture.calls.includes('background.wentThroughInstall')")?.toBool() == true)
+    }
+
+    /// WebKit says a service worker's `install` at every start of an
+    /// extension's worker, Chrome once for each version: Proton Pass's popup
+    /// went blank each time its worker had slept.
+    func testAWorkerGoesThroughInstallOnce() throws {
+        let first = try workerTold(install: true)
+        XCTAssertEqual(first.heard, "own,listener,object")
+        XCTAssertTrue(first.told, "Lun is told once it is activated")
+        let again = try workerTold(install: false)
+        XCTAssertEqual(again.heard, "")
+        XCTAssertFalse(again.told)
+        let silent = try workerTold(install: nil)
+        XCTAssertEqual(silent.heard, "own,listener,object", "without an answer it hears it, as before")
     }
 
     /// A worker's port to an app that it only listens on (Bitwarden's waits
