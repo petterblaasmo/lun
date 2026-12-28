@@ -6236,7 +6236,9 @@ final class Bench {
             // what they would draw now). "frames" pictures "every" seconds
             // apart; after the first, "action": "space" (⌃N to "index"),
             // "swipe" (two fingers, "dx"), "pinfolder" (a folder's menu fold,
-            // "name"), "hold" (holdDrag); "at" names a later frame to act after. "stage": the window first staged
+            // "name"), "hold" (holdDrag), "land" (links opened behind the page,
+            // "urls", and the tab "id" sent to the space at "index"); "at" names
+            // a later frame to act after. "stage": the window first staged
             // off every screen (FoldFrames.stage), so it is drawn and its
             // glides run at the display's pace. Test runs, hidden, only.
             guard Store.testing, NSApp.isHidden else { answer(["error": "layershot is for hidden test runs"]); return }
@@ -6417,6 +6419,16 @@ final class Bench {
                         }
                     case "peek": browser.peek(true)
                     case "unpeek": browser.peek(false)
+                    case "land":
+                        // As the middle button on a link and Move to Space do it.
+                        if let from = browser.active {
+                            for url in (request["urls"] as? [String] ?? []).compactMap(URL.init(string:)) {
+                                withAnimation(Motion.settle) { _ = browser.openFromHistory(url, from: from, foreground: false) }
+                            }
+                        }
+                        if let index = request["index"] as? Int, browser.spaces.indices.contains(index - 1), let tab = find(request, in: browser) {
+                            browser.move(tab, toSpace: browser.spaces[index - 1].id)
+                        }
                     case "space":
                         // Slid in through the map, as on screen.
                         SpaceSwipe.glidesHidden = true

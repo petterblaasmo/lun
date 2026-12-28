@@ -593,6 +593,9 @@ final class Browser: NSObject, ObservableObject {
     /// Its own object, watched by the window's stage alone: the rest of
     /// the window has nothing to do when it starts or ends.
     let foldHold = FoldHold()
+    /// What just landed out of sight or behind the page, for its place to
+    /// glow once (Landings.swift).
+    let landings = Landings()
     var holdTicket = 0
     /// ⌘S folding the column away on glass: the column keeps the glass it
     /// sat on until it has gone (see Browser.columnGlass, idea 1317).
@@ -7953,6 +7956,7 @@ final class Browser: NSObject, ObservableObject {
         row.tabs.insert(tab, at: place)
         if row.active == nil { row.active = tab.id }
         parked[id] = row
+        landings.land(on: id)
 
         guard !quietly else { return true }
         writeSession(now: true)
@@ -9273,7 +9277,8 @@ final class Browser: NSObject, ObservableObject {
             editing = false
             typed = ""
         } else {
-            open(url, foreground: !behind, from: active, mayWait: behind)
+            let tab = open(url, foreground: !behind, from: active, mayWait: behind)
+            if behind { landed(tab) }
         }
     }
 
@@ -9282,7 +9287,7 @@ final class Browser: NSObject, ObservableObject {
     /// middle-click on a folder of the bookmarks bar (idea 959).
     func openAll(_ folder: Bookmark) {
         for url in (folder.children ?? []).compactMap({ $0.url.flatMap(URL.init(string:)) }) {
-            open(url, foreground: false, atEnd: true, from: active, mayWait: true)
+            landed(open(url, foreground: false, atEnd: true, from: active, mayWait: true))
         }
     }
 
@@ -9299,7 +9304,8 @@ final class Browser: NSObject, ObservableObject {
             bookmarksOpen = false
         }
         if inNewTab {
-            open(url, foreground: foreground, from: active, mayWait: true)
+            let tab = open(url, foreground: foreground, from: active, mayWait: true)
+            if !foreground { landed(tab) }
         } else {
             openBookmark(url)
         }
@@ -9903,8 +9909,10 @@ final class Browser: NSObject, ObservableObject {
     /// Open Link in New Tab — while the tabs are folded away: with no row
     /// to see it land in, nothing showed the click had done anything, so a
     /// line says so. With the tabs in sight the new tab is the sign, and a
-    /// tab that went beside its page as a pair is on screen already.
+    /// tab that went beside its page as a pair is on screen already. Its
+    /// row glows either way (landed).
     func sayOpenedBehind(_ tab: Tab) {
+        landed(tab)
         guard folded, !peeking, tabs.contains(where: { $0.id == tab.id }), !visibleTabIDs.contains(tab.id) else { return }
         announce(Browser.openedBehind, tab: tab.id)
     }

@@ -1225,6 +1225,14 @@ enum Motion {
         return (reduced ? 1 : 1.35, seconds * 0.4, seconds * 0.6)
     }
 
+    /// "It went here": the row, heading or space button something landed in
+    /// behind the page (Warmth), washed in the space's colour once — how
+    /// strong, and how long up and away again. A fade with nothing moving,
+    /// so Reduce Motion keeps it; Reduce animations doesn't (Landings.beat).
+    static let warm: (peak: Double, up: Double, down: Double) = (0.16, 0.1, 0.7)
+    /// All of it.
+    static var warmth: TimeInterval { warm.up + warm.down }
+
     /// A new download's file gliding from the click into the downloads
     /// button, with Settings › Appearance › Motion › Animate downloads: how long,
     /// shorter in Low Power Mode as the pulse is. It is moved a frame at a

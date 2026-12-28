@@ -1836,7 +1836,8 @@ struct SpaceButtons: View {
                     let aside = own ? carry?.offset(of: index - first) ?? 0 : 0
                     let held = carry?.id == space.id
                     SpaceButton(browser: browser, space: space, index: index, own: own,
-                                ends: blend.ends, current: space.id == chosen, squeezes: squeezes)
+                                ends: blend.ends, current: space.id == chosen,
+                                landed: own ? browser.landings.beat(on: space.id) : nil, squeezes: squeezes)
                         .offset(x: vertical ? 0 : aside, y: vertical ? aside : 0)
                         // Under the hand exactly; the others slide.
                         .transaction { if held, carry?.onRow == true { $0.animation = nil } }
@@ -2123,6 +2124,8 @@ private struct SpaceButton: View {
     /// its tip and VoiceOver go by, so none of them changes under the
     /// fingers before the space does.
     let current: Bool
+    /// A tab just sent to it (Landings).
+    var landed: Int?
     var squeezes = false
     @State private var hovering = false
 
@@ -2139,6 +2142,11 @@ private struct SpaceButton: View {
             SpaceMark(toward: browser.swipeToward, slide: browser.librarySlide, space: space.id, ends: ends,
                       chosen: current, symbol: space.symbol, tint: space.tint, hovering: hovering)
                 .frame(minWidth: squeezes ? 20 : 26, idealWidth: 26, maxWidth: 26, minHeight: 26, maxHeight: 26)
+                .background {
+                    if let landed {
+                        Warmth(landings: browser.landings, place: space.id, beat: landed, tint: space.tint, corner: 8).id(landed)
+                    }
+                }
                 .background(
                     RoundedRectangle(cornerRadius: 8, style: .continuous)
                         .fill(hovering || dropping ? greys.hover : .clear)

@@ -1851,7 +1851,7 @@ final class BookmarkMenu: NSObject, NSMenuDelegate {
 
     @objc private func openAll(_ item: NSMenuItem) {
         guard let urls = item.representedObject as? [URL], let browser = shown else { return }
-        for url in urls { browser.open(url, foreground: false, atEnd: true, from: browser.active, mayWait: true) }
+        for url in urls { browser.landed(browser.open(url, foreground: false, atEnd: true, from: browser.active, mayWait: true)) }
     }
 
     /// SwiftUI's delegate, with the bookmarks put in after its update.

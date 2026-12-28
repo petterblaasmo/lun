@@ -239,6 +239,7 @@ struct IconTile: View, Equatable {
         .overlay(alignment: .bottomTrailing) {
             if speaker { CornerSpeaker(tab: tab) }
         }
+        .background { if interactive, !half { browser.warmth(on: tab.id) } }
         .background { if !half { ground.animation(Motion.quick, value: live) } }
         .overlay {
             if selected {

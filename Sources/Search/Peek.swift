@@ -207,6 +207,7 @@ extension Browser {
         if beside, prefs.splitView, let from, canJoin(page, beside: from) {
             pair(page, with: from, onLeft: false)
         } else {
+            landed(page, front: true)
             select(page)
         }
     }

@@ -1374,6 +1374,7 @@ private struct TabPill: View, Equatable {
             }
         }
         .frame(height: stands ? TabBar.band : nil)
+        .background { browser.warmth(on: tab.id) }
         .background { ground.animation(Motion.quick, value: rowCarrying) }
         .overlay {
             if selected {

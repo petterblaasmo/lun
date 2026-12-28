@@ -3955,6 +3955,7 @@ private struct SideRow: View, Equatable {
         .animation(Motion.quick, value: tab.blockedPopups.isEmpty)
         .animation(Motion.quick, value: tab.translation == nil)
         .animation(Motion.quick, value: peeking)
+        .background { if interactive { browser.warmth(on: tab.id) } }
         .background { ground.animation(Motion.quick, value: live) }
         .overlay {
             if selected {
