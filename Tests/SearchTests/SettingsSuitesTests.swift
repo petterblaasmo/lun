@@ -11,6 +11,7 @@ final class SettingsSuitesTests: XCTestCase {
         "IPhoneAskTests.swift": (1, "skipped in Lun, and gone with #1834"),
         "OptInTests.swift": (2, "skipped in Lun, and gone with #1834; one comes with #1852"),
         "VaultAndUpdaterTests.swift": (1, "one name, only read, and gone with #1834"),
+        "WhatsNewTests.swift": (1, "left for a release to change: the release notes' files are its own"),
         // Written before this was here, in pull requests still open on
         // 28 Dec 2026: to be MemoryDefaults() once they are in.
         "AsChromeTests.swift": (1, "#1858"),

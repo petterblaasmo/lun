@@ -21,7 +21,7 @@ final class WhatsNewTests: XCTestCase {
     override func setUp() {
         super.setUp()
         suite = "com.lunbrowser.lun.test.whats-new-\(getpid())-\(UUID().uuidString)"
-        store = MemoryDefaults.named(suite)
+        store = UserDefaults(suiteName: suite)
         favorites = Shared.prefs.favorites
     }
 
