@@ -173,10 +173,10 @@ extension Browser {
     }
 }
 
-/// The door at the column's foot that brings the Library in. In the foot's
-/// own row it stands for what the Library took in too: a file coming in is
-/// drawn round it, and resting on it brings the downloads card
-/// (FetchDoor), and the card ⇧⌘B opens for a bookmark hangs off it.
+/// The door at the column's foot that brings the Library in. It stands for
+/// what the Library took in too: a file coming in is drawn round it, and
+/// resting on it brings the downloads card (FetchDoor), and the card ⇧⌘B
+/// opens for a bookmark hangs off it.
 struct LibraryDoor: View {
     let browser: Browser
     @ObservedObject private var slide: LibrarySlide
@@ -195,7 +195,7 @@ struct LibraryDoor: View {
 
     var body: some View {
         if let fetches {
-            FetchDoor(browser: browser, fetches: fetches, arrowEdge: edge, live: live, library: slide.coming)
+            FetchDoor(browser: browser, fetches: fetches, arrowEdge: edge, live: live, library: slide.coming || slide.hangs)
         } else {
             Door(icon: "square.stack", on: slide.coming || slide.hangs, help: "Library") { browser.toggleLibrary() }
         }
