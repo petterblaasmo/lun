@@ -66,18 +66,27 @@ struct BoostFile: Codable, Equatable {
 
     /// As it came from someone else, taken in: see the top of this file.
     var safe: BoostFile? {
-        var site = site.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
-        if site.hasPrefix("www.") { site = String(site.dropFirst(4)) }
-        guard ZenTint.isValidSharedDomain(site), site.contains(".") else { return nil }
+        guard let site = Self.plainSite(site) else { return nil }
         var boost = boost.kept
         boost.off = false
         boost.css = String(ZenTint.sanitizeSharedCSS(boost.css).prefix(Self.mostCSS))
-        let hidden = hidden
-            .filter { ZenTint.isSafeSharedSelector($0.selector) && $0.selector.count <= 2000 }
-            .prefix(Self.mostHidden)
-            .map { Hidden(selector: $0.selector, label: String($0.label.prefix(120))) }
-        let made = BoostFile(site: site, boost: boost, hidden: Array(hidden))
+        let made = BoostFile(site: site, boost: boost, hidden: Self.plain(hidden))
         return made.boost.isEmpty && made.hidden.isEmpty ? nil : made
+    }
+
+    /// A site as Boosts are kept by it, no www.: a plain host, or nil.
+    static func plainSite(_ text: String) -> String? {
+        var site = text.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        if site.hasPrefix("www.") { site = String(site.dropFirst(4)) }
+        return ZenTint.isValidSharedDomain(site) && site.contains(".") ? site : nil
+    }
+
+    /// Only the things that are one selector and nothing more.
+    static func plain(_ hidden: [Hidden]) -> [Hidden] {
+        hidden
+            .filter { ZenTint.isSafeSharedSelector($0.selector) && $0.selector.count <= 2000 }
+            .prefix(mostHidden)
+            .map { Hidden(selector: $0.selector, label: String($0.label.prefix(120))) }
     }
 
     /// The file's name: the Boost's, or the site's.

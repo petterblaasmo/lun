@@ -6,7 +6,7 @@ Build first (`./build.sh`), then `python3 Tests/peek_pace.py`. A hidden
 probe in a world of its own (split_view.py's harness); Bench "foldframes"
 stages its window far off every screen, where it is drawn at the display's
 pace and never seen, brings the folded column out and puts it away (View ›
-Peek at Sidebar), and times every display frame. The pages are made up
+Show Sidebar Briefly), and times every display frame. The pages are made up
 here: one laid out like a code host (a centred grid, a long file list, a
 fixed header), one like a video site (a grid of cards that a script lays
 out again on every resize), and a plain one.

@@ -396,7 +396,7 @@ struct ExtensionsPage: View {
         private func detail(_ context: WKWebExtensionContext?) -> String {
             var parts = ["Version \(item.version)", item.fromStore ? "Chrome Web Store" : folder]
             if let held = item.heldUpdate { parts.append("update \(held) waiting for your OK") }
-            if item.enabled, context == nil, extensions.notStarted[item.id] == nil { parts.append("couldn't start") }
+            if item.enabled, context == nil, extensions.notStarted[item.id] == nil { parts.append(Launch.careful ? "starts next time" : "couldn't start") }
             if context != nil, let holds = costs.weights[item.id]?.line { parts.append(holds) }
             if extensions.newTabPageID == item.id {
                 parts.append("shows in new tabs")

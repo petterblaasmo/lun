@@ -144,4 +144,18 @@ final class DevServerWaitTests: XCTestCase {
         let none = await DevServerWait.answers(URL(string: "http://127.0.0.1:9/")!)
         XCTAssertFalse(none)
     }
+
+    /// A server that sends its visitors to sign in elsewhere has answered,
+    /// and the elsewhere is never asked: this session goes past any proxy.
+    func testARedirectIsAnAnswerAndIsNotFollowed() async throws {
+        let elsewhere = try LocalPageServer(["/signin": .init(type: "text/html", body: "sign in")])
+        defer { elsewhere.stop() }
+        let server = try LocalPageServer(["/": .init(status: "302 Found", type: "text/html", body: "",
+                                                     headers: ["Location": elsewhere.url("/signin").absoluteString])])
+        defer { server.stop() }
+        let answered = await DevServerWait.answers(server.url("/"))
+        XCTAssertTrue(answered)
+        XCTAssertEqual(server.requests, ["/"])
+        XCTAssertEqual(elsewhere.requests, [])
+    }
 }

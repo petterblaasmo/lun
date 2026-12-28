@@ -168,6 +168,27 @@ final class TabCaptureTests: XCTestCase {
         try await waitUntil("call over") { !tab.onCall && Web.occlusionDetection(web) }
     }
 
+    /// What the update's bubble waits for (Calls): any tab with either, live
+    /// or paused, until the last has stopped or is closed.
+    func testOnACallUntilTheLastTabStopsOrCloses() async throws {
+        let calls = Calls.shared, grace = calls.grace
+        calls.grace = .zero
+        defer { calls.grace = grace }
+        let tab = try await capture()
+        let other = try await capture()
+        try await waitUntil("both tabs on a call") { tab.capture.any && other.capture.any }
+        XCTAssertTrue(calls.on)
+        browser.close(other)
+        try await waitUntil("the closed tab's is over") { !other.capture.any }
+        tab.pauseCamera(true)
+        tab.pauseMicrophone(true)
+        try await waitUntil("paused") { tab.capture == Tab.Capture(camera: .muted, microphone: .muted) }
+        XCTAssertTrue(calls.on, "paused is a call still going")
+        _ = try await tab.web.evaluateJavaScript("window.captureStream.getTracks().forEach(t => t.stop()); void 0")
+        try await waitUntil("call over") { !calls.on }
+        XCTAssertFalse(tab.capture.any)
+    }
+
     private static let states = "Promise.all(['camera', 'microphone'].map(n => navigator.permissions.query({name: n}).then(p => p.state)))"
     private static let named = """
         navigator.mediaDevices.enumerateDevices().then(l => [l.some(d => d.kind !== 'audiooutput' && d.label !== '' && d.deviceId !== '')])

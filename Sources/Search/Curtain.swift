@@ -217,7 +217,7 @@ final class Curtain: ObservableObject {
             let snapshot = byHost
             let file = Curtain.file
             DispatchQueue.global(qos: .utility).async {
-                guard !Store.held(file), let data = try? JSONEncoder().encode(snapshot) else { return }
+                guard Store.mayWrite(file), let data = try? JSONEncoder().encode(snapshot) else { return }
                 try? FileManager.default.createDirectory(
                     at: file.deletingLastPathComponent(), withIntermediateDirectories: true
                 )
@@ -267,18 +267,17 @@ final class VeilRelay: NSObject, WKScriptMessageHandler {
 
 enum Veiling {
     /// A stylesheet put in before the document has a body, so nothing is ever
-    /// seen arriving and then leaving.
+    /// seen arriving and then leaving. The rules are a string on one line of
+    /// the script, however many lines they are: LightScript takes a line of
+    /// the script that starts with `//` out, never one of the person's.
     static func style(_ css: String) -> String {
-        let escaped = css
-            .replacingOccurrences(of: "\\", with: "\\\\")
-            .replacingOccurrences(of: "`", with: "\\`")
-            .replacingOccurrences(of: "$", with: "\\$")
-        return """
+        """
         (function () {
           \(sheets)
           \(marks)
-          window.__officeSheet('office-veil', `\(escaped)`);
-          window.__officeGuard(`\(escaped)`);
+          var css = \(SiteStyles.literal(css));
+          window.__officeSheet('office-veil', css);
+          window.__officeGuard(css);
         })();
         """
     }
@@ -483,7 +482,7 @@ enum Veiling {
         return Math.round(r.width) + '×' + Math.round(r.height) + ' · ' + band + ' ' + side;
       }
 
-      function clip(text, n) { return text.length > n ? text.slice(0, n) + '…' : text; }
+      function clip(text, n) { return text.length > n ? text.slice(0, n) + '\\u2026' : text; }
 
       // A class worth hanging a rule on: a word, not a build artefact.
       function steady(c) {
@@ -777,7 +776,7 @@ enum Veiling {
             if (n < 2) throw 'nothing else here looks like it';
             window.webkit.messageHandlers.officeVeil.postMessage({
               selector: family(el),
-              label: 'All like “' + name(el) + '” (' + n + ')',
+              label: 'All like \\u201c' + name(el) + '\\u201d (' + n + ')',
               note: shape(el)
             });
             target = null;

@@ -64,17 +64,15 @@ struct Installed: Codable, Identifiable, Equatable {
 /// as installed.unreadable-<stamp>.json (Store.read)
 /// before anything is saved: read as empty and written over at the next
 /// change, it took every extension with it, and nothing on the disk said
-/// which they had been. If it can't be set aside, it isn't written over.
+/// which they had been. While it can't be set aside, it isn't written over.
 enum InstalledList {
-    /// The extensions the file lists, and whether it may be written over.
-    /// No file (the first launch): none, and it may.
-    static func read(_ file: URL) -> (items: [Installed], writable: Bool) {
-        let items = Store.read(file) { try? JSONDecoder().decode([Installed].self, from: $0) }
-        return (items ?? [], !Store.held(file))
+    /// The extensions the file lists: none with no file (the first launch).
+    static func read(_ file: URL) -> [Installed] {
+        Store.read(file) { try? JSONDecoder().decode([Installed].self, from: $0) } ?? []
     }
 
-    static func write(_ items: [Installed], to file: URL, writable: Bool) {
-        guard writable else {
+    static func write(_ items: [Installed], to file: URL) {
+        guard Store.mayWrite(file) else {
             NSLog("Extensions: installed.json didn't read and couldn't be set aside; not written over")
             return
         }
@@ -386,6 +384,7 @@ final class Extensions: NSObject, ObservableObject {
         recovery.attach(views.userContentController)
         ExtensionCapture.mockDevices(views.preferences)
         Web.backspaceStays(views.preferences)
+        SoundBuffer.keepShort(views.preferences)
         configuration.webViewConfiguration = views
         controller = WKWebExtensionController(configuration: configuration)
         controllerMade = Date()
@@ -395,9 +394,7 @@ final class Extensions: NSObject, ObservableObject {
         recovery.started = { [weak self] in self?.costs.started($0) }
         recovery.opened = { [weak self] in self?.costs.asked($0, from: $1) }
         recovery.injected = { [weak self] in self?.costs.injected($0, $1, into: $2) }
-        let read = InstalledList.read(list)
-        installed = read.items
-        listWritable = read.writable
+        installed = InstalledList.read(list)
         // An extension that held the proxy when Lun quit holds it again
         // from the first page, as in Chrome (ExtensionProxy.swift); its
         // worker is woken when a proxy asks it for a sign-in.
@@ -405,14 +402,13 @@ final class Extensions: NSObject, ObservableObject {
         BrowserProxy.shared.extensionsChanged(self)
     }
 
-    /// False when installed.json was there but didn't read and couldn't be
-    /// set aside: nothing is written over it then (see InstalledList).
-    private var listWritable = true
-
     // MARK: - starting
 
     func start(for browser: Browser) {
         attach(browser)
+        // None of them after two launches that died as they opened: one of
+        // them may be why (LaunchMark.swift). They start at the next launch.
+        guard !Launch.careful else { return }
         guard !startingUp, !started, !retired else { return }
         startingUp = true
         let begin: @MainActor () -> Void = { [weak self] in
@@ -1098,7 +1094,10 @@ final class Extensions: NSObject, ObservableObject {
     /// its own button closes it. An agent's page is the agent's.
     func closeAside(_ tab: Tab) {
         if let little = LittleWindow.holding(tab.id) { return little.close() }
-        browsers.first { $0.peekTab === tab }?.closePeek()
+        for browser in browsers {
+            if browser.peekTab === tab { return browser.closePeek() }
+            if browser.closeParkedPeek(tab) { return }
+        }
     }
 
     /// Whether an extension sees any private tab, in a row or out of one.
@@ -1131,7 +1130,7 @@ final class Extensions: NSObject, ObservableObject {
                 changed(.URL)
                 self?.leftSite(id, to: url)
             },
-            tab.$loading.dropFirst().removeDuplicates().sink { _ in changed(.loading) },
+            tab.nav.$loading.dropFirst().removeDuplicates().sink { _ in changed(.loading) },
             tab.$pin.dropFirst().map { $0 != nil }.removeDuplicates().sink { _ in changed(.pinned) },
             // Into a group or out of one: a group shows to an extension
             // only while it has a tab.
@@ -1363,7 +1362,7 @@ final class Extensions: NSObject, ObservableObject {
 
     private func save() {
         guard !retired else { return }
-        InstalledList.write(installed, to: list, writable: listWritable)
+        InstalledList.write(installed, to: list)
     }
 
     // MARK: - installing
@@ -2920,7 +2919,8 @@ final class Extensions: NSObject, ObservableObject {
     /// For the bench, in a test run only: answer every question this way
     /// instead of asking. Nil asks.
     var answerForTests: Bool?
-    /// What was asked, for the bench.
+    /// What was asked, for the bench: kept in a test run only, as nothing
+    /// else reads it and it would grow until you quit.
     private(set) var asked: [String] = []
 
     /// One question at a time, as a sheet on the browser's window. An alert
@@ -2931,7 +2931,7 @@ final class Extensions: NSObject, ObservableObject {
         let before = question
         let task = Task { @MainActor [weak self] () -> Bool in
             _ = await before?.value
-            self?.asked.append(title)
+            if Store.testing { self?.asked.append(title) }
             if Store.testing, let answer = self?.answerForTests { return answer }
             // An update asked while nobody may be reading: Return is No's.
             let question = Question(title, detail: detail, confirm: yes, cancel: no, returnCancels: updating, icon: icon)
@@ -3016,11 +3016,13 @@ final class Extensions: NSObject, ObservableObject {
 
         /// What its line says under the pointer, where there is no button's
         /// own label to say.
+        @MainActor
         func says(_ name: String) -> String {
             switch self {
             case .button: return name
             case .silent: return "\(name) is on. It has no button: it works on its own."
-            case .stopped(let reason): return reason.map { "\(name) couldn’t start: \($0)" } ?? "\(name) is starting"
+            case .stopped(let reason?): return "\(name) couldn’t start: \(reason)"
+            case .stopped(nil): return Launch.careful ? "\(name) starts the next time you open Lun" : "\(name) is starting"
             case .off: return "\(name) is off"
             }
         }
@@ -3367,7 +3369,8 @@ extension Extensions: WKWebExtensionControllerDelegate {
         // never asks there: the extension has the sites its manifest named,
         // the page it was clicked on (activeTab), and the ones it asked for
         // through permissions.request. So neither does Search.
-        asked.append("(refused) \(extensionContext.webExtension.displayName ?? "?") → \(Set(urls.compactMap { $0.host() }).sorted().joined(separator: ", "))")
+        // For the bench alone: an extension reaches for a site often.
+        if Store.testing { asked.append("(refused) \(extensionContext.webExtension.displayName ?? "?") → \(Set(urls.compactMap { $0.host() }).sorted().joined(separator: ", "))") }
         return ([], nil)
     }
 

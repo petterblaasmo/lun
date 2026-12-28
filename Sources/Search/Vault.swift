@@ -39,14 +39,17 @@ struct Kept: Identifiable, Equatable, Hashable {
     var used: Date?
     /// Kept from a page sent in the clear, over plain http. See `Login`.
     var clear = false
+    /// Kept for a server that asks before it shows anything, not for a
+    /// page's sign-in boxes (HTTPAuthentication.swift).
+    var http: HTTPAuthSpace?
 
-    var id: String { host + "\u{1}" + user }
+    var id: String { host + "\u{1}" + user + (http.map { "\u{1}\($0.origin)\u{1}\($0.realm ?? "")\u{1}\($0.method)" } ?? "") }
 }
 
 enum Vault {
     /// What every item of ours is tagged with. A test run tags its own, so a
     /// password saved while trying something never sits among the real ones.
-    private static let label = Store.world.map { "Lun (\($0))" } ?? "Lun"
+    static let label = Store.world.map { "Lun (\($0))" } ?? "Lun"
 
     // MARK: - reading
 
@@ -100,12 +103,12 @@ enum Vault {
     /// is `secret(of:)`, a call of its own, and only when it is asked for.
     /// Read on demand and never kept in a property.
     static func all() -> [Kept] {
-        rows(where: [:]).compactMap(kept(from:))
+        (rows(where: [:]).compactMap(kept(from:)) + keptForServers())
             .sorted { $0.host == $1.host ? $0.user < $1.user : $0.host < $1.host }
     }
 
     /// The items' attributes — no secrets — narrowed by whatever is given.
-    private static func rows(where extra: [String: Any]) -> [[String: Any]] {
+    static func rows(where extra: [String: Any]) -> [[String: Any]] {
         var query: [String: Any] = [
             kSecClass as String: kSecClassInternetPassword,
             kSecAttrLabel as String: label,
@@ -124,27 +127,31 @@ enum Vault {
         return rows
     }
 
-    /// One item's secret, by the two things that name it.
-    private static func secret(host: String, user: String) -> String? {
-        var out: CFTypeRef?
-        let status = SecItemCopyMatching([
+    /// The one item of ours a row in the list stands for.
+    private static func identity(_ kept: Kept) -> [String: Any] {
+        if let http = kept.http { return identity(http, user: kept.user) }
+        return [
             kSecClass as String: kSecClassInternetPassword,
             kSecAttrLabel as String: label,
-            kSecAttrServer as String: host,
-            kSecAttrAccount as String: user,
-            kSecReturnData as String: true,
-            kSecMatchLimit as String: kSecMatchLimitOne,
-        ] as CFDictionary, &out)
+            kSecAttrServer as String: kept.host,
+            kSecAttrAccount as String: kept.user,
+        ]
+    }
+
+    /// One item's secret, where a list holds only the item: read when a
+    /// password is shown or copied, and never as part of a list.
+    static func secret(of kept: Kept) -> String? {
+        var query = identity(kept)
+        query[kSecReturnData as String] = true
+        query[kSecMatchLimit as String] = kSecMatchLimitOne
+        var out: CFTypeRef?
+        let status = SecItemCopyMatching(query as CFDictionary, &out)
         guard status == errSecSuccess, let data = out as? Data else {
             if status != errSecItemNotFound { NSLog("Vault: keychain read failed (%d)", status) }
             return nil
         }
         return String(data: data, encoding: .utf8)
     }
-
-    /// One item's secret, where a list holds only the item: read when a
-    /// password is shown or copied, and never as part of a list.
-    static func secret(of kept: Kept) -> String? { secret(host: kept.host, user: kept.user) }
 
     /// What an item's attributes say beyond its name: when it was last used,
     /// and whether it was kept from a page sent in the clear.
@@ -158,9 +165,10 @@ enum Vault {
 
     /// One item with its secret, for the paths that hand a password over:
     /// filling a sign-in in, and telling whether one is already kept. One
-    /// keychain read, for the one account picked.
+    /// keychain read, for the one account picked. A page's sign-ins only:
+    /// one kept for a server never goes into a page.
     static func login(_ kept: Kept) -> Login? {
-        guard let password = secret(of: kept) else { return nil }
+        guard kept.http == nil, let password = secret(of: kept) else { return nil }
         return Login(host: kept.host, user: kept.user, password: password, used: kept.used, clear: kept.clear)
     }
 
@@ -174,7 +182,7 @@ enum Vault {
     }
 
     /// One item without its secret, for the list.
-    private static func kept(from row: [String: Any]) -> Kept? {
+    static func kept(from row: [String: Any]) -> Kept? {
         guard let host = row[kSecAttrServer as String] as? String else { return nil }
         let user = account(of: row)
         let (used, clear) = noted(row)
@@ -218,9 +226,22 @@ enum Vault {
         return SecItemAdd(fresh as CFDictionary, nil) == errSecSuccess
     }
 
-    /// It was just used to sign in. Lists put it first from now on.
-    static func touch(_ login: Login) {
-        save(host: login.host, user: login.user, password: login.password, used: Date(), clear: login.clear)
+    /// It was just used to sign in. Lists put it first from now on. The time
+    /// alone is written, never the password again, and only to an item still
+    /// there: one forgotten while its page was filled stays forgotten.
+    /// `clear`, where given, is where it was used: over plain http or not.
+    @discardableResult
+    static func touch(_ kept: Kept, clear: Bool? = nil) -> Bool {
+        var fields: [String: Any] = [kSecAttrComment as String: String(Date().timeIntervalSince1970)]
+        if let clear, clear != kept.clear {
+            fields[kSecAttrProtocol as String] = clear ? kSecAttrProtocolHTTP : kSecAttrProtocolHTTPS
+        }
+        return SecItemUpdate([
+            kSecClass as String: kSecClassInternetPassword,
+            kSecAttrServer as String: kept.host,
+            kSecAttrAccount as String: kept.user,
+            kSecAttrLabel as String: label,
+        ] as CFDictionary, fields as CFDictionary) == errSecSuccess
     }
 
     /// Whether the keychain let it go: Remove All… counts only those.
@@ -232,6 +253,12 @@ enum Vault {
             kSecAttrAccount as String: user,
             kSecAttrLabel as String: label,
         ] as CFDictionary) == errSecSuccess
+    }
+
+    /// One from the list, a page's or a server's.
+    @discardableResult
+    static func forget(_ kept: Kept) -> Bool {
+        SecItemDelete(identity(kept) as CFDictionary) == errSecSuccess
     }
 
     // MARK: - sites that asked not to be asked
@@ -300,7 +327,9 @@ enum Vault {
     /// both. It ends early when the screens sleep or lock, or the session
     /// switches away. Every fill of a kept password goes through
     /// `Browser.choose(_: Kept)`, by click, by Return or by a test's pick,
-    /// and that is where it asks: nothing is ever filled on page load.
+    /// and that is where it asks: nothing is ever filled on page load. A
+    /// server's own question (Browser.askSignIn) asks here before its kept
+    /// password goes into the box, and sends nothing by itself.
     @MainActor enum FillProof {
         static let grace: TimeInterval = 60
         /// When the owner last said yes, by site (`key`).

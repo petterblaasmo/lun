@@ -55,7 +55,7 @@ final class TabKeysPinsTests: XCTestCase {
 
         prefs.tabKeyPins = .squares
         XCTAssertEqual(browser.tabShortcutTargets.map(\.id), ([pins[0]] + loose).map(\.id))
-        browser.commandHeld = true
+        browser.tabNumbers.hold(true, after: 0)
         XCTAssertEqual(browser.tabShortcutNumbers[pins[0].id], 1)
         XCTAssertNil(browser.tabShortcutNumbers[pins[1].id])
         XCTAssertNil(browser.tabShortcutNumbers[pins[2].id])

@@ -39,12 +39,9 @@ enum Palette {
     static let fill = Color(nsColor: NS.fill)
     static let fillHover = Color(nsColor: NS.fillHover)
     static let rule = Color(nsColor: NS.rule)
-    /// A site's chip under a new tab's field at rest (HomeTiles.swift): half
-    /// a fill, so a line of them reads as one quiet row on the card. Under
-    /// the pointer or the keys it is a fill.
+    /// Half a fill: what the pointer is over, where the one picked has the
+    /// fill (the address field's rows), so the two aren't taken for each other.
     static let chip = Color(nsColor: NS.chip)
-    /// The chip that adds a site: fainter still, until it is pointed at.
-    static let chipFaint = Color(nsColor: NS.chipFaint)
     /// What a chosen part of a picker lies on.
     static let knob = Color(nsColor: NS.knob)
     /// The only two that aren't grey: a connection nobody can read on the
@@ -59,21 +56,60 @@ enum Palette {
 
     /// What takes something away for good, in its own words (Remove,
     /// Delete…), and the words of a refusal: the Mac's red, eased to sit
-    /// with the greys.
-    static let danger = Color.red.opacity(0.8)
+    /// with the greys, and a pair as `safe` and `unsafe` are, since it is
+    /// words: deep in a light window, light in a dark one.
+    static let danger = Color(nsColor: NS.danger)
     /// Round a field that refused what was typed: the address field, the
-    /// launcher, Find with nothing found.
-    static let dangerRing = Color.red.opacity(0.35)
+    /// launcher, Find with nothing found. The Mac's red all but whole: a
+    /// line a point wide wants 3:1 on the field, and at 35% had half that.
+    static let dangerRing = Color.red.opacity(0.85)
     /// Ink a step back, between ink and muted: a title at rest that goes
     /// to ink under the pointer or once it is picked (the update's and the
     /// agent's pill, a live folder's item, a page a long swipe offers), and
     /// a small sign drawn in a row's ink (a page of Lun's own by its
     /// symbol, a download's ring).
-    static let soft = ink.opacity(0.75)
+    static let soft = Color(nsColor: NS.soft)
     /// Round a tab or a pin chosen along with others.
-    static let ring = ink.opacity(0.35)
+    static let ring = Color(nsColor: NS.ring)
     /// The outline of where what is being dragged would land.
-    static let drop = ink.opacity(0.16)
+    static let drop = Color(nsColor: NS.drop)
+    /// A switch turned off, under the pointer: a step darker than the
+    /// `faint` it rests on.
+    static let track = Color(nsColor: NS.track)
+    /// Under a small sign in a row while the pointer is on it: the speaker,
+    /// the camera, the cross on a notice.
+    static let touched = Color(nsColor: NS.touched)
+    /// The page a long swipe is on, in the list of them.
+    static let picked = Color(nsColor: NS.picked)
+    /// Round a shortcut's box while it waits for a key.
+    static let waiting = Color(nsColor: NS.waiting)
+    /// Down the side of a group's icons, from its heading to its last.
+    static let bracket = Color(nsColor: NS.bracket)
+    /// The part of a small bar that is done, and the rest of its way: with
+    /// Increase Contrast halfway between that and the ground, so each end
+    /// reads, where the hairline it otherwise is comes too near.
+    static let done = Color(nsColor: NS.done)
+    static let undone = Color(nsColor: NS.undone)
+    /// The number of a tab's key, drawn in its icon's place.
+    static let number = Color(nsColor: NS.number)
+    /// Where a tab held over a page would stand, as the page is parted for
+    /// it: the ground and edge of its place, the edge of the others, and
+    /// their names.
+    static let placeFill = Color(nsColor: NS.placeFill)
+    static let place = Color(nsColor: NS.place)
+    static let placeRest = Color(nsColor: NS.placeRest)
+    static let placeName = Color(nsColor: NS.placeName)
+    static let placeNameRest = Color(nsColor: NS.placeNameRest)
+    /// The hairline round what is lifted (Elevation): a card on the column
+    /// or a knob, and one that floats.
+    static let edgeLift = Color(nsColor: NS.edgeLift)
+    static let edgeFloat = Color(nsColor: NS.edgeFloat)
+    /// An edge there only with Increase Contrast on: round the tab you're on
+    /// where it isn't lifted (LiveGround), and round a page Lun draws itself
+    /// (PaneLayers).
+    static let edgeMore = Color(nsColor: NS.edgeMore)
+    /// The line round the page's card (CardEdge).
+    static let cardEdge = Color(nsColor: NS.cardEdge)
     /// What wore the Mac's accent colour, blue on most Macs and Lun's
     /// nowhere else: a page loading, the field with the keys, where a
     /// carried row would land, an agent at work. The space's colour, as
@@ -127,34 +163,68 @@ enum Palette {
 
     /// The same colours for the AppKit corners of the app — a text field's
     /// ink, a window's background — which want an NSColor and keep it.
+    ///
+    /// `more` is what a colour is with the Mac's Increase Contrast on
+    /// (Contrast). The grounds and the ink stay: what moves is what is
+    /// drawn between them. Quiet words are 7:1 on every ground of the plain
+    /// look, a line or the edge of a control 3:1, and a grey something lies
+    /// on a clear step further from its ground; still greys, so a window is
+    /// Lun's and not drawn in black boxes (IncreaseContrastTests).
     enum NS {
         static let ground = pair(1.0, 0.11)
         static let deep = pair(1.0, 0.047)
         static let ink = pair(0.09, 0.93)
-        static let muted = pair(0.353, 0.64)
-        static let faint = pair(0.83, 0.32)
-        static let hairline = pair(0.91, 0.20)
-        static let wash = pair(0.937, 0.175)
-        static let hover = pair(0.965, 0.15)
+        static let muted = pair(0.353, 0.64, more: (0.22, 0.88))
+        static let faint = pair(0.83, 0.32, more: (0.42, 0.60))
+        static let hairline = pair(0.91, 0.20, more: (0.44, 0.56))
+        static let wash = pair(0.937, 0.175, more: (0.87, 0.215))
+        static let hover = pair(0.965, 0.15, more: (0.92, 0.18))
         static let frame = pair(0.955, 0.075)
         static let raised = pair(1.0, 0.13)
-        static let fill = shade(0.07, 0.08)
-        static let fillHover = shade(0.11, 0.13)
-        static let rule = shade(0.10, 0.10)
-        static let chip = shade(0.035, 0.04)
-        static let chipFaint = shade(0.02, 0.025)
+        static let fill = shade(0.07, 0.08, more: (0.12, 0.115))
+        static let fillHover = shade(0.11, 0.13, more: (0.19, 0.17))
+        static let rule = shade(0.10, 0.10, more: (0.50, 0.45))
+        static let chip = shade(0.035, 0.04, more: (0.07, 0.08))
+        static let soft = shade(0.75, 0.75, more: (0.95, 0.96))
+        static let ring = shade(0.35, 0.35, more: (0.65, 0.65))
+        static let drop = shade(0.16, 0.16, more: (0.55, 0.55))
+        static let track = NSColor.asking(NSColor(white: 0.353, alpha: 0.55), NSColor(white: 0.64, alpha: 0.55),
+                                          more: (NSColor(white: 0.30, alpha: 1), NSColor(white: 0.72, alpha: 1)))
+        static let touched = shade(0.07, 0.07, more: (0.16, 0.14))
+        static let picked = shade(0.10, 0.10, more: (0.18, 0.15))
+        static let waiting = shade(0.4, 0.4, more: (0.85, 0.85))
+        static let bracket = shade(0.18, 0.18, more: (0.55, 0.50))
+        static let done = shade(0.6, 0.6, more: (0.95, 0.95))
+        static let undone = pair(0.91, 0.20, more: (0.46, 0.47))
+        static let number = shade(0.65, 0.65, more: (0.90, 0.92))
+        static let placeFill = shade(0.06, 0.06, more: (0.12, 0.12))
+        static let place = shade(0.3, 0.3, more: (0.80, 0.80))
+        static let placeRest = shade(0.12, 0.12, more: (0.50, 0.50))
+        static let placeName = shade(0.78, 0.78, more: (1, 1))
+        static let placeNameRest = shade(0.48, 0.48, more: (0.88, 0.92))
+        /// What is selected in a field: about a tenth of the ink, where the
+        /// Mac's own is a block of its accent colour. A tab's own field, on
+        /// the grey of its row, a hundredth less.
+        static let selection = shade(0.12, 0.12, more: (0.26, 0.22))
+        static let selectionInTab = shade(0.11, 0.11, more: (0.25, 0.21))
+        static let edgeLift = NSColor.veil(0.05, 0.08, more: (0.50, 0.50))
+        static let edgeFloat = NSColor.veil(0.08, 0.10, more: (0.50, 0.50))
+        static let edgeMore = NSColor.veil(0, 0, more: (0.50, 0.50))
+        /// 8% of the Mac's label colour, which is itself 216 in 255 of
+        /// black, or of white in a dark window.
+        static let cardEdge = NSColor.veil(0.08 * 216 / 255, 0.08 * 216 / 255, more: (0.50, 0.50))
+        /// The same round each page of a split, whose stage is AppKit's and
+        /// always took the 8% whole.
+        static let paneEdge = NSColor.veil(0.08, 0.08, more: (0.50, 0.50))
         static let fieldDim = NSColor(name: nil) { appearance in
             appearance.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua ? .clear : NSColor(white: 0, alpha: 0.10)
         }
-        static let knob = NSColor(name: nil) { appearance in
-            appearance.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua ? NSColor(white: 1, alpha: 0.16) : .white
-        }
+        static let knob = NSColor.asking(.white, NSColor(white: 1, alpha: 0.16), more: (.white, NSColor(white: 1, alpha: 0.24)))
 
-        private static func shade(_ light: CGFloat, _ dark: CGFloat) -> NSColor {
-            NSColor(name: nil) { appearance in
-                appearance.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua
-                    ? NSColor(white: 0.93, alpha: dark) : NSColor(white: 0.09, alpha: light)
-            }
+        /// The ink, let through.
+        private static func shade(_ light: CGFloat, _ dark: CGFloat, more: (light: CGFloat, dark: CGFloat)) -> NSColor {
+            .asking(NSColor(white: 0.09, alpha: light), NSColor(white: 0.93, alpha: dark),
+                    more: (NSColor(white: 0.09, alpha: more.light), NSColor(white: 0.93, alpha: more.dark)))
         }
         /// The Agent Lab's stage, dark in either appearance so the page
         /// on it is what stands out; and the words on the stage.
@@ -176,22 +246,96 @@ enum Palette {
         static let resting = pair(0.80, 0.30)
         static let safe = tint(light: (0.08, 0.50, 0.24), dark: (0.29, 0.87, 0.50))
         static let unsafe = tint(light: (0.71, 0.33, 0.04), dark: (0.98, 0.75, 0.14))
+        /// As far from the Mac's red as 4.5:1 asks for and no further, on the
+        /// ground that asks most: under the pointer (`fillHover`), on a card
+        /// of a page or in a new tab's field that wears a space's colour
+        /// (ReadableGreysTests). At 80% the Mac's own was 2:1 there.
+        static let danger = tint(light: (0.69, 0.02, 0.07), dark: (1.0, 0.605, 0.55))
         // #A8521B and #F0A46E, the site's.
         static let eyebrow = tint(light: (168.0 / 255, 82.0 / 255, 27.0 / 255), dark: (240.0 / 255, 164.0 / 255, 110.0 / 255))
 
         private static func tint(light: (CGFloat, CGFloat, CGFloat), dark: (CGFloat, CGFloat, CGFloat)) -> NSColor {
-            NSColor(name: nil) { appearance in
-                let c = appearance.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua ? dark : light
-                return NSColor(srgbRed: c.0, green: c.1, blue: c.2, alpha: 1)
-            }
+            func plain(_ c: (CGFloat, CGFloat, CGFloat)) -> NSColor { NSColor(srgbRed: c.0, green: c.1, blue: c.2, alpha: 1) }
+            return .asking(plain(light), plain(dark), more: (stronger(light, dark: false), stronger(dark, dark: true)))
         }
 
-        private static func pair(_ light: CGFloat, _ dark: CGFloat) -> NSColor {
-            NSColor(name: nil) { appearance in
-                let dim = appearance.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua
-                return NSColor(white: dim ? dark : light, alpha: 1)
-            }
+        /// A colour that says something, with Increase Contrast on: as much
+        /// black over it (white, in a dark window) as 7:1 asks for on a card
+        /// of rows, `fill` over the ground a panel or what floats has. One
+        /// that is there already is left as it is.
+        private static func stronger(_ c: (CGFloat, CGFloat, CGFloat), dark: Bool) -> NSColor {
+            let colour = PageColour(red: c.0, green: c.1, blue: c.2), grey = dark ? 0.234 : 0.891
+            let card = PageColour(red: grey, green: grey, blue: grey)
+            var alpha = 0.0
+            while alpha < 1, colour.under(.init(black: !dark, alpha: alpha)).contrast(card) < 7 { alpha += 0.02 }
+            let found = colour.under(.init(black: !dark, alpha: min(alpha, 1)))
+            return NSColor(srgbRed: found.red, green: found.green, blue: found.blue, alpha: 1)
         }
+
+        private static func pair(_ light: CGFloat, _ dark: CGFloat, more: (light: CGFloat, dark: CGFloat)? = nil) -> NSColor {
+            .asking(NSColor(white: light, alpha: 1), NSColor(white: dark, alpha: 1),
+                    more: more.map { (NSColor(white: $0.light, alpha: 1), NSColor(white: $0.dark, alpha: 1)) })
+        }
+    }
+}
+
+/// The Mac's Increase Contrast (System Settings › Accessibility › Display).
+/// The palette's colours ask here as each is drawn, so nothing else in the
+/// code need know, and there is no switch for it in Settings.
+///
+/// Turned on or off while Lun runs, AppKit gives every window its appearance
+/// anew, one set by name (Look, SpaceAppearance) too: SwiftUI hears it as
+/// `colorSchemeContrast` and works its colours out again, and a view of
+/// AppKit's as viewDidChangeEffectiveAppearance or updateLayer, where every
+/// layer here that keeps a colour is given it afresh.
+enum Contrast {
+    /// Asked of the workspace, not of the appearance's name: it is on for
+    /// the whole Mac or not at all, it holds for an appearance however it
+    /// was come by, and AppKit keeps the answer and lets go of it before it
+    /// tells anyone of a change. A few nanoseconds of the microsecond a
+    /// colour takes to resolve, on whatever thread that is.
+    static var more: Bool {
+        testMore ?? NSWorkspace.shared.accessibilityDisplayShouldIncreaseContrast
+    }
+
+    /// A test's stand-in for the setting, as Motion.testReduceMotion is for
+    /// Reduce Motion: the colours alone, resolved after it is set. Nothing
+    /// already drawn is drawn again for it (see `pretend`).
+    nonisolated(unsafe) static var testMore: Bool?
+
+    /// The setting itself turned for a test run, this process alone: on,
+    /// off, or nil for the Mac's own. By the call AppKit's own tests make,
+    /// and then the one its notification centre gets as the setting is
+    /// turned in System Settings, so everything after it goes as it goes
+    /// there. False where this macOS has neither.
+    @MainActor static func pretend(_ on: Bool?) -> Bool {
+        let set = NSSelectorFromString("_setSystemAppearanceTestingOverrides:")
+        let changed = NSSelectorFromString("_accessibilityDisplaySettingsDidChange:")
+        let centre = NSWorkspace.shared.notificationCenter
+        guard Store.testing, let method = class_getClassMethod(NSAppearance.self, set), centre.responds(to: changed) else { return false }
+        typealias Setter = @convention(c) (AnyObject, Selector, UInt) -> Void
+        let wanted: UInt = on.map { $0 ? 0x200 : 0x100 } ?? 0
+        unsafeBitCast(method_getImplementation(method), to: Setter.self)(NSAppearance.self, set, wanted)
+        centre.perform(changed, with: nil)
+        return on.map { $0 == NSWorkspace.shared.accessibilityDisplayShouldIncreaseContrast } ?? true
+    }
+}
+
+private extension NSColor {
+    /// One colour in a light window and one in a dark, and in either the
+    /// stronger of its `more` with Increase Contrast on, where it has them.
+    static func asking(_ light: NSColor, _ dark: NSColor, more: (light: NSColor, dark: NSColor)? = nil) -> NSColor {
+        NSColor(name: nil) { appearance in
+            let dim = appearance.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua
+            if let more, Contrast.more { return dim ? more.dark : more.light }
+            return dim ? dark : light
+        }
+    }
+
+    /// Black in a light window, white in a dark one, let through.
+    static func veil(_ light: CGFloat, _ dark: CGFloat, more: (light: CGFloat, dark: CGFloat)) -> NSColor {
+        asking(NSColor(white: 0, alpha: light), NSColor(white: 1, alpha: dark),
+               more: (NSColor(white: 0, alpha: more.light), NSColor(white: 1, alpha: more.dark)))
     }
 }
 
@@ -252,23 +396,35 @@ struct Greys {
     // white, or the frame beside the card). On that ground nothing changes;
     // on a space's colour or gradient they take its tint, where an opaque
     // grey sat on it as a grey patch (Drice, 18 Nov 2026).
-    static let white = Greys(wash: shade(0.07, 0.08), hover: shade(0.04, 0.05),
-                             tile: shade(0.055, 0.06), tileHover: shade(0.085, 0.095), pinLive: shade(0.11, 0.14),
-                             washOnTile: shade(0.0294, 0.0342), hoverOnTile: shade(0.02, 0.025),
-                             raised: shade(0.07, 0.08), lifts: false,
-                             muted: shade(0.647, 0.5955), faint: shade(0.17, 0.236),
-                             hairlineOnTile: shade(0.037, 0.044), hairlineOnRaised: shade(0.0215, 0.023))
-    static let frame = Greys(wash: shade(0.07, 0.08), hover: shade(0.04, 0.05),
-                             tile: shade(0.065, 0.08), tileHover: shade(0.095, 0.115), pinLive: shade(0.11, 0.14),
-                             washOnTile: shade(0.0324, 0.0452), hoverOnTile: shade(0.02, 0.025),
+    //
+    // Second in each, its strength with Increase Contrast on (Contrast).
+    // White over a dark column takes more from the words on it than black
+    // does over a light one, so there the grounds take a smaller step.
+    static let white = Greys(wash: shade(0.07, 0.08, more: (0.14, 0.11)), hover: shade(0.04, 0.05, more: (0.09, 0.075)),
+                             tile: shade(0.055, 0.06, more: (0.11, 0.09)), tileHover: shade(0.085, 0.095, more: (0.16, 0.13)),
+                             pinLive: shade(0.11, 0.14, more: (0.20, 0.18)),
+                             washOnTile: shade(0.0294, 0.0342, more: (0.06, 0.055)), hoverOnTile: shade(0.02, 0.025, more: (0.045, 0.04)),
+                             raised: shade(0.07, 0.08, more: (0.14, 0.11)), lifts: false,
+                             muted: shade(0.647, 0.5955, more: (0.80, 0.88)), faint: shade(0.17, 0.236, more: (0.60, 0.55)),
+                             hairlineOnTile: shade(0.037, 0.044, more: (0.50, 0.50)),
+                             hairlineOnRaised: shade(0.0215, 0.023, more: (0.50, 0.50)))
+    static let frame = Greys(wash: shade(0.07, 0.08, more: (0.14, 0.11)), hover: shade(0.04, 0.05, more: (0.09, 0.075)),
+                             tile: shade(0.065, 0.08, more: (0.12, 0.11)), tileHover: shade(0.095, 0.115, more: (0.17, 0.15)),
+                             pinLive: shade(0.11, 0.14, more: (0.20, 0.18)),
+                             washOnTile: shade(0.0324, 0.0452, more: (0.06, 0.065)), hoverOnTile: shade(0.02, 0.025, more: (0.045, 0.04)),
                              raised: paper, lifts: true,
-                             muted: shade(0.631, 0.611), faint: shade(0.1309, 0.2649),
-                             hairlineOnTile: pair(NSColor(white: 1, alpha: 0.16), NSColor(white: 1, alpha: 0.06)),
-                             hairlineOnRaised: pair(NSColor(white: 0, alpha: 0.09), NSColor(white: 0, alpha: 0.022)))
+                             muted: shade(0.631, 0.611, more: (0.80, 0.88)), faint: shade(0.1309, 0.2649, more: (0.60, 0.55)),
+                             hairlineOnTile: pair(NSColor(white: 1, alpha: 0.16), NSColor(white: 1, alpha: 0.06),
+                                                  more: (NSColor(white: 0, alpha: 0.50), NSColor(white: 1, alpha: 0.50))),
+                             hairlineOnRaised: pair(NSColor(white: 0, alpha: 0.09), NSColor(white: 0, alpha: 0.022),
+                                                    more: (NSColor(white: 0, alpha: 0.50), NSColor(white: 1, alpha: 0.50))))
 
     /// For the row above the page in the page's own colour (PageColour).
-    static func on(_ page: PageColour) -> Greys {
-        let row = RowInk(on: page)
+    /// Worked out here and not as it is drawn, so whoever asks says whether
+    /// Increase Contrast is on, from colorSchemeContrast, and is drawn again
+    /// when that changes.
+    static func on(_ page: PageColour, more: Bool = false) -> Greys {
+        let row = RowInk(on: page, more: more)
         let ink = row.ink.color, hover = row.hover.color, wash = row.wash.color
         return Greys(wash: wash, hover: hover, tile: hover, tileHover: wash, pinLive: wash,
                      washOnTile: hover, hoverOnTile: hover, raised: wash, lifts: false,
@@ -278,18 +434,14 @@ struct Greys {
 
     /// White in a light window, in a dark one what 14% of white does to the
     /// column under it.
-    private static let paper = Color(nsColor: NSColor(name: nil) { appearance in
-        appearance.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua ? NSColor(white: 1, alpha: 0.14) : .white
-    })
+    private static let paper = pair(.white, NSColor(white: 1, alpha: 0.14), more: (.white, NSColor(white: 1, alpha: 0.18)))
 
-    private static func shade(_ light: CGFloat, _ dark: CGFloat) -> Color {
-        pair(NSColor(white: 0, alpha: light), NSColor(white: 1, alpha: dark))
+    private static func shade(_ light: CGFloat, _ dark: CGFloat, more: (light: CGFloat, dark: CGFloat)) -> Color {
+        Color(nsColor: .veil(light, dark, more: more))
     }
 
-    private static func pair(_ light: NSColor, _ dark: NSColor) -> Color {
-        Color(nsColor: NSColor(name: nil) { appearance in
-            appearance.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua ? dark : light
-        })
+    private static func pair(_ light: NSColor, _ dark: NSColor, more: (light: NSColor, dark: NSColor)) -> Color {
+        Color(nsColor: .asking(light, dark, more: more))
     }
 }
 
@@ -546,7 +698,7 @@ enum Metrics {
 /// of rows or a field, what floats over the page from a field (the
 /// launcher, a list under it), and a panel or a question. A shape inside
 /// another takes the outer's less the gap between them, so their curves run
-/// alongside: a theme's ring is 13 round a 10 picture, 3 away.
+/// alongside: a field's ring is 13 round a 10 field, 3 away.
 enum Radius {
     static let control: CGFloat = 6
     static let row: CGFloat = 8
@@ -575,6 +727,9 @@ struct Elevated<S: InsettableShape>: ViewModifier {
     /// (PanelGlass) rather than `fill`, and casts its shadow only round
     /// itself: the shape it is cast from, under the pane, would show through.
     var glass: GlassStyle?
+    /// How much of the shadow and the hairline there is, 0 to 1: a peek
+    /// becoming the page it lay over comes down onto it (PeekPanel).
+    var lift: Double = 1
 
     func body(content: Content) -> some View {
         let dark = scheme == .dark
@@ -594,13 +749,12 @@ struct Elevated<S: InsettableShape>: ViewModifier {
                         PanelGlass(style: glass, shape: shape, fill: fill)
                     }
                 } else {
-                    lifted(shape.fill(fill))
+                    lifted(shape.fill(fill)).opacity(lift)
                 }
             }
             .overlay {
-                shape.strokeBorder(dark ? Color.white.opacity(height == .lift ? 0.08 : 0.10)
-                                        : Color.black.opacity(height == .lift ? 0.05 : 0.08),
-                                   lineWidth: dark ? 1 : 0.5)
+                shape.strokeBorder(height == .lift ? Palette.edgeLift : Palette.edgeFloat, lineWidth: dark ? 1 : 0.5)
+                    .opacity(lift)
                     .allowsHitTesting(false)
             }
     }
@@ -624,9 +778,10 @@ struct Elevated<S: InsettableShape>: ViewModifier {
 
 extension View {
     /// On a card at `height` over what it lies on (see Elevated), of
-    /// `glass` when it is given.
-    func elevated<S: InsettableShape>(_ height: Elevation, in shape: S, fill: Color = Palette.raised, glass: GlassStyle? = nil) -> some View {
-        modifier(Elevated(height: height, shape: shape, fill: fill, glass: glass))
+    /// `glass` when it is given; with less than a whole `lift`, on its way down.
+    func elevated<S: InsettableShape>(_ height: Elevation, in shape: S, fill: Color = Palette.raised, glass: GlassStyle? = nil,
+                                      lift: Double = 1) -> some View {
+        modifier(Elevated(height: height, shape: shape, fill: fill, glass: glass, lift: lift))
     }
 }
 
@@ -664,7 +819,10 @@ struct LiveGround: View {
         if greys.lifts {
             Color.clear.elevated(.lift, in: shape, fill: fill)
         } else {
+            // With Increase Contrast on every title is as dark as this
+            // tab's, and the wash alone is 1.4:1: an edge says which it is.
             shape.fill(fill)
+                .overlay { shape.strokeBorder(Palette.edgeMore, lineWidth: 1).allowsHitTesting(false) }
         }
     }
 }
@@ -761,29 +919,18 @@ struct EdgeGrip: View {
 // One spring for anything that moves between two places, one for anything that
 // arrives or leaves. Using the same two everywhere is most of why a thing feels
 // like a single piece of software rather than a pile of views.
-// When macOS Reduce Motion is on in System Settings, or Reduce animations in
-// Search's own, transitions become immediate so the interface does not jump
-// or slide.
+// When macOS Reduce Motion is on in System Settings, transitions become
+// immediate so the interface does not jump or slide.
 enum Motion {
     /// Whether interface transitions should be immediate, following the
-    /// Mac's own accessibility setting or Search's Reduce animations.
+    /// Mac's own accessibility setting.
     static var reduced: Bool {
-        instant || (testReduceMotion ?? NSWorkspace.shared.accessibilityDisplayShouldReduceMotion)
+        testReduceMotion ?? NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
     }
 
-    /// A test run's stand-in for the Mac's Reduce Motion, so what Reduce
-    /// animations does alone can be seen on a Mac that has it on.
+    /// A test run's stand-in for the Mac's Reduce Motion, so both ways can
+    /// be seen whatever the Mac running it has chosen.
     nonisolated(unsafe) static var testReduceMotion: Bool?
-
-    /// Settings › Appearance › Reduce animations, for Search alone: every
-    /// transition is immediate, as under Reduce Motion, and so are the fades
-    /// Reduce Motion keeps. The tab ⌘1–⌘9 picks is lit at once, the page
-    /// shows at once, a panel is there or gone. Kept here rather than read
-    /// from the settings each time, since quick is asked for in nearly every
-    /// row's body; Preferences sets it as it reads and writes the switch.
-    nonisolated(unsafe) static var instant = false
-
-    nonisolated static let instantKey = "motion.instant"
 
     /// Whether the Mac is short of power: Low Power Mode is on, or it is hot
     /// enough that macOS is holding its processors back. Then the two springs
@@ -824,12 +971,17 @@ enum Motion {
     }
 
     static var glide: Animation? {
-        reduced ? nil : light ? .easeOut(duration: 0.16) : .spring(response: 0.34, dampingFraction: 0.82)
+        reduced ? nil : light ? .easeOut(duration: 0.16) : .spring(response: gliding.response, dampingFraction: gliding.damping)
     }
 
     static var settle: Animation? {
-        reduced ? nil : light ? .easeOut(duration: 0.16) : .spring(response: 0.30, dampingFraction: 0.86)
+        reduced ? nil : light ? .easeOut(duration: 0.16) : .spring(response: settling.response, dampingFraction: settling.damping)
     }
+
+    /// Their springs' numbers, for SwiftUI above and for Core Animation
+    /// below (`animation`), so the two move alike.
+    static let gliding: (response: Double, damping: Double) = (0.34, 0.82)
+    static let settling: (response: Double, damping: Double) = (0.30, 0.86)
 
     static var quick: Animation? {
         reduced ? nil : .easeOut(duration: 0.14)
@@ -837,7 +989,7 @@ enum Motion {
 
     // MARK: the rest of the vocabulary
     //
-    // quick, settle and glide move things. These four are for what they
+    // quick, settle and glide move things. The rest are for what they
     // don't cover, so that no view has to write a curve of its own: an
     // Animation literal belongs in this enum and nowhere else, and a
     // transition is one of the named ones under it (AnyTransition.card and
@@ -845,14 +997,21 @@ enum Motion {
 
     /// One thing fading into another with nothing moving: a page's cover,
     /// the line a tab says at rest, a hint. A fade is what Reduce Motion
-    /// asks for in place of movement, so the Mac's setting leaves it; only
-    /// Reduce animations in Settings takes it away.
+    /// asks for in place of movement, so the Mac's setting leaves it.
     static var dissolve: Animation? {
-        instant ? nil : .easeOut(duration: 0.2)
+        .easeOut(duration: 0.2)
+    }
+
+    /// The same kind shorter, for what is to be read as it comes: there
+    /// before what it rides on has come to rest (AnyTransition.peek), and a
+    /// page, or what covered it, there sooner. A fade too, so the Mac's
+    /// Reduce Motion leaves it.
+    static var reveal: Animation? {
+        .easeOut(duration: duration(.reveal))
     }
 
     /// Something meant to be watched arrive, not just to be there: the
-    /// welcome's words under its mark, the column's buttons changing ends.
+    /// column's buttons changing ends.
     static var slow: Animation? {
         reduced ? nil : light ? .easeOut(duration: 0.16) : .easeInOut(duration: 0.45)
     }
@@ -862,6 +1021,12 @@ enum Motion {
         reduced ? nil : .easeInOut(duration: 0.9)
     }
 
+    /// The welcome's words under that mark, coming while it is still being
+    /// written: after it, there was nothing to choose for 1.3 s.
+    static var words: Animation? {
+        reduced ? nil : .easeOut(duration: light ? 0.16 : 0.3).delay(0.35)
+    }
+
     /// The space's sign at the column's foot, turning over as a space comes.
     /// Not the rows: those go a frame at a time (SwipeGlide), since an
     /// animation took a page of the map from where it was parked (#340).
@@ -869,7 +1034,7 @@ enum Motion {
         reduced ? nil : .easeOut(duration: 0.22)
     }
 
-    /// The column fading in place where it doesn't slide (fadesColumn).
+    /// The column fading in place under Reduce Motion (fadesColumn).
     static var columnFade: Animation? {
         fadesColumn ? .easeInOut(duration: fade) : nil
     }
@@ -932,10 +1097,56 @@ enum Motion {
         case .quick: return reduced ? 0 : 0.14
         case .settle: return reduced ? 0 : light ? 0.16 : 0.30
         case .glide: return reduced ? 0 : light ? 0.16 : 0.34
-        case .dissolve: return instant ? 0 : 0.2
+        case .dissolve: return 0.2
         case .slow: return reduced ? 0 : light ? 0.16 : 0.45
-        case .reveal: return instant ? 0 : 0.12
+        case .reveal: return 0.12
         }
+    }
+
+    /// What is left of a move once the thing is already put where it goes:
+    /// `left` laid on top of it, running down to nothing in a kind's own
+    /// motion. Core Animation's, on a layer. Several can run on one layer at
+    /// a time and add up, so a move begun in the middle of another goes on
+    /// from where the thing is seen, at the speed it has. nil where it is
+    /// simply there: nothing left, or nothing should move.
+    static func leftover(_ left: CGFloat, of keyPath: String, _ kind: Kind) -> CABasicAnimation? {
+        let length = duration(kind)
+        guard left != 0, length > 0 else { return nil }
+        let move: CABasicAnimation
+        if kind == .settle, !light {
+            let spring = CASpringAnimation(keyPath: keyPath)
+            spring.mass = 1
+            spring.stiffness = pow(2 * .pi / settling.response, 2)
+            spring.damping = 4 * .pi * settling.damping / settling.response
+            spring.duration = spring.settlingDuration
+            move = spring
+        } else {
+            move = CABasicAnimation(keyPath: keyPath)
+            move.duration = length
+            // Short of power, settle and glide are an ease-out (`light`).
+            move.timingFunction = light ? timing(.quick) : timing(kind)
+        }
+        move.fromValue = left
+        move.toValue = 0
+        move.isAdditive = true
+        return move
+    }
+
+    /// settle, worked out a frame at a time: for what fingers can take hold of
+    /// in the middle of it, which SwiftUI's own animation doesn't let go of
+    /// (PinchToTabs). What is left of `way` after `time`, set off at `speed`
+    /// a second; nil once it is there, and never past it.
+    static func left(of way: CGFloat, speed: CGFloat = 0, after time: TimeInterval) -> CGFloat? {
+        let length = duration(.settle)
+        guard way != 0, length > 0 else { return nil }
+        if light {
+            return time < length ? way * (1 - UnitCurve.easeOut.value(at: time / length)) : nil
+        }
+        let spring = Spring(response: settling.response, dampingRatio: settling.damping)
+        // From `way` to nothing is `way` on top of the road from nothing to
+        // its opposite.
+        let left = way + spring.value(target: -way, initialVelocity: speed, time: time)
+        return left * way > 0 && abs(left) > abs(way) * 0.001 ? left : nil
     }
 
     /// The curve AppKit runs a kind on. A spring has no bezier; the one the
@@ -974,15 +1185,15 @@ enum Motion {
     /// fade, so the Mac's Reduce Motion keeps it. Not on a test run, which
     /// reads what a window shows the moment it is up.
     @MainActor static func arrive(_ window: NSWindow) {
-        guard duration(.reveal) > 0, !Store.testing else { return }
+        guard !Store.testing else { return }
         window.alphaValue = 0
         run(.reveal) { window.animator().alphaValue = 1 }
     }
 
     /// The same panel going: faded out, then `gone` (which takes it out of
-    /// order). At once where nothing should move.
+    /// order). At once on a test run, as above.
     @MainActor static func leave(_ window: NSWindow, then gone: @escaping @MainActor () -> Void) {
-        guard duration(.reveal) > 0, !Store.testing, window.isVisible else { return gone() }
+        guard !Store.testing, window.isVisible else { return gone() }
         run(.reveal, { window.animator().alphaValue = 0 }, then: gone)
     }
 
@@ -1005,19 +1216,17 @@ enum Motion {
     /// is still over the page: the spring's response (Motion.fold) runs a
     /// little past it.
     static var columnAway: TimeInterval {
-        if reduced { return 0 }
         if fadesColumn { return fade }
-        return slide(out: false) ?? 0.2
+        return reduced ? 0 : 0.2
     }
 
-    /// When ⌘S's slide looks done: the slide's length, or once the spring
-    /// (Motion.docking) has its last frames behind it. A page too slow to be
-    /// laid out as it goes (PageRide) is laid out at its own size then. At
-    /// the spring's response alone, laying it out took a frame or three from
+    /// When ⌘S's slide looks done: once the spring (Motion.docking) has its
+    /// last frames behind it. A page too slow to be laid out as it goes
+    /// (PageRide) is laid out at its own size then. At the spring's response
+    /// alone, laying it out took a frame or three from
     /// the slide's last points (35 to 42 ms once a press on heavy pages).
     static func foldRested(out: Bool) -> TimeInterval {
-        if let slide = slide(out: out) { return slide + 0.03 }
-        return dockResponse * 1.5
+        dockResponse * 1.5
     }
 
     /// ⌘S putting the column away or back beside the page. Longer than its
@@ -1029,72 +1238,80 @@ enum Motion {
     static let dockResponse: Double = 0.26
 
     static func docking(out: Bool) -> Animation? {
-        if reduced { return nil }
-        if slide(out: out) != nil { return folding(out: out) }
-        return .spring(response: dockResponse, dampingFraction: 1)
+        reduced ? nil : .spring(response: dockResponse, dampingFraction: 1)
     }
 
     static func folding(out: Bool) -> Animation? {
         if reduced { return nil }
-        if let slide = slide(out: out) {
-            return out ? .easeOut(duration: slide) : .easeIn(duration: slide)
-        }
         let spring = fold(out: out)
         return .spring(response: spring.response, dampingFraction: spring.damping)
     }
-
-    /// Settings › Appearance › Slide the column in and out: the column comes
-    /// out on an ease-out and goes back on an ease-in, over this long, as
-    /// Arc's does, rather than on the short springs above. Nil when off.
-    /// Read at the moment it moves, as `light` is.
-    static func slide(out: Bool) -> TimeInterval? {
-        guard Store.settings.bool(forKey: slidesKey) else { return nil }
-        return out ? 0.26 : 0.22
-    }
-
-    nonisolated static let slidesKey = "sidebar.slides"
 
     /// Where Settings' "Page makes room for the sidebar" is kept
     /// (Preferences.sideMakesRoom).
     nonisolated static let makesRoomKey = "sidebar.makesRoom"
 
-    /// Slide the column in and out with the Mac's Reduce Motion on: the
-    /// column fades in place where it would slide, as Apple's own sidebars
-    /// do under Reduce Motion, rather than doing nothing at all, which read
-    /// as a switch that does nothing. Search's own Reduce animations still
-    /// means at once (see `instant`).
+    /// With the Mac's Reduce Motion on, the column fades in place where it
+    /// would slide, as Apple's own sidebars do under Reduce Motion: gone in
+    /// one frame while everything else faded, it was hard to see where it
+    /// went.
     static var fadesColumn: Bool {
-        !instant && slide(out: true) != nil
-            && (testReduceMotion ?? NSWorkspace.shared.accessibilityDisplayShouldReduceMotion)
+        reduced
     }
 
     /// That fade's length.
     static let fade: TimeInterval = 0.2
 
     /// Motion.folding in Core Animation's terms, for the window's buttons,
-    /// which a layer carries along with the column (Fold.slide): the eased
-    /// slide where Settings asks for one, else the same spring.
+    /// which a layer carries along with the column (Fold.slide).
     static func folding(out: Bool, keyPath: String) -> CABasicAnimation {
-        if let slide = slide(out: out) {
-            let eased = CABasicAnimation(keyPath: keyPath)
-            eased.timingFunction = CAMediaTimingFunction(name: out ? .easeOut : .easeIn)
-            eased.duration = slide
-            return eased
+        spring(fold(out: out), keyPath: keyPath)
+    }
+
+    /// A kind in Core Animation's terms, for a view of AppKit's whose layer
+    /// is moved by itself (SlidingHost): SwiftUI's own spring for settle and
+    /// glide rather than the bezier `timing` stands in with, and the short
+    /// ease-out they become when the Mac is short of power. Nil when nothing
+    /// should move; a fade's kind (reveal, dissolve) is there under the Mac's
+    /// Reduce Motion, and whoever asks for it moves nothing else on it.
+    static func animation(_ kind: Kind, keyPath: String) -> CABasicAnimation? {
+        let length = duration(kind)
+        guard length > 0 else { return nil }
+        if !light {
+            if kind == .settle { return spring(settling, keyPath: keyPath) }
+            if kind == .glide { return spring(gliding, keyPath: keyPath) }
         }
-        let fold = fold(out: out)
+        let eased = CABasicAnimation(keyPath: keyPath)
+        eased.timingFunction = light ? CAMediaTimingFunction(name: .easeOut) : timing(kind)
+        eased.duration = length
+        return eased
+    }
+
+    /// SwiftUI's spring of these numbers as Core Animation takes one.
+    private static func spring(_ numbers: (response: Double, damping: Double), keyPath: String) -> CASpringAnimation {
         let spring = CASpringAnimation(keyPath: keyPath)
         spring.mass = 1
-        spring.stiffness = pow(2 * .pi / fold.response, 2)
-        spring.damping = 4 * .pi * fold.damping / fold.response
+        spring.stiffness = pow(2 * .pi / numbers.response, 2)
+        spring.damping = 4 * .pi * numbers.damping / numbers.response
         spring.duration = spring.settlingDuration
         return spring
     }
 
+    /// How far above its place the find bar starts as it comes in at the
+    /// page's top, and how far up it gets as it goes: less, since it is on
+    /// its way and faded by then.
+    static let barIn: CGFloat = -12
+    static let barOut: CGFloat = -8
+
+    /// The same both ways for what hangs from a box in the page (the
+    /// accounts, Apple Passwords' code card): out from under it, a little.
+    static let hung: CGFloat = -4
+
     // MARK: lengths that are one surface's own
     //
     // Each was tuned where it is used and keeps its number. They are here
-    // so that no file sets a length of its own, and so the two switches
-    // reach them: nought where nothing should move.
+    // so that no file sets a length of its own, and so Reduce Motion
+    // reaches them: nought where nothing should move.
 
     /// A hint over the page that is read and never pressed (the pointer's
     /// lock, "esc again" in full screen): there a little sooner than it
@@ -1109,10 +1326,61 @@ enum Motion {
         reduced ? 0 : 0.2
     }
 
-    /// That line fading once the page is in. A fade, so the Mac's Reduce
-    /// Motion keeps it.
-    static var lineFades: TimeInterval {
-        instant ? 0 : 0.3
+    /// The same line between two steps, going slowly on (LoadingCourse).
+    static var lineCreeps: TimeInterval {
+        reduced ? 0 : 8
+    }
+
+    /// That line fading once the page is there to read. A fade, so the
+    /// Mac's Reduce Motion keeps it.
+    static let lineFades: TimeInterval = 0.3
+
+    /// The page zoomed to the column two fingers were tapped twice on, and
+    /// back out again (SmartZoom).
+    static var smartZoom: TimeInterval {
+        reduced ? 0 : light ? 0.16 : 0.24
+    }
+
+    /// That move of a layer, over what it is left at. It starts and ends at
+    /// rest: a page already there is moved, nothing arrives.
+    static func smartZoomed(_ keyPath: String, from: NSValue, to: NSValue) -> CABasicAnimation {
+        let move = CABasicAnimation(keyPath: keyPath)
+        move.fromValue = from
+        move.toValue = to
+        move.duration = smartZoom
+        move.timingFunction = timing(.slow)
+        return move
+    }
+
+    /// The loading line's move through several places, each in its own time
+    /// on an ease-out: one Core Animation move, so no timer and no frame of
+    /// the main thread's. Nil where none of it takes any time.
+    static func through(_ keyPath: String, from start: Double, _ legs: [LoadingCourse.Leg]) -> CAKeyframeAnimation? {
+        let legs = legs.filter { $0.takes > 0 }
+        let whole = legs.reduce(0) { $0 + $1.takes }
+        guard whole > 0 else { return nil }
+        var at = 0.0
+        let move = CAKeyframeAnimation(keyPath: keyPath)
+        move.values = [start] + legs.map(\.to)
+        move.keyTimes = [0] + legs.map { at += $0.takes; return NSNumber(value: at / whole) }
+        move.timingFunctions = legs.map { _ in timing(.quick) }
+        move.duration = whole
+        // Between steps it goes a point or so a frame at 60: a 120 Hz screen
+        // need not run at full pace for it.
+        move.preferredFrameRateRange = CAFrameRateRange(minimum: 30, maximum: 60, preferred: 60)
+        return move
+    }
+
+    /// How far along an ease-out is, `time` of the way through it: Core
+    /// Animation's own curve, for what has to know where a move of it stands
+    /// (LoadingCourse.place).
+    static func eased(_ time: Double) -> Double {
+        var low = 0.0, high = 1.0
+        for _ in 0..<24 {
+            let s = (low + high) / 2
+            if s * s * (1.74 - 0.74 * s) < time { low = s } else { high = s }
+        }
+        return low * low * (3 - 2 * low)
     }
 
     /// One space's page fading into the next while the rows slide
@@ -1236,7 +1504,7 @@ enum Motion {
     /// The check a finished download shows in its button for a moment,
     /// fading back to the arrow. A fade, as a dissolve is, a little quicker.
     static var checkFade: Animation? {
-        instant ? nil : .easeOut(duration: 0.16)
+        .easeOut(duration: 0.16)
     }
 
     // MARK: what follows the fingers
@@ -1255,25 +1523,111 @@ enum Motion {
     /// for it.
     static let spacePull: Double = 34
 
-    /// The floating video flung to a corner: critically damped, quick away
-    /// and into the corner without going past it, there within `within`.
-    static let fling: (pull: CGFloat, within: CGFloat) = (15, 0.6)
+    /// The floating video flung to a corner: critically damped, away at the
+    /// hand's speed and into the corner without going past it. It is over
+    /// when it has settled (Float.Flight), `within` at the very most.
+    static let fling: (pull: CGFloat, within: CGFloat) = (15, 1)
 
     /// The same let back out from a side: underdamped (`damping` is the
     /// ratio), a little past its place and back to it.
     static let flingBack: (pull: CGFloat, damping: CGFloat, within: CGFloat) = (16, 0.5, 0.9)
 
-    // MARK: what the system moves
+    /// How far the page leans when the fingers have gone `travel` points
+    /// across it, a door on the latch: it gives at once, 8.5 points where
+    /// the swipe is armed, less and less after that, never more than 18.
+    /// Not under Reduce Motion, where the disc alone says it.
+    static func lean(_ travel: CGFloat) -> CGFloat {
+        reduced ? 0 : 18 * (1 - exp(-max(0, travel) / 110))
+    }
+}
 
-    /// Whether a popover comes and goes on the system's own animation:
-    /// `popover.animates = Motion.popovers` wherever an NSPopover is made.
-    /// A popover is the system's to move, and under the Mac's Reduce Motion
-    /// the system changes it itself; only Reduce animations is Lun's to
-    /// apply. One made by SwiftUI's `.popover` (PopoverSide) can't be told
-    /// either way and keeps the system's: the one exception to `instant`,
-    /// with menus, alerts and standard windows.
-    static var popovers: Bool {
-        !instant
+/// What the hand is told while it has hold of something: three taps of the
+/// trackpad, for the places it can't see coming. Said here and nowhere
+/// else, as what moves is in Motion: with every view picking a tap of its
+/// own, a split shown felt like a button passed, and a tab carried past
+/// another said nothing. Only for what the hand has just done itself, at the
+/// moment it does it: a key, a menu, an animation or a script moving the
+/// same thing taps nobody.
+@MainActor
+enum Touch {
+    /// A place passed: a tab past another, a space's button, a line of the
+    /// history list, a divider at half, the column at its usual width.
+    case notch
+    /// Letting go now does something: a swipe or a pinch armed, a split
+    /// shown, the column down to icons, the floating video off into the side.
+    case latch
+    /// The same, taken back: letting go does nothing any more.
+    case unlatch
+
+    static func tap(_ touch: Touch) {
+        listener?(touch)
+        guard let wait = pace.wait(for: touch, at: ProcessInfo.processInfo.systemUptime) else {
+            if pace.waiting == nil { later?.cancel() }
+            return
+        }
+        guard wait > 0 else { return give(touch) }
+        let work = DispatchWorkItem {
+            guard let touch = pace.due(at: ProcessInfo.processInfo.systemUptime) else { return }
+            give(touch)
+        }
+        later = work
+        DispatchQueue.main.asyncAfter(deadline: .now() + wait, execute: work)
+    }
+
+    /// Told of every tap asked for, given or not: how a test, which has no
+    /// hand on a trackpad, counts them.
+    static var listener: ((Touch) -> Void)?
+
+    private static var pace = Pace()
+    /// The one waiting out the pace, if one is.
+    private static var later: DispatchWorkItem?
+
+    private static func give(_ touch: Touch) {
+        // A hidden test run carries its own tabs about: the hand on this
+        // Mac's trackpad is somebody else's.
+        guard !(Store.testing && NSApp?.isHidden == true) else { return }
+        NSHapticFeedbackManager.defaultPerformer.perform(touch == .latch ? .levelChange : .alignment, performanceTime: .now)
+    }
+
+    /// At most one tap in `least`, by the clock handed in. Closer than that
+    /// two run together into a buzz, and neither says anything.
+    ///
+    /// Of two that come too close, the latch matters: it is the one you act
+    /// on. So a notch gives way, being a place already behind the hand, with
+    /// the next one to say itself; and a latch waits out the rest of the
+    /// time rather than being lost, or played over the notch. An unlatch
+    /// waits the same, since a latch felt and not taken back would be wrong.
+    /// If the one is taken back by the other while it waits, both are
+    /// dropped: the hand was told nothing, and nothing has changed for it.
+    struct Pace {
+        static let least: TimeInterval = 0.04
+
+        private var last = -TimeInterval.infinity
+        private(set) var waiting: Touch?
+
+        /// How long until `touch` is to be given: 0 for now, nil for never.
+        mutating func wait(for touch: Touch, at now: TimeInterval) -> TimeInterval? {
+            if let waiting {
+                if touch != .notch, touch != waiting { self.waiting = nil }
+                return nil
+            }
+            let left = last + Pace.least - now
+            if left > 0 {
+                guard touch != .notch else { return nil }
+                waiting = touch
+                return left
+            }
+            last = now
+            return 0
+        }
+
+        /// The wait is over: the one that waited, unless it was taken back.
+        mutating func due(at now: TimeInterval) -> Touch? {
+            guard let touch = waiting else { return nil }
+            waiting = nil
+            last = now
+            return touch
+        }
     }
 }
 
@@ -1367,10 +1721,26 @@ extension AnyTransition {
     /// The same from its middle.
     static var card: AnyTransition { card() }
 
+    /// A peek at a link: out of the link, at `anchor`, and back into it.
+    /// It is seen well before it is full size, so its page can be read while
+    /// it settles, and has gone before it is far on its way back.
+    static func peek(from anchor: UnitPoint) -> AnyTransition {
+        .asymmetric(insertion: .scale(scale: 0.86, anchor: anchor)
+                        .combined(with: .opacity.animation(Motion.reduced ? nil : Motion.reveal)),
+                    removal: .scale(scale: 0.92, anchor: anchor).combined(with: .opacity))
+    }
+
     /// What comes in along an edge and leaves by it: a toast at the foot,
     /// the find bar at the top.
     static func bar(_ edge: Edge) -> AnyTransition {
         .move(edge: edge).combined(with: .opacity)
+    }
+
+    /// The find bar over a peek, as far as the stage's own slides over a
+    /// tab's page (SlidingHost).
+    static var findBar: AnyTransition {
+        .asymmetric(insertion: .offset(y: Motion.barIn).combined(with: .opacity),
+                    removal: .offset(y: Motion.barOut).combined(with: .opacity))
     }
 
     /// One page of several replacing another: in from where it is going,
@@ -1400,6 +1770,16 @@ extension AnyTransition {
         .asymmetric(insertion: .opacity.combined(with: .scale(scale: 0.92, anchor: anchor)),
                     removal: .opacity.combined(with: .scale(scale: 0.96, anchor: anchor)))
     }
+
+    /// The ground of the tab in front (LiveTurn): there in the first frame
+    /// under the tab picked, faded where it was.
+    static var ground: AnyTransition { .asymmetric(insertion: .identity, removal: .opacity) }
+
+    /// What a tab wears under it when it isn't in front, a tile's grey or
+    /// the one under the pointer: gone as the tab's ground comes, and back
+    /// as that fades. The greys let what is under them through, and two at
+    /// once were darker than either.
+    static var resting: AnyTransition { .asymmetric(insertion: .opacity, removal: .identity) }
 
     /// A small sign: a badge, a tick, a count.
     static var pop: AnyTransition { pop(from: .center) }
@@ -1625,6 +2005,10 @@ struct CardEdge: ViewModifier {
     /// The window whose page this is, for the deep ground under the rows
     /// above a page that lies on it (DeepUnder). None for other cards.
     var page: Browser? = nil
+    /// Whether the window's page leans, and how far down the view it starts
+    /// (AbovePage). Never, for other cards.
+    var leans: PageLeans = .never
+    var pageTop: CGFloat = 0
 
     // One shape of view, on or off: a page whose view were rebuilt as the
     // card comes and goes (the tabs across the top, a video taking the
@@ -1637,26 +2021,62 @@ struct CardEdge: ViewModifier {
         content
             .clipShape(shape)
             .background {
-                if crisp {
-                    shape.fill(on ? Palette.ground : .clear)
-                } else {
-                    shape
-                        .fill(on ? Palette.ground : .clear)
-                        .shadow(color: .black.opacity(on ? CardEdge.shadow : 0), radius: 6, y: 1)
+                ZStack {
+                    if crisp {
+                        shape.fill(on ? Palette.ground : .clear)
+                    } else {
+                        shape
+                            .fill(on ? Palette.ground : .clear)
+                            .shadow(color: .black.opacity(on ? CardEdge.shadow : 0), radius: 6, y: 1)
+                    }
+                    if on, let page { DeepUnder(browser: page).clipShape(shape) }
                 }
-                if on, let page { DeepUnder(browser: page).clipShape(shape) }
+                .modifier(AbovePage(leans: leans, top: pageTop))
             }
             .overlay {
                 shape
-                    .strokeBorder(Color.primary.opacity(on && corner > 0 ? CardEdge.edge : 0),
+                    .strokeBorder(Palette.cardEdge.opacity(on && corner > 0 ? 1 : 0),
                                   lineWidth: crisp ? 1 / scale : 1)
                     .allowsHitTesting(false)
+                    .modifier(AbovePage(leans: leans, top: pageTop))
             }
     }
 
-    /// How dark the shadow and the edge are, for the stage's own cards too.
+    /// How dark the shadow is. The edge is Palette.cardEdge, and for the
+    /// stage's own cards NS.paneEdge.
     static let shadow: Double = 0.07
-    static let edge: Double = 0.08
+}
+
+/// Whether a page in the window leans under a swipe (StageView.lean): said
+/// as it starts and once it is back, and watched only by what stands behind
+/// it, so that nothing of SwiftUI's is run for a step in between.
+final class PageLeans: ObservableObject {
+    @Published var on = false
+    static let never = PageLeans()
+}
+
+/// The ground and edge of a card with rows of the window's own above the
+/// page in it, while that page leans: those of the rows alone. The page has
+/// its own with it, and left whole, the card's would be a white strip behind
+/// it with a hairline standing where the page was.
+private struct AbovePage: ViewModifier {
+    @ObservedObject var leans: PageLeans
+    let top: CGFloat
+
+    func body(content: Content) -> some View {
+        content.clipShape(Rows(foot: leans.on ? top : nil))
+    }
+
+    /// Down to `foot`, and far past the card every other way.
+    private struct Rows: Shape {
+        let foot: CGFloat?
+
+        func path(in rect: CGRect) -> Path {
+            var all = rect.insetBy(dx: -10_000, dy: -10_000)
+            if let foot { all.size.height = 10_000 + foot }
+            return Path(all)
+        }
+    }
 }
 
 /// The card's outline: round at its corners, or, off, a rectangle reaching
@@ -1779,7 +2199,7 @@ struct CardClip: ViewModifier, Animatable {
 
         func updateNSView(_ view: NSView, context: Context) {
             guard let unseen = view as? Unseen, let window = view.window else { return }
-            // The window's stage: two pages' (PaneStage), or the one page's.
+            // The window's stage (PaneStage), or a page's own where that isn't up.
             if unseen.stage?.window !== window {
                 unseen.stage = Self.find(in: window.contentView)
             }

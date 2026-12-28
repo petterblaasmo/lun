@@ -88,9 +88,16 @@ enum ExtensionShims {
     nonisolated static let stamp = ".search-shim"
     /// Raised when `prepare` changes what it does to a package, so that
     /// extensions prepared before are prepared again.
-    nonisolated private static let preparation = "11"
+    nonisolated private static let preparation = "12"
+    /// What an extension carries of `script` and of the passkey patch: the
+    /// same without the comments (LightScript). Every worker, every page of
+    /// an extension and every frame its scripts run in keeps and reads what
+    /// it carries, and the comments, with their dashes, made that three
+    /// times what the code is.
+    nonisolated static let light = LightScript.of(script)
+    nonisolated static let lightPasskeys = LightScript.of(PasskeyRelay.page)
     nonisolated static let version: String = {
-        SHA256.hash(data: Data((script + PasskeyRelay.page + pageIdle + preparation).utf8)).prefix(8).map { String(format: "%02x", $0) }.joined() + (Store.testing ? "-test" : "")
+        SHA256.hash(data: Data((light + lightPasskeys + pageIdle + preparation).utf8)).prefix(8).map { String(format: "%02x", $0) }.joined() + (Store.testing ? "-test" : "")
     }()
 
     /// Chrome's least for a Manifest V3 extension's own pages, whatever its
@@ -157,7 +164,7 @@ enum ExtensionShims {
         let script = shim(for: folder).replacingOccurrences(of: "__SEARCH_WORKER_GENERATION__", with: String(workerGeneration))
         try script.write(to: folder.appendingPathComponent(file), atomically: true, encoding: .utf8)
         try contentShim(script).write(to: folder.appendingPathComponent(contentFile), atomically: true, encoding: .utf8)
-        try (PasskeyRelay.page + "\n" + pageIdle).write(to: folder.appendingPathComponent(passkeys), atomically: true, encoding: .utf8)
+        try (lightPasskeys + "\n" + pageIdle).write(to: folder.appendingPathComponent(passkeys), atomically: true, encoding: .utf8)
         try (storageGuard + "\"\(guardMark)\";\n").write(to: folder.appendingPathComponent(guardFile), atomically: true, encoding: .utf8)
 
         // Native messaging is how the shim reaches the browser; user scripts
@@ -757,7 +764,7 @@ enum ExtensionShims {
             scripts.append((empty ? "-" : "") + path)
         }
         let shipped = (try? JSONSerialization.data(withJSONObject: scripts.sorted())).flatMap { String(data: $0, encoding: .utf8) } ?? "[]"
-        return script.replacingOccurrences(of: "__SEARCH_EVENTS__", with: list)
+        return light.replacingOccurrences(of: "__SEARCH_EVENTS__", with: list)
             .replacingOccurrences(of: "__SEARCH_SCRIPTS__", with: shipped)
             .replacingOccurrences(of: "__SEARCH_CHROME__", with: Crx.chromeVersion)
             .replacingOccurrences(of: "__SEARCH_VERBOSE__", with: Store.testing ? "true" : "false")
@@ -4893,7 +4900,7 @@ enum ExtensionShims {
         // with every request in every tab (#496). Left out, as a rule WebKit
         // would misread is. One that spares some tabs still applies.
         if (c && c.tabIds !== undefined) {
-          try { native("debug.error", ["declarativeNetRequest: " + (r.action && r.action.type) + " rule " + r.id + " left out — WebKit can't keep a rule to some tabs and would carry it out in all of them"]).catch(() => {}); } catch (x) {}
+          try { native("debug.error", ["declarativeNetRequest: " + (r.action && r.action.type) + " rule " + r.id + " left out \u2014 WebKit can't keep a rule to some tabs and would carry it out in all of them"]).catch(() => {}); } catch (x) {}
           return null;
         }
         // A pattern beside a list of sites: WebKit drops the list and takes
@@ -4915,7 +4922,7 @@ enum ExtensionShims {
         // which WebKit has no word for and would carry out on every request
         // it otherwise matches.
         if (misread(r)) {
-          try { native("debug.error", ["declarativeNetRequest: " + (r.action && r.action.type) + " rule " + r.id + " left out — WebKit would carry it out beyond what it names"]).catch(() => {}); } catch (x) {}
+          try { native("debug.error", ["declarativeNetRequest: " + (r.action && r.action.type) + " rule " + r.id + " left out \u2014 WebKit would carry it out beyond what it names"]).catch(() => {}); } catch (x) {}
           return null;
         }
         return r;
@@ -5266,11 +5273,11 @@ enum ExtensionShims {
                 const action = { ...rule.action, requestHeaders: keep(rule.action.requestHeaders), responseHeaders: keep(rule.action.responseHeaders) };
                 if (!action.requestHeaders || !action.requestHeaders.length) delete action.requestHeaders;
                 if (!action.responseHeaders || !action.responseHeaders.length) delete action.responseHeaders;
-                try { native("debug.error", ["declarativeNetRequest: header " + unknown[1] + " left out of rule " + rule.id + " — WebKit doesn't know it"]).catch(() => {}); } catch (x) {}
+                try { native("debug.error", ["declarativeNetRequest: header " + unknown[1] + " left out of rule " + rule.id + " \u2014 WebKit doesn't know it"]).catch(() => {}); } catch (x) {}
                 const mended = action.requestHeaders || action.responseHeaders ? { ...rule, action } : null;
                 return attempt({ ...opts, addRules: opts.addRules.flatMap((r, i) => i !== index ? [r] : mended ? [mended] : []) }, left - 1);
               }
-              try { native("debug.error", ["declarativeNetRequest: rule " + (rule && rule.id) + " left out — " + e.message]).catch(() => {}); } catch (x) {}
+              try { native("debug.error", ["declarativeNetRequest: rule " + (rule && rule.id) + " left out \u2014 " + e.message]).catch(() => {}); } catch (x) {}
               return attempt({ ...opts, addRules: opts.addRules.filter((_, i) => i !== index) }, left - 1);
             }
           };
@@ -5290,7 +5297,7 @@ enum ExtensionShims {
               if (!kept(rule.id)) continue;
               const regex = rule.condition && rule.condition.regexFilter;
               if (typeof regex === "string" && (regex.length > 2048 || /\\[1-9]|\\k<|\(\?<?[=!]/.test(regex))) {
-                try { native("debug.error", ["declarativeNetRequest: rule " + rule.id + " isn't applied to requests the browser sends — its regexFilter is one Chrome wouldn't take"]).catch(() => {}); } catch (x) {}
+                try { native("debug.error", ["declarativeNetRequest: rule " + rule.id + " isn't applied to requests the browser sends \u2014 its regexFilter is one Chrome wouldn't take"]).catch(() => {}); } catch (x) {}
                 continue;
               }
               if (headerRules.size >= 500 && !headerRules.has(name + ":" + rule.id)) {
@@ -5305,7 +5312,7 @@ enum ExtensionShims {
           }).catch(() => {});
           // In a test run, an update that still fails is said, not only
           // handed back to an extension that may drop it.
-          if (__SEARCH_VERBOSE__) p.catch((e) => { try { native("debug.error", ["declarativeNetRequest: " + name + " failed — " + (e && e.message)]).catch(() => {}); } catch (x) {} });
+          if (__SEARCH_VERBOSE__) p.catch((e) => { try { native("debug.error", ["declarativeNetRequest: " + name + " failed \u2014 " + (e && e.message)]).catch(() => {}); } catch (x) {} });
           if (typeof callback !== "function") return p;
           p.then(() => callback(), (e) => withLastError(e, callback));
         });
@@ -5321,7 +5328,7 @@ enum ExtensionShims {
           const stale = (all || []).filter((r) => madeFrom(r.id, present) === null && framePart(r));
           if (stale.length && rawUpdate[name]) {
             Promise.resolve(rawUpdate[name]({ removeRuleIds: stale.map((r) => r.id), addRules: stale.flatMap((r) => splitFrames(r, present)) }))
-              .then(built, (e) => { if (__SEARCH_VERBOSE__) try { native("debug.error", ["declarativeNetRequest: frame rules not split — " + (e && e.message)]).catch(() => {}); } catch (x) {} });
+              .then(built, (e) => { if (__SEARCH_VERBOSE__) try { native("debug.error", ["declarativeNetRequest: frame rules not split \u2014 " + (e && e.message)]).catch(() => {}); } catch (x) {} });
           }
           for (const rule of all || []) {
             const key = name + ":" + rule.id;
@@ -5380,7 +5387,7 @@ enum ExtensionShims {
           const moved = split && numbered(r, split);
           const patterns = named.size && (!moved || split.groupsInChoices) ? [pattern] : split;
           if (!patterns || !patterns.length || patterns.length > keptStride) {
-            try { native("debug.error", ["declarativeNetRequest: session rule " + r.id + " left out — its regex can't be split into ones WebKit takes"]).catch(() => {}); } catch (x) {}
+            try { native("debug.error", ["declarativeNetRequest: session rule " + r.id + " left out \u2014 its regex can't be split into ones WebKit takes"]).catch(() => {}); } catch (x) {}
             return [];
           }
           return patterns.map((regexFilter, k) => ({ ...(patterns === split ? moved : r), id: keptBase + r.id * keptStride + k,
@@ -7246,7 +7253,7 @@ enum ExtensionShims {
       if (root.addEventListener) {
         const tell = (text) => { try { native("debug.error", [String(text).slice(0, 2000)]).catch(() => {}); } catch (e) {} };
         root.addEventListener("error", (e) => tell((e.message || "error") + " @ " + String(e.filename || "").split("/").slice(3).join("/") + ":" + e.lineno));
-        root.addEventListener("unhandledrejection", (e) => tell("unhandled: " + (e.reason && ((e.reason.message || "") + " — " + (e.reason.stack || "")) || e.reason)));
+        root.addEventListener("unhandledrejection", (e) => tell("unhandled: " + (e.reason && ((e.reason.message || "") + " \u2014 " + (e.reason.stack || "")) || e.reason)));
         // In a test run, what the extension says went wrong, too.
         if (__SEARCH_VERBOSE__ && root.console) {
           let told = 0;
@@ -7255,7 +7262,7 @@ enum ExtensionShims {
             console[level] = (...args) => {
               original(...args);
               if (told++ < 60) tell("console." + level + ": " + args.map((a) => {
-                if (a instanceof Error) return a.message + " — " + (a.stack || "");
+                if (a instanceof Error) return a.message + " \u2014 " + (a.stack || "");
                 try { return typeof a === "string" ? a : JSON.stringify(a); } catch (e) { return String(a); }
               }).join(" "));
             };
@@ -7659,12 +7666,14 @@ enum ExtensionShims {
             for trace in browser.history.everything() where trace.last >= start && trace.last <= end {
                 browser.history.forget(trace.key)
             }
+            Backups.wipe(of: browser.profileID, since: start)
             return nil
         case "history.deleteAll":
             browser.history.forget()
             // As Clear History does: the pages icons were kept for go too.
             Favicons.shared.forgetAll()
             Shared.forgetDownloadAddresses()
+            Backups.wipe(of: browser.profileID)
             return nil
 
         // MARK: downloads
@@ -8678,6 +8687,9 @@ enum ExtensionShims {
             "webSQL": [WKWebsiteDataTypeWebSQLDatabases], "fileSystems": [WKWebsiteDataTypeFileSystem],
         ]
         for (key, on) in what where on { types.formUnion(map[key] ?? []) }
+        // As Clear Browsing Data does: a website kept since the side panel
+        // closed would write back what goes. Its cache is only a cache.
+        if what["history"] == true || !types.isSubset(of: map["cache"] ?? []) { SidePanelPages.shared.forgetKept(on: origins) }
         // The window's profile's sites: its spaces' stores, never another
         // profile's (see Profiles.swift).
         let stores = Spaces.stores(of: browser.profileID)
@@ -8693,6 +8705,7 @@ enum ExtensionShims {
         if what["history"] == true, origins == nil {
             for trace in browser.history.everything() where trace.last >= since { browser.history.forget(trace.key) }
             Shared.forgetDownloadAddresses()
+            Backups.wipe(of: browser.profileID, since: since)
         }
     }
 
@@ -8864,6 +8877,7 @@ enum ExtensionAuth {
                     entry.finish(.failure(Declined()))
                 }
             }
+            watches[key]?.tolerance = 0.1
         }
     }
 

@@ -9,7 +9,8 @@ window made, shown or brought forward, everything removed afterwards.
 With Spaces on and three spaces, the + is drawn at the foot, as large as a
 space's button. New Space… brings the new space's card, with nothing made
 yet; Escape puts the card away and leaves the spaces as they were. A second
-time brings it back. With Spaces off the + is still there, without New Space….
+time brings it back. With Spaces off the + is still there, New Space… in it:
+its card alone turns nothing on, and the space made does.
 Its menu's line is run as a choice runs it: a hidden probe's window takes no
 click on a SwiftUI button (NewSpaceButtonTests clicks it).
 
@@ -109,11 +110,16 @@ try:
     sv.cmd({"do": "ui", "spaces": False})
     time.sleep(1); st = space()
     t.ok("Spaces off: the + is still there", len(st.get("plus") or []) == 4, st.get("plus"))
-    try:
-        press(); pressed = "pressed"
-    except RuntimeError as e:
-        pressed = str(e)
-    t.ok("with no New Space… in its menu", "no “New Space…”" in pressed, pressed)
+    press()
+    st = settle(lambda st: st["making"])
+    t.ok("and New Space… brings the card", st["making"], st["making"])
+    escape()
+    st = settle(lambda st: not st["making"])
+    t.ok("Escape puts it away, with Spaces still off", not st["making"] and not st["on"], (st["making"], st["on"]))
+    space(action="new", name="Made")
+    st = settle(lambda st: st["on"])
+    t.ok("one made turns Spaces on, and is in front", st["on"] and st["current"] == "Made" and len(st["spaces"]) == 4,
+         (st["on"], st["current"], [s["name"] for s in st["spaces"]]))
 finally:
     t.done()
     sv.finish()

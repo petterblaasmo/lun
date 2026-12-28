@@ -37,10 +37,46 @@ enum Heavy {
     /// gives back its part at most.
     @MainActor
     static func weight(of tab: Tab) -> UInt64? {
-        if let weighs { return weighs(tab) }
-        guard let web = tab.built, let pid = Stuck.process(of: web), let held = footprint(pid) else { return nil }
-        let sharing = Web.pages.allObjects.filter { Stuck.process(of: $0) == pid }.count
-        return held / UInt64(max(1, sharing))
+        held(by: tab).map { $0.bytes / UInt64($0.others + 1) }
+    }
+
+    /// What the process of a tab's page holds, whole, and how many other pages
+    /// are in it. Not a page its tab let go of, whose view stays a moment more
+    /// (as in PageLimit).
+    @MainActor
+    private static func held(by tab: Tab) -> (bytes: UInt64, others: Int)? {
+        if let weighs { return weighs(tab).map { ($0, 0) } }
+        guard let web = tab.built, let pid = Stuck.process(of: web), let bytes = footprint(pid) else { return nil }
+        let others = Web.pages.allObjects.filter { $0 !== web && $0.navigationDelegate != nil && Stuck.process(of: $0) == pid }
+        return (bytes, others.count)
+    }
+
+    /// The line a tab's menu has for what its page holds, so nobody has to
+    /// guess in Activity Monitor which tab is which: "Holds 640 MB". Worked
+    /// out as the menu opens, so it costs nothing at rest. Nothing for a tab
+    /// asleep, never loaded or with no page.
+    @MainActor
+    static func menuLine(for tab: Tab) -> String? {
+        linesAsked += 1
+        // A blank tab has a page view too, warm for where it goes.
+        guard !tab.isBlank, tab.built != nil, let held = held(by: tab) else { return nil }
+        return line(for: held.bytes, others: held.others)
+    }
+
+    /// How often a menu asked, for the bench: never but as one opens.
+    @MainActor private(set) static var linesAsked = 0
+
+    /// The whole process's number, as Activity Monitor has it, and so with how
+    /// many tabs it is shared: putting one of them to sleep gives back a part
+    /// at most. In whole megabytes, two decimals from a gigabyte on.
+    static func line(for bytes: UInt64, others: Int) -> String {
+        let whole = Int64((Double(bytes) / Double(1 << 20)).rounded()) << 20
+        let said = "Holds \(whole.formatted(.byteCount(style: .memory)))"
+        switch others {
+        case 0: return said
+        case 1: return "\(said), shared with another tab"
+        default: return "\(said), shared with \(others) tabs"
+        }
     }
 
     /// What a process holds, as Activity Monitor's Memory says it: what it

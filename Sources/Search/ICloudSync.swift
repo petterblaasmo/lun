@@ -9,8 +9,8 @@ import IOKit
 // person's own iCloud. On for a new install once the welcome is left, off
 // for anyone who had Search before until they turn it on (SyncDefault.swift;
 // Settings › General › Sync with iCloud, or the What's New card). The rules
-// are SYNC.md, here and in the Search-iOS repository, followed to the
-// letter: change it there and here, or not at all.
+// are SYNC.md, followed to the letter. It is the only copy, for the iPhone's
+// app too: a rule changes there first, then in both apps.
 //
 //   - CloudKit container iCloud.com.lunbrowser.lun, the private
 //     database, one zone "Search", one record type "Item". CKSyncEngine.
@@ -22,8 +22,9 @@ import IOKit
 //     it over and leave it be. Its JSON goes in
 //     encryptedValues["data"]; "at" is when the device that wrote it changed
 //     it. No other field, ever.
-//   - The latest write wins, record by record; spaces and bookmarks are
-//     merged one by one instead (BookmarkMerge.swift). Joining merges: the first
+//   - The latest write wins, record by record; spaces, pins, pin folders
+//     and bookmarks are merged one by one instead (PinMerge.swift,
+//     BookmarkMerge.swift). Joining merges: the first
 //     fetch comes before anything goes up, pins and bookmarks here are added
 //     to iCloud's, and iCloud's settings win. Nothing is sent that is the
 //     same JSON as the last one written or read (no echo).
@@ -202,15 +203,39 @@ struct ICloudLedger: Codable, Equatable {
     /// this one (ICloudMerge.merge(bookmarks:)). Optional, so a ledger from
     /// before it still reads (ICloudSync.bookmarksBase).
     var bookmarksBase: [String: Data]?
+    /// Each space's pins and pin folders as iCloud last had them, by
+    /// record, as `bookmarksBase` (ICloudMerge.merge(pins:)). Optional, so a
+    /// ledger from before it still reads (ICloudSync.pinsBase).
+    var pinsBase: [String: Data]?
+    /// The spaces, pins and pin folders were copied before the first merge
+    /// under this ledger (ICloudSync.copyFirst). Optional, as above: one
+    /// from before the copies takes them before the next merge.
+    var copied: Bool?
     /// Times this Mac's history was cleared in (Clear History): another
     /// device's places from then are not offered here either, though that
     /// device still has them. Optional, so a ledger from before it reads.
     var cleared: [Cleared]?
+    /// Lists every device shares whose version in iCloud this Lun can't
+    /// read, as they came: a newer Lun wrote them. Ours isn't sent over one
+    /// (ICloudSync.outgoing), and a Lun that can read it takes it at its
+    /// first launch (`reread`), since iCloud won't hand it over again.
+    /// Optional, so a ledger from before it reads.
+    var unread: [String: Unread]?
+
+    struct Unread: Codable, Equatable {
+        var data: Data
+        var at: Date
+    }
 
     struct Cleared: Codable, Equatable {
         var from: Date
         var to: Date
     }
+
+    /// This Mac has read or written a record in Lun's zone, so the zone has
+    /// been there. Gone now, somebody deleted it, and this Mac may not make
+    /// it again (ICloudSync.begin).
+    var knowsZone: Bool { !fields.isEmpty }
 
     var deviceKey: String { "device." + device }
     var historyKey: String { "history." + device }
@@ -269,6 +294,7 @@ struct ICloudLedger: Codable, Equatable {
         at[key] = nil
         fields[key] = nil
         if key == "spaces" { spacesBase = nil }
+        pinsBase?[key] = nil
         if ICloudMerge.bookmarksPart(key) != nil {
             bookmarksBase?[key] = nil
             unsent?.remove(key)
@@ -321,7 +347,7 @@ enum ICloudMerge {
     /// ICloudSyncTests checks these against the types themselves.
     static let known: [Shape: Set<String>] = [
         .pins: ["id", "letter", "home", "title", "name", "listed", "folder", "pair"],
-        .folders: ["id", "name", "parent", "feed"],
+        .folders: ["id", "name", "parent", "feed", "pinsAbove"],
         .bookmarks: ["id", "title", "url", "children"],
         .spaces: ["id", "name", "colour", "icon", "sharesSignIns", "downloads", "profile", "gradient", "strength", "dial", "ownColour", "grain",
                   "appearance"],
@@ -349,6 +375,12 @@ enum ICloudMerge {
         func keep(_ mine: [String: Any], _ before: [String: Any]?) -> [String: Any] {
             var out = mine
             for (key, value) in before ?? [:] where !keys.contains(key) { out[key] = value }
+            // A row made a square, or taken out of its folder, is said: with
+            // the last one just left out, the list would say nothing of rows
+            // and read as one from a device that has none (`carryRows`).
+            if shape == .pins {
+                for key in ["listed", "folder"] where out[key] == nil && before?[key] != nil { out[key] = NSNull() }
+            }
             return out
         }
         func byID(_ list: Any?) -> [String: [String: Any]] {
@@ -451,10 +483,15 @@ enum ICloudMerge {
     /// on both is the newer list's. Taking the newer list whole lost a space
     /// made on one Mac, and a colour changed there, to a list the other Mac
     /// wrote without them. The order is the one of the side that changed
-    /// it. With no base nothing is taken for deleted.
+    /// it. With no base nothing is taken for deleted, nor from a lost list
+    /// (`isLost`): what it adds and changes is taken, in our order. Nor may
+    /// the two deletions leave none: each Mac kept a space, so both stay.
+    /// The one Lun makes when it finds none would go up in their place, and
+    /// empty the pins of the first.
     static func merge(spaces theirs: [Space], ours: [Space], base: [Space]?, theirsNewer: Bool) -> [Space] {
         func byID(_ list: [Space]) -> [UUID: Space] { Dictionary(list.map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a }) }
         let was = byID(base ?? []), mine = byID(ours), their = byID(theirs)
+        let lost = isLost(spaces: theirs, ours: ours, base: base)
         func kept(_ id: UUID) -> Space? {
             switch (mine[id], their[id]) {
             case let (m?, t?):
@@ -462,7 +499,7 @@ enum ICloudMerge {
                 let ourChange = forCloud(m) != before, theirChange = forCloud(t) != before
                 if ourChange != theirChange { return ourChange ? m : t }
                 return theirsNewer ? t : m
-            case let (m?, nil): return was[id] == nil ? m : nil
+            case let (m?, nil): return was[id] == nil || lost ? m : nil
             case let (nil, t?): return was[id] == nil ? t : nil
             case (nil, nil): return nil
             }
@@ -471,7 +508,7 @@ enum ICloudMerge {
         func order(_ list: [Space]) -> [UUID] {
             list.map(\.id).filter { was[$0] != nil && mine[$0] != nil && their[$0] != nil }
         }
-        let oursLead = order(ours) != order(base ?? []) && order(theirs) == order(base ?? [])
+        let oursLead = lost || (order(ours) != order(base ?? []) && order(theirs) == order(base ?? []))
         let lead = oursLead ? ours : theirs, other = oursLead ? theirs : ours
         var ids = lead.map(\.id)
         // The other side's new ones after the space they follow there.
@@ -479,7 +516,21 @@ enum ICloudMerge {
             let after = other[..<at].last { ids.contains($0.id) }.flatMap { ids.firstIndex(of: $0.id) }
             ids.insert(space.id, at: after.map { $0 + 1 } ?? 0)
         }
-        return ids.compactMap(kept)
+        let met = ids.compactMap(kept)
+        return met.isEmpty ? (base ?? []).compactMap { mine[$0.id] ?? their[$0.id] } : met
+    }
+
+    /// Whether a list of spaces from another device was lost rather than
+    /// changed: two or more of the spaces here that iCloud had are missing
+    /// from it at once, or it has none at all, when there is always one.
+    /// The first never counts, as it is never taken away. Each space it
+    /// lacks would go from this Mac with its tabs, its pins and its
+    /// sign-ins, and spaces are deleted one at a time. The price: two
+    /// deleted while this Mac was away come back (SYNC.md).
+    static func isLost(spaces theirs: [Space], ours: [Space], base: [Space]?) -> Bool {
+        if theirs.isEmpty { return true }
+        let was = Set((base ?? []).map(\.id)), there = Set(theirs.map(\.id))
+        return ours.filter { !$0.isFirst && was.contains($0.id) && !there.contains($0.id) }.count >= 2
     }
 
     // MARK: pin folders
@@ -594,7 +645,21 @@ protocol ICloudEngine: AnyObject {
     /// Search's zone, gone from iCloud for every device.
     func eraseZone() async throws
     func account() async -> ICloudSync.Account
+    /// Whether Lun's zone may be made by this Mac. True makes it, if it
+    /// isn't there; false takes back one still waiting to be made, in the
+    /// state kept from an earlier run.
+    func makesZone(_ may: Bool)
+    /// The records it still has to send by itself. One offered, not in
+    /// iCloud and not here either was refused, and let go of.
+    func unsent() -> Set<String>
     func close()
+}
+
+extension ICloudEngine {
+    /// None, for a stand-in that sends what it is given.
+    func unsent() -> Set<String> { [] }
+    /// Nothing to do, for a stand-in with no zone.
+    func makesZone(_ may: Bool) {}
 }
 
 /// What sync reads and changes on this Mac, or a stand-in in the tests.
@@ -610,6 +675,8 @@ protocol ICloudLocal: AnyObject {
     func adopt(spaces: [Space], removing: Bool)
     func pins(_ space: UUID) -> [PinDef]
     func adopt(pins: [PinDef], space: UUID)
+    /// The pins this Mac shows in every space, in none's own list.
+    func pinsInEverySpace() -> [PinDef]
     /// A space's pin folders (PinFolders.swift), kept whether or not this
     /// Mac draws them: with Folders in pinned rows off they wait for the
     /// switch, as the folders this Mac made itself do.
@@ -625,9 +692,22 @@ protocol ICloudLocal: AnyObject {
     /// The places this Mac visited, newest first; nil while the history is
     /// still being read from its file, when what it holds isn't known yet.
     func history() -> [DeviceHistory.Place]?
+    /// Whether the spaces, pins or pin folders didn't read since this was
+    /// last asked, and are an older copy or none (Store.misread).
+    func misread() -> Bool
+    /// The files of the spaces, pins and pin folders copied as they are,
+    /// before another device's are merged in (Backups.beforeSync). False
+    /// when they couldn't be.
+    func copyLists() -> Bool
 }
 
 extension ICloudLocal {
+    /// Never, for a stand-in with no files.
+    func misread() -> Bool { false }
+    /// Nothing to copy, for the same.
+    func copyLists() -> Bool { true }
+    /// None, for a stand-in whose spaces each have their own.
+    func pinsInEverySpace() -> [PinDef] { [] }
     /// None, for a stand-in that has no groups.
     func openGroups(for pages: [DeviceTabs.Page]) -> [DeviceTabs.Group]? { nil }
     /// Not known, for a stand-in that has no history: none goes up.
@@ -658,6 +738,9 @@ final class ICloudSync: ObservableObject {
     /// (`turnOn`), and not by a choice that waited: what `start` goes by
     /// while SyncDefault.asksFirst.
     nonisolated static let askedKey = "icloud.sync.asked"
+
+    /// Set from when Lun's data was to be deleted from iCloud until it was.
+    nonisolated static let eraseKey = "icloud.erase.due"
 
     enum Account: Equatable {
         /// Not asked yet.
@@ -724,6 +807,12 @@ final class ICloudSync: ObservableObject {
     @Published private(set) var lastSynced: Date?
     @Published private(set) var problem: String?
     @Published private(set) var account: Account = .unknown
+    /// Lun's data was to be deleted from iCloud, and may still be there: the
+    /// Mac was offline, or Lun was quit first. Off since, and Delete is
+    /// still offered (Settings), until it is gone or sync is on again.
+    @Published private(set) var eraseDue: Bool
+    /// It is being deleted now.
+    @Published private var erasing = false
 
     /// This build can: signed with the iCloud entitlements, not a test run.
     let available: Bool
@@ -766,6 +855,7 @@ final class ICloudSync: ObservableObject {
         self.makeEngine = makeEngine
         ledger.mac = mac
         on = defaults.bool(forKey: ICloudSync.onKey)
+        eraseDue = defaults.bool(forKey: ICloudSync.eraseKey)
     }
 
     /// Anything running, waiting or listening: nothing while it's off.
@@ -844,16 +934,33 @@ final class ICloudSync: ObservableObject {
     /// first, so the rest have theirs: a space comes back under its own
     /// id, which its tabs, pins and sign-ins on this Mac are kept by.
     ///
+    /// Lists back from an older copy (Backups) are no more a place to start
+    /// from, and aren't empty to be told by: they are met the same way,
+    /// iCloud's first. What was deleted here since that copy was made can
+    /// come back; what was added since would have gone from every device.
+    ///
     /// Bookmarks come back when most of them are missing as well: an old
     /// bookmarks.json put back would go up as the newest list (#1743).
     /// Fewer missing are taken for deleted just before Lun ended, and the
-    /// list as it was is kept in a file in case they weren't.
+    /// list as it was is kept in a file in case they weren't. A space's pins
+    /// and pin folders the same, but for that file.
     private func recover() {
         guard ledger.joined else { return }
-        if ICloudMerge.isStart(spaces: local.spaces()) { apply("spaces", joining: true) }
+        copyFirst()
+        if ledger.pinsBase == nil {
+            ledger.pinsBase = pinsBase()
+            save()
+        }
+        let behind = local.misread()
+        if behind || ICloudMerge.isStart(spaces: local.spaces()) { apply("spaces", joining: true) }
         for space in local.spaces() {
-            if local.pinFolders(space.id).isEmpty { apply(ICloudMerge.foldersKey(space.id), joining: true) }
-            if local.pins(space.id).isEmpty { apply("pins." + space.id.uuidString, joining: true) }
+            let foldersKey = ICloudMerge.foldersKey(space.id), pinsKey = "pins." + space.id.uuidString
+            let folders = local.pinFolders(space.id)
+            let pins = ICloudMerge.whole(local.pins(space.id), over: ledger.values[pinsKey], everySpace: local.pinsInEverySpace())
+            let knownFolders = ledger.values[foldersKey].flatMap { ICloudMerge.decode([PinFolder].self, $0) } ?? []
+            let knownPins = ledger.values[pinsKey].flatMap { ICloudMerge.decode([PinDef].self, $0) } ?? []
+            if behind || folders.isEmpty || ICloudMerge.isLost(knownFolders, in: folders) { apply(foldersKey, joining: true) }
+            if behind || pins.isEmpty || ICloudMerge.isLost(knownPins, in: pins) { apply(pinsKey, joining: true) }
         }
         let known = ICloudMerge.bookmarks(in: ledger.values), marks = local.bookmarks()
         if ledger.bookmarksBase == nil {
@@ -903,6 +1010,7 @@ final class ICloudSync: ObservableObject {
         defaults.set(true, forKey: ICloudSync.onKey)
         defaults.set(true, forKey: ICloudSync.askedKey)
         defaults.removeObject(forKey: ICloudSync.offKey)
+        forgetErasing()
         // A new id each time: turning off took the old one's record away,
         // and two Macs cloned before ICloudLedger.mac part this way.
         ledger = ICloudLedger(folders: true, mac: mac)
@@ -922,6 +1030,7 @@ final class ICloudSync: ObservableObject {
         defaults.set(true, forKey: ICloudSync.onKey)
         defaults.removeObject(forKey: ICloudSync.askedKey)
         defaults.removeObject(forKey: ICloudSync.offKey)
+        forgetErasing()
     }
 
     /// Off: this device's tabs leave the others; everything else stays, in
@@ -950,25 +1059,71 @@ final class ICloudSync: ObservableObject {
     }
 
     /// Everything Search keeps in iCloud, gone, for every device; sync off
-    /// here. What is on each device stays.
+    /// here. What is on each device stays. Until iCloud has said it is gone
+    /// the line under the switch says it isn't, and this can be asked
+    /// again. Never tried again by itself: another device may have started
+    /// again meanwhile, and that would be deleted.
     func erase() {
-        guard let engine else { return }
+        guard available, !erasing, engine != nil || eraseDue else { return }
+        // Off since a try that failed: an engine for this alone.
+        let engine = self.engine ?? makeEngine(self, nil)
         stop()
         on = false
         defaults.removeObject(forKey: ICloudSync.onKey)
+        defaults.set(true, forKey: ICloudSync.eraseKey)
+        defaults.set(ICloudSync.eraseCutShort, forKey: ICloudSync.offKey)
+        eraseDue = true
+        erasing = true
         detach { sync in
-            do { try await ICloudSync.outside { try await engine.eraseZone() } } catch { sync.problem = ICloudSync.say(error) }
+            var failure: Error?
+            do { try await ICloudSync.outside { try await engine.eraseZone() } } catch { failure = error }
             engine.close()
+            sync.erased(failure)
         }
         ledger = ledger.fresh()
         save()
         others = [:]
         othersHistory = [:]
         lastSynced = nil
+        problem = nil
+    }
+
+    private func erased(_ failure: Error?) {
+        // Turned on again meanwhile: that says how it stands.
+        guard !on else { erasing = false; return }
+        if let failure {
+            defaults.set(ICloudSync.notErased(failure), forKey: ICloudSync.offKey)
+        } else {
+            defaults.removeObject(forKey: ICloudSync.offKey)
+            forgetErasing()
+        }
+        erasing = false
+    }
+
+    private func forgetErasing() {
+        defaults.removeObject(forKey: ICloudSync.eraseKey)
+        eraseDue = false
+    }
+
+    /// Lun ended before iCloud answered.
+    private static let eraseCutShort = "Off, but Lun's data may still be in iCloud. Delete again to be sure"
+
+    /// Why Lun's data is still in iCloud, and what to do.
+    static func notErased(_ error: Error) -> String {
+        let still = "Off, but Lun's data is still in iCloud"
+        switch (error as? CKError)?.code {
+        case .networkFailure?, .networkUnavailable?: return still + ": this Mac is offline. Delete again when it's back"
+        default: return still + ". Try Delete again. \(say(error))"
+        }
     }
 
     private func begin() {
         engine = makeEngine(self, ledger.state)
+        lastOffer = Date()
+        // A Mac that hasn't joined settles it when it has (`join`), once it
+        // has seen whether there is one.
+        if ledger.joined || ledger.knowsZone { engine?.makesZone(!ledger.knowsZone) }
+        reread()
         // What the last run offered and never saw taken (a quit came first).
         if let unsent = ledger.unsent, !unsent.isEmpty { engine?.save(unsent.sorted()) }
         let poke: (Notification) -> Void = { [weak self] _ in self?.schedule() }
@@ -1002,6 +1157,8 @@ final class ICloudSync: ObservableObject {
                 if self.ticks % 10 == 0 { self.refresh() } else { self.publish() }
             }
         }
+        // Slack, so macOS can wake for this and others at once.
+        timer?.tolerance = 3
         // Joined before (a relaunch): what changed meanwhile, both ways.
         // Otherwise the first fetch, then the merge.
         detach { sync in
@@ -1031,6 +1188,7 @@ final class ICloudSync: ObservableObject {
         retry = nil
         retries = 0
         retryDelay = nil
+        forgetRefusals()
     }
 
     /// What iCloud said about the account: the line for it, and another
@@ -1110,8 +1268,11 @@ final class ICloudSync: ObservableObject {
         detach { sync in
             do {
                 try await ICloudSync.outside { try await engine.fetch() }
-                sync.synced()
+                // Turned off meanwhile, or by what came.
+                guard sync.engine === engine else { return }
+                sync.caughtUp()
             } catch {
+                guard sync.engine === engine else { return }
                 sync.problem = ICloudSync.say(error)
             }
         }
@@ -1139,13 +1300,18 @@ final class ICloudSync: ObservableObject {
             return
         }
         guard self.engine === engine else { return }
+        // Nothing of Lun's in this iCloud: this is the first device, and
+        // makes the zone.
+        engine.makesZone(!ledger.knowsZone)
         // What came, merged with what is here: spaces first, so pins have
         // their space.
+        copyFirst()
         let keys = ledger.values.keys.sorted { order($0) < order($1) }
         for key in keys { apply(key, joining: true) }
         ledger.joined = true
         ledger.folders = true
         ledger.bookmarksBase = ledger.bookmarksBase ?? [:]
+        ledger.pinsBase = ledger.pinsBase ?? [:]
         problem = nil
         synced()
         save()
@@ -1205,18 +1371,22 @@ final class ICloudSync: ObservableObject {
             let first = joining || ledger.values[key] == nil
             guard !nothing || ledger.values[key] != nil,
                   let data = ICloudMerge.outgoing(value, over: ledger.values[key], shape: shape),
-                  ledger.offer(key, data, now: now) else { return }
+                  ledger.offer(key, data, now: later(than: ledger.at[key], now)) else { return }
             due.append(key)
             // Until iCloud takes it, no other device has seen what this
             // Mac had (see ICloudLedger.joining).
             if first { ledger.joining = (ledger.joining ?? []).union([key]) }
         }
         put("spaces", spaces.map(ICloudMerge.forCloud), .spaces, nothing: ICloudMerge.isStart(spaces: spaces))
+        let everySpace = local.pinsInEverySpace()
         for space in spaces {
             // The folders before the pins, as they are applied.
-            let folders = local.pinFolders(space.id), pins = local.pins(space.id)
-            put(ICloudMerge.foldersKey(space.id), folders.map(ICloudMerge.forCloud), .folders, nothing: folders.isEmpty)
-            put("pins." + space.id.uuidString, pins, .pins, nothing: pins.isEmpty)
+            let foldersKey = ICloudMerge.foldersKey(space.id), pinsKey = "pins." + space.id.uuidString
+            let folders = local.pinFolders(space.id)
+            let pins = ICloudMerge.whole(local.pins(space.id), over: ledger.values[pinsKey], everySpace: everySpace)
+            put(foldersKey, ICloudMerge.forCloud(folders, over: ledger.values[foldersKey], pins: pinIDs(space.id)), .folders,
+                nothing: folders.isEmpty)
+            put(pinsKey, ICloudMerge.forCloud(pins, over: ledger.values[pinsKey]), .pins, nothing: pins.isEmpty)
         }
         let settings = local.settings()
         due += offer(bookmarks: local.bookmarks(), joining: joining, now: now)
@@ -1227,6 +1397,11 @@ final class ICloudSync: ObservableObject {
         engine?.save(due)
         return due
     }
+
+    /// The stamp of a change made now over a version stamped `at`: later
+    /// than that one, whatever this Mac's clock says. One an hour behind was
+    /// otherwise overruled by the very list it had read and changed.
+    private func later(than at: Date?, _ now: Date) -> Date { max(now, (at ?? .distantPast).addingTimeInterval(1)) }
 
     /// The bookmarks, as the records that hold them: what differs from what
     /// was last written or read is stamped and returned, to go up. Nothing
@@ -1252,8 +1427,7 @@ final class ICloudSync: ObservableObject {
         // A record after the last is emptied, never deleted: iCloud refuses
         // a save over what another device just put there, and not a deletion.
         while parts.count < (kept.keys.compactMap(ICloudMerge.bookmarksPart).max() ?? 1) { parts.append(Data("[]".utf8)) }
-        let over = kept.keys.compactMap { ledger.at[$0] }.max() ?? .distantPast
-        let stamp = max(now, over.addingTimeInterval(1))
+        let stamp = later(than: kept.keys.compactMap { ledger.at[$0] }.max(), now)
         var due: [String] = []
         for (n, data) in parts.enumerated() {
             let key = ICloudMerge.bookmarksKey(n + 1)
@@ -1302,6 +1476,10 @@ final class ICloudSync: ObservableObject {
     /// half of it deleted.
     func fetched(_ arrivals: [(key: String, data: Data, at: Date, fields: Data?)], gone: [String]) {
         var marks: [BookmarksChange] = []
+        // A folder's place is told by pins that may come after it.
+        coming = Set(arrivals.filter { $0.key.hasPrefix("pins.") }
+            .flatMap { ICloudMerge.decode([PinDef].self, $0.data)?.map(\.id) ?? [] })
+        defer { coming = [] }
         for record in arrivals {
             guard ICloudMerge.bookmarksPart(record.key) != nil else {
                 arrived(record.key, data: record.data, at: record.at, fields: record.fields)
@@ -1408,11 +1586,17 @@ final class ICloudSync: ObservableObject {
             fetched([(key, data, stamp, fields)], gone: [])
             return
         }
+        // A fetch that set out before our last save landed brings the version
+        // from before it: a space or a pin just made isn't in it, and nobody
+        // deleted it.
+        if CloudKitEngine.isOlder(fields, than: ledger.fields[key]) { return }
         if let fields { ledger.fields[key] = fields }
         guard let canonical = canonical(key, data) else { save(); return }
         // What iCloud has, from now on what the next list is merged against.
         let base = spacesBase().flatMap { ICloudMerge.decode([Space].self, $0) }
         if key == "spaces" { ledger.spacesBase = canonical }
+        let pinsBefore = pinsBase()
+        if ICloudMerge.holdsPins(key) { ledger.pinsBase = pinsBefore.merging([key: canonical]) { $1 } }
         guard ledger.joined else {
             // Before the first fetch is over: kept, merged when it is.
             ledger.values[key] = canonical
@@ -1421,6 +1605,7 @@ final class ICloudSync: ObservableObject {
             save()
             return
         }
+        let copied = !(key == "spaces" || ICloudMerge.holdsPins(key)) || copyFirst()
         if ledger.joining?.contains(key) == true {
             // Another device's list, and this Mac's own not yet taken by
             // iCloud: the two have never met (both turned on at the same
@@ -1448,6 +1633,11 @@ final class ICloudSync: ObservableObject {
             save()
             return
         }
+        if ICloudMerge.holdsPins(key) {
+            meet(key, came: data, canonical, at: stamp, base: pinsBefore[key], keeps: !copied)
+            save()
+            return
+        }
         switch ledger.arrive(key, canonical: canonical, at: stamp) {
         case .stale:
             engine?.save([key])
@@ -1469,6 +1659,90 @@ final class ICloudSync: ObservableObject {
         return ledger.values["spaces"]
     }
 
+    /// A space's pins or pin folders from another device, fetched or handed
+    /// back with a conflict, met with this Mac's one by one, whichever list
+    /// is newer. Ours goes up again when theirs lacked anything. `base`: the
+    /// list iCloud had before this one. `keeps`: nothing may go from here,
+    /// as the lists couldn't be copied.
+    private func meet(_ key: String, came: Data, _ canonical: Data, at stamp: Date, base: Data?, keeps: Bool) {
+        let kept = ledger.values[key], ourStamp = ledger.at[key]
+        ledger.values[key] = canonical
+        ledger.at[key] = stamp
+        confirmed(key)
+        // Kept until its space is here, and then taken whole (`apply`).
+        guard let space = UUID(uuidString: String(key.drop { $0 != "." }.dropFirst())),
+              local.spaces().contains(where: { $0.id == space }) else { return }
+
+        /// `list` is what both make of it, `up` how it goes up over a record.
+        func settle<Item: Equatable>(_ mine: [Item], id: (Item) -> UUID, list: (_ theirsNewer: Bool, _ keeps: Bool) -> [Item],
+                                     up: ([Item], _ over: Data?) -> Data?, adopt: ([Item]) -> Void) {
+            // A change here not yet offered is newer than any stamp of ours.
+            let now = Date(), offered = kept != nil && up(mine, kept) == kept
+            let newer = stamp >= (offered ? ourStamp ?? .distantPast : max(now, ourStamp ?? now))
+            var met = list(newer, keeps)
+            // Nothing is taken away that couldn't be copied first.
+            if !keeps, !Set(mine.map(id)).isSubset(of: met.map(id)), !local.copyLists() { met = list(newer, true) }
+            if met != mine { adopt(met) }
+            guard let data = up(met, ICloudMerge.together(kept, canonical)), ledger.offer(key, data, now: later(than: stamp, now))
+            else { return }
+            ledger.unsent = (ledger.unsent ?? []).union([key])
+            engine?.save([key])
+        }
+        if key.hasPrefix("pins.") {
+            let own = local.pins(space), everySpace = local.pinsInEverySpace()
+            let mine = ICloudMerge.whole(own, over: kept, everySpace: everySpace)
+            // Shown in every space here already: in the record, not in this
+            // space's own.
+            let away = Set((mine + everySpace).map(\.id)).subtracting(own.map(\.id))
+            let theirs = ICloudMerge.carryRows(ICloudMerge.decode([PinDef].self, canonical) ?? [], raw: came, local: mine)
+            let before = base.flatMap { ICloudMerge.decode([PinDef].self, $0) }
+            settle(mine, id: \.id, list: { ICloudMerge.merge(pins: theirs, ours: mine, base: before, theirsNewer: $0, keeps: $1) },
+                   up: { ICloudMerge.outgoing(ICloudMerge.forCloud($0, over: $1), over: $1, shape: .pins) },
+                   adopt: { local.adopt(pins: $0.filter { !away.contains($0.id) }, space: space) })
+        } else {
+            let mine = local.pinFolders(space), pins = pinIDs(space)
+            let theirs = ICloudMerge.decode([PinFolder].self, canonical) ?? []
+            let before = base.flatMap { ICloudMerge.decode([PinFolder].self, $0) }
+            settle(mine, id: \.id, list: { ICloudMerge.merge(folders: theirs, ours: mine, base: before, theirsNewer: $0, pins: pins, keeps: $1) },
+                   up: { ICloudMerge.outgoing(ICloudMerge.forCloud($0, over: $1, pins: pins), over: $1, shape: .folders) },
+                   adopt: { local.adopt(pinFolders: $0, space: space) })
+        }
+    }
+
+    /// Each space's pins and pin folders as iCloud last had them, as far as
+    /// this Mac knows. A ledger from before that was kept has the records
+    /// last read or written, as `bookmarksBase`; and before pinfolders were
+    /// read (`catchUp`), those were only set aside.
+    private func pinsBase() -> [String: Data] {
+        if let base = ledger.pinsBase { return base }
+        let unsure = (ledger.unsent ?? []).union(ledger.joining ?? [])
+        return ledger.values.filter { key, _ in
+            ICloudMerge.holdsPins(key) && !unsure.contains(key) && (ledger.folders == true || key.hasPrefix("pins."))
+        }
+    }
+
+    /// Every pin a space's lists know: its own here, the record's, and those
+    /// the fetch under way brings (`coming`). What tells where a pin folder
+    /// stands from ids that say nothing (ICloudMerge.place).
+    private func pinIDs(_ space: UUID) -> Set<UUID> {
+        let record = ledger.values["pins." + space.uuidString].flatMap { ICloudMerge.decode([PinDef].self, $0) } ?? []
+        return coming.union((local.pins(space) + record).map(\.id))
+    }
+
+    private var coming: Set<UUID> = []
+
+    /// Before the first merge on this Mac, joining or since Lun was updated,
+    /// its spaces, pins and pin folders are copied as they are. True once
+    /// they have been; asked again before the next merge when they couldn't.
+    @discardableResult
+    private func copyFirst() -> Bool {
+        if ledger.copied != true, local.copyLists() {
+            ledger.copied = true
+            save()
+        }
+        return ledger.copied == true
+    }
+
     /// What came, as it came, until it is applied: the pins' rows are read
     /// from it (ICloudMerge.carryRows).
     private var raw: [String: Data] = [:]
@@ -1477,26 +1751,53 @@ final class ICloudSync: ObservableObject {
     /// all (they ride along when it writes the record again), or nil for a
     /// record it can't read.
     private func canonical(_ key: String, _ data: Data) -> Data? {
-        let readable: Bool
-        if key.hasPrefix("device.") {
-            readable = ICloudMerge.decode(DeviceTabs.self, data) != nil
-        } else if key.hasPrefix("history.") {
-            readable = ICloudMerge.decode(DeviceHistory.self, data) != nil
-        } else if key.hasPrefix("pins.") {
-            readable = ICloudMerge.decode([PinDef].self, data) != nil
-        } else if key.hasPrefix("pinfolders.") {
-            readable = ICloudMerge.decode([PinFolder].self, data) != nil
-        } else if key == "spaces" {
-            readable = ICloudMerge.decode([Space].self, data) != nil
-        } else if ICloudMerge.bookmarksPart(key) != nil {
-            readable = ICloudMerge.decode([Bookmark].self, data) != nil
-        } else if key == "settings" {
-            readable = ICloudMerge.decode(SharedSettings.self, data) != nil
-        } else {
-            // A record a newer Search writes: kept, never applied.
-            return data
-        }
+        // A record a newer Search writes: kept, never applied.
+        guard let readable = isReadable(key, data) else { return data.isEmpty ? nil : data }
         return readable ? ICloudMerge.canonical(data) : nil
+    }
+
+    /// Whether this Lun can read what a record holds; nil for a record it
+    /// doesn't know.
+    private func isReadable(_ key: String, _ data: Data) -> Bool? {
+        if key.hasPrefix("device.") {
+            return ICloudMerge.decode(DeviceTabs.self, data) != nil
+        } else if key.hasPrefix("history.") {
+            return ICloudMerge.decode(DeviceHistory.self, data) != nil
+        } else if key.hasPrefix("pins.") {
+            return ICloudMerge.decode([PinDef].self, data) != nil
+        } else if key.hasPrefix("pinfolders.") {
+            return ICloudMerge.decode([PinFolder].self, data) != nil
+        } else if key == "spaces" {
+            return ICloudMerge.decode([Space].self, data) != nil
+        } else if ICloudMerge.bookmarksPart(key) != nil {
+            return ICloudMerge.decode([Bookmark].self, data) != nil
+        } else if key == "settings" {
+            return ICloudMerge.decode(SharedSettings.self, data) != nil
+        }
+        return nil
+    }
+
+    /// The version iCloud has now, before it is met: kept as it came when
+    /// this Lun can't read it, so nothing here goes over it.
+    private func note(_ key: String, _ data: Data, at stamp: Date, fields: Data?) {
+        // A device's own records are only ever written by that device.
+        guard ICloudAnswer.staysInZone(key) || ICloudMerge.bookmarksPart(key) != nil,
+              !CloudKitEngine.isOlder(fields, than: ledger.fields[key]) else { return }
+        if isReadable(key, data) == false {
+            ledger.unread = (ledger.unread ?? [:]).merging([key: ICloudLedger.Unread(data: data, at: stamp)]) { $1 }
+        } else {
+            ledger.unread?[key] = nil
+        }
+    }
+
+    /// Versions the Lun before this one couldn't read, and this one can:
+    /// met as if they had just come.
+    private func reread() {
+        let found = (ledger.unread ?? [:]).filter { isReadable($0.key, $0.value.data) == true }
+        guard !found.isEmpty else { return }
+        for key in found.keys { ledger.unread?[key] = nil }
+        fetched(found.sorted { (order($0.key), $0.key) < (order($1.key), $1.key) }
+            .map { (key: $0.key, data: $0.value.data, at: $0.value.at, fields: ledger.fields[$0.key]) }, gone: [])
     }
 
     /// The value kept for a key, made this Mac's.
@@ -1517,6 +1818,8 @@ final class ICloudSync: ObservableObject {
             let mine = local.pins(space)
             defs = ICloudMerge.carryRows(defs, raw: came, local: mine)
             if joining { defs = ICloudMerge.union(pins: defs, mine) }
+            let away = Set(local.pinsInEverySpace().map(\.id)).subtracting(mine.map(\.id))
+            defs.removeAll { away.contains($0.id) }
             // A pin keeps its folder's id even while that folder isn't
             // here yet (its record still to come, or never): it is drawn
             // at the top of the rows until the folder comes, then in it.
@@ -1560,9 +1863,11 @@ final class ICloudSync: ObservableObject {
         save()
     }
 
-    /// The engine's record for a key, to send: its JSON and its stamp.
+    /// The engine's record for a key, to send: its JSON and its stamp. None
+    /// over a version this Lun can't read: that would delete what a newer
+    /// one put there. It waits, unsent, until there is one it can.
     func outgoing(_ key: String) -> (data: Data, at: Date, fields: Data?)? {
-        guard let data = ledger.values[key] else { return nil }
+        guard let data = ledger.values[key], ledger.unread?[key] == nil else { return nil }
         return (data, ledger.at[key] ?? Date(), ledger.fields[key])
     }
 
@@ -1576,19 +1881,23 @@ final class ICloudSync: ObservableObject {
             base[key] = data.flatMap(ICloudMerge.canonical) ?? kept
             ledger.bookmarksBase = base
         }
-        ledger.unsent?.remove(key)
+        if ICloudMerge.holdsPins(key), let kept = ledger.values[key] {
+            ledger.pinsBase = pinsBase().merging([key: data.flatMap(ICloudMerge.canonical) ?? kept]) { $1 }
+        }
+        // One of an older value says nothing about a newer one offered since.
+        if data == nil || data == ledger.values[key] { confirmed(key) }
         ledger.joining?.remove(key)
         save()
     }
 
     /// A save refused for another version on the server: the newer stays.
     func conflict(_ key: String, serverData: Data?, serverAt: Date, fields: Data?) {
+        // Read a later one since, by a fetch: ours is only sent again.
+        if serverData != nil, CloudKitEngine.isOlder(fields, than: ledger.fields[key]) {
+            engine?.save([key])
+            return
+        }
         if ICloudMerge.bookmarksPart(key) != nil, let serverData {
-            // Read a later one since, by a fetch: ours is only sent again.
-            if CloudKitEngine.isOlder(fields, than: ledger.fields[key]) {
-                engine?.save([key])
-                return
-            }
             // Met bookmark by bookmark, as a fetched one is (#1743).
             fetched([(key, serverData, serverAt, fields)], gone: [])
             return
@@ -1596,8 +1905,8 @@ final class ICloudSync: ObservableObject {
         ledger.fields[key] = fields
         // Still joining for it: theirs is merged in, not weighed (`arrived`).
         let merging = ledger.joining?.contains(key) == true && serverData != nil
-        if key == "spaces", !merging, let serverData {
-            // Met space by space, as an arrival is (#520): the newer list
+        if key == "spaces" || ICloudMerge.holdsPins(key), !merging, let serverData {
+            // Met one by one, as an arrival is (#520): the newer list
             // written whole over the server's lost what only it had.
             arrived(key, data: serverData, at: serverAt, fields: fields)
             return
@@ -1615,11 +1924,13 @@ final class ICloudSync: ObservableObject {
     /// again as new.
     func forgetFields(_ key: String) {
         ledger.fields[key] = nil
+        if ledger.values[key] != nil { ledger.unsent = (ledger.unsent ?? []).union([key]) }
         engine?.save([key])
         save()
     }
 
     func engineState(_ state: Data?) {
+        guard on else { return }
         ledger.state = state
         save()
     }
@@ -1628,8 +1939,153 @@ final class ICloudSync: ObservableObject {
         lastSynced = Date()
     }
 
-    func failed(_ message: String) {
-        problem = message
+    /// Everything new in iCloud is here. It was reached, so a line saying it
+    /// couldn't be is over; one about what it wouldn't take isn't.
+    func caughtUp(now: Date = Date()) {
+        lastSynced = now
+        problem = refusal
+        resend(now: now)
+    }
+
+    // MARK: what iCloud wouldn't take
+
+    /// The records it said no to and hasn't taken since, each with the line
+    /// about it. They are in `ledger.unsent` too, for the next launch.
+    private var refused: [String: String] = [:]
+    /// When something was last offered again, or first refused, and how
+    /// often it was in vain.
+    private var lastOffer = Date.distantPast
+    private var resends = 0
+    /// Why there is no zone, when iCloud wouldn't make one.
+    private var zoneRefusal: CKError?
+
+    /// The line to show: one of them, the same one each time.
+    private var refusal: String? { refused.min { (order($0.key), $0.key) < (order($1.key), $1.key) }?.value }
+
+    /// iCloud said no: said under the switch until it is in, and offered
+    /// again (`resend`). CKSyncEngine lets go of it.
+    private func refuse(_ records: [(key: String, line: String)], now: Date = Date()) {
+        // Nothing here to send for it any more: nothing to say.
+        let ours = records.filter { ledger.values[$0.key] != nil }
+        guard !ours.isEmpty else { return }
+        if refused.isEmpty { lastOffer = now; resends = 0 }
+        for record in ours { refused[record.key] = record.line }
+        ledger.unsent = (ledger.unsent ?? []).union(ours.map(\.key))
+        problem = refusal
+        save()
+    }
+
+    /// iCloud has what this Mac has for `key`.
+    private func confirmed(_ key: String) {
+        ledger.unsent?.remove(key)
+        guard refused.removeValue(forKey: key) != nil else { return }
+        // It takes again what it refused: the others needn't wait long.
+        resends = 0
+        problem = refusal
+    }
+
+    /// Off, or another account: a new start.
+    private func forgetRefusals() {
+        refused = [:]
+        resends = 0
+        zoneRefusal = nil
+    }
+
+    /// What iCloud hasn't taken and the engine no longer has, offered again:
+    /// a full iCloud may have room now, and the record would otherwise wait
+    /// for the next launch or the next change to it. Less and less often,
+    /// as one may be refused every time (too big). Always after a fetch,
+    /// and with the date it had: what another device chose since is newer,
+    /// and wins.
+    private func resend(now: Date) {
+        guard let engine, ledger.joined, now.timeIntervalSince(lastOffer) >= ICloudSync.resendWait(resends) else { return }
+        let due = (ledger.unsent ?? []).subtracting(engine.unsent()).filter { outgoing($0) != nil }
+        let zone = zoneRefusal != nil && !ledger.knowsZone
+        guard zone || !due.isEmpty else { return }
+        lastOffer = now
+        resends += 1
+        zoneRefusal = nil
+        if zone { engine.makesZone(true) }
+        engine.save(due.sorted())
+    }
+
+    /// The wait before a refused record is offered again: a quarter of an
+    /// hour, doubling, at most four hours.
+    nonisolated static func resendWait(_ resends: Int) -> TimeInterval {
+        min(900 * pow(2, Double(min(resends, 10))), 4 * 3600)
+    }
+
+    /// What one fetch brought, as CloudKit handed it over.
+    func received(_ arrivals: [(key: String, data: Data, at: Date, fields: Data?)], gone: [String]) {
+        // Off, with an engine still deleting something from iCloud: nothing
+        // more is taken from it.
+        guard on else { return }
+        if arrivals.contains(where: { isRemade($0.key, $0.fields) }) { zoneGone(); return }
+        for record in arrivals { note(record.key, record.data, at: record.at, fields: record.fields) }
+        for key in gone { ledger.unread?[key] = nil }
+        fetched(arrivals, gone: gone)
+        for record in arrivals { settled(record.key, record.data) }
+        for key in gone where ledger.values[key] == nil { confirmed(key) }
+        synced()
+    }
+
+    /// A version from iCloud, met: when that left this Mac with the same,
+    /// nothing is left to send for it.
+    private func settled(_ key: String, _ data: Data) {
+        guard ledger.unsent?.contains(key) == true || refused[key] != nil,
+              let theirs = ICloudMerge.canonical(data), ledger.values[key] == theirs else { return }
+        confirmed(key)
+        save()
+    }
+
+    /// A record this Mac had in iCloud, there again as a younger one: Lun's
+    /// data was deleted, and sync turned on again on another device, while
+    /// this Mac was away. Met with that, this Mac's lists would all go back.
+    private func isRemade(_ key: String, _ fields: Data?) -> Bool {
+        ledger.joined && ICloudAnswer.staysInZone(key) && CloudKitEngine.isYounger(fields, than: ledger.fields[key])
+    }
+
+    /// What iCloud said to the records sent: those it took, and those it
+    /// didn't, with why.
+    func answered(saved took: [(key: String, fields: Data?, data: Data?)], refused: [(key: String, error: CKError)]) {
+        guard on else { return }
+        for record in took { saved(record.key, fields: record.fields, data: record.data) }
+        var problems: [(key: String, line: String)] = []
+        for (key, error) in refused {
+            switch ICloudAnswer.to(error.code, saving: key, known: ledger.fields[key] != nil, zone: ledger.knowsZone) {
+            case .conflict:
+                guard let theirs = error.serverRecord else { continue }
+                let found = CloudKitEngine.contents(theirs), fields = CloudKitEngine.fields(of: theirs)
+                if isRemade(key, fields) { zoneGone(); return }
+                note(key, found.data, at: found.at, fields: fields)
+                conflict(key, serverData: found.data, serverAt: found.at, fields: fields)
+                settled(key, found.data)
+            case .zoneGone:
+                zoneGone()
+                return
+            case .noZone:
+                zoneRefusal = zoneRefusal ?? error
+                problems.append((key, ICloudSync.upload(key, failed: zoneRefusal ?? error)))
+            case .sendAsNew:
+                forgetFields(key)
+            case .waits:
+                break
+            case .refused:
+                problems.append((key, ICloudSync.upload(key, failed: error)))
+            }
+        }
+        refuse(problems)
+        if problems.isEmpty, !took.isEmpty { synced() }
+    }
+
+    /// iCloud wouldn't make Lun's zone: why is said, and it is asked again
+    /// with what was to go in it (`resend`). One it couldn't be reached for,
+    /// CKSyncEngine makes by itself.
+    func zoneRefused(_ error: CKError) {
+        guard on, !ledger.knowsZone, ICloudAnswer.to(error.code, saving: "spaces", known: false, zone: false) != .waits else { return }
+        zoneRefusal = error
+        refuse((ledger.unsent ?? []).sorted { (order($0), $0) < (order($1), $1) }.prefix(1)
+            .map { ($0, ICloudSync.upload($0, failed: error)) })
     }
 
     /// Signed in, out, or as someone else.
@@ -1644,6 +2100,7 @@ final class ICloudSync: ObservableObject {
         case .signedOut, .restricted, .offForSearch:
             // Another person's iCloud, or none: nothing of the last one stays.
             noted(now)
+            forgetRefusals()
             ledger = ledger.fresh()
             others = [:]
             othersHistory = [:]
@@ -1655,12 +2112,10 @@ final class ICloudSync: ObservableObject {
         }
     }
 
-    /// Search's zone deleted from another device: everything starts again,
-    /// as a device joining.
     /// Search's zone deleted, from another device (Delete Search's data
-    /// from iCloud) or in iCloud's settings: sync turns off here and says
-    /// why. The zone isn't made again and nothing goes back up; what is on
-    /// this Mac stays (SYNC.md).
+    /// from iCloud) or in iCloud's settings, and made again since or not:
+    /// sync turns off here and says why. The zone isn't made again and
+    /// nothing goes back up; what is on this Mac stays (SYNC.md).
     func zoneGone() {
         guard on else { return }
         engine?.close()
@@ -1696,18 +2151,18 @@ final class ICloudSync: ObservableObject {
     /// The ledger on disk. After the lists it speaks of, on the queue that
     /// writes them: one that says a bookmark was read, beside a
     /// bookmarks.json from before it, would send that bookmark's deletion
-    /// at the next launch. `now`: quitting, once that queue is empty.
+    /// at the next launch. Nor while the disk is full and one of the lists
+    /// didn't fit (`behind`). `now`: quitting, once that queue is empty.
     private func write(now: Bool = false) {
         saving = false
         guard let file else { return }
         let ledger = ledger
-        Disk.write(file, now: now) { try? JSONEncoder().encode(ledger) }
+        Disk.write(file, now: now, behind: true) { try? JSONEncoder().encode(ledger) }
     }
 
     private func load() -> ICloudLedger? {
         guard let file else { return nil }
-        Disk.settle(file)
-        guard let data = try? Data(contentsOf: file),
+        guard let data = Disk.contents(of: file),
               let saved = try? JSONDecoder().decode(ICloudLedger.self, from: data) else { return nil }
         // Copied from another Mac: its tabs are that Mac's, not this one's.
         let own = saved.claimed(by: mac).deviceKey
@@ -1794,7 +2249,7 @@ final class ICloudSync: ObservableObject {
             return Store.testing && ICloudSync.entitled ? "Off in a test run" : "Needs a build of Lun signed for iCloud"
         }
         if folderSyncOn && !on { return "Turn off Sync Macs through a folder first" }
-        guard on else { return offReason ?? otherwise }
+        guard on else { return erasing ? "Deleting Lun's data from iCloud…" : offReason ?? otherwise }
         // Both on (from before the switches kept them apart): `start`
         // leaves iCloud off, and says so here rather than "Checking".
         if folderSyncOn && engine == nil { return "Not syncing while Sync Macs through a folder is on. Turn that off" }
@@ -1803,7 +2258,7 @@ final class ICloudSync: ObservableObject {
         case .signedOut, .offForSearch, .restricted, .needsAttention, .unreachable:
             return ICloudSync.line(account) ?? "Checking iCloud…"
         case .signedIn:
-            if let problem { return "Signed in to iCloud · \(problem)" }
+            if let problem = problem ?? unreadLine { return "Signed in to iCloud · \(problem)" }
             guard let lastSynced else { return "Signed in to iCloud · syncing…" }
             let when = RelativeDateTimeFormatter().localizedString(for: lastSynced, relativeTo: Date())
             let count = devices.count
@@ -1812,14 +2267,81 @@ final class ICloudSync: ObservableObject {
         }
     }
 
-    static func say(_ error: Error) -> String {
+    /// Why a list here isn't in step though all is well with iCloud.
+    private var unreadLine: String? {
+        guard let key = ledger.unread?.keys.min(by: { (order($0), $0) < (order($1), $1) }) else { return nil }
+        return "Your \(ICloudSync.what(key)) there are from a newer Lun. Update this one to sync them"
+    }
+
+    /// What a record is, for the line when it can't go up.
+    nonisolated static func what(_ key: String) -> String {
+        if key.hasPrefix("device.") { return "open tabs" }
+        if key.hasPrefix("history.") { return "last places" }
+        if key.hasPrefix("pinfolders.") { return "pin folders" }
+        if key.hasPrefix("pins.") { return "pins" }
+        if ICloudMerge.bookmarksPart(key) != nil { return "bookmarks" }
+        return key == "spaces" ? "spaces" : "settings"
+    }
+
+    /// The line for a record iCloud refused: which, and why.
+    nonisolated static func upload(_ key: String, failed error: CKError) -> String {
+        let why = say(error)
+        return "Couldn't send \(what(key)): \(why.prefix(1).lowercased() + why.dropFirst())"
+    }
+
+    nonisolated static func say(_ error: Error) -> String {
         guard let error = error as? CKError else { return error.localizedDescription }
         switch error.code {
         case .notAuthenticated: return "Sign in to iCloud in System Settings to sync"
         case .quotaExceeded: return "Your iCloud is full"
+        case .limitExceeded: return "Too big for iCloud to take in one piece"
         case .networkFailure, .networkUnavailable: return "Offline. Sync carries on when you're back"
         default: return error.localizedDescription
         }
+    }
+}
+
+// MARK: - what iCloud says no to
+
+/// What an error to a record sent asks of this Mac. Pure, so the tests can
+/// hold it without CloudKit.
+enum ICloudAnswer: Equatable {
+    /// Another version on the server: the two are met.
+    case conflict
+    /// Lun's zone was deleted: sync turns off (SYNC.md).
+    case zoneGone
+    /// There has been none yet, and iCloud wouldn't make it: nobody deleted
+    /// anything.
+    case noZone
+    /// The record was deleted on the server: sent again as a new one.
+    case sendAsNew
+    /// The engine keeps it and tries again by itself.
+    case waits
+    /// The engine lets go of it: said under the switch.
+    case refused
+
+    /// `known`: this Mac has the server's fields for the record, so the
+    /// server has had it. `zone`: it has read or written one there at all.
+    static func to(_ code: CKError.Code, saving key: String, known: Bool, zone: Bool = true) -> ICloudAnswer {
+        switch code {
+        case .serverRecordChanged: return .conflict
+        case .zoneNotFound: return zone ? .zoneGone : .noZone
+        // Deleted in iCloud's own settings.
+        case .userDeletedZone: return .zoneGone
+        // The zone is there, and what this Mac had in it is not.
+        case .unknownItem: return known && staysInZone(key) ? .zoneGone : .sendAsNew
+        case .networkFailure, .networkUnavailable, .serviceUnavailable, .requestRateLimited, .zoneBusy,
+             .notAuthenticated, .operationCancelled: return .waits
+        default: return .refused
+        }
+    }
+
+    /// A record no device ever deletes by itself: gone, or there again and
+    /// younger, the zone was deleted and another device has made a new one.
+    /// The others are deleted alone: a device's own, when sync is turned
+    /// off there, and the later parts of a long list of bookmarks.
+    static func staysInZone(_ key: String) -> Bool {
+        ["spaces", "settings", "bookmarks"].contains(key) || key.hasPrefix("pins.") || key.hasPrefix("pinfolders.")
     }
 }
 
@@ -1864,13 +2386,29 @@ final class MacSide: ICloudLocal {
     func adopt(spaces list: [Space], removing: Bool) {
         let before = spaces()
         if removing {
-            for gone in before where !gone.isFirst && !list.contains(where: { $0.id == gone.id }) {
+            // What came first: the only space there is isn't deleted, and
+            // the home goes to one that is there. Left without either, Lun
+            // made the first space anew, and sent it and its no pins to the
+            // other Macs over the one they had.
+            let new = list.filter { space in !before.contains { $0.id == space.id } }
+            if !new.isEmpty { Spaces.write(before + new, profile: Profile.personalID) }
+            // The first as well, once Personal's home is another here: left in
+            // the list by ICloudMerge.adopt while it is this one.
+            let home = Spaces.home(of: Profile.personalID)
+            for gone in before where !(gone.isFirst && gone.id == home) && !list.contains(where: { $0.id == gone.id }) {
                 remove(gone)
             }
         }
-        // The order is iCloud's, wherever the home is in it.
+        // The order is iCloud's, wherever the home is in it. A space made
+        // the home just now has been told whose sign-ins it has.
+        let now = Dictionary(spaces().map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
+        let kept = list.map { space in
+            var space = space
+            if space.sharesSignIns == nil { space.sharesSignIns = now[space.id]?.sharesSignIns }
+            return space
+        }
         Store.settings.set(true, forKey: "spaces.orderKept")
-        Spaces.write(list, profile: Profile.personalID)
+        Spaces.write(kept, profile: Profile.personalID)
     }
 
     /// A space deleted on another Mac: as Delete Space does here (and as
@@ -1878,11 +2416,20 @@ final class MacSide: ICloudLocal {
     private func remove(_ space: Space) {
         let profile = Profile.personalID
         if let window = Browsers.all.first(where: { $0.profileID == profile && !$0.isPopup && $0.spaces.contains { $0.id == space.id } }) {
-            window.deleteSpace(space.id)
+            window.deleteSpace(space.id, bySync: true)
             return
         }
-        Spaces.write(Spaces.read(profile: profile).filter { $0.id != space.id }, profile: profile)
-        Session.erase(space: space.id)
+        DeletedSpace.keep(space, bySync: true)
+        var left = Spaces.read(profile: profile).filter { $0.id != space.id }
+        if Spaces.home(of: profile) == space.id, let next = left.first {
+            if next.sharesSignIns == nil { left[0].sharesSignIns = false }
+            Profiles.shared.rehome(profile, to: next.id)
+        }
+        Spaces.write(left, profile: profile)
+        // Emptied for the first, as Delete Space does.
+        if space.isFirst { Session.write(now: true, space: space.id, Session.Shape(tabs: [], active: 0)) } else { Session.erase(space: space.id) }
+        // Its tabs don't come back with a window closed, either.
+        Browsers.forgetClosed(of: profile, in: [space.id], since: .distantPast)
         Pins.forget(space.id)
         if space.sharesSignIns != true { Spaces.erase(space.id) }
     }
@@ -1892,6 +2439,10 @@ final class MacSide: ICloudLocal {
     func adopt(pins defs: [PinDef], space: UUID) {
         Pins.adopt([space: defs], in: [space], shared: Pins.shared(Profile.personalID), profile: Profile.personalID)
     }
+
+    /// Kept with the switch for them off too (Prefs.showsSharedPins): they
+    /// come back with it.
+    func pinsInEverySpace() -> [PinDef] { Pins.shared(Profile.personalID) }
 
     func pinFolders(_ space: UUID) -> [PinFolder] { PinFolders.folders(space) }
 
@@ -1907,6 +2458,21 @@ final class MacSide: ICloudLocal {
     func settings() -> SharedSettings { ICloudMerge.settings(Shared.prefs) }
 
     func adopt(settings: SharedSettings) { ICloudMerge.apply(settings, to: Shared.prefs) }
+
+    /// What was last saved, once it has landed. No copy of one that waits
+    /// for room on the disk: the file there is from before it.
+    func copyLists() -> Bool {
+        guard Backups.mergedLists.allSatisfy({ Disk.waiting(for: Store.file($0)) == nil }) else { return false }
+        return Backups.own.beforeSync()
+    }
+
+    func misread() -> Bool {
+        _ = Spaces.read()
+        Pins.load()
+        PinFolders.load()
+        defer { Store.misread = [] }
+        return !Store.misread.isEmpty
+    }
 
     /// The Personal profile's own history: never a space signed out of the
     /// others (Spaces.history), whose pages stay in that space.
@@ -1932,6 +2498,8 @@ final class CloudKitEngine: ICloudEngine, CKSyncEngineDelegate, @unchecked Senda
     nonisolated(unsafe) private weak var owner: ICloudSync?
     nonisolated(unsafe) private var container: CKContainer
     nonisolated(unsafe) private var engine: CKSyncEngine!
+    /// What iCloud said to deleting the zone, from the event that says so.
+    nonisolated(unsafe) private var zoneDeletion: Result<Void, CKError>?
 
     @MainActor
     init(owner: ICloudSync, state: Data?) {
@@ -1942,9 +2510,6 @@ final class CloudKitEngine: ICloudEngine, CKSyncEngineDelegate, @unchecked Senda
                                                 stateSerialization: serialization, delegate: self)
         config.automaticallySync = true
         engine = CKSyncEngine(config)
-        if serialization == nil {
-            engine.state.add(pendingDatabaseChanges: [.saveZone(CKRecordZone(zoneID: CloudKitEngine.zoneID))])
-        }
         // CloudKit's pushes, so a change elsewhere arrives without waiting.
         NSApp.registerForRemoteNotifications()
     }
@@ -1959,13 +2524,37 @@ final class CloudKitEngine: ICloudEngine, CKSyncEngineDelegate, @unchecked Senda
         engine.state.add(pendingRecordZoneChanges: keys.map { .deleteRecord(CloudKitEngine.id($0)) })
     }
 
+    func unsent() -> Set<String> {
+        Set(engine.state.pendingRecordZoneChanges.compactMap { change -> String? in
+            guard case .saveRecord(let id) = change else { return nil }
+            return id.recordName
+        })
+    }
+
     func fetch() async throws { try await engine.fetchChanges() }
 
     func send() async throws { try await engine.sendChanges() }
 
+    /// Gone, or an error. A deletion the engine would go on trying by itself
+    /// is taken back, as it is closed after this (ICloudSync.erase), and so
+    /// is whatever else was on its way up.
     func eraseZone() async throws {
-        engine.state.add(pendingDatabaseChanges: [.deleteZone(CloudKitEngine.zoneID)])
-        try await engine.sendChanges()
+        let deletion = CKSyncEngine.PendingDatabaseChange.deleteZone(CloudKitEngine.zoneID)
+        makesZone(false)
+        engine.state.remove(pendingRecordZoneChanges: engine.state.pendingRecordZoneChanges)
+        zoneDeletion = nil
+        engine.state.add(pendingDatabaseChanges: [deletion])
+        defer { engine.state.remove(pendingDatabaseChanges: [deletion]) }
+        var failure: Error?
+        do { try await engine.sendChanges() } catch { failure = error }
+        switch zoneDeletion {
+        case .success?: return
+        case .failure(let error)?: throw error
+        case nil:
+            // No word of it: said by the send, or still waiting to go.
+            if let failure { throw failure }
+            if engine.state.pendingDatabaseChanges.contains(deletion) { throw CKError(.networkUnavailable) }
+        }
     }
 
     func account() async -> ICloudSync.Account {
@@ -1976,11 +2565,26 @@ final class CloudKitEngine: ICloudEngine, CKSyncEngineDelegate, @unchecked Senda
         return ICloudSync.account(status, signedInToICloud: signedIn)
     }
 
+    func makesZone(_ may: Bool) {
+        // Never two waiting; and by its id, as a zone read back from the
+        // state may not equal one made here.
+        let waiting = engine.state.pendingDatabaseChanges.filter { change -> Bool in
+            guard case .saveZone(let zone) = change else { return false }
+            return zone.zoneID == CloudKitEngine.zoneID
+        }
+        if may {
+            guard waiting.isEmpty else { return }
+            engine.state.add(pendingDatabaseChanges: [.saveZone(CKRecordZone(zoneID: CloudKitEngine.zoneID))])
+        } else {
+            engine.state.remove(pendingDatabaseChanges: waiting)
+        }
+    }
+
     func close() { owner = nil }
 
     // MARK: records
 
-    nonisolated private static func fields(of record: CKRecord) -> Data {
+    nonisolated static func fields(of record: CKRecord) -> Data {
         let coder = NSKeyedArchiver(requiringSecureCoding: true)
         record.encodeSystemFields(with: coder)
         coder.finishEncoding()
@@ -2002,9 +2606,20 @@ final class CloudKitEngine: ICloudEngine, CKSyncEngineDelegate, @unchecked Senda
         return one < two
     }
 
-    nonisolated private static func contents(_ record: CKRecord) -> (data: Data, at: Date)? {
-        guard let data = record.encryptedValues["data"] as? Data else { return nil }
-        return (data, record["at"] as? Date ?? record.modificationDate ?? .distantPast)
+    /// Whether a version is of a record made after another was: the same
+    /// name, and not the same record. By iCloud's own clock, with a second
+    /// between them for how a date is kept. Not known of either: no.
+    nonisolated static func isYounger(_ fields: Data?, than other: Data?) -> Bool {
+        guard let fields, let other, let one = record(fields: fields)?.creationDate,
+              let two = record(fields: other)?.creationDate else { return false }
+        return one > two.addingTimeInterval(1)
+    }
+
+    /// What a record holds. One without the field this Lun reads holds what
+    /// a newer one put elsewhere: no data, which reads as no list, so that
+    /// it is kept and nothing goes over it (ICloudSync.note).
+    nonisolated static func contents(_ record: CKRecord) -> (data: Data, at: Date) {
+        (record.encryptedValues["data"] as? Data ?? Data(), record["at"] as? Date ?? record.modificationDate ?? .distantPast)
     }
 
     // MARK: CKSyncEngineDelegate
@@ -2029,47 +2644,28 @@ final class CloudKitEngine: ICloudEngine, CKSyncEngineDelegate, @unchecked Senda
             if changes.deletions.contains(where: { $0.zoneID == CloudKitEngine.zoneID }) {
                 await MainActor.run { owner.zoneGone() }
             }
+        case .sentDatabaseChanges(let changes):
+            if changes.deletedZoneIDs.contains(CloudKitEngine.zoneID) {
+                zoneDeletion = .success(())
+            } else if let error = changes.failedZoneDeletes[CloudKitEngine.zoneID] {
+                // Gone already is what was asked for.
+                zoneDeletion = error.code == .zoneNotFound || error.code == .userDeletedZone ? .success(()) : .failure(error)
+            } else if let failed = changes.failedZoneSaves.first(where: { $0.zone.zoneID == CloudKitEngine.zoneID }) {
+                await MainActor.run { owner.zoneRefused(failed.error) }
+            }
         case .fetchedRecordZoneChanges(let changes):
-            let arrivals = changes.modifications.compactMap { modification -> (key: String, data: Data, at: Date, fields: Data?)? in
-                let record = modification.record
-                guard let found = CloudKitEngine.contents(record) else { return nil }
+            let arrivals = changes.modifications.map { modification -> (key: String, data: Data, at: Date, fields: Data?) in
+                let record = modification.record, found = CloudKitEngine.contents(record)
                 return (record.recordID.recordName, found.data, found.at, CloudKitEngine.fields(of: record))
             }
             let gone = changes.deletions.map(\.recordID.recordName)
-            await MainActor.run {
-                owner.fetched(arrivals, gone: gone)
-                owner.synced()
-            }
+            await MainActor.run { owner.received(arrivals, gone: gone) }
         case .sentRecordZoneChanges(let changes):
-            let saved = changes.savedRecords.map { ($0.recordID.recordName, CloudKitEngine.fields(of: $0), CloudKitEngine.contents($0)?.data) }
-            var problems: [String] = []
-            var actions: [@MainActor () -> Void] = []
-            for failure in changes.failedRecordSaves {
-                let key = failure.record.recordID.recordName
-                switch failure.error.code {
-                case .serverRecordChanged:
-                    if let theirs = failure.error.serverRecord {
-                        let found = CloudKitEngine.contents(theirs)
-                        let fields = CloudKitEngine.fields(of: theirs)
-                        actions.append { owner.conflict(key, serverData: found?.data, serverAt: found?.at ?? .distantPast, fields: fields) }
-                    }
-                case .zoneNotFound:
-                    // Deleted while this Mac had something to send: it
-                    // turns off, and the zone isn't made again (SYNC.md).
-                    actions.append { owner.zoneGone() }
-                case .unknownItem:
-                    actions.append { owner.forgetFields(key) }
-                case .networkFailure, .networkUnavailable, .serviceUnavailable, .requestRateLimited, .zoneBusy:
-                    break // the engine tries again by itself
-                default:
-                    problems.append(ICloudSync.say(failure.error))
-                }
+            let saved = changes.savedRecords.map {
+                (key: $0.recordID.recordName, fields: CloudKitEngine.fields(of: $0) as Data?, data: $0.encryptedValues["data"] as? Data)
             }
-            await MainActor.run {
-                for (key, fields, data) in saved { owner.saved(key, fields: fields, data: data) }
-                for action in actions { action() }
-                if let problem = problems.first { owner.failed(problem) } else if !saved.isEmpty { owner.synced() }
-            }
+            let refused = changes.failedRecordSaves.map { (key: $0.record.recordID.recordName, error: $0.error) }
+            await MainActor.run { owner.answered(saved: saved, refused: refused) }
         default:
             break
         }

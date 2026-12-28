@@ -130,20 +130,15 @@ def main():
         film("3-strip", lambda: press("Tab strip")); time.sleep(0.6)
         film("3-sidebar", lambda: press("Sidebar"), 30); time.sleep(0.6)
         film("3-to-4", lambda: press("Continue")); time.sleep(0.8)
-        t.ok("all four things worth knowing", pages(4) and all(has(k) for k in ("⌘T", "⌘K", "⌥⌘N", "⌘,")), labels())
+        t.ok("all four things worth knowing", pages(4) and all(has(k) for k in ("⌘S", "Shift-click", "Option-click", "⌘K")), labels())
         shot("4-links")
         film("4-back", lambda: press("Back")); time.sleep(0.8)
         t.ok("Back goes back", pages(3), labels())
         film("3-again", lambda: press("Continue")); time.sleep(0.8)
         s = sv.cmd({"do": "icloud"})
         t.ok("nothing synced or handed off yet", (s["on"], s["handoff"]) == (False, False), s)
-        # A fifth page, for news by email, only where that is offered (OptIn).
-        early = has("Page 4 of 5")
+        t.ok("the fourth page is the last", has("Page 4 of 4"), labels())
         film("4-out", lambda: press("Not now")); time.sleep(0.8)
-        if early:
-            t.ok("the email page, to be skipped", pages(5), labels())
-            shot("5-early")
-            press("Start Browsing"); time.sleep(0.8)
         s = sv.cmd({"do": "icloud"})
         t.ok("left: sync and Handoff as they stood", (s["on"], s["handoff"], s["welcoming"]) == (starts["sync"], starts["handoff"], False), (starts, s))
     finally:

@@ -136,7 +136,6 @@ private struct LoadedHistory: Sendable {
     var weights: [String: Double] = [:]
     var visitedHosts: Set<String> = []
     var cleaned = false
-    var corrupt = false
 }
 
 // Quitting may need the result before the main queue gets its turn. The work
@@ -261,8 +260,10 @@ final class History: ObservableObject {
         Disk.remove(file)
     }
 
-    /// URL identity ignores fragments, normalizes only the scheme and host,
-    /// and keeps the spelling and encoding of the path and query intact.
+    /// URL identity ignores fragments and a path's last slash, normalizes
+    /// only the scheme and host, and keeps the spelling and encoding of the
+    /// rest of the path and the query intact. Never where a page is opened:
+    /// that is the address as visited, with its slash or without.
     nonisolated static func identity(for url: URL) -> String {
         guard var parts = URLComponents(url: url, resolvingAgainstBaseURL: false) else {
             return url.absoluteString
@@ -272,8 +273,16 @@ final class History: ObservableObject {
         parts.user = nil
         parts.password = nil
         parts.fragment = nil
-        // An absent path and a lone slash have always meant the same home page.
-        if parts.percentEncodedPath.isEmpty { parts.percentEncodedPath = "/" }
+        // An absent path and a lone slash have always meant the same home
+        // page, and team/api and team/api/ are one page too: two lines in
+        // History, and visits split between them in the field (`trail`
+        // already counts them as one).
+        let path = parts.percentEncodedPath
+        if path.isEmpty {
+            parts.percentEncodedPath = "/"
+        } else if path.count > 1, path.hasSuffix("/") {
+            parts.percentEncodedPath = String(path.dropLast())
+        }
         return parts.string ?? url.absoluteString
     }
 
@@ -465,7 +474,8 @@ final class History: ObservableObject {
             if last > seen.last { seen.last = last }
             if seen.title.isEmpty { seen.title = title }
             visits[key] = seen
-            remember(seen, url: url)
+            // By the address kept, which may differ from this one by a slash.
+            remember(seen)
         } else {
             let visit = Visit(url: url.absoluteString, key: key, title: title, count: min(max(count, 0), History.mostVisits), last: last)
             visits[key] = visit
@@ -548,9 +558,14 @@ final class History: ObservableObject {
         guard !going.isEmpty else { return }
         for visit in going {
             if let url = URL(string: visit.url) { Favicons.shared.forget(url) }
-            visits[visit.key] = nil
-            forgetText(for: visit.key)
+            if let old = pageText.removeValue(forKey: visit.key) { credit(old, by: -old.weight) }
         }
+        // The hosts once, as in `prune`, and what is left put in place once,
+        // when the rest agrees with it: taken out one by one, each page had
+        // every window told and the hosts of all the others gone through.
+        let gone = Set(going.map(\.key))
+        visitedHosts = Set(pageText.values.lazy.map(\.host).filter { !$0.isEmpty })
+        visits = visits.filter { !gone.contains($0.key) }
         save()
     }
 
@@ -719,6 +734,15 @@ final class History: ObservableObject {
         return findable.withUTF8 { text in words.allSatisfy { Fuzzy.startsWord($0, in: text) } ? 2 : 1 }
     }
 
+    /// Whether you have been to this very host, www. or not.
+    func hasBeen(to host: String) -> Bool { visitedHosts.contains(History.stripped(host)) }
+
+    /// The hosts of the pages visited since then, www. or not.
+    func hosts(since: Date) -> Set<String> {
+        settleLoad()
+        return Set(visits.values.lazy.filter { $0.last >= since }.compactMap { self.pageText[$0.key]?.host }.filter { !$0.isEmpty })
+    }
+
     /// How often each site has been visited, for site search to weigh one
     /// against another (SiteSearch.match): every page on its host and the
     /// host's subdomains, or under its path for one like google.com/maps —
@@ -818,11 +842,10 @@ final class History: ObservableObject {
 
     nonisolated private static func read(_ file: URL, epoch: Date, mostVisits: Int, read: (URL) -> Data?) -> LoadedHistory {
         var result = LoadedHistory()
-        guard let data = read(file) else { return result }
-        guard let list = try? JSONDecoder().decode([Visit].self, from: data) else {
-            result.corrupt = true
-            return result
-        }
+        // There and not readable, it is set aside or held (Store.read), not
+        // taken for no history and written over at the next visit.
+        guard let list = Store.read(file, { try? JSONDecoder().decode([Visit].self, from: $0) },
+                                    from: { try read($0) ?? Data(contentsOf: $0) }) else { return result }
         // Keys written by an older Search can meet under the new rule:
         // they are merged, never trusted to be unique.
         var loaded = Dictionary(list.map { saved in
@@ -859,7 +882,6 @@ final class History: ObservableObject {
         let result = job.result()
         loading = nil
         guard !retired else { duringLoad = []; return }
-        if result.corrupt { Store.quarantine(file) }
         publishingLoad = true
         pageText = result.pageText
         weights = result.weights
@@ -962,34 +984,8 @@ final class History: ObservableObject {
         }
     }
 
-    /// Somewhere to start on the first day, before there is any history to go
-    /// on. Ranked below anything actually visited, and dropped from the list
-    /// the moment you have been there yourself.
-    private static let known: [(String, String)] = [
-        ("google.com", "Google"), ("mail.google.com", "Gmail"),
-        ("drive.google.com", "Google Drive"), ("calendar.google.com", "Google Calendar"),
-        ("maps.google.com", "Google Maps"), ("youtube.com", "YouTube"),
-        ("github.com", "GitHub"), ("figma.com", "Figma"), ("vercel.com", "Vercel"),
-        ("notion.so", "Notion"), ("linear.app", "Linear"), ("slack.com", "Slack"),
-        ("discord.com", "Discord"), ("x.com", "X"), ("linkedin.com", "LinkedIn"),
-        ("instagram.com", "Instagram"), ("reddit.com", "Reddit"),
-        ("news.ycombinator.com", "Hacker News"), ("stackoverflow.com", "Stack Overflow"),
-        ("claude.ai", "Claude"), ("chatgpt.com", "ChatGPT"),
-        ("dribbble.com", "Dribbble"), ("behance.net", "Behance"),
-        ("awwwards.com", "Awwwards"), ("mobbin.com", "Mobbin"),
-        ("siteinspire.com", "SiteInspire"), ("are.na", "Are.na"),
-        ("pinterest.com", "Pinterest"), ("framer.com", "Framer"),
-        ("webflow.com", "Webflow"), ("developer.apple.com", "Apple Developer"),
-        ("swift.org", "Swift"), ("npmjs.com", "npm"), ("supabase.com", "Supabase"),
-        ("stripe.com", "Stripe"), ("shopify.com", "Shopify"),
-        ("cloudflare.com", "Cloudflare"), ("netlify.com", "Netlify"),
-        ("apple.com", "Apple"), ("spotify.com", "Spotify"), ("netflix.com", "Netflix"),
-        ("wikipedia.org", "Wikipedia"), ("deepl.com", "DeepL"), ("loom.com", "Loom"),
-        ("amazon.fr", "Amazon"), ("leboncoin.fr", "leboncoin"), ("lemonde.fr", "Le Monde"),
-    ]
-
-    /// The same, prepared once for the looser search.
-    private static let knownText = known.map { host, title in
+    /// The well-known sites, prepared once for the looser search.
+    private static let knownText = KnownSites.list(in: Locale.current.region).map { host, title in
         (host: host, title: title, findable: title.lowercased() + " " + host)
     }
 }

@@ -360,7 +360,8 @@ final class DeveloperWorkspace: ObservableObject {
               let origin = page.flatMap(Self.origin(of:)) else { return }
         let request = URLRequest(url: url, cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: 5)
         let offered: AutomaticFolder?
-        if let result = try? await DeveloperResourceRequest.data(for: request, sameOriginRedirects: true),
+        // On this Mac, which no route leaves: no page to go the way of.
+        if let result = try? await DeveloperResourceRequest.data(for: request, on: nil, sameOriginRedirects: true),
            let response = result.1 as? HTTPURLResponse, response.statusCode == 200 {
             offered = Self.automaticFolder(from: result.0, origin: origin)
         } else {
