@@ -148,7 +148,7 @@ struct SplitTabItem: View {
     }
 }
 
-private struct SplitTabHalf: View {
+struct SplitTabHalf: View {
     /// A half's grey across the top: a tab's pill, 15 points of mark and 6
     /// above and below.
     static let pillHeight: CGFloat = 28

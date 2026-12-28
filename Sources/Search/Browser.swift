@@ -8101,6 +8101,13 @@ final class Browser: NSObject, ObservableObject {
         Browsers.all.filter { $0 !== self && $0.isOpen && !$0.isPopup && $0.profileID == profileID && $0.isPrivate == isPrivate }
     }
 
+    /// A rect of this window's content, y going down from its top, on the
+    /// screen.
+    func onScreen(_ rect: CGRect) -> CGRect? {
+        guard let frame = window?.frame else { return nil }
+        return CGRect(x: frame.minX + rect.minX, y: frame.maxY - rect.maxY, width: rect.width, height: rect.height)
+    }
+
     /// Out of this window, with a little slack: a tab let go there leaves it.
     func isPastEdge(_ point: NSPoint) -> Bool {
         guard let window else { return false }

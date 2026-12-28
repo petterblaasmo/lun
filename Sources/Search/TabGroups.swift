@@ -44,13 +44,16 @@ struct GroupDropFrames: PreferenceKey {
 }
 
 /// Where each tab in no group is drawn, in the row's space, for where a tab
-/// carried out of its group lands among them (#1009). Written as the rows
+/// carried out of its group lands among them (#1009), and for where one
+/// carried off the row across the top comes back to. Written as the rows
 /// are laid out and read once, when the tab is let go: a box rather than a
 /// preference, so a row that moves redraws nothing (see ColumnFrames).
 final class LooseFrames {
     var rects: [UUID: CGRect] = [:]
     /// What of the row shows, its tabs scrolled in it when they don't fit.
     var run: CGRect = .zero
+    /// The row's own space in the window's.
+    var origin: CGPoint = .zero
 }
 
 /// A tab of a group let go outside every group: in front of the tab in no

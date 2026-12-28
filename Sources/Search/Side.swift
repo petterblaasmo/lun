@@ -1035,6 +1035,7 @@ struct SideBar: View {
                         room.height = $0
                         refit()
                     }
+                    .onGeometryChange(for: CGRect.self, of: { $0.frame(in: .named("column")) }) { [frames] in frames.room = $0 }
                     .onChange(of: needed, initial: true) { _, needed in
                         room.needed = needed
                         refit()
@@ -2454,6 +2455,32 @@ struct SideBar: View {
         return (groups, loose)
     }
 
+    /// Where a tab's row, or its line of a pair's, rests on the screen
+    /// (Carried.home): nil where the scroll has it out of sight.
+    private func home(_ tab: Tab) -> CGRect? {
+        guard var rect = rowRect(browser.split(for: tab)?.left ?? tab.id, in: dropFrames()) else { return nil }
+        if let pair = browser.split(for: tab), let at = pair.tabs.firstIndex(of: tab.id) {
+            let each = rect.height / CGFloat(pair.tabs.count)
+            rect = CGRect(x: rect.minX, y: rect.minY + each * CGFloat(at), width: rect.width, height: each)
+        }
+        guard frames.room.minY <= rect.midY, rect.midY <= frames.room.maxY else { return nil }
+        return browser.onScreen(rect.offsetBy(dx: frames.origin.x, dy: frames.origin.y))
+    }
+
+    /// A drawn row, or a group's heading, in the column's space: as wide as
+    /// it is drawn, where dropFrames has them all as wide as the rows.
+    private func rowRect(_ id: UUID, in drawn: (groups: [UUID: GroupDropFrame], loose: [UUID: CGRect])) -> CGRect? {
+        var lead: CGFloat = 0, trail: CGFloat = 0
+        let member = drawn.groups[id]
+        if let member, !icons, let group = browser.tabGroups.first(where: { $0.id == member.group }) {
+            lead = Metrics.nestInset(browser.groupDepth(group.id)) + (member.tab == nil ? 0 : 14)
+            trail = member.tab == nil ? 0 : groupRowInset(group)
+        }
+        guard let rect = member?.rect ?? drawn.loose[id] else { return nil }
+        return CGRect(x: rect.minX + lead, y: rect.minY, width: rect.width - lead - trail, height: rect.height)
+            .offsetBy(dx: frames.rows.minX, dy: frames.rows.minY)
+    }
+
     /// Where a group carried by its heading goes, let go at `point` of the
     /// sidebar and not on a heading: by its height among the groups, whose
     /// rows are not all drawn (GroupTree.landing).
@@ -2539,7 +2566,7 @@ struct SideBar: View {
                               cross: { cross(tab, $0, from: .rows) },
                               land: { land(tab, $0) }, faded: !ghosted && crossing?.tab == tab.id,
                               showPlace: { showPlace(tab, $0, among: index) },
-                              row: prefs.splitView ? loose : nil, place: place) {
+                              row: prefs.splitView ? loose : nil, place: place, home: home) {
                 if prefs.usesTabGroups {
                     browser.move(tab, within: nil, to: $0)
                 } else {
@@ -2663,7 +2690,7 @@ struct SideBar: View {
                                       land: { land(tab, $0) }, faded: crossing?.tab == tab.id && !amongRows,
                                       showPlace: { showPlace(tab, $0, among: index, in: group.id) },
                                       holding: { [frames] in frames.held = $0 ? tab.id : nil },
-                                      reportsGroup: false, staysIn: { along(group.id, $0) }) {
+                                      reportsGroup: false, staysIn: { along(group.id, $0) }, home: home) {
                         browser.move(tab, within: group.id, to: $0)
                     })
                 }
