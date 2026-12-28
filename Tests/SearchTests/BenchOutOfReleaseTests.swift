@@ -86,7 +86,8 @@ final class BenchOutOfReleaseTests: XCTestCase {
         }
         var found: [String] = []
         for source in read {
-            for line in source.lines where bench.contains(where: line.text.contains) && type(on: line.text) == nil {
+            for line in source.lines where bench.contains(where: line.text.contains) {
+                if let type = type(on: line.text), bench.contains(type.name) { continue }
                 // Not what it says in quotes, nor in a comment after it.
                 let code = line.text.replacingOccurrences(of: #""(?:\\.|[^"\\])*""#, with: "\"\"", options: .regularExpression)
                     .components(separatedBy: "//")[0]
@@ -155,6 +156,7 @@ final class BenchOutOfReleaseTests: XCTestCase {
         XCTAssertEqual(missing("// Bench.press()\nlet words = \"Bench.press\" // Bench.press\nother.Bench.press()"), [])
         XCTAssertEqual(missing("a()\nBench.press()"), ["Side.swift:2 Bench.press"])
         XCTAssertEqual(missing("BenchScript.run()"), ["Side.swift:1 BenchScript.run"])
+        XCTAssertEqual(missing("enum Verb { static let all = BenchScript.run }"), ["Side.swift:1 BenchScript.run"])
         XCTAssertEqual(missing("#if BENCH\nBench.press()\n#endif"), [])
         XCTAssertEqual(missing("#if BENCH\n#else\nBench.press()\n#endif"), ["Side.swift:3 Bench.press"])
         XCTAssertEqual(missing("#if DEBUG\nBench.press()\n#endif"), ["Side.swift:2 Bench.press"])
