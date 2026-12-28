@@ -30,6 +30,24 @@ final class PeekColumnKeyTests: XCTestCase {
         }
     }
 
+    /// Out and in again before anything is drawn: it stays in. Fading under
+    /// Reduce Motion it came out a turn later, after it had been put away.
+    func testPressedTwiceAtOnceItStaysAway() async throws {
+        defer { Motion.testReduceMotion = nil }
+        for reduced in [false, true] {
+            Motion.testReduceMotion = reduced
+            try await withBrowser { browser, _ in
+                browser.folded = true
+                press(browser)
+                XCTAssertTrue(browser.peeking, "Reduce Motion \(reduced)")
+                press(browser)
+                try await settle()
+                XCTAssertFalse(browser.peeking, "Reduce Motion \(reduced)")
+                XCTAssertFalse(browser.peekHeld || browser.fadeComes)
+            }
+        }
+    }
+
     func testPickingATabPutsItAway() async throws {
         try await withBrowser { browser, first in
             browser.newTab()
@@ -109,7 +127,7 @@ final class PeekColumnKeyTests: XCTestCase {
         command.run(browser)
     }
 
-    /// Under Reduce Motion the column fades, and comes out on the next turn.
+    /// Whatever is left to a later turn has been done by then.
     private func settle() async throws {
         try await Task.sleep(for: .milliseconds(100))
     }
