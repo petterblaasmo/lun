@@ -24,7 +24,8 @@ import split_view as sv  # noqa: E402
 sv.use("column-menu")
 t = sv.T()
 COLUMN = ["New Tab", "Reopen Closed Tab", "Hide Sidebar", "Sidebar Settings…"]
-STRIP = ["New Tab", "Reopen Closed Tab", "Tab Settings…"]
+# Three loose tabs of one site there: they can be grouped (TidyTabs.swift).
+STRIP = ["New Tab", "Reopen Closed Tab", "Group Tabs by Site", "Tab Settings…"]
 
 
 def menu(x, y, **f): return sv.cmd({"do": "columnmenu", "x": x, "y": y, **f})

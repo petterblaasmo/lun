@@ -991,6 +991,9 @@ final class History: ObservableObject {
         ("amazon.fr", "Amazon"), ("leboncoin.fr", "leboncoin"), ("lemonde.fr", "Le Monde"),
     ]
 
+    /// What a site in the list is called, by its host without www.
+    static func name(of host: String) -> String? { known.first { $0.0 == host }?.1 }
+
     /// The same, prepared once for the looser search.
     private static let knownText = known.map { host, title in
         (host: host, title: title, findable: title.lowercased() + " " + host)

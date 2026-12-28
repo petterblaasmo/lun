@@ -67,6 +67,10 @@ enum ColumnMenu {
             menu.addItem(.separator())
             add("Paste and Go") { [weak browser] in browser?.open(url, foreground: true) }
         }
+        // Doubles closed, a site's tabs grouped (TidyTabs.swift).
+        let tidy = TidyTabs.lines(for: browser)
+        if !tidy.isEmpty { menu.addItem(.separator()) }
+        for line in tidy { add(line.title, line.run) }
         menu.addItem(.separator())
         if !strip { add("Hide Sidebar") { [weak browser] in browser?.toggleFold() } }
         add(strip ? "Tab Settings…" : "Sidebar Settings…") { [weak browser] in
