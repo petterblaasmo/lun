@@ -2,7 +2,7 @@ import AppKit
 import XCTest
 @testable import Search
 
-/// File › Export Spaces…: the bookmarks page any browser imports, and
+/// File › Export › Spaces…: the bookmarks page any browser imports, and
 /// Lun's own spaces file read back into the shape every spaces import
 /// takes (see SpacesExport.swift). Made-up spaces only.
 final class SpacesExportTests: XCTestCase {

@@ -137,7 +137,7 @@ struct WelcomeFind: Equatable {
         }
         let whose = alone ? "its" : ImportSource.listed(more.map { "\($0.name)'s" })
         // Brought from once, a browser can't be picked here again.
-        let end = came ? ": File › Bring Things Over…" : "."
+        let end = came ? ": File › Import from Another Browser…" : "."
         guard !more.contains(where: \.asksKey) else { return "More spaces in \(whose) other profiles" + end }
         let count = more.reduce(0) { $0 + $1.elsewhere }
         return "\(count.formatted()) more \(count == 1 ? "space" : "spaces") in \(whose) other profiles" + end

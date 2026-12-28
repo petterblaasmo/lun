@@ -198,7 +198,7 @@ struct PlayerRow: View {
             if tab.stilled && hovering {
                 // Paused from here and not wanted again: the row goes until
                 // the tab plays again.
-                PlayerButton(symbol: "xmark", help: "Put Away") { track.putAway() }
+                PlayerButton(symbol: "xmark", help: "Dismiss") { track.putAway() }
                     .transition(.opacity)
             }
             if hovering {

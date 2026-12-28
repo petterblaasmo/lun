@@ -81,7 +81,7 @@ enum AddressCommand: Equatable {
     /// Some only mean something once the feature behind them is even on.
     func available(in browser: Browser) -> Bool {
         switch self {
-        case .newSpace: return browser.showsSpaces
+        case .newSpace: return browser.canMakeSpace
         case .menu(let id): return Self.offers(id, in: browser)
         default: return true
         }
@@ -152,6 +152,8 @@ enum AddressCommand: Equatable {
         "view.clearSiteData": "cookies storage reset", "view.look": "light theme appearance",
         // Its name until it opened a window (#352).
         "file.newPrivateTab": "tab incognito",
+        // Names that changed, for whoever learned the old one.
+        "file.import": "bring things over", "view.peekColumn": "peek at", "tabs.sleep": "away",
     ]
 
     /// A menu command, offered only where the menu has it, and enabled.
@@ -168,7 +170,7 @@ enum AddressCommand: Equatable {
         if Command.archive.contains(id), !browser.offersArchive { return false }
         if Command.capture.contains(id), !prefs.capturesPages { return false }
         if Command.styles.contains(id), BoostDoor.host(for: browser.active) == nil { return false }
-        if id == "view.sitePanel", !prefs.sitesInPanel { return false }
+        if id == "view.sitePanel", !browser.canToggleSitePanel { return false }
         if id == "tabs.pinRow", !browser.layout.showsPinRows { return false }
         if id == "tabs.sleep", browser.frontSleep == nil { return false }
         if id == "tabs.addPane", !browser.canAddPane { return false }

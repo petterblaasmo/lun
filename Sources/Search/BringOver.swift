@@ -52,7 +52,7 @@ extension Browser {
                             took = self.takeSidebar(sidebar, from: source, profile: profile)
                         } else if source.sidebarAsksKey {
                             // Its tile can't be pressed again: it says where to go.
-                            trouble = "\(source.name)'s spaces: macOS didn't hand over the key. Allow it, and bring them in from File › Bring Things Over…"
+                            trouble = "\(source.name)'s spaces: macOS didn't hand over the key. Allow it, and bring them in from File › Import from Another Browser…"
                         } else if case .mozilla = source {
                             // A Zen with no spaces made has none to bring.
                         } else {

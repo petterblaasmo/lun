@@ -209,6 +209,7 @@ enum KeptSettings {
         keep("floatsOnLeave", \.floatsOnLeave)
         keep("sitesInPanel", \.sitesInPanel)
         keep("panelSite", \.panelSite)
+        keep("panelRecent", \.panelRecent)
         keep("floatStyle", \.floatStyle)
         keep("escapeTwice", \.escapeTwice)
         keep("keepsWindow", \.keepsWindow)

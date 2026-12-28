@@ -2,7 +2,7 @@ import AppKit
 import LunIcon
 import UniformTypeIdentifiers
 
-// Your settings saved to a file and read back: File › Export Settings… and
+// Your settings saved to a file and read back: File › Export › Settings… and
 // File › Import Settings…, and the same in Settings beside Export Spaces
 // (#309). For setting up Lun on another Mac, or after a reinstall, and for
 // sending with a bug report.
@@ -59,6 +59,7 @@ enum SettingsFile {
         bool(Updater.installKey, \.installsUpdates),
         // Appearance.
         choice("look", \.look),
+        bool("pages.dusk", \.darkensPages),
         bool("window.glass", \.glass),
         bool("window.menuBarOver", \.menuBarOverPage),
         number("window.glass.grain", \.glassGrain, in: 0...1),
@@ -142,8 +143,9 @@ enum SettingsFile {
         "welcomed", SidebarDefault.settledKey, NewTabDefault.settledKey, "passkeys.for", "passkeys.entitled", UpdateNotice.hiddenKey,
         // Where things were left: the column narrowed to its strip, the
         // widths the column and the side panel were dragged to, the last
-        // answers to Which Space, the folders files were last saved in.
-        "sidebar.narrowed", "sidebar.width", "sidepanel.width", "links.ask.last", "downloads.last",
+        // answers to Which Space, the sites last put in the side panel (a
+        // list of where you have been), the folders files were last saved in.
+        "sidebar.narrowed", "sidebar.width", "sidepanel.width", "links.ask.last", "panel.recent", "downloads.last",
         // This Mac's own: the downloads folder, and the rules that send
         // links to spaces, which name this Mac's spaces by their ids, with
         // the sites whose offer of one was answered Not Now.
@@ -342,7 +344,7 @@ enum SettingsFile {
 }
 
 extension Browser {
-    /// File › Export Settings….
+    /// File › Export › Settings….
     func exportSettings() {
         let panel = NSSavePanel()
         panel.canCreateDirectories = true

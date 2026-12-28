@@ -562,8 +562,15 @@ extension Browser {
 
     /// Whether this window shows the spaces — their dot, their buttons, a
     /// swipe or ⌃1–⌃9 to another: with spaces on, and never in a private
-    /// window, which has none of them (#352).
-    var showsSpaces: Bool { prefs.usesSpaces && !isPrivate }
+    /// window, which has none of them (#352). With them off, only while the
+    /// card for a new one is up (askForSpace), so the bar draws it and two
+    /// fingers put it away.
+    var showsSpaces: Bool { (prefs.usesSpaces || makingSpace) && !isPrivate }
+
+    /// Whether New Space… is offered here: with spaces off too, as the space
+    /// made turns them on (addSpace). Not in a private window, which has
+    /// none, nor in a website's popup or an extension's, which are one page.
+    var canMakeSpace: Bool { !isPrivate && !isPopup }
 
     /// How much grain lies over the wash: the space on screen's.
     var washGrain: Double { wash == nil ? 0 : washSpace.washGrain }
@@ -1081,7 +1088,16 @@ extension Browser {
     /// A new space — signed in where the others are, or with its own cookies
     /// and sign-ins, starting with a copy of theirs or afresh. By default it
     /// starts empty and on screen.
+    /// With spaces off it turns them on, now and not when it was asked for:
+    /// until there is a second space, a look at the card changes nothing.
+    /// The tabs and pins there are stay in the space they were in.
     func addSpace(named name: String, icon: String? = nil, colour: Int = 0, signIns: SignInStart = .shared) {
+        if !prefs.usesSpaces {
+            prefs.usesSpaces = true
+            // As from Settings: with Favorites on, the squares there are
+            // become every space's. Before this one is there without them.
+            gatherFavourites()
+        }
         makingSpace = false
         let made = Space(id: UUID(), name: name, colour: colour, icon: icon ?? freeIcon, sharesSignIns: signIns == .shared,
                          profile: profileID == Profile.personalID ? nil : profileID)
@@ -1116,6 +1132,8 @@ extension Browser {
     }
 
     /// "New Space…": the card for a new space, in the column or the bar.
+    /// With spaces off as well: they come on once it is made (addSpace), so
+    /// Escape or Cancel leaves everything as it was.
     func askForSpace(then onCreated: ((Space) -> Void)? = nil) {
         afterSpaceCreated = onCreated
         // The card comes in where the Library stands.

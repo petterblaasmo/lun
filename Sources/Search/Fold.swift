@@ -105,6 +105,7 @@ extension Browser {
 
     /// ⌘S. The column, or the strip across the top, out of the way, or back.
     func toggleFold() {
+        FirstWeek.shared.used(.fold)
         // Asked to keep the tabs in sight: the column goes to icons only and
         // back to its titles, the layout Settings calls Icons only, and is
         // not folded away. One folded before the switch was turned on comes
@@ -465,7 +466,20 @@ extension Browser {
         slideTabs(out: out, whole: true) { self.peeking = out }
     }
 
-    /// View › Peek at Sidebar: the folded column out from the
+    /// View › Hide Sidebar, as it reads now: the column, or the strip.
+    var foldTitle: String {
+        if layout.shrinks, !folded { return prefs.sideIcons ? "Show Sidebar Titles" : "Show Sidebar as Icons Only" }
+        return "\(folded ? "Show" : "Hide") \(sidebar ? "Sidebar" : "Tab Bar")"
+    }
+
+    /// View › Show Sidebar Briefly, right under it. Hide only while folded,
+    /// when the line above says Show: the two never read the same.
+    var peekColumnTitle: String {
+        let tabs = sidebar ? "Sidebar" : "Tab Bar"
+        return folded && peekHeld ? "Hide \(tabs)" : "Show \(tabs) Briefly"
+    }
+
+    /// View › Show Sidebar Briefly: the folded column out from the
     /// keyboard, as the pointer at the edge brings it, nothing docked — for
     /// a hand on the keys, or a Dock on the same edge (#301). The pointer
     /// leaving it is no reason for it to go, or it went at the first move
@@ -938,6 +952,10 @@ struct Fold: View {
         .onChange(of: browser.bookmarksOpen) { _, open in
             if !open, !inside, browser.peeking { peek(false) }
         }
+        // And the Library, off its door in the column of icons.
+        .onReceive(browser.librarySlide.$hangs.dropFirst()) { hangs in
+            if !hangs, !inside, browser.peeking { peek(false) }
+        }
         // And the address bar, typed in and closed.
         .onChange(of: browser.editingInline) { _, open in
             if !open, !inside, browser.peeking, !holding { peek(false) }
@@ -945,12 +963,13 @@ struct Fold: View {
     }
 
     /// A popover opened from a button in the column, still open: the
-    /// bookmarks list or the extensions menu. Folding the column would take
-    /// it along, so it holds the column out wherever the pointer has gone,
-    /// on the way to a bookmark over the page included (#88). The address
-    /// bar being typed in is the same: it stays until it is closed.
+    /// bookmarks list, the Library or the extensions menu. Folding the
+    /// column would take it along, so it holds the column out wherever the
+    /// pointer has gone, on the way to a bookmark over the page included
+    /// (#88). The address bar being typed in is the same: it stays until it
+    /// is closed.
     private var holding: Bool {
-        if browser.bookmarksOpen || browser.editingInline || browser.peekHeld { return true }
+        if browser.bookmarksOpen || browser.librarySlide.hangs || browser.editingInline || browser.peekHeld { return true }
         if #available(macOS 15.4, *), Extensions.of(browser.profileID).menuOpen { return true }
         return false
     }

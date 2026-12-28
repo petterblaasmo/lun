@@ -1506,7 +1506,7 @@ final class Bench {
             // The changelog (see WhatsNew.swift), and "path": the About
             // window, whose button opens it too, drawn off screen to a PNG.
             guard Store.testing else { answer(["error": "news only works on a --test run"]); return }
-            // "again": Search › What's New…, pressed through the menu as a
+            // "again": Lun › What's New…, pressed through the menu as a
             // hand would (idea 968); back come the item's state and the
             // address of the tab it opened.
             if request["again"] as? Bool == true {
@@ -1728,8 +1728,10 @@ final class Bench {
             // comes up there — the column's own (ColumnMenu), a row's, or
             // none. "paste": text put on a pasteboard of the bench's own,
             // which Paste and Go reads instead of the Mac's clipboard.
-            // "pick": that item chosen. Only on a SEARCH_PROBE run; nothing
-            // is drawn and no menu is shown.
+            // "pick": that item chosen, "Copy › Address" one in a submenu.
+            // "deep": every line with its key, its submenus' too (see
+            // `lines`). Only on a SEARCH_PROBE run; nothing is drawn and no
+            // menu is shown.
             guard Store.testing else { answer(["error": "columnmenu only works on a --test run"]); return }
             guard let window = browser.window, let frame = window.contentView?.superview,
                   let x = request["x"] as? Double, let y = request["y"] as? Double
@@ -1750,13 +1752,18 @@ final class Bench {
             // The items greyed out (Reopen Closed Tab with nothing closed).
             let off = menu?.items.filter { !$0.isSeparatorItem && !$0.isHidden && !$0.isEnabled }.map(\.title) ?? []
             let before = browser.tabs.count
-            if let pick = request["pick"] as? String, let menu,
-               let index = menu.items.firstIndex(where: { $0.title == pick }) {
-                menu.performActionForItem(at: index)
+            let deep = request["deep"] as? Bool == true ? menu.map(Bench.lines(of:)) ?? [] : []
+            if let pick = request["pick"] as? String, let menu {
+                var path = pick.components(separatedBy: " › ")
+                let last = path.removeLast()
+                let holding = path.reduce(menu as NSMenu?) { menu, title in menu?.items.first { $0.title == title }?.submenu }
+                if let holding, let index = holding.items.firstIndex(where: { $0.title == last }) {
+                    holding.performActionForItem(at: index)
+                }
             }
             DispatchQueue.main.asyncAfter(deadline: .now() + (request["pick"] == nil ? 0 : 0.6)) {
                 ColumnMenu.board = .general
-                answer(["hit": hit.map { String(describing: type(of: $0)) } ?? "", "items": titles, "off": off,
+                answer(["hit": hit.map { String(describing: type(of: $0)) } ?? "", "items": titles, "off": off, "lines": deep,
                         "tabsBefore": before, "tabsAfter": browser.tabs.count,
                         "urls": browser.tabs.map { $0.address?.absoluteString ?? "" },
                         "tuning": browser.tuning, "settingsPage": browser.settingsPage.rawValue,
@@ -2119,6 +2126,17 @@ final class Bench {
                 ? LittleWindow.all.last?.windowNumber ?? 0
                 : (request["sheet"] as? Bool == true ? browser.window?.attachedSheet : nil)?.windowNumber
                     ?? (browser.window ?? Links.window)?.windowNumber ?? 0
+            // "menubar": handed to the menu bar alone, as AppKit does once no
+            // window has taken it; "took" says whether a line there had it.
+            if request["menubar"] as? Bool == true {
+                let event = NSEvent.keyEvent(
+                    with: .keyDown, location: .zero, modifierFlags: flags, timestamp: ProcessInfo.processInfo.systemUptime,
+                    windowNumber: number, context: nil, characters: chars, charactersIgnoringModifiers: chars,
+                    isARepeat: false, keyCode: UInt16(code))
+                let took = event.map { NSApp.mainMenu?.performKeyEquivalent(with: $0) ?? false } ?? false
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) { answer(["took": took]) }
+                return
+            }
             // "letgo": the modifiers let go of, as a flags change with
             // none left, after the press.
             let types: [NSEvent.EventType] = request["letgo"] as? Bool == true
@@ -3311,6 +3329,8 @@ final class Bench {
                     "ending": browser.ending ?? "",
                     // ⌘K's line when it has no page to offer.
                     "note": browser.switcherNote ?? "",
+                    // The first week's line under the places (FirstWeek).
+                    "tip": browser.typing.tip?.rawValue ?? "", "tipDone": FirstWeek.shared.done.sorted(),
                     "asked": browser.suggester.asked, "cancelled": browser.suggester.cancelled,
                     "tooSlow": browser.suggester.tooSlow,
                     "on": browser.prefs.engineSuggests, "shy": browser.active?.shy ?? false,
@@ -3339,6 +3359,11 @@ final class Bench {
                 browser.submit()
                 DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) { answer(state()) }
             case "esc": browser.dismiss(); answer(state())
+            // The line under them all, chosen, or its cross pressed.
+            case "tip":
+                guard let tip = browser.typing.tip else { answer(state(["error": "no line"])); return }
+                if request["drop"] as? Bool == true { browser.drop(tip) } else { browser.take(tip) }
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) { answer(state()) }
             case "sendable":
                 answer(["sendable": EngineSuggest.sendable(request["text"] as? String ?? "")])
             default: answer(state())
@@ -3420,6 +3445,27 @@ final class Bench {
             // folder's name, that folder opened or closed in it first, as a
             // click on its row does; "close" lets it go. A hidden probe's
             // window never puts a real popover up. Only on a SEARCH_PROBE run.
+            // "library": a PNG at that path of the Library as it hangs off
+            // its door in the column of icons (LibraryHang), drawn the same.
+            if let path = request["library"] as? String {
+                guard Store.testing else { answer(["error": "dropdown library only works on a --test run"]); return }
+                let host = NSHostingView(rootView: LibraryHang.panel(browser).background(Palette.ground))
+                host.frame = NSRect(origin: .zero, size: host.fittingSize)
+                let window = NSWindow(contentRect: host.frame, styleMask: .borderless, backing: .buffered, defer: false)
+                window.appearance = NSApp.effectiveAppearance
+                window.contentView = host
+                host.layoutSubtreeIfNeeded()
+                // The folder is read off the main thread.
+                DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) {
+                    host.layoutSubtreeIfNeeded()
+                    guard let picture = host.bitmapImageRepForCachingDisplay(in: host.bounds) else { answer(["error": "nothing drawn"]); return }
+                    host.cacheDisplay(in: host.bounds, to: picture)
+                    try? picture.representation(using: .png, properties: [:])?.write(to: URL(fileURLWithPath: path))
+                    window.contentView = nil
+                    answer(["saved": path])
+                }
+                return
+            }
             if let what = request["popover"] as? String {
                 guard Store.testing else { answer(["error": "dropdown popover only works on a --test run"]); return }
                 switch what {
@@ -3794,7 +3840,7 @@ final class Bench {
             }
 
         case "export-spaces":
-            // File › Export Spaces… without its panel: the file is .json or
+            // File › Export › Spaces… without its panel: the file is .json or
             // a bookmarks page by its name. With no path, only the spaces as
             // they would be written. Only on a SEARCH_PROBE run.
             guard Store.testing else { answer(["error": "export-spaces only works on a --test run"]); return }
@@ -3804,10 +3850,10 @@ final class Bench {
             answer(out)
 
         case "export-history":
-            // File › Export History… (HistoryExport.swift, Tests/history_export.py)
+            // File › Export › History… (HistoryExport.swift, Tests/history_export.py)
             // with its save panel answered by "path". "menu": true presses
-            // the File menu's own item; otherwise the window's export runs as
-            // the panel's OK runs it. Answers with the File menu's item, the
+            // the menu's own item; otherwise the window's export runs as the
+            // panel's OK runs it. Answers with File › Export's item, the
             // command, the name the panel would offer and what was said.
             // Only on a SEARCH_PROBE run.
             guard Store.testing else { answer(["error": "export-history only works on a --test run"]); return }
@@ -3820,17 +3866,19 @@ final class Bench {
             ]
             let fileMenu = NSApp.mainMenu?.items.first { $0.title == "File" }?.submenu
             fileMenu?.update()
-            let index = fileMenu?.items.firstIndex { $0.title == "Export History…" }
-            if let fileMenu, let index {
-                out["item"] = fileMenu.items[index].title
-                out["enabled"] = fileMenu.items[index].isEnabled
+            let exports = fileMenu?.items.first { $0.title == "Export" }?.submenu
+            exports?.update()
+            let index = exports?.items.firstIndex { $0.title == "History…" }
+            if let exports, let index {
+                out["item"] = exports.items[index].title
+                out["enabled"] = exports.items[index].isEnabled
             }
             if request["menu"] as? Bool == true {
-                guard let fileMenu, let index else { answer(out.merging(["error": "no Export History… in the File menu"]) { $1 }); return }
+                guard let exports, let index else { answer(out.merging(["error": "no History… in File › Export"]) { $1 }); return }
                 // Left set until the press has run, whenever SwiftUI runs it:
                 // without it the press would put a save panel up.
                 HistoryExport.benchAnswer = file
-                fileMenu.performActionForItem(at: index)
+                exports.performActionForItem(at: index)
                 DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) {
                     out["pressed"] = HistoryExport.benchAnswer == nil
                     HistoryExport.benchAnswer = nil
@@ -3876,7 +3924,7 @@ final class Bench {
                     "drawn": AppIconArt.drawn])
 
         case "settings-file":
-            // File › Export Settings… and Import Settings… without their
+            // File › Export › Settings… and Import Settings… without their
             // panels or the question: "export" writes the file to a path;
             // "import" reads one and says what it would change, and takes
             // it as Import would when "take" is true. Only on a SEARCH_PROBE run.
@@ -4196,7 +4244,9 @@ final class Bench {
 
         case "menus":
             // Every menu of the menu bar, by title, after SwiftUI has filled
-            // it. Reads only.
+            // it, and the Dock icon's. "deep": one of them by name, with its
+            // submenus' lines and the keys beside them. "dock": that line of
+            // the Dock's menu chosen. Reads only, otherwise.
             guard Store.testing else { answer(["error": "menus only works on a --test run"]); return }
             var menus: [String: [String]] = [:]
             // Items that put a window in full screen, wherever they are,
@@ -4215,7 +4265,13 @@ final class Bench {
                                        "hidden": entry.isHidden, "enabled": entry.isEnabled])
                 }
             }
-            answer(["menus": menus, "fullScreenItems": fullScreen,
+            let deep = NSApp.mainMenu?.items.first { $0.title == request["deep"] as? String }?.submenu
+            let dock = NSApp.delegate?.applicationDockMenu?(NSApp)
+            if let pick = request["dock"] as? String, let at = dock?.items.firstIndex(where: { $0.title == pick }) {
+                dock?.performActionForItem(at: at)
+            }
+            answer(["menus": menus, "fullScreenItems": fullScreen, "lines": deep.map(Bench.lines(of:)) ?? [],
+                    "dock": dock?.items.map(\.title) ?? [],
                     "settingsPages": SettingsPanel.Page.allCases.map(\.rawValue),
                     "settingsPage": browser.settingsPage.rawValue])
 
@@ -4743,6 +4799,50 @@ final class Bench {
                 "standInStarts": (browser.applePasswords.standIn as? StandInLink)?.starts ?? 0,
             ])
 
+        case "duskoffer":
+            // "Darken this page?" (DuskOffer), which a test run never shows
+            // unless asked here. "asks": offer as a person would see it.
+            // "waits": [a page's, the first page's] and "stays": [the
+            // question's, the answer's], in seconds. "answer": "try",
+            // "always" or "no", as its buttons. "held": the pointer on it.
+            // "forget": never offered. "looks": that many looks at the page
+            // in front, one after another, and what they took: the time each
+            // was waited for, and the main thread's work for all of them.
+            guard Store.testing else { answer(["error": "duskoffer only works on a --test run"]); return }
+            let offer = DuskOffer.shared
+            if let on = request["asks"] as? Bool { DuskOffer.benchAsks = on }
+            if let waits = request["waits"] as? [Double], waits.count == 2 { offer.waits = (waits[0], waits[1]) }
+            if let stays = request["stays"] as? [Double], stays.count == 2 { offer.stays = (stays[0], stays[1]) }
+            if request["forget"] as? Bool == true { offer.forget() }
+            if let over = request["held"] as? Bool { offer.held(over) }
+            if let reply = (request["answer"] as? String).flatMap(DuskOffer.Answer.init) { offer.answer(reply) }
+            let host = BoostDoor.host(for: browser.active)
+            var out: [String: Any] = [
+                "offered": offer.offered,
+                "up": offer.up?.host ?? "",
+                "said": offer.up?.said ?? "",
+                "on": browser.prefs.darkensPages,
+                "measured": host.flatMap { Dusk.shared.measured($0) }.map { $0 as Any } ?? NSNull(),
+                "boosted": Dusk.shared.boosted(host),
+            ]
+            guard let looks = request["looks"] as? Int, looks > 0, let web = browser.active?.built else { answer(out); return }
+            var waited: [Double] = []
+            let before = clock_gettime_nsec_np(CLOCK_THREAD_CPUTIME_ID)
+            func look() {
+                let start = CACurrentMediaTime()
+                Dusk.look(at: web) { dark in
+                    MainActor.assumeIsolated {
+                        waited.append((CACurrentMediaTime() - start) * 1000)
+                        guard waited.count >= looks else { return look() }
+                        out["light"] = dark.map { !$0 as Any } ?? NSNull()
+                        out["waited"] = waited
+                        out["mainThread"] = Double(clock_gettime_nsec_np(CLOCK_THREAD_CPUTIME_ID) - before) / 1_000_000 / Double(looks)
+                        answer(out)
+                    }
+                }
+            }
+            look()
+
         case "fill":
             // What the window spends on the page scrolling: the page's report
             // of where it is, STEPS times, 8 ms apart, each timed until the
@@ -5102,6 +5202,10 @@ final class Bench {
             } else if request["fold"] as? Bool == true {
                 guard let group else { answer(["error": "no group “\(named)”"]); return }
                 browser.toggleTabGroup(group.id)
+            } else if request["keep"] as? Bool == true {
+                // Keep as Folder, from its heading's menu.
+                guard let group, browser.canKeepAsFolder(group.id) else { answer(["error": "no group “\(named)” to keep"]); return }
+                browser.keepAsFolder(group.id)
             } else if request["newTab"] as? Bool == true {
                 // New Tab in Group, from its heading's menu.
                 guard let group else { answer(["error": "no group “\(named)”"]); return }
@@ -5117,11 +5221,11 @@ final class Bench {
                 guard let group else { answer(["error": "no group “\(named)”"]); return }
                 browser.closeTabGroup(group.id)
             } else if request["putAway"] as? Bool == true {
-                // Put Group Away, from its heading's menu (#1407).
+                // Archive Group, from its heading's menu (#1407).
                 guard let group else { answer(["error": "no group “\(named)”"]); return }
                 browser.putGroupAway(group.id)
             } else if request["bringBack"] as? Bool == true {
-                // One picked from Put-Away Groups, by its name.
+                // One picked from Archived Groups, by its name.
                 guard let kept = PutAwayGroups.shared.kept(in: browser.spaceID).first(where: { $0.name == named }) else {
                     answer(["error": "no group “\(named)” put away"]); return
                 }
@@ -7983,12 +8087,12 @@ final class Bench {
             // The address kept in sight clicked: its field, in place, as
             // AddressLine's own click opens it.
             if request["inline"] as? Bool == true, !browser.editing { browser.edit(); browser.inlineEdit = true }
-            // The tab's menu › Site Information… on the tab on screen.
+            // The tab's menu › Site Settings… on the tab on screen.
             // `siteinfoid`: on that tab (a pin, say), as its own menu does.
             if request["siteinfo"] as? Bool == true,
                let tab = (request["siteinfoid"] as? String).flatMap({ id in browser.tabs.first { $0.id.uuidString.lowercased().hasPrefix(id.lowercased()) } }) ?? browser.active {
                 if Browser.offersSiteInformation(tab) { browser.showSiteInformation(tab) }
-                else { answer(["error": "Site Information… isn't offered for that tab"]); return }
+                else { answer(["error": "Site Settings… isn't offered for that tab"]); return }
             }
             // The card's Block Ads and Trackers line, switched as a click on
             // its switch does: the setting for the site, the page reloaded,
@@ -8634,7 +8738,7 @@ final class Bench {
             browser.answer(question, ok: request["ok"] as? Bool ?? true, text: request["text"] as? String)
             reply()
         case "add":
-            // Tabs › Add Page to Split View: an empty page beside the one
+            // Tabs › Split View › Add Page: an empty page beside the one
             // with the keys, while the split on screen has room.
             browser.addPaneToSplit()
             reply()
@@ -9201,6 +9305,20 @@ final class Bench {
             if fits(line) { return line }
         }
         return fits("…") ? "…" : ""
+    }
+
+    /// A menu's lines as they read, for "menus": a divider as "—", and each
+    /// other's title, the key beside it, and whether it is ticked or greyed
+    /// out; a submenu's own lines within it, filled as opening it would.
+    static func lines(of menu: NSMenu) -> [[String: Any]] {
+        menu.delegate?.menuNeedsUpdate?(menu)
+        return menu.items.filter { !$0.isHidden }.map { item in
+            guard !item.isSeparatorItem else { return ["title": "—"] }
+            let key = KeyCombo(activation: item.keyEquivalent, flags: item.keyEquivalentModifierMask)
+            var line: [String: Any] = ["title": item.title, "key": key?.display ?? "", "on": item.state == .on, "enabled": item.isEnabled]
+            if let sub = item.submenu { line["lines"] = lines(of: sub) }
+            return line
+        }
     }
 
     static func short(_ tab: Tab) -> String {

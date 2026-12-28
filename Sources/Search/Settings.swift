@@ -582,7 +582,7 @@ struct SettingsPanel: View {
         var detail: String {
             switch self {
             case .choices: return "Each site will ask again before it uses the camera, the microphone or your location, or sends notifications."
-            case .history: return "The addresses you went to in that time, in every space, with the tabs Lun put away, the tabs and windows you closed and the spaces you deleted then. Cookies and sign-ins stay. This can't be undone."
+            case .history: return "The addresses you went to in that time, in every space, with the tabs Lun archived, the tabs and windows you closed and the spaces you deleted then. Cookies and sign-ins stay. This can't be undone."
             case .cookies: return "Cookies and everything sites keep on this Mac are removed. Your saved passwords stay."
             case .cache: return "Only what was fetched to draw pages. You stay signed in, and pages take a little longer the first time."
             }
@@ -738,7 +738,7 @@ struct SettingsPanel: View {
         case "shield": return shield.trouble ?? item.detail
         case "note.peek": return "Always there: \(prefs.peekClick.title) it"
         case "updates.version": return versionDetail
-        case "arc.import": return arcHere ? item.detail : "Arc isn't on this Mac. Bring Things Over can read an export"
+        case "arc.import": return arcHere ? item.detail : "Arc isn't on this Mac. File › Import from Another Browser… can read an export"
         default: return item.detail
         }
     }
@@ -810,8 +810,8 @@ struct SettingsPanel: View {
             }
         case "general.import":
             // Coming from another browser, now or any time later: the same
-            // page as File › Bring Things Over… and the Welcome's.
-            Pill("Bring Things Over…") { browser.lead(to: InternalPage(.importing)) }
+            // page as File › Import from Another Browser… and the Welcome's.
+            Pill("Import…") { browser.lead(to: InternalPage(.importing)) }
         case "general.exportSpaces":
             Pill("Export Spaces…") { browser.exportSpaces() }
         case "general.settingsFile":
@@ -1035,7 +1035,7 @@ struct SettingsPanel: View {
         case "tabs.clickKeepsName": Switch(on: $prefs.tabClickKeepsName)
         case "tabs.clickRenames": Switch(on: $prefs.tabClickRenames)
         case "tabs.clearKeepsFront": Switch(on: $prefs.clearKeepsFront)
-        case "note.groups", "note.awake": Always()
+        case "note.groups", "note.awake", "note.sleep", "note.rename", "note.closeBack": Always()
         default: EmptyView()
         }
     }
@@ -1104,7 +1104,8 @@ struct SettingsPanel: View {
         case "sites.styles": SiteStylesControl(prefs: prefs)
         case "autocorrect": Switch(on: $prefs.autocorrect)
         case "inlinePredictions": Switch(on: $prefs.inlinePredictions)
-        case "note.panel", "note.translate", "note.sitesearch", "note.links", "note.flick": Always()
+        case "note.panel", "note.translate", "note.sitesearch", "note.links", "note.flick",
+             "note.peek", "note.optionLink", "note.float", "note.topSuggestion": Always()
         default: EmptyView()
         }
     }

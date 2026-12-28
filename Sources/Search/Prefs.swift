@@ -712,7 +712,7 @@ final class Preferences: ObservableObject {
         didSet { store.set(showsAddress, forKey: "tabs.address") }
     }
     /// A click on the tab you're on opens its address to edit and nothing
-    /// else: no site card under it. Site Information… in the tab's menu
+    /// else: no site card under it. Site Settings… in the tab's menu
     /// still shows the card. Off unless turned on (idea 951).
     @Published var tabClickAddressOnly: Bool {
         didSet { store.set(tabClickAddressOnly, forKey: "tabs.clickAddressOnly") }
@@ -875,7 +875,11 @@ final class Preferences: ObservableObject {
     /// The first launch has been walked through. Until then the welcome
     /// stands over the window.
     @Published var welcomed: Bool {
-        didSet { store.set(welcomed, forKey: "welcomed") }
+        didSet {
+            store.set(welcomed, forKey: "welcomed")
+            // Only a new install gets here with it off: its first week.
+            if welcomed, !oldValue { FirstWeek.shared.begin() }
+        }
     }
     /// macOS's own autocorrect, inside web pages: the little "Not ×" that
     /// capitalises what you meant to leave lower-case. As the Mac has it
@@ -917,7 +921,8 @@ final class Preferences: ObservableObject {
     static let zooms: [Double] = stride(from: 50, through: 300, by: 5).map { Double($0) / 100 }
 
     /// Pages with no dark look of their own darkened while the frame is
-    /// dark (see Dusk.swift). Off unless asked for.
+    /// dark (see Dusk.swift). Off unless asked for, by Always in the offer
+    /// (DuskOffer) or on its row, which Settings draws only while it is on.
     @Published var darkensPages: Bool {
         didSet {
             store.set(darkensPages, forKey: "pages.dusk")
@@ -1286,6 +1291,11 @@ final class Preferences: ObservableObject {
     /// The website last put in the side panel, for View › Side Panel.
     @Published var panelSite: String {
         didSet { store.set(panelSite, forKey: "panel.site") }
+    }
+    /// The last few put there, newest first (PanelSites): one list for every
+    /// profile, as the one above is. The menu reads `panelSites`, both.
+    @Published var panelRecent: [PanelSites.Site] {
+        didSet { store.set(panelRecent.map(\.plist), forKey: "panel.recent") }
     }
     /// Which window a floating video goes into: Search's own, as it always
     /// was, or macOS's picture in picture (see NativePiP.swift).
@@ -1802,6 +1812,7 @@ final class Preferences: ObservableObject {
         floatsAway = store.bool(forKey: "float.away")
         floatsOnLeave = store.object(forKey: "float.leave") as? Bool ?? true
         panelSite = store.string(forKey: "panel.site") ?? ""
+        panelRecent = (store.array(forKey: "panel.recent") ?? []).compactMap(PanelSites.Site.init(plist:))
         floatStyle = store.string(forKey: "float.style").flatMap(FloatStyle.init(rawValue:)) ?? .search
         escapeTwice = store.bool(forKey: "fullscreen.escapeTwice")
         keepsWindow = store.bool(forKey: "fullscreen.keepsWindow")

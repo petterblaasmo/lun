@@ -130,7 +130,7 @@ def main():
         film("3-strip", lambda: press("Tab strip")); time.sleep(0.6)
         film("3-sidebar", lambda: press("Sidebar"), 30); time.sleep(0.6)
         film("3-to-4", lambda: press("Continue")); time.sleep(0.8)
-        t.ok("all four things worth knowing", pages(4) and all(has(k) for k in ("⌘T", "⌘K", "⌥⌘N", "⌘,")), labels())
+        t.ok("all four things worth knowing", pages(4) and all(has(k) for k in ("⌘S", "Shift-click", "Option-click", "⌘K")), labels())
         shot("4-links")
         film("4-back", lambda: press("Back")); time.sleep(0.8)
         t.ok("Back goes back", pages(3), labels())
