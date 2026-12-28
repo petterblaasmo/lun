@@ -107,6 +107,10 @@ enum Palette {
     /// or a knob, and one that floats.
     static let edgeLift = Color(nsColor: NS.edgeLift)
     static let edgeFloat = Color(nsColor: NS.edgeFloat)
+    /// An edge there only with Increase Contrast on: round the tab you're on
+    /// where it isn't lifted (LiveGround), and round a page Lun draws itself
+    /// (PaneLayers).
+    static let edgeMore = Color(nsColor: NS.edgeMore)
     /// The line round the page's card (CardEdge).
     static let cardEdge = Color(nsColor: NS.cardEdge)
     /// What wore the Mac's accent colour, blue on most Macs and Lun's
@@ -209,6 +213,7 @@ enum Palette {
         static let selectionInTab = shade(0.11, 0.11, more: (0.25, 0.21))
         static let edgeLift = NSColor.veil(0.05, 0.08, more: (0.50, 0.50))
         static let edgeFloat = NSColor.veil(0.08, 0.10, more: (0.50, 0.50))
+        static let edgeMore = NSColor.veil(0, 0, more: (0.50, 0.50))
         /// 8% of the Mac's label colour, which is itself 216 in 255 of
         /// black, or of white in a dark window.
         static let cardEdge = NSColor.veil(0.08 * 216 / 255, 0.08 * 216 / 255, more: (0.50, 0.50))
@@ -813,7 +818,10 @@ struct LiveGround: View {
         if greys.lifts {
             Color.clear.elevated(.lift, in: shape, fill: fill)
         } else {
+            // With Increase Contrast on every title is as dark as this
+            // tab's, and the wash alone is 1.4:1: an edge says which it is.
             shape.fill(fill)
+                .overlay { shape.strokeBorder(Palette.edgeMore, lineWidth: 1).allowsHitTesting(false) }
         }
     }
 }
