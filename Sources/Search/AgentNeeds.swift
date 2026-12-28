@@ -2,10 +2,10 @@ import AppKit
 
 // When an agent needs you, one way to say so (#1171): its question waiting
 // for Allow, a page it asks you to take over (show_tab with ask or
-// take_over: a sign-in, a CAPTCHA), a step it holds until you say
-// Submit (AgentAsk), or its plan for your tabs (AgentArrange). Each is a need, kept here until it is resolved: the
-// question answered, the page handed back or hidden, the step or the plan
-// answered, the tab closed or the agent gone.
+// take_over: a sign-in, a CAPTCHA), a step it holds until you say Submit
+// (AgentAsk), or its plan for your tabs (AgentArrange). Each is a need, kept
+// here until it is resolved: the question, the step or the plan answered, the
+// page handed back or hidden, the tab closed or the agent gone.
 //
 // While one is open, Lun's Dock icon counts them, and, if you aren't
 // looking at the window it waits in, a Mac notification says it: one per
