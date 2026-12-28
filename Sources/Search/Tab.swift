@@ -54,29 +54,50 @@ enum Web {
     /// What every view says it is after "AppleWebKit … (KHTML, like Gecko)"
     /// — web tabs and extension views alike (see Extensions.init).
     ///
-    /// The version is the Safari this Mac has, since its WebKit is the one
-    /// every tab runs on. A fixed number went out of date with every macOS:
-    /// a page told "Safari 26" by an engine that is Safari 18 sends what the
-    /// engine can't run.
+    /// The version is the Safari this Mac's WebKit belongs to. A fixed number
+    /// went out of date with every macOS, and the installed Safari's isn't it
+    /// either: on the two macOS before the newest, Safari is updated on its
+    /// own, with a WebKit of its own inside, while every other app keeps the
+    /// one macOS came with. On macOS 26 with Safari 27.3, a page told "Safari
+    /// 27.3" by an engine that is Safari 26's sent what the engine can't run:
+    /// Google Sheets broke at the first cell edited (#1437).
     static let userAgentName = "Version/\(safariVersion) Safari/605.1.15"
 
-    static var safariVersion: String {
+    /// Read once a run, not for each tab, extension view or agent's device.
+    static let safariVersion: String = {
+        // The WebKit this app runs on, wherever macOS keeps it.
+        let webKit = Bundle(for: WKWebView.self).infoDictionary?["CFBundleVersion"] as? String
+        let os = ProcessInfo.processInfo.operatingSystemVersion
         for path in ["/System/Cryptexes/App/System/Applications/Safari.app", "/Applications/Safari.app"] {
-            if let version = Bundle(path: path)?.infoDictionary?["CFBundleShortVersionString"] as? String {
-                return version
+            if let info = Bundle(path: path)?.infoDictionary, let version = info["CFBundleShortVersionString"] as? String {
+                return safariVersion(installed: version, build: info["CFBundleVersion"] as? String, webKit: webKit, os: os)
             }
         }
-        // Safari can't be read: say the Safari this macOS shipped with, the
-        // oldest its WebKit can be. Under-claiming gets a page older code
-        // that still runs; over-claiming is what this avoids.
-        //
-        // This hardly ever runs. Safari can't be removed from modern macOS,
-        // so reading the installed Safari above should always work. The
-        // formula only matters if that read fails.
-        //
-        // From macOS 26 Safari shares its number; before, it was 3 ahead (14 -> 17, 15 -> 18).
-        let os = ProcessInfo.processInfo.operatingSystemVersion.majorVersion
-        return os >= 26 ? "\(os).0" : "\(os + 3).0"
+        return safariVersion(installed: nil, build: nil, webKit: webKit, os: os)
+    }()
+
+    /// The installed Safari's version while macOS's own WebKit is as new as
+    /// the one it was built with; otherwise, or where Safari can't be read,
+    /// the Safari this macOS came with. That can be a little under what the
+    /// WebKit is: a page then sends older code that still runs, where saying
+    /// too much breaks it.
+    static func safariVersion(installed: String?, build: String?, webKit: String?, os: OperatingSystemVersion) -> String {
+        // 21624.4.5.11.5 is WebKit 624.4, with macOS 26's 21 before it (20
+        // for macOS 15, 22 for macOS 27: WebKit's Version.xcconfig). That
+        // says which macOS a build is for, not how new it is, so it is left
+        // out; and what follows 624.4 differs between builds of one release.
+        func release(_ build: String?) -> [Int]? {
+            let parts = (build ?? "").split(separator: ".").prefix(2).compactMap { Int($0) }
+            return parts.count == 2 ? [parts[0] % 1000, parts[1]] : nil
+        }
+        if let installed, let safari = release(build), let engine = release(webKit), !engine.lexicographicallyPrecedes(safari) {
+            return installed
+        }
+        // From macOS 26 Safari shares its number; before, it was 3 ahead
+        // (14 -> 17, 15 -> 18). The point release is macOS's, up to .6: the
+        // ones after bring security fixes and no newer Safari.
+        let major = os.majorVersion >= 26 ? os.majorVersion : os.majorVersion + 3
+        return "\(major).\(min(os.minorVersion, 6))"
     }
 
     /// One pool for every tab. The property is deprecated and said to do
@@ -2479,6 +2500,9 @@ final class Tab: ObservableObject, Identifiable, HandsKeysBack {
         cover = nil
         adoptIcon()
         loadGeneration &+= 1
+        // The store's sign-ins on their way (inTurn waits for them) while
+        // Shield's list is waited for, not after it.
+        Store.network()
         // Not before Shield's list is ready, at launch (see Shield.whenReady).
         let token = loadGeneration
         Shield.shared.whenReady { [weak self] in
@@ -2757,16 +2781,9 @@ final class Tab: ObservableObject, Identifiable, HandsKeysBack {
         loadGeneration &+= 1
         let token = loadGeneration
         let view = web
-        // A slept tab waking, or a page brought back after a crash: its
-        // sign-ins first. Session cookies lost with a network process that
-        // ended meanwhile come back before it loads (#700); at once when
-        // the process is the one it was.
-        let store = view.configuration.websiteDataStore
         // Not before Shield's list is ready, at launch (see Shield.whenReady).
         Shield.shared.whenReady { [weak self] in
-            SessionCookies.beforeLoad(in: store) { [weak self] in
-                self?.continueLoadAndVerify(url, state: state, view: view, token: token, waited: false)
-            }
+            self?.continueLoadAndVerify(url, state: state, view: view, token: token, waited: false)
         }
     }
 
@@ -2854,20 +2871,36 @@ final class Tab: ObservableObject, Identifiable, HandsKeysBack {
     }
 
     /// `load` into this tab's view: now when the tab is on screen, in its
-    /// turn while it is out of sight (LoadTurns). Not at all once another
-    /// load has been asked for since `token`, or the view has gone.
+    /// turn while it is out of sight (LoadTurns), and its sign-ins first
+    /// (signedIn). Not at all once another load has been asked for since
+    /// `token`, or the view has gone.
     private func inTurn(_ kind: LoadTurns.Kind, _ token: UInt64, _ load: @escaping (PageView) -> Void) {
-        let view = web
         awaiting = token
-        LoadTurns.shared.start(view, kind, wanted: onScreen) { [weak self, weak view] in
-            guard let self else { return false }
-            if self.awaiting == token { self.awaiting = nil }
-            defer { self.sayLoading() }
-            guard let view, self.loadGeneration == token, self.built === view else { return false }
-            load(view)
-            return true
+        signedIn(token) { [weak self] view in
+            guard let self else { return }
+            LoadTurns.shared.start(view, kind, wanted: self.onScreen) { [weak self, weak view] in
+                guard let self else { return false }
+                if self.awaiting == token { self.awaiting = nil }
+                defer { self.sayLoading() }
+                guard let view, self.loadGeneration == token, self.built === view else { return false }
+                load(view)
+                return true
+            }
         }
         sayLoading()
+    }
+
+    /// `load` into this tab's view once its store holds the session cookies
+    /// it should: those of the last run at launch, those lost with a network
+    /// process that ended while the tab slept (#700). At once when there are
+    /// none to wait for (SessionCookies.beforeLoad). Not at all once another
+    /// load has been asked for since `token`, or the view has gone.
+    private func signedIn(_ token: UInt64, _ load: @escaping (PageView) -> Void) {
+        let view = web
+        SessionCookies.beforeLoad(in: view.configuration.websiteDataStore) { [weak self, weak view] in
+            guard let self, let view, self.loadGeneration == token, self.built === view else { return }
+            load(view)
+        }
     }
 
     /// The tab came to the front with its page still waiting its turn out
@@ -2897,7 +2930,7 @@ final class Tab: ObservableObject, Identifiable, HandsKeysBack {
         // address is what to show, and reload alone would have nothing to do.
         if hollow, let address {
             loadGeneration &+= 1
-            web.open(address)
+            signedIn(loadGeneration) { $0.open(address) }
             return
         }
         guard let built else { return }

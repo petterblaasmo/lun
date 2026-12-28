@@ -420,10 +420,14 @@ final class SidePanelPages: NSObject {
         let key = ObjectIdentifier(browser)
         pages[key] = Page(web: web, delegate: delegate)
         // Not before Shield's list is ready, at launch (see Shield.whenReady),
-        // and not into a page another site has replaced meanwhile.
+        // nor the sign-ins of the last run (SessionCookies.beforeLoad), and
+        // not into a page another site has replaced meanwhile.
+        let store = configuration.websiteDataStore
         Shield.shared.whenReady { [weak self, weak web] in
-            guard let self, let web, self.pages[key]?.web === web else { return }
-            web.load(URLRequest(url: url))
+            SessionCookies.beforeLoad(in: store) {
+                guard let self, let web, self.pages[key]?.web === web else { return }
+                web.load(URLRequest(url: url))
+            }
         }
     }
 
