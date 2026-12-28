@@ -67,16 +67,26 @@ final class ExtensionErrorsTests: XCTestCase {
         XCTAssertTrue(controller.letGo(second))
     }
 
+    /// The same for one it can't read: on an Intel Mac with macOS 26.7 its
+    /// error ended the app too.
     @MainActor
     func testAManifestThatCantBeReadSaysSo() async throws {
-        try Data(#"{"manifest_version": 3,"#.utf8).write(to: root.appendingPathComponent("manifest.json"))
-        do {
-            _ = try await WKWebExtension(resourceBaseURL: root)
-            XCTFail("half a manifest")
-        } catch {
-            XCTAssertTrue(Extensions.text(of: error).contains("manifest"), Extensions.text(of: error))
-            XCTAssertTrue(Extensions.reason(error).hasPrefix(Extensions.text(of: error)))
+        func why(_ manifest: String?) async throws -> String {
+            let folder = root.appendingPathComponent(UUID().uuidString, isDirectory: true)
+            try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+            if let manifest { try Data(manifest.utf8).write(to: folder.appendingPathComponent("manifest.json")) }
+            do { return "read: \(try await WKWebExtension.read(folder).displayName ?? "no name")" }
+            catch { return Extensions.reason(error) }
         }
+        let whole = try await why(#"{"manifest_version": 3, "name": "Whole", "version": "1"}"#)
+        XCTAssertEqual(whole, "read: Whole")
+        let none = try await why(nil)
+        XCTAssertEqual(none, "It has no manifest.json that can be read.")
+        let half = try await why(#"{"manifest_version": 3,"#)
+        XCTAssertTrue(half.hasPrefix("Its manifest.json isn't valid JSON. "), half)
+        XCTAssertTrue(half.contains("line 1"), half)
+        let list = try await why("[1, 2]")
+        XCTAssertEqual(list, "Its manifest.json isn't a JSON object.")
     }
 
     func testAnyOtherErrorSaysWhatItSaid() {
