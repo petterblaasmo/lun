@@ -137,13 +137,14 @@ try:
     end = [f for f in a["track"] if f.get("slots")][-1]
     t.ok("another tab on the way: the panel gone, the page as wide as its room", not end.get("panel") and abs(sum(end["slots"][-1][::2]) - 1272) <= 1, (end.get("panel"), end["slots"]))
 
-    # Two pages in Split View: the one beside the panel gives the room.
+    # Two pages in Split View: the one beside the panel, the busy one, gives
+    # the room.
     tabs = [x["id"] for x in sv.sp("state")["tabs"]]
     sv.sp("pair", id=tabs[1], **{"with": tabs[0]}, side="right"); time.sleep(1)
     a, b = press(["panel", "panel"])
     t.ok("Split View: two pages", all(len(f["slots"]) == 2 for f in a["track"] if f.get("slots")))
-    smooth("Split View, opening", a, busy=False)
-    smooth("Split View, closing", b, busy=False, opening=False)
+    smooth("Split View, opening", a)
+    smooth("Split View, closing", b, opening=False)
 
     # Reduce Motion, as it was: the page its room at once, the panel in its
     # place. (That it fades there is SwiftUI's own and not in the layers.)
