@@ -168,7 +168,7 @@ final class ReaderLookTests: XCTestCase {
                 reader.querySelectorAll('p,pre,h1,h2,td,figcaption').forEach(function (el) {
                   right = Math.max(right, el.getBoundingClientRect().right);
                 });
-                return { free: window.innerWidth - right, wide: document.documentElement.scrollWidth - window.innerWidth };
+                return { free: window.innerWidth - right, wide: document.documentElement.scrollWidth - document.documentElement.clientWidth };
                 """)
                 XCTAssertGreaterThanOrEqual(found["free"] as? Double ?? 0, taken, "\(size) in \(width)")
                 XCTAssertEqual(found["wide"] as? Double, 0, "\(size) in \(width): nothing to scroll sideways to")
