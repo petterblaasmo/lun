@@ -8454,11 +8454,12 @@ final class Browser: NSObject, ObservableObject {
     }
 
     /// The tab in front, one place up or down among the tabs beside it:
-    /// its group's, or the loose ones. The keys' way to reorder, where
-    /// there was only dragging. A pin keeps its place, and the first and
-    /// last stay where they are rather than going round.
+    /// its group's, or the loose ones, and a pin among the pins (nudgePin).
+    /// The keys' way to reorder, where there was only dragging. The first
+    /// and last stay where they are rather than going round.
     func nudgeTab(_ direction: Int) {
-        guard let tab = active, tab.pin == nil else { return }
+        guard let tab = active else { return }
+        guard tab.pin == nil else { return nudgePin(tab, direction) }
         let peers = tabs(in: tab.groupID).filter(standsInRow)
         guard let from = peers.firstIndex(where: { $0.id == tab.id }) else { return }
         move(tab, within: tab.groupID, to: from + direction)

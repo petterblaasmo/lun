@@ -160,7 +160,13 @@ extension Browser {
     /// where they are.
     func movePins(_ pins: [Tab], into folder: UUID?, anchor: UUID? = nil, after: Bool = false) {
         let ids = Set(pins.map(\.id))
-        let moving = tabs.filter { ids.contains($0.id) && takesFolder($0) }
+        settlePins(tabs.filter { ids.contains($0.id) && takesFolder($0) }, into: folder, anchor: anchor, after: after)
+    }
+
+    /// The move itself, for pins known to fit there: the keys (nudgePin)
+    /// also take a split pinned whole, and a pin every space shows, past
+    /// the lines beside them, which go in no folder.
+    func settlePins(_ moving: [Tab], into folder: UUID?, anchor: UUID?, after: Bool) {
         guard !moving.isEmpty else { return }
         undoableMove {
             // Never into a live folder: what it holds is its feed's.
