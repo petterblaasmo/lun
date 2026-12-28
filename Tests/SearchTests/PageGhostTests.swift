@@ -86,14 +86,18 @@ final class PageGhostTests: XCTestCase {
         window.orderFrontRegardless()
         let ghost = try XCTUnwrap(PageGhost.make(of: page(), drawn: CGSize(width: 400, height: 300), laid: 400))
         stage.addSubview(ghost)
+        let copy = try XCTUnwrap(ghost.layer?.sublayers?.first)
+        // Turned back at once: a moment later, and a busy Mac may already
+        // have faded it out and let it go. The first fade still tells that
+        // it is over, cut short by the second.
         ghost.fade(out: true)
         XCTAssertTrue(ghost.goingAway)
-        try await Task.sleep(for: .milliseconds(40))
         ghost.fade(out: false)
-        try await Task.sleep(for: .milliseconds(400))
+        XCTAssertNotNil(copy.animation(forKey: "fade"))
+        await eventually("the fade back in to be over") { copy.animation(forKey: "fade") == nil }
+        await whatWasPutOff()
         XCTAssertTrue(ghost.superview === stage, "turned back")
         ghost.fade(out: true)
-        try await Task.sleep(for: .milliseconds(600))
-        XCTAssertNil(ghost.superview)
+        await eventually("it to go once it has faded") { ghost.superview == nil }
     }
 }

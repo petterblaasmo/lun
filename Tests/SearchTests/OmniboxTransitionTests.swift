@@ -103,9 +103,14 @@ final class OmniboxTransitionTests: XCTestCase {
             window.close()
         }
 
-        func fieldFrame() throws -> CGRect {
-            let field = try XCTUnwrap(addressField(in: content))
-            return field.convert(field.bounds, to: content)
+        // The page's field and the window's are each a field of its own: the
+        // one after `old`, once it is there and lies still.
+        func field(after old: AddressField.Field?) async throws -> (field: AddressField.Field, frame: CGRect) {
+            await eventually("a field in the place of the last") { addressField(in: content).map { $0 !== old } ?? false }
+            let frame = try await atRest(for: 0.2, within: 5) {
+                addressField(in: content).map { $0.convert($0.bounds, to: content) }
+            }
+            return (try XCTUnwrap(addressField(in: content)), try XCTUnwrap(frame))
         }
 
         // The text field sits a little right of its card's middle, after the
@@ -113,16 +118,16 @@ final class OmniboxTransitionTests: XCTestCase {
         // from the card centred on the page, the same with the column on
         // either side.
         var insets: [CGFloat] = []
+        var last: AddressField.Field?
         for side in [SidebarPosition.left, .right] {
             prefs.sidePosition = side
             prefs.fieldOnWindow = false
-            try await Task.sleep(for: .milliseconds(450))
-            let pageField = try fieldFrame()
+            let (its, pageField) = try await field(after: last)
             let column = browser.layout.columnWidth
 
             prefs.fieldOnWindow = true
-            try await Task.sleep(for: .milliseconds(450))
-            let windowField = try fieldFrame()
+            let (windows, windowField) = try await field(after: its)
+            last = windows
             insets.append(windowField.midX - content.bounds.midX - (side == .left ? column : -column) / 2)
             XCTAssertEqual(windowField.midX, pageField.midX, accuracy: 2)
             XCTAssertEqual(windowField.midY, pageField.midY, accuracy: 2)
@@ -130,9 +135,12 @@ final class OmniboxTransitionTests: XCTestCase {
         XCTAssertEqual(insets[0], insets[1], accuracy: 2, "centred on the page, whichever side the column is on")
 
         browser.newTab()
-        try await Task.sleep(for: .milliseconds(400))
-        let field = try XCTUnwrap(addressField(in: content))
-        let editor = try XCTUnwrap(field.currentEditor() as? NSTextView)
+        try await atRest(within: 5) { addressField(in: content).map { ObjectIdentifier($0) } }
+        await eventually("the field to have the keys") {
+            addressField(in: content)?.currentEditor().map { window.firstResponder === $0 } ?? false
+        }
+        let ofTheWindow = try XCTUnwrap(addressField(in: content))
+        let editor = try XCTUnwrap(ofTheWindow.currentEditor() as? NSTextView)
         XCTAssertTrue(window.firstResponder === editor)
         let key = try XCTUnwrap(NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: [],
                                                 timestamp: 0, windowNumber: window.windowNumber, context: nil,
@@ -143,10 +151,9 @@ final class OmniboxTransitionTests: XCTestCase {
         let page = try XCTUnwrap(browser.active)
         page.go(to: try XCTUnwrap(URL(string: "about:blank")))
         browser.startSplit()
-        try await Task.sleep(for: .milliseconds(450))
+        let right = try await field(after: ofTheWindow).frame
         XCTAssertTrue(browser.active?.isBlank == true && browser.activeSplit != nil)
-        let left = page.web.convert(page.web.bounds, to: content)
-        let right = try fieldFrame()
+        let left = try await atRest(for: 0.2, within: 5) { page.web.convert(page.web.bounds, to: content) }
         XCTAssertGreaterThan(right.midX - insets[1], content.bounds.midX + 30)
         XCTAssertEqual(right.midX - insets[1], (left.maxX + content.bounds.maxX - browser.layout.columnWidth) / 2, accuracy: 8)
     }
