@@ -106,8 +106,9 @@ try:
     t.ok("held past the widest: less and less", past == sorted(past) and past[len(past) // 2] > past[-1] / 2, past)
     t.ok("held past the widest: the page keeps its width", {stands(d) for d in drawn} == {stands(rest)},
          ({stands(d) for d in drawn}, stands(rest)))
-    # The passes of the held steps, less those of the edge being let go.
-    built = sum(p["rows"] for p in answer["passes"] if p["at"] < 250)
+    # The passes of the held steps: not the first, where the edge is taken,
+    # nor those of it being let go.
+    built = sum(p["rows"] for p in answer["passes"] if 60 < p["at"] < 250)
     t.ok("held past the widest: no row built again", built == 0, built)
     st = kept(MOST)
     t.ok("let go past the widest: the widest kept", st["sideWidth"] == MOST and st["columnWidth"] == MOST, st)
