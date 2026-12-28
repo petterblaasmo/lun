@@ -7,9 +7,7 @@ import WebKit
 @MainActor
 final class ExtensionPermissionQueryTests: XCTestCase {
     func testAnExtensionHearsWhatWasAnsweredForIt() throws {
-        let name = "ExtensionPermissionQueryTests.\(UUID().uuidString)"
-        let settings = try XCTUnwrap(UserDefaults(suiteName: name))
-        defer { settings.removePersistentDomain(forName: name) }
+        let settings = MemoryDefaults()
         let id = "jkmiddddcigicjdkjnpbjmjbojfjibmk"
         func asked(_ permission: String, scheme: String = "chrome-extension", host: String = id, persistent: Bool = true) -> WKPermissionDecision {
             Browser.extensionPermission(permission, scheme: scheme, host: host, persistent: persistent, settings: settings)

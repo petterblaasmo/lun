@@ -69,7 +69,7 @@ final class UpdateNoticeTests: XCTestCase {
         // Always on in Lun: no row for it, and its key is put aside.
         XCTAssertNil(SettingsIndex.items.first { $0.id == "updates.notice" })
         XCTAssertTrue(RetiredSettings.keys.contains(UpdateNotice.key))
-        let fresh = UserDefaults(suiteName: "update-notice-\(getpid())")!
+        let fresh = MemoryDefaults()
         XCTAssertNil(fresh.object(forKey: UpdateNotice.key))
         XCTAssertTrue(fresh.object(forKey: UpdateNotice.key) as? Bool ?? true, "on unless switched off")
     }

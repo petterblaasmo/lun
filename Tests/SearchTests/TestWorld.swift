@@ -46,6 +46,9 @@ enum TestWorld {
         try? FileManager.default.createDirectory(at: home, withIntermediateDirectories: true)
         setenv("CFFIXED_USER_HOME", home.path, 1)
         setenv("SEARCH_PROBE", "unit-\(getpid())", 1)
+        // Its settings in memory: nothing of a run in ~/Library/Preferences,
+        // however it ends, and no place taken in macOS's settings service.
+        Store.suite = { MemoryDefaults.named($0) }
         precondition(Store.testing && Store.folder.resolvingSymlinksInPath().path
                         .hasPrefix(home.resolvingSymlinksInPath().path + "/"),
                      "the unit tests' world must be in \(home.path), not \(Store.folder.path)")
@@ -129,8 +132,10 @@ enum TestWorld {
         }
     }
 
-    /// The world removed once the run is over: its folder, and its settings,
-    /// which macOS keeps in ~/Library/Preferences whatever the home.
+    /// The world removed once the run is over: its folder. Its settings were
+    /// only ever in memory (enter): a suite of macOS's, removed here and its
+    /// file deleted, had the file back within seconds, written by the
+    /// settings service. 8,400 empty ones were left that way.
     private final class Cleanup: NSObject, XCTestObservation {
         static let shared = Cleanup()
         private var last: String?
@@ -146,17 +151,6 @@ enum TestWorld {
         func testBundleDidFinish(_ testBundle: Bundle) {
             Disk.drain()
             try? FileManager.default.removeItem(at: home)
-            if let world = Store.world {
-                let suite = "com.lunbrowser.lun.test.\(world)"
-                UserDefaults.standard.removePersistentDomain(forName: suite)
-                CFPreferencesAppSynchronize(suite as CFString)
-                // The emptied file too, from the real home: this run's own.
-                if let entry = getpwuid(getuid()), let dir = entry.pointee.pw_dir {
-                    let plist = URL(fileURLWithPath: String(cString: dir))
-                        .appendingPathComponent("Library/Preferences/\(suite).plist")
-                    try? FileManager.default.removeItem(at: plist)
-                }
-            }
         }
     }
 }

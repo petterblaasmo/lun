@@ -24,7 +24,7 @@ final class RetiredSettingsTests: XCTestCase {
 
     func testStoredChoicesArePutAsideOnce() throws {
         let name = "retired-\(UUID().uuidString)"
-        let store = try XCTUnwrap(UserDefaults(suiteName: name))
+        let store = MemoryDefaults.named(name)
         defer { store.removePersistentDomain(forName: name) }
         store.set(true, forKey: "tabs.compact")
         store.set("always", forKey: "pages.120.mode")
@@ -49,7 +49,7 @@ final class RetiredSettingsTests: XCTestCase {
 
     func testTheFixedOnesAreWrittenOn() throws {
         let name = "fixed-\(UUID().uuidString)"
-        let store = try XCTUnwrap(UserDefaults(suiteName: name))
+        let store = MemoryDefaults.named(name)
         defer { store.removePersistentDomain(forName: name) }
         store.set("tab", forKey: "downloads.open")
         store.set(false, forKey: "tabs.give")
@@ -99,7 +99,7 @@ final class RetiredSettingsTests: XCTestCase {
         XCTAssertFalse(RetiredSettings.keys.contains("downloads.button"))
 
         let name = "downloads-\(UUID().uuidString)"
-        let store = try XCTUnwrap(UserDefaults(suiteName: name))
+        let store = MemoryDefaults.named(name)
         defer { store.removePersistentDomain(forName: name) }
         // Nothing stored, as it is for whoever updates: retiring it at off
         // cleared the key.
@@ -128,7 +128,7 @@ final class RetiredSettingsTests: XCTestCase {
         XCTAssertTrue(RetiredSettings.fixed.contains { $0.key == "tabs.sleep.dim" && $0.value as? Bool == false })
 
         let name = "sleep-dim-\(UUID().uuidString)"
-        let store = try XCTUnwrap(UserDefaults(suiteName: name))
+        let store = MemoryDefaults.named(name)
         defer { store.removePersistentDomain(forName: name) }
         store.set(true, forKey: "tabs.sleep.dim")
         RetiredSettings.settle(store)
@@ -146,7 +146,7 @@ final class RetiredSettingsTests: XCTestCase {
         XCTAssertFalse(RetiredSettings.keys.contains("sites.styles"), "fixed, not put aside at its default")
 
         let name = "styles-\(UUID().uuidString)"
-        let store = try XCTUnwrap(UserDefaults(suiteName: name))
+        let store = MemoryDefaults.named(name)
         defer { store.removePersistentDomain(forName: name) }
         store.set(false, forKey: "sites.styles")
         RetiredSettings.settle(store)
@@ -162,7 +162,7 @@ final class RetiredSettingsTests: XCTestCase {
         XCTAssertFalse(RetiredSettings.fixed.contains { $0.key == "sidebar.roomy" })
 
         let name = "roomy-\(UUID().uuidString)"
-        let store = try XCTUnwrap(UserDefaults(suiteName: name))
+        let store = MemoryDefaults.named(name)
         defer { store.removePersistentDomain(forName: name) }
         store.set(true, forKey: "sidebar.roomy")
         RetiredSettings.settle(store)
@@ -181,7 +181,7 @@ final class RetiredSettingsTests: XCTestCase {
     /// off: no row, nothing found, a stored "on" put aside.
     func testHidingAtTheEdgeAndAskingWhichSpaceAreOff() throws {
         let name = "edge-\(UUID().uuidString)"
-        let store = try XCTUnwrap(UserDefaults(suiteName: name))
+        let store = MemoryDefaults.named(name)
         defer { store.removePersistentDomain(forName: name) }
         for key in ["sidebar.hides", "links.ask"] {
             XCTAssertNil(SettingsIndex.item(key), key)
@@ -207,7 +207,7 @@ final class RetiredSettingsTests: XCTestCase {
             XCTAssertTrue(SettingsIndex.items.contains { $0.keys.contains(key) }, "\(key) has its row")
 
             let name = "returned-\(UUID().uuidString)"
-            let store = try XCTUnwrap(UserDefaults(suiteName: name))
+            let store = MemoryDefaults.named(name)
             defer { store.removePersistentDomain(forName: name) }
             // What was put aside: an "on" for one retired at its default,
             // an "off" for one fixed on, which wrote "on" over it.
@@ -224,7 +224,7 @@ final class RetiredSettingsTests: XCTestCase {
 
             // Nothing put aside: one fixed on is at its default again.
             let fresh = "returned-\(UUID().uuidString)"
-            let other = try XCTUnwrap(UserDefaults(suiteName: fresh))
+            let other = MemoryDefaults.named(fresh)
             defer { other.removePersistentDomain(forName: fresh) }
             if wasFixed { other.set(true, forKey: key) }
             RetiredSettings.settle(other)

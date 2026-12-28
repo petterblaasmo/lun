@@ -620,7 +620,7 @@ final class DevToolsPackages: ObservableObject {
         // Its settings go too, from memory and from disk.
         let suite = DevToolsHostBridge.suite(id)
         bridges[id]?.defaults.removePersistentDomain(forName: suite)
-        UserDefaults().removePersistentDomain(forName: suite)
+        Store.suite(suite)?.removePersistentDomain(forName: suite)
         if primaryID == id { primaryID = nil }
         rescan()
     }
@@ -680,7 +680,7 @@ final class DevToolsHostBridge: NSObject, SearchDevToolsHost {
     /// them; Remove deletes it.
     /// Should the suite ever be refused, one kept in memory: never Search's
     /// own settings, never a file.
-    lazy var defaults: UserDefaults = UserDefaults(suiteName: Self.suite(id)) ?? DevToolsMemoryDefaults()
+    lazy var defaults: UserDefaults = Store.suite(Self.suite(id)) ?? DevToolsMemoryDefaults()
 
     nonisolated static func suite(_ id: String) -> String {
         let base = Store.testing ? "com.lunbrowser.lun.test.\(Store.world ?? "test")" : (Bundle.main.bundleIdentifier ?? "com.lunbrowser.lun")

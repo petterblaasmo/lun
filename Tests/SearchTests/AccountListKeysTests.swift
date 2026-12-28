@@ -12,16 +12,12 @@ final class AccountListKeysTests: XCTestCase {
         super.setUp()
     }
 
-    private var suite = ""
     private var store: UserDefaults!
 
     override func setUp() {
         _ = NSApplication.shared
-        suite = "bld-account-keys-store-\(getpid())"
-        store = UserDefaults(suiteName: suite)
+        store = MemoryDefaults()
     }
-
-    override func tearDown() { store.removePersistentDomain(forName: suite) }
 
     private func browser() -> Browser {
         let browser = Browser(record: WindowRecord())

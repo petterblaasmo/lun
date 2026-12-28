@@ -571,7 +571,7 @@ final class ExtensionProxyTests: XCTestCase {
     func testStoresFollowTheRelayAndPrivateTabsOnlyWhenAllowed() async throws {
         TestWorld.enter()
         let suite = "ExtensionProxyTests.\(UUID())"
-        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        let defaults = MemoryDefaults.named(suite)
         defer { defaults.removePersistentDomain(forName: suite) }
         let proxy = BrowserProxy(defaults: defaults, password: "", keep: { _ in }, forget: {})
         let store = WKWebsiteDataStore(forIdentifier: UUID())

@@ -10,7 +10,6 @@ import XCTest
 final class ProfileExtensionsMoveTests: XCTestCase {
     private var top: URL!
     private var personal: URL { top.appendingPathComponent("Extensions", isDirectory: true) }
-    private var suites: [String] = []
 
     override func setUp() async throws {
         top = FileManager.default.temporaryDirectory.appendingPathComponent("profile-move-\(UUID())", isDirectory: true)
@@ -19,7 +18,6 @@ final class ProfileExtensionsMoveTests: XCTestCase {
 
     override func tearDown() async throws {
         try? FileManager.default.removeItem(at: top)
-        for name in suites { UserDefaults.standard.removePersistentDomain(forName: name) }
     }
 
     private func root(_ profile: UUID) -> URL {
@@ -27,10 +25,7 @@ final class ProfileExtensionsMoveTests: XCTestCase {
             .appendingPathComponent(profile.uuidString, isDirectory: true)
     }
 
-    private func defaults(_ name: String = "profile-move-\(UUID())") -> UserDefaults {
-        suites.append(name)
-        return UserDefaults(suiteName: name)!
-    }
+    private func defaults() -> UserDefaults { MemoryDefaults() }
 
     private func install(_ items: [Installed]) throws {
         for item in items {

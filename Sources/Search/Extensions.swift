@@ -282,7 +282,7 @@ final class Extensions: NSObject, ObservableObject {
             owner.updateRound?.cancel()
             for id in Array(owner.contexts.keys) { owner.unload(id) }
         }
-        UserDefaults.standard.removePersistentDomain(forName: suite(profile))
+        Store.suite(suite(profile))?.removePersistentDomain(forName: suite(profile))
         try? FileManager.default.removeItem(at: root(profile))
         // The profile's website store is erased by Profiles.delete. WebKit
         // keeps extension local storage in a separate, identified store.
@@ -323,7 +323,7 @@ final class Extensions: NSObject, ObservableObject {
         _ = Self.registerScheme
         self.profile = profile
         let personal = profile == Profile.personalID
-        guard let settings = personal ? Store.settings : UserDefaults(suiteName: Self.suite(profile)) else {
+        guard let settings = personal ? Store.settings : Store.suite(Self.suite(profile)) else {
             preconditionFailure("Could not open the profile's extension settings")
         }
         defaults = settings

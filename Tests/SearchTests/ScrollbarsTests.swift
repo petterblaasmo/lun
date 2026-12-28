@@ -27,7 +27,7 @@ final class ScrollbarsTests: XCTestCase {
     }
 
     func testOffByDefault() {
-        let store = UserDefaults(suiteName: "scrollbars-\(UUID().uuidString)")!
+        let store = MemoryDefaults()
         XCTAssertFalse(store.bool(forKey: "scrollbars.fade"))
         // The Mac's own setting decides in Lun: no row for it (RetiredSettings).
         XCTAssertNil(SettingsIndex.items.first { $0.id == "scrollbars.fade" })
