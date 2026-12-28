@@ -22,7 +22,7 @@ import split_view as sv  # noqa: E402
 
 sv.use("split-name")
 t = sv.T()
-RENAME = "Rename Split…"
+RENAME = "Split View › Rename Split…"
 
 
 def name():
@@ -33,9 +33,14 @@ def name():
 def menu(y, **f): return sv.cmd({"do": "columnmenu", "x": 60, "y": y, **f})
 
 
+def titles(lines, above=""):
+    """Every line of a menu, one in a submenu as "Split View › Rotate Split"."""
+    return [t for line in lines for t in [above + line["title"], *titles(line.get("lines", []), above + line["title"] + " › ")]]
+
+
 def offering(title):
     """The points down the column whose right-click offers `title`."""
-    return [y for y in range(30, 400, 4) if title in menu(y)["items"]]
+    return [y for y in range(30, 400, 4) if title in titles(menu(y, deep=True)["lines"])]
 
 
 def pin_names():
@@ -56,7 +61,7 @@ try:
     sv.setup(sidebar=True, splitView=True, **{"pins.list": True}); sv.launch()
     a = sv.page("a"); b = sv.page("b"); c = sv.page("c")
     sv.sp("pair", id=b, **{"with": a}, side="right"); time.sleep(0.8)
-    t.ok("a split among the tabs has no Rename Split…", offering("Separate Split Tabs") and not offering(RENAME))
+    t.ok("a split among the tabs has no Rename Split…", offering("Split View › Separate Split Tabs") and not offering(RENAME))
     sv.sp("select", id=c); time.sleep(0.8)
     menu(offering("Pin Split View")[0], pick="Pin Split View"); time.sleep(0.8)
     sv.sp("select", id=a); time.sleep(0.5)
