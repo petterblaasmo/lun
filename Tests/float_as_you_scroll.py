@@ -279,7 +279,10 @@ def main():
         t.ok("scrolled past, said once: one watch", new == [True] and s["scrolledOut"] is True, new)
 
         # Let go on the card, with the film out and not yet landed.
-        world(tab, "window.__silent = true"); scroll(tab, 0); scroll(tab, 2000)
+        world(tab, "window.__silent = true"); scroll(tab, 0)
+        new, s = scroll(tab, 2000)
+        flying = world(tab, "!!(window.__was = window.__officePast) && window.__was.flying")
+        t.ok("once more, and it is on its way", new == [True] and s["scrolledOut"] is True and flying is True, (new, flying))
         new, s = news(scrolls=False)
         t.ok("let go on the card: home at once", s["pictured"] == "" and mode(tab) == "inline" and world(tab, WATCHED) is False, s["pictured"])
         late, _ = news(1.8)
