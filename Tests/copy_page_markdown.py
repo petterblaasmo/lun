@@ -279,7 +279,8 @@ def highlight():
         ("code over two lines", "let a", "b = 2", 0, "let%20a%20%3D%201,let%20b%20%3D%202", "let a = 1\n  let b = 2"),
         ("a long pick", "A paragraph", "surely.", 0, None, None),
         ("over two blocks", "Tides", "The sea", 0, "Tides,The%20sea", None),
-        ("right to left", "بحر", None, 1, None, "بحر"),
+        # The "and" is written onto the word: half of it is made whole.
+        ("right to left", "بحر", None, 1, None, "وبحر"),
         ("no spaces between words", "東京", None, 1, None, "東京"),
     ]:
         got = link(words, to, nth); went = opened(got["copied"]); seen[name] = went
@@ -306,14 +307,19 @@ def highlight():
     t.ok("a private page's words are marked as passing", "org.nspasteboard.TransientType" in got["types"], got)
 
 
-try:
-    sv.setup(sidebar=True, **{"tabs.groups": False}); sv.launch(measure=True)
-    tabs = markdown()
-    picked(*tabs)
-    highlight()
-except Exception as error:
-    t.ok("ran to the end", False, repr(error))
-finally:
-    sv.finish()
-t.done()
-sys.exit(1 if t.failed else 0)
+def main():
+    try:
+        sv.setup(sidebar=True, **{"tabs.groups": False}); sv.launch(measure=True)
+        tabs = markdown()
+        picked(*tabs)
+        highlight()
+    except Exception as error:
+        t.ok("ran to the end", False, repr(error))
+    finally:
+        sv.finish()
+    t.done()
+    sys.exit(1 if t.failed else 0)
+
+
+if __name__ == "__main__":
+    main()
