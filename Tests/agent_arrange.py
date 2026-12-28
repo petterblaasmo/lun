@@ -134,6 +134,11 @@ def cmd_z():
     return sv.cmd({"do": "keyeq", "code": 6, "chars": "z"})
 
 
+def history():
+    """The History menu, as it would open."""
+    return sv.cmd({"do": "menus"})["menus"].get("History", [])
+
+
 def call(client, plan):
     """Sent, not waited for: answered later with `client.answer`."""
     return client.send("tools/call", {"name": "arrange_tabs", "arguments": plan})
@@ -179,6 +184,8 @@ def main():
         start = look()
         t.ok("a row to tidy: a pin, two groups, one folded", len(start["row"]) >= 12 and start["front"] == ids["notes"]
              and {g["name"]: g["collapsed"] for g in start["groups"]} == {"Tallgrass": True, "Lamps": False}, start)
+
+        t.ok("no archive in the History menu while it holds nothing", "Archived Tabs…" not in history(), history())
 
         # Not let see your tabs.
         a, listed = connect(clients, False)
@@ -264,6 +271,7 @@ def main():
         t.ok("and what was left, with why", left.get(page["lamp"]) == "in front" and left.get(page["mail"]) == "pinned"
              and "typed" in left.get(page["form"], ""), left)
         t.ok("a line says so, with Undo", now["announced"] == "Tabs arranged" and now["undoDrawn"] and now["canUndo"], now)
+        t.ok("and the History menu leads to the archive, as the card said", "Archived Tabs…" in history(), history())
         picture("arranged")
 
         cmd_z()
