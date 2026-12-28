@@ -14,6 +14,7 @@ hand on a release candidate.
 import hashlib
 import json
 import os
+import platform
 import re
 import socket
 import subprocess
@@ -165,6 +166,8 @@ def launch(link=None, measure=False):
     before = running()
     handed = ["--env", f"SEARCH_LINK={link}"] if link else []
     if measure: handed += ["--env", "SEARCH_MEASURE=1"]
+    # As on macOS 27, where Lun's worlds see closed shadow roots (OwnWorlds).
+    if os.environ.get("LUN_CLOSED_ROOTS"): handed += ["--env", "LUN_CLOSED_ROOTS=1"]
     subprocess.run(["open", "-n", "-g", "-j", "--env", f"SEARCH_PROBE={W}", *handed, APP])
     for _ in range(150):
         if os.path.exists(SOCK): break
@@ -172,6 +175,10 @@ def launch(link=None, measure=False):
     time.sleep(2)
     # Whatever came up from this build just now and holds this world's socket.
     started.update((running() - before) & holding())
+def closed_roots():
+    """Whether Lun reads the page's own closed shadow roots in this run: from
+    macOS 27, or a debug build asked to before it (LUN_CLOSED_ROOTS=1)."""
+    return int(platform.mac_ver()[0].split(".")[0]) >= 27 or bool(os.environ.get("LUN_CLOSED_ROOTS"))
 def quit():
     try: cmd({"do": "quit"})
     except Exception: pass

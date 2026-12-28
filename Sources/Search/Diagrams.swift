@@ -13,7 +13,7 @@ import WebKit
 // read stays as the code it was.
 
 enum Diagrams {
-    @MainActor static let world = WKContentWorld.world(name: "Lun Diagrams")
+    @MainActor static let world = OwnWorlds.make("Lun Diagrams")
 
     /// The vendored file: in the app, where build.sh puts it. A debug build
     /// run out of the build folder (swift test) has no bundle around it and

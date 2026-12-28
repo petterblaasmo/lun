@@ -525,8 +525,10 @@ final class AgentControlTests: XCTestCase {
             """)
         defer { web.removeFromSuperview() }
         let boxes = try await run(web, PageScripts.secrets)
-        // Two frames, the embed, the closed root's host, the open root's password.
-        XCTAssertEqual((boxes["boxes"] as? [[Double]])?.count, 5, "\(boxes)")
+        // Two frames, the embed, the closed root's host, the open root's
+        // password. From macOS 27 that closed root is read (OwnWorlds), and
+        // its plain box is nothing to keep back.
+        XCTAssertEqual((boxes["boxes"] as? [[Double]])?.count, OwnWorlds.closedRoots ? 4 : 5, "\(boxes)")
     }
 
     // Low 9: a closed root on a standard element, up to a widget's size.
@@ -538,7 +540,7 @@ final class AgentControlTests: XCTestCase {
             """)
         defer { web.removeFromSuperview() }
         let boxes = try await run(web, PageScripts.secrets)
-        XCTAssertEqual((boxes["boxes"] as? [[Double]])?.count, 1, "the small one, not a page-sized background")
+        XCTAssertEqual((boxes["boxes"] as? [[Double]])?.count, OwnWorlds.closedRoots ? 0 : 1, "the small one, not a page-sized background")
     }
 
     // M2a: hidden in the page for the picture, then put back as it was.

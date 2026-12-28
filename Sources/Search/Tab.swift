@@ -20,8 +20,9 @@ enum Web {
     /// as an app's embedded web view rather than a browser. Google answered
     /// that with a CAPTCHA every few searches, and refused sign-ins as "not
     /// secure" (24 Sep 2026). Only Search's passkey patch has to stand in
-    /// the page's own world, and nothing there leads back to it.
-    @MainActor static let world = WKContentWorld.world(name: "Search")
+    /// the page's own world, and nothing there leads back to it. From macOS
+    /// 27 it sees into the page's closed shadow roots too (OwnWorlds.swift).
+    @MainActor static let world = OwnWorlds.make("Search", closedRoots: true)
 
     /// Called first thing in a `_doAfterNextPresentationUpdate:` block: the
     /// view outlives WebKit's call by one turn of the run loop. WebKit keeps
@@ -1762,6 +1763,11 @@ final class Tab: ObservableObject, Identifiable, HandsKeysBack {
         func add(_ source: String, _ time: WKUserScriptInjectionTime, mainFrameOnly: Bool, in world: WKContentWorld,
                  line: UInt = #line) {
             scripts.append(Armed.script(source, time, mainFrameOnly: mainFrameOnly, in: world, line: line))
+        }
+        // First, in every frame: what the scripts below may see of a closed
+        // shadow root (OwnWorlds). Nothing before macOS 27.
+        if OwnWorlds.closedRoots {
+            add(OwnWorlds.guarding, .atDocumentStart, mainFrameOnly: false, in: Web.world)
         }
         add(PopupGestureRelay.script, .atDocumentStart, mainFrameOnly: false, in: Web.world)
         add(ScrollRelay.script, .atDocumentEnd, mainFrameOnly: true, in: Web.world)

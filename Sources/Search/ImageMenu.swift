@@ -80,12 +80,13 @@ final class ImageRelay: NSObject, WKScriptMessageHandler {
         // WebKit's own menu comes up, told which picture it is over: its
         // own hit test, not this script's, says whether that picture is
         // also a link (idea 1208). The event's path can't see a link inside
-        // a closed shadow root, and a picture there lost Open Link in New
-        // Tab to this app's picture menu. A picture that isn't a link has
-        // its menu made this app's there (PageView.willOpenMenu); one that
-        // is keeps WebKit's, with Copy Image and Download Image told which
-        // picture they are for, to be this app's. So does every picture
-        // while an extension may have right-click items (see keepMenu).
+        // a closed shadow root (before macOS 27, see OwnWorlds), and a
+        // picture there lost Open Link in New Tab to this app's picture
+        // menu. A picture that isn't a link has its menu made this app's
+        // there (PageView.willOpenMenu); one that is keeps WebKit's, with
+        // Copy Image and Download Image told which picture they are for, to
+        // be this app's. So does every picture while an extension may have
+        // right-click items (see keepMenu).
         relay.postMessage({ src: said.src, kept: true, keep: said.keep });
         // A page that keeps its own right-click from its pictures leaves
         // WebKit's menu out: this app's picture menu then comes up itself,
