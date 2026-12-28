@@ -7264,17 +7264,13 @@ enum ExtensionShims {
             return nil
         case "history.deleteUrl":
             let url = (first as? [String: Any])?["url"] as? String ?? ""
-            for trace in browser.history.everything() where trace.url.absoluteString == url {
-                browser.history.forget(trace.key)
-            }
+            browser.history.forget(keys: Set(browser.history.everything().filter { $0.url.absoluteString == url }.map(\.key)))
             return nil
         case "history.deleteRange":
             let spec = first as? [String: Any] ?? [:]
             let start = Date(timeIntervalSince1970: (spec["startTime"] as? Double ?? 0) / 1000)
             let end = Date(timeIntervalSince1970: (spec["endTime"] as? Double ?? 0) / 1000)
-            for trace in browser.history.everything() where trace.last >= start && trace.last <= end {
-                browser.history.forget(trace.key)
-            }
+            browser.history.forget(keys: Set(browser.history.everything().filter { $0.last >= start && $0.last <= end }.map(\.key)))
             Backups.wipe(of: browser.profileID, since: start)
             return nil
         case "history.deleteAll":
@@ -8281,7 +8277,7 @@ enum ExtensionShims {
             }
         }
         if what["history"] == true, origins == nil {
-            for trace in browser.history.everything() where trace.last >= since { browser.history.forget(trace.key) }
+            browser.history.forget(since: since)
             Shared.forgetDownloadAddresses()
             Backups.wipe(of: browser.profileID, since: since)
         }

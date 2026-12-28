@@ -357,15 +357,6 @@ final class History: ObservableObject {
         }
     }
 
-    private func forgetText(for key: String) {
-        if let old = pageText[key] { credit(old, by: -old.weight) }
-        let host = pageText.removeValue(forKey: key)?.host
-        guard let host, !host.isEmpty,
-              !pageText.values.contains(where: { $0.host == host })
-        else { return }
-        visitedHosts.remove(host)
-    }
-
     nonisolated private static func homepage(of url: URL) -> URL? {
         guard var parts = URLComponents(url: url, resolvingAgainstBaseURL: false) else { return nil }
         parts.user = nil
@@ -543,13 +534,24 @@ final class History: ObservableObject {
         // Said even when nothing here was that new: another device's places
         // from then go too (ICloudSync.historyCleared).
         NotificationCenter.default.post(name: History.cleared, object: self, userInfo: ["since": since])
-        let going = visits.values.filter { $0.last >= since }
+        forget(keys: Set(visits.values.lazy.filter { $0.last >= since }.map(\.key)))
+    }
+
+    /// Those pages gone, each with its icon, which is a trace of the visit
+    /// too.
+    func forget(keys: Set<String>) {
+        if loading != nil { duringLoad.append { $0.forget(keys: keys) } }
+        let going = keys.compactMap { visits[$0] }
         guard !going.isEmpty else { return }
         for visit in going {
             if let url = URL(string: visit.url) { Favicons.shared.forget(url) }
-            visits[visit.key] = nil
-            forgetText(for: visit.key)
+            if let old = pageText.removeValue(forKey: visit.key) { credit(old, by: -old.weight) }
         }
+        // The hosts once, as in `prune`, and what is left put in place once,
+        // when the rest agrees with it: taken out one by one, each page had
+        // every window told and the hosts of all the others gone through.
+        visitedHosts = Set(pageText.values.lazy.map(\.host).filter { !$0.isEmpty })
+        visits = visits.filter { !keys.contains($0.key) }
         save()
     }
 
@@ -567,7 +569,8 @@ final class History: ObservableObject {
     }
 
     func everything(matching typed: String = "") -> [Trace] {
-        let needle = typed.trimmingCharacters(in: .whitespaces).lowercased()
+        // Every word, in any order, as bookmarks and archived tabs are found.
+        let words = HistoryQuery.words(typed).map { Array($0.utf8) }
         return visits.values
             // Every visit to a page also credits its domain, so the address
             // field can offer the front door. Those credits have no title of
@@ -577,9 +580,8 @@ final class History: ObservableObject {
                 !(visit.title.isEmpty && pageText[visit.key]?.homepage == true)
             }
             .filter {
-                needle.isEmpty
-                    || pageText[$0.key]?.findable.contains(needle) == true
-                    || $0.title.lowercased().contains(needle)
+                // `findable` has the title in it, lowercased.
+                words.isEmpty || pageText[$0.key].map { History.holds(words, $0.findable) } == true
             }
             .sorted { $0.last > $1.last }
             .compactMap { visit in
@@ -596,14 +598,7 @@ final class History: ObservableObject {
             }
     }
 
-    func forget(_ key: String) {
-        if loading != nil { duringLoad.append { $0.forget(key) } }
-        // Its page's icon is a trace of the visit too.
-        if let url = visits[key].flatMap({ URL(string: $0.url) }) { Favicons.shared.forget(url) }
-        visits[key] = nil
-        forgetText(for: key)
-        save()
-    }
+    func forget(_ key: String) { forget(keys: [key]) }
 
     /// The last eight places, newest first; worked out again only once the
     /// history has changed.
