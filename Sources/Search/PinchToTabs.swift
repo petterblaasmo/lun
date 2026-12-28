@@ -601,7 +601,7 @@ final class PinchToTabs: ObservableObject {
         // over as it comes: the page's, or for a sleeping tab the one kept to
         // wake with. Nothing is woken for it.
         for page in pages {
-            guard case .picture(_) = page.drawing, page.tab.isWeb, !page.tab.asleep || page.tab.keptPicture != nil else { continue }
+            guard case .picture(_) = page.drawing, page.tab.isWeb, !page.tab.asleep || page.tab.hasKeptPicture else { continue }
             let address = page.tab.address
             page.tab.preview(width: page.place.width) { [weak self] image in
                 guard let self, self.flight?.picked == picked, let image, page.tab.address == address,

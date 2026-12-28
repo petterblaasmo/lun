@@ -4,16 +4,10 @@ import Security
 import XCTest
 @testable import Search
 
-/// The Chrome Web Store package check (Crx.verifiedZip) is all that stops a
-/// tampered package, or one passed off under another extension's id, from
-/// installing. A CRX3 made here with a key of its own: the real one
-/// passes, a changed byte or a different id doesn't, and a header claiming
-/// a length past the end is refused rather than crashing the parser.
-final class CrxLengthTests: XCTestCase {
-    private let zip = Data("PK\u{3}\u{4} a zip, as far as the check cares".utf8)
-
+/// A CRX3 made with a key of its own, as the Web Store's are made.
+enum TestCrx {
     /// RSA 2048, as SubjectPublicKeyInfo DER: what Chrome writes in a proof.
-    private func key() throws -> (SecKey, [UInt8]) {
+    static func key() throws -> (SecKey, [UInt8]) {
         var error: Unmanaged<CFError>?
         let attributes: [String: Any] = [kSecAttrKeyType as String: kSecAttrKeyTypeRSA, kSecAttrKeySizeInBits as String: 2048]
         guard let secret = SecKeyCreateRandomKey(attributes as CFDictionary, &error),
@@ -25,7 +19,7 @@ final class CrxLengthTests: XCTestCase {
         return (secret, prefix + [UInt8](pkcs1))
     }
 
-    private func varint(_ value: Int) -> [UInt8] {
+    static func varint(_ value: Int) -> [UInt8] {
         var value = value, out: [UInt8] = []
         repeat {
             let byte = UInt8(value & 0x7f)
@@ -35,16 +29,16 @@ final class CrxLengthTests: XCTestCase {
         return out
     }
 
-    private func field(_ number: Int, _ bytes: [UInt8]) -> [UInt8] {
+    static func field(_ number: Int, _ bytes: [UInt8]) -> [UInt8] {
         varint(number << 3 | 2) + varint(bytes.count) + bytes
     }
 
-    private func id(of spki: [UInt8]) -> String {
+    static func id(of spki: [UInt8]) -> String {
         Crx.letters(Array(SHA256.hash(data: Data(spki)).prefix(16)))
     }
 
     /// A CRX3 for `zip`, signed by `secret`, naming `crxID` as its id.
-    private func crx(_ zip: Data, secret: SecKey, spki: [UInt8], crxID: [UInt8]) throws -> Data {
+    static func crx(_ zip: Data, secret: SecKey, spki: [UInt8], crxID: [UInt8]) throws -> Data {
         let signedHeader = field(1, crxID)
         var message = Data("CRX3 SignedData".utf8)
         message.append(0)
@@ -65,6 +59,15 @@ final class CrxLengthTests: XCTestCase {
         out.append(zip)
         return out
     }
+}
+
+/// The Chrome Web Store package check (Crx.verifiedZip) is all that stops a
+/// tampered package, or one passed off under another extension's id, from
+/// installing. A CRX3 made here with a key of its own: the real one
+/// passes, a changed byte or a different id doesn't, and a header claiming
+/// a length past the end is refused rather than crashing the parser.
+final class CrxLengthTests: XCTestCase {
+    private let zip = Data("PK\u{3}\u{4} a zip, as far as the check cares".utf8)
 
     /// What the check said, in its words: Refused isn't Equatable.
     private func refusal(_ body: () throws -> Data) -> String? {
@@ -79,37 +82,37 @@ final class CrxLengthTests: XCTestCase {
     private let wrong = Crx.Refused.unsignedOrWrong.errorDescription
 
     func testTheSignedPackagePasses() throws {
-        let (secret, spki) = try key()
+        let (secret, spki) = try TestCrx.key()
         let crxID = Array(SHA256.hash(data: Data(spki)).prefix(16))
-        let package = try crx(zip, secret: secret, spki: spki, crxID: crxID)
-        XCTAssertEqual(try Crx.verifiedZip(package, id: id(of: spki)), zip)
+        let package = try TestCrx.crx(zip, secret: secret, spki: spki, crxID: crxID)
+        XCTAssertEqual(try Crx.verifiedZip(package, id: TestCrx.id(of: spki)), zip)
     }
 
     func testAChangedByteInTheZipIsRefused() throws {
-        let (secret, spki) = try key()
+        let (secret, spki) = try TestCrx.key()
         let crxID = Array(SHA256.hash(data: Data(spki)).prefix(16))
-        var package = try crx(zip, secret: secret, spki: spki, crxID: crxID)
+        var package = try TestCrx.crx(zip, secret: secret, spki: spki, crxID: crxID)
         package[package.count - 1] ^= 0x01
-        XCTAssertEqual(refusal { try Crx.verifiedZip(package, id: id(of: spki)) }, wrong)
+        XCTAssertEqual(refusal { try Crx.verifiedZip(package, id: TestCrx.id(of: spki)) }, wrong)
     }
 
     func testAnotherExtensionsIdIsRefused() throws {
-        let (secret, spki) = try key()
+        let (secret, spki) = try TestCrx.key()
         let crxID = Array(SHA256.hash(data: Data(spki)).prefix(16))
-        let package = try crx(zip, secret: secret, spki: spki, crxID: crxID)
+        let package = try TestCrx.crx(zip, secret: secret, spki: spki, crxID: crxID)
         let other = String(repeating: "a", count: 32)
         XCTAssertEqual(refusal { try Crx.verifiedZip(package, id: other) }, wrong)
         // Signed honestly by its own key, but claiming another's id.
-        let (thief, thiefKey) = try key()
-        let passedOff = try crx(zip, secret: thief, spki: thiefKey, crxID: crxID)
-        XCTAssertEqual(refusal { try Crx.verifiedZip(passedOff, id: id(of: spki)) }, wrong)
+        let (thief, thiefKey) = try TestCrx.key()
+        let passedOff = try TestCrx.crx(zip, secret: thief, spki: thiefKey, crxID: crxID)
+        XCTAssertEqual(refusal { try Crx.verifiedZip(passedOff, id: TestCrx.id(of: spki)) }, wrong)
     }
 
     /// A length past the end: a plain one, and one of nine bytes near 2^63,
     /// which trapped on `i + length`. Refused, not a crash.
     func testALengthPastTheEndIsRefused() {
-        for length in [varint(4_000), [UInt8](repeating: 0xff, count: 8) + [0x7f]] {
-            let header: [UInt8] = varint(10000 << 3 | 2) + length + [1, 2, 3]
+        for length in [TestCrx.varint(4_000), [UInt8](repeating: 0xff, count: 8) + [0x7f]] {
+            let header: [UInt8] = TestCrx.varint(10000 << 3 | 2) + length + [1, 2, 3]
             var size = UInt32(header.count).littleEndian
             var version = UInt32(3).littleEndian
             var package = Data("Cr24".utf8)

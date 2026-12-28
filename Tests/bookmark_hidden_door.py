@@ -27,13 +27,14 @@ def bookmark():
 
 
 try:
-    for hidden in (False, True):
-        sv.setup(sidebar=True, **{"foot.bookmarks.hidden": hidden})
+    # In the column of icons too, where the Library's door has the card.
+    for hidden, icons in ((False, False), (False, True), (True, False)):
+        sv.setup(sidebar=True, **{"foot.bookmarks.hidden": hidden, "sidebar.icons": icons})
         sv.launch()
         sv.page("one"); time.sleep(1.5)
         bookmark()
         p, s = sv.cmd({"do": "probe"}), sv.sp("state")
-        where = "button hidden" if hidden else "button shown"
+        where = "button hidden" if hidden else "column of icons" if icons else "button shown"
         t.ok(f"{where}: ⇧⌘B keeps the page", p.get("bookmarkCount") == 1, p.get("bookmarkCount"))
         if hidden:
             t.ok(f"{where}: no card left open with nothing to hang from", not p.get("bookmarksOpen"), p)

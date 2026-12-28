@@ -170,11 +170,24 @@ enum Spaces {
 
     private static var file: URL { Store.file("spaces.json") }
 
+    /// The list as spaces.json has it, empty when there is none. One that
+    /// doesn't read is set aside (Store.read): the other spaces' tabs, pins
+    /// and sign-ins are still on this Mac, and that list is the way back to
+    /// them. Held where it is, nothing is written, and the list as last
+    /// changed in this run is the one there is.
+    private static func saved() -> [Space] {
+        if let unwritten, Store.held(file) { return unwritten }
+        unwritten = nil
+        return Store.read(file) { try? JSONDecoder().decode([Space].self, from: $0) } ?? []
+    }
+    /// What `write` was given while spaces.json is held.
+    nonisolated(unsafe) private static var unwritten: [Space]?
+
     /// Every space of every profile, in the order the user arranged them —
     /// made on the spot if there is no list yet. The first space is the
     /// profile's home, not necessarily the leftmost one: it can be moved.
     static func read() -> [Space] {
-        let saved = (try? Data(contentsOf: file)).flatMap { try? JSONDecoder().decode([Space].self, from: $0) } ?? []
+        let saved = saved()
         guard !saved.isEmpty else { return [Space.first()] }
         var foundHome = false
         var spaces = saved.compactMap { space -> Space? in
@@ -203,7 +216,7 @@ enum Spaces {
     /// One profile's spaces in their saved order: what a window of that
     /// profile shows, and all it shows.
     static func read(profile: UUID) -> [Space] {
-        let saved = (try? Data(contentsOf: file)).flatMap { try? JSONDecoder().decode([Space].self, from: $0) } ?? []
+        let saved = saved()
         let mine = read().filter { $0.profileID == profile }
         guard !keepsOrder(in: saved) else { return mine }
         let home = home(of: profile, or: mine.first?.id)
@@ -235,15 +248,11 @@ enum Spaces {
     /// The whole list, every profile's spaces.
     static func write(_ spaces: [Space]) {
         guard let data = try? JSONEncoder().encode(spaces) else { return }
-        // A list that didn't read was read as the first space alone. It is
-        // set aside before this one takes its place: the other spaces'
-        // tabs, pins and sign-ins are still on this Mac, and that list is
-        // the way back to them.
-        if let old = try? Data(contentsOf: file), (try? JSONDecoder().decode([Space].self, from: old)) == nil {
-            Store.quarantine(file)
-        }
-        try? FileManager.default.createDirectory(at: file.deletingLastPathComponent(), withIntermediateDirectories: true)
-        try? data.write(to: file, options: .atomic)
+        // Read before it is written over, by a caller that hasn't: one that
+        // doesn't read is then set aside, or held.
+        _ = saved()
+        Disk.write(file, now: true) { data }
+        unwritten = Store.held(file) ? spaces : nil
         MainActor.assumeIsolated {
             known = Dictionary(spaces.map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
             lastRead = [:]
@@ -402,6 +411,10 @@ enum Spaces {
     /// it go: a space's own, or a profile's (see Profiles.delete).
     /// `store`: nil for one never opened this run, removed by its id alone.
     @MainActor static func eraseStore(_ store: WKWebsiteDataStore?, id: UUID) {
+        // A website kept since the side panel closed may be signed in there:
+        // it would hold the store, and could write to it again. Here for a
+        // space deleted on another Mac too, with no window showing it.
+        SidePanelPages.shared.forgetKept()
         // Its saved session cookies, by id: the store may never have been opened.
         SessionCookies.forget(identifier: Store.webKitID(id))
         if let store {
@@ -549,8 +562,15 @@ extension Browser {
 
     /// Whether this window shows the spaces — their dot, their buttons, a
     /// swipe or ⌃1–⌃9 to another: with spaces on, and never in a private
-    /// window, which has none of them (#352).
-    var showsSpaces: Bool { prefs.usesSpaces && !isPrivate }
+    /// window, which has none of them (#352). With them off, only while the
+    /// card for a new one is up (askForSpace), so the bar draws it and two
+    /// fingers put it away.
+    var showsSpaces: Bool { (prefs.usesSpaces || makingSpace) && !isPrivate }
+
+    /// Whether New Space… is offered here: with spaces off too, as the space
+    /// made turns them on (addSpace). Not in a private window, which has
+    /// none, nor in a website's popup or an extension's, which are one page.
+    var canMakeSpace: Bool { !isPrivate && !isPopup }
 
     /// How much grain lies over the wash: the space on screen's.
     var washGrain: Double { wash == nil ? 0 : washSpace.washGrain }
@@ -625,8 +645,9 @@ extension Browser {
         }
         guard id != spaceID else { return }
         // A peek that stays with its tab belongs to a tab on this space. The
-        // next space doesn't keep that page running out of sight.
-        if prefs.peekStays, peekTab != nil { closePeek() }
+        // next space doesn't keep that page, or those waiting on other tabs
+        // here, running out of sight.
+        if prefs.peekStays { closeAllPeeks() }
         cancelTabEdit()
         // A pin kept in every space has one page in this window, and it
         // comes along (see pinPages). The row it comes to is read now if it
@@ -720,7 +741,7 @@ extension Browser {
         // With a button per space there is no dot to say it: at the bottom.
         if !arrivedQuietly(at: id), prefs.showsSpaceButtons || folded && !peeking
             || SideBar.doorsUp(layout, width: layout.columnWidth, fullScreen: fullScreen, spaces: SpaceButtons.count(prefs, everySpace)) {
-            announce(space.name)
+            announce(space.name, about: "space")
         }
     }
 
@@ -740,8 +761,15 @@ extension Browser {
     }
 
     /// The tabs the column draws loose, out of any group (SideBar.looseTabs).
+    /// With groups on, from the row already split up by them: asked of each
+    /// tab, its group was looked up among all of them, for every tab, each
+    /// time the column was measured.
     var looseRow: [Tab] {
-        displayedTabs.filter { $0.pin == nil && (!prefs.usesTabGroups || group(of: $0) == nil) }
+        guard prefs.usesTabGroups else { return displayedTabs.filter { $0.pin == nil } }
+        let loose = tabs(in: nil)
+        guard prefs.splitView, !splits.isEmpty else { return loose }
+        let off = pairedOff
+        return loose.filter { !off.contains($0.id) }
     }
 
     /// The rows of `leaving`, the loose tabs of the space gone, for the
@@ -1057,17 +1085,29 @@ extension Browser {
         return Spaces.icons.first { !used.contains($0) } ?? "briefcase"
     }
 
-    /// A new space — signed in where the others are, or starting afresh with
-    /// its own cookies and sign-ins. By default it starts empty and on screen.
-    func addSpace(named name: String, icon: String? = nil, colour: Int = 0, sharesSignIns: Bool = true) {
+    /// A new space — signed in where the others are, or with its own cookies
+    /// and sign-ins, starting with a copy of theirs or afresh. By default it
+    /// starts empty and on screen.
+    /// With spaces off it turns them on, now and not when it was asked for:
+    /// until there is a second space, a look at the card changes nothing.
+    /// The tabs and pins there are stay in the space they were in.
+    func addSpace(named name: String, icon: String? = nil, colour: Int = 0, signIns: SignInStart = .shared) {
+        if !prefs.usesSpaces {
+            prefs.usesSpaces = true
+            // As from Settings: with Favorites on, the squares there are
+            // become every space's. Before this one is there without them.
+            gatherFavourites()
+        }
         makingSpace = false
-        let made = Space(id: UUID(), name: name, colour: colour, icon: icon ?? freeIcon, sharesSignIns: sharesSignIns,
+        let made = Space(id: UUID(), name: name, colour: colour, icon: icon ?? freeIcon, sharesSignIns: signIns == .shared,
                          profile: profileID == Profile.personalID ? nil : profileID)
         // The profile's first space is its home, not its permanent leftmost
         // position. A newly made space belongs at the right-hand end, even
         // after the home has been moved away from the start.
         spaces.append(made)
         Spaces.write(spaces, profile: profileID)
+        // Before anything is loaded there, a tab moved to it included.
+        if signIns == .copied { copySignIns(to: made) }
         if let afterSpaceCreated {
             self.afterSpaceCreated = nil
             afterSpaceCreated(made)
@@ -1092,6 +1132,8 @@ extension Browser {
     }
 
     /// "New Space…": the card for a new space, in the column or the bar.
+    /// With spaces off as well: they come on once it is made (addSpace), so
+    /// Escape or Cancel leaves everything as it was.
     func askForSpace(then onCreated: ((Space) -> Void)? = nil) {
         afterSpaceCreated = onCreated
         // The card comes in where the Library stands.
@@ -1104,7 +1146,7 @@ extension Browser {
             SpaceSwipe.shared.slide(self, to: spaces.count, from: here)
         } else {
             Ask.newSpace(
-                then: { name, shared in self.addSpace(named: name, sharesSignIns: shared) },
+                then: { name, signIns in self.addSpace(named: name, signIns: signIns) },
                 cancelled: { self.cancelSpaceCreation() }
             )
         }
@@ -1306,8 +1348,16 @@ extension Browser {
     /// the profile can go, its home included, as in Arc: the next one in
     /// the order becomes the home, signed in where it was. A space signed
     /// in with the others has no store of its own, so nothing is erased.
-    func deleteSpace(_ id: UUID) {
+    /// Its tabs and pins can be brought back for a while (see
+    /// BringBackSpace.swift). `bySync`: it was deleted on another Mac.
+    func deleteSpace(_ id: UUID, bySync: Bool = false) {
         guard canDeleteSpace(id) else { return }
+        // First of all, with everything still in it. Not to be kept, it isn't
+        // deleted: the question said it could be brought back. One deleted
+        // on another Mac goes all the same.
+        if let space = spaces.first(where: { $0.id == id }), !DeletedSpace.keep(space, asked: self, bySync: bySync), !bySync {
+            return announce("“\(space.name)” wasn't deleted: a copy of it couldn't be saved")
+        }
         // Asked before the list changes: whether its store is its own or
         // the profile's, which stays.
         let shared = !Spaces.ownsStore(id)
@@ -1333,6 +1383,8 @@ extension Browser {
         // Gone from the other windows too: their rows there, and the space
         // itself if one was showing it (the list's change moves it).
         for other in Browsers.all where other !== self { other.forget(space: id) }
+        // And from the windows closed: its tabs don't come back with them.
+        Browsers.forgetClosed(of: profileID, in: [id], since: .distantPast)
         Pins.forget(id)
         // A space signed in with the others has nothing of its own to erase:
         // its cookies are theirs.
@@ -1553,25 +1605,23 @@ struct PageGround: View {
 /// The deep ground under what stands above the page in its card (the
 /// address row, the tab standing on the card), where the tab in front lies
 /// on it: one surface from the row down, where the row's own grey was a
-/// lighter band across the top of a deep page. Nothing over a web page, or
-/// a blank tab under a wall of the user's (HomeTheme): the card's ground
-/// shows there, as it did.
+/// lighter band across the top of a deep page. Nothing over a web page: the
+/// card's ground shows there, as it did.
 struct DeepUnder: View {
     @ObservedObject var browser: Browser
 
     var body: some View {
-        if let tab = browser.active { Front(tab: tab, prefs: browser.prefs, browser: browser) }
+        if let tab = browser.active { Front(tab: tab, browser: browser) }
     }
 
     /// Watches the tab: it goes from blank to a page of the web without
     /// the window announcing anything.
     private struct Front: View {
         @ObservedObject var tab: Tab
-        @ObservedObject var prefs: Preferences
         let browser: Browser
 
         var body: some View {
-            if tab.liesDeep(walled: prefs.homeTheme != .off) { PageGround(browser: browser) }
+            if tab.liesDeep { PageGround(browser: browser) }
         }
     }
 }
@@ -2355,8 +2405,7 @@ enum SpaceMenu {
             let own = Spaces.ownsStore(here.id)
             menu.addItem(item("Delete “\(here.name)”…") {
                 Ask.sure("Delete “\(here.name)”?",
-                         detail: own ? "Its tabs close, and its cookies and sign-ins are erased from this Mac. History and bookmarks stay."
-                                     : "Its tabs and pins close. Your sign-ins, history and bookmarks stay.",
+                         detail: DeletedSpace.warning(own: own, kept: DeletedSpace.of(here, asked: browser) != nil),
                          confirm: "Delete") {
                     browser.deleteSpace(here.id)
                 }
@@ -2417,17 +2466,28 @@ enum Ask {
         }
     }
 
-    /// A new space's name, and whether it keeps the sign-ins the others
-    /// have — for when the column isn't there to hold the card.
-    static func newSpace(then: @escaping (String, Bool) -> Void, cancelled: @escaping () -> Void) {
-        let question = Question("New Space", detail: "Its own tabs. Signed in where your other spaces are, unless it starts afresh.",
-                                confirm: "Create", fields: [.init(placeholder: "Work")],
-                                check: "Start signed out, with its own cookies")
+    /// A new space's name, and what it is signed in to — for when the
+    /// column isn't there to hold the card.
+    static func newSpace(then: @escaping (String, SignInStart) -> Void, cancelled: @escaping () -> Void) {
+        let question = newSpace()
         question.ask(over: Links.window) { ok in
             let name = question.text.trimmingCharacters(in: .whitespacesAndNewlines)
             guard ok, !name.isEmpty else { cancelled(); return }
-            then(name, !question.checked)
+            then(name, signIns(picked: question))
         }
+    }
+
+    static func newSpace() -> Question {
+        Question("New Space",
+                 detail: "Its own tabs. With a copy it starts signed in to most sites, and signing out there leaves your other spaces as they are.",
+                 confirm: "Create", fields: [.init(placeholder: "Work")],
+                 choice: .init(label: "Sign-ins:", options: SignInStart.allCases.map(\.nameInMenu)))
+    }
+
+    /// The choice in newSpace's menu.
+    static func signIns(picked question: Question) -> SignInStart {
+        let picked = question.choice?.picked ?? 0
+        return SignInStart.allCases.indices.contains(picked) ? SignInStart.allCases[picked] : .shared
     }
 
     /// Something to say, with nothing to answer but OK.

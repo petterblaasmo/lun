@@ -533,25 +533,17 @@ struct IconButton: View {
 /// text.
 struct TextLink: View {
     let title: String
-    /// At rest.
-    var tint: Color = Palette.muted
     /// After the words: an arrow where it leads on.
     var symbol: String?
-    /// Underlined at rest too: one in the middle of a sentence, where only
-    /// the line says it can be pressed.
-    var underlined = false
     /// As large as the words it stands among, and never under twelve.
     var size: CGFloat = 12
     let action: () -> Void
 
     @State private var hovering = false
 
-    init(_ title: String, tint: Color = Palette.muted, symbol: String? = nil, underlined: Bool = false, size: CGFloat = 12,
-         action: @escaping () -> Void) {
+    init(_ title: String, symbol: String? = nil, size: CGFloat = 12, action: @escaping () -> Void) {
         self.title = title
-        self.tint = tint
         self.symbol = symbol
-        self.underlined = underlined
         self.size = size
         self.action = action
     }
@@ -559,13 +551,13 @@ struct TextLink: View {
     var body: some View {
         Button(action: action) {
             HStack(spacing: 5) {
-                Text(title).underline(underlined || hovering)
+                Text(title).underline(hovering)
                 if let symbol {
                     Image(systemName: symbol).font(.system(size: 9, weight: .semibold))
                 }
             }
             .font(.system(size: max(12, size)))
-            .foregroundStyle(hovering ? Palette.ink : tint)
+            .foregroundStyle(hovering ? Palette.ink : Palette.muted)
             .lineLimit(1)
             .padding(.vertical, Self.grown)
             .contentShape(Rectangle())
@@ -903,13 +895,19 @@ struct Nothing: View {
 struct Quick: View {
     let title: String
     var tint: Color = Palette.ink
+    /// On the deep ground of a page of Lun's own rather than let through to
+    /// what it lies on: for a row lit under the pointer, where the row's
+    /// wash, the pill's and a space's colour together left a red word
+    /// under 3:1.
+    var solid = false
     let act: () -> Void
     @State private var hovering = false
     @Environment(\.isEnabled) private var enabled
 
-    init(_ title: String, tint: Color = Palette.ink, act: @escaping () -> Void) {
+    init(_ title: String, tint: Color = Palette.ink, solid: Bool = false, act: @escaping () -> Void) {
         self.title = title
         self.tint = tint
+        self.solid = solid
         self.act = act
     }
 
@@ -927,6 +925,7 @@ struct Quick: View {
                 // Not lit where it can't be pressed (Pausing…): dimmed
                 // and lit, it still looked ready.
                 .background(hovering && enabled ? Palette.fillHover : Palette.fill, in: Capsule())
+                .background(solid ? Palette.deep : .clear, in: Capsule())
                 // A point over and under to land on: 22 drawn, 24 pressed.
                 .padding(.vertical, 1)
                 .contentShape(Rectangle())

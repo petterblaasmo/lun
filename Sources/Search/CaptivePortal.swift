@@ -10,9 +10,10 @@ import Foundation
 // out or is refused, Lun looks once at the page macOS itself looks at,
 // captive.apple.com's, over plain http. On an open network it says Success;
 // behind a gateway it is sent to the sign-in page, or answered with it. Only
-// then, never in the background, with no cookies, and through the proxy when
-// one is set, as everything Lun fetches is. The gateway's certificate is
-// never trusted for it: the page fails as it would have, and says to sign in.
+// then, never in the background, with no cookies, and the way the page went:
+// through its space's proxy or the one in Settings, when one is set. The
+// gateway's certificate is never trusted for it: the page fails as it would
+// have, and says to sign in.
 
 enum CaptivePortal {
     enum Verdict: Equatable, Sendable {
@@ -83,28 +84,31 @@ enum CaptivePortal {
 
     /// Several tabs failing at once share one look, and its answer for a
     /// moment after; nothing is kept longer, so signing in and trying again
-    /// is looked at afresh.
-    @MainActor private static var looking: Task<Verdict, Never>?
-    @MainActor private static var last: (at: Date, verdict: Verdict)?
+    /// is looked at afresh. Kept by the route it went ("" for the browser's):
+    /// what one way out says of the network isn't what another does.
+    @MainActor private static var looking: [String: Task<Verdict, Never>] = [:]
+    @MainActor private static var last: [String: (at: Date, verdict: Verdict)] = [:]
 
-    @MainActor static func look() async -> Verdict {
+    /// `route`: the way out of the page it is asked about (SpaceProxy).
+    @MainActor static func look(route: String? = nil) async -> Verdict {
         // A test world never reaches the real captive.apple.com: only its own
         // stand-in, a test's URLProtocol or the world's proxy.
-        if Store.testing, ProxyNetwork.configuration == nil, ProxyNetwork.testProtocols.isEmpty { return .unknown }
-        if let last, Date().timeIntervalSince(last.at) < 2 { return last.verdict }
-        if let looking { return await looking.value }
-        let task = Task.detached { await fetch() }
-        looking = task
+        if Store.testing, ProxyNetwork.configuration(route: route) == nil, ProxyNetwork.testProtocols.isEmpty { return .unknown }
+        let way = ProxyNetwork.own(route) ?? ""
+        if let last = last[way], Date().timeIntervalSince(last.at) < 2 { return last.verdict }
+        if let looking = looking[way] { return await looking.value }
+        let task = Task.detached { await fetch(route: route) }
+        looking[way] = task
         let verdict = await task.value
-        looking = nil
-        last = (Date(), verdict)
+        looking[way] = nil
+        last[way] = (Date(), verdict)
         return verdict
     }
 
     /// For a test: the next look asks again.
-    @MainActor static func forget() { last = nil }
+    @MainActor static func forget() { last.removeAll() }
 
-    private static func fetch() async -> Verdict {
+    private static func fetch(route: String?) async -> Verdict {
         let configuration = URLSessionConfiguration.ephemeral
         // Long enough for a slow café, short enough that the question it
         // stands before isn't kept waiting long when nothing answers.
@@ -115,7 +119,7 @@ enum CaptivePortal {
         configuration.urlCache = nil
         configuration.httpCookieStorage = nil
         configuration.httpShouldSetCookies = false
-        ProxyNetwork.stamp(configuration)
+        ProxyNetwork.stamp(configuration, route: route)
         let session = URLSession(configuration: configuration, delegate: Stay(), delegateQueue: nil)
         defer { session.finishTasksAndInvalidate() }
         do {

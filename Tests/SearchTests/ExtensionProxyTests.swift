@@ -18,6 +18,19 @@ final class ExtensionProxyTests: XCTestCase {
         XCTAssertEqual(ProxyRoute.parse(pac: "SOCKS socks.example"), [.socks5("socks.example", 1080)])
         XCTAssertEqual(ProxyRoute.parse(pac: "QUIC q.example:443"), [], "nothing usable is no way out, not direct")
         XCTAssertEqual(ProxyRoute.parse(pac: "PROXY bad:port"), [])
+        XCTAssertEqual(ProxyRoute.parse(pac: "HTTPS secure.example:443; SOCKS4 old.example:1080"), [])
+        XCTAssertEqual(ProxyRoute.parse(pac: "HTTPS secure.example:443; PROXY p.example:3128; DIRECT"),
+                       [.http("p.example", 3128), .direct], "the next one it can use, in the script's order")
+    }
+
+    /// A script that names only servers Lun can't use stops the page, even
+    /// one that isn't mandatory: it answered, and direct wasn't the answer.
+    func testAPACAnswerWithNothingUsableNeverGoesDirect() async throws {
+        let rules = try XCTUnwrap(try ExtensionProxyRules.read(["mode": "pac_script", "pacScript": [
+            "data": "function FindProxyForURL(url, host) { return \"HTTPS secure.example:443; QUIC secure.example:443\"; }",
+        ]]))
+        let routes = await rules.routes(url: "https://news.example/", host: "news.example")
+        XCTAssertEqual(routes, [])
     }
 
     func testSystemAndAutoDetectLeaveTheProxyToLun() throws {
@@ -31,6 +44,48 @@ final class ExtensionProxyTests: XCTestCase {
         XCTAssertThrowsError(try ExtensionProxyRules.read(["mode": "fixed_servers", "rules": ["singleProxy": ["scheme": "quic", "host": "q"]]]))
         XCTAssertThrowsError(try ExtensionProxyRules.read(["mode": "fixed_servers", "rules": [:]]))
         XCTAssertThrowsError(try ExtensionProxyRules.read(["mode": "nonsense"]))
+    }
+
+    /// One server of a kind Lun can't use refuses the whole setting: left
+    /// out, every page it was for went straight out, with the extension told
+    /// it was in control.
+    func testAnyServerLunCantUseRefusesTheWholeSetting() throws {
+        let good: [String: Any] = ["scheme": "socks5", "host": "s.example", "port": 1080]
+        func read(_ rules: [String: Any]) throws -> ExtensionProxyRules? {
+            try ExtensionProxyRules.read(["mode": "fixed_servers", "rules": rules])
+        }
+        for scheme in ["https", "socks4", "quic"] {
+            let bad: [String: Any] = ["scheme": scheme, "host": "x.example", "port": 443]
+            for (key, other) in [("proxyForHttps", "proxyForHttp"), ("proxyForHttp", "proxyForHttps"), ("fallbackProxy", "proxyForHttp")] {
+                XCTAssertThrowsError(try read([key: bad, other: good]), "\(scheme) as \(key)") {
+                    XCTAssertTrue($0.localizedDescription.contains(key), "says which: \($0.localizedDescription)")
+                }
+            }
+            XCTAssertThrowsError(try read(["singleProxy": bad]))
+        }
+        for port in [0, -1, 70_000] {
+            XCTAssertThrowsError(try read(["singleProxy": ["host": "p.example", "port": port]]), "\(port)")
+        }
+        XCTAssertThrowsError(try read(["proxyForHttp": good, "proxyForHttps": ["scheme": "http", "host": ""]]))
+        // null is a field left out.
+        XCTAssertNotNil(try read(["proxyForHttp": good, "proxyForHttps": NSNull(), "singleProxy": NSNull()]))
+        XCTAssertNotNil(try read(["singleProxy": ["host": "p.example", "port": NSNull()]]))
+        XCTAssertThrowsError(try read(["singleProxy": NSNull()]))
+    }
+
+    /// A tunnel to a port of its own may carry an http page: with a server
+    /// for http alone, it goes to that one. Plain https still goes as the
+    /// extension left it, direct.
+    func testAnHTTPPageOnAnotherPortIsntSentDirect() async throws {
+        let rules = try XCTUnwrap(try ExtensionProxyRules.read([
+            "mode": "fixed_servers", "rules": ["proxyForHttp": ["host": "h.example", "port": 3128]],
+        ]))
+        let tunnel = try XCTUnwrap(ExtensionProxyRelay.Head.read(Data("CONNECT news.example:8080 HTTP/1.1\r\n\r\n".utf8)))
+        var routes = await rules.routes(url: tunnel.url, host: tunnel.host)
+        XCTAssertEqual(routes, [.http("h.example", 3128)])
+        let secure = try XCTUnwrap(ExtensionProxyRelay.Head.read(Data("CONNECT news.example:443 HTTP/1.1\r\n\r\n".utf8)))
+        routes = await rules.routes(url: secure.url, host: secure.host)
+        XCTAssertEqual(routes, [.direct])
     }
 
     func testFixedServersWithBypassList() async throws {

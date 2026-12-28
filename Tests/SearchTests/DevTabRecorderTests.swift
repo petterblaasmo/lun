@@ -224,7 +224,7 @@ final class DevTabRecorderTests: XCTestCase {
         return (browser, tab)
     }
 
-    /// Web Inspector opened on the page as View › Web Inspector does, its
+    /// Web Inspector opened on the page as View › Developer › Web Inspector does, its
     /// own page marked once it is up. Its window is never seen (NoWindows).
     private func openWebInspector(_ web: WKWebView, _ link: DeveloperInspectorLink) async throws -> WKWebView {
         let inspector = try XCTUnwrap(web.perform(NSSelectorFromString("_inspector"))?.takeUnretainedValue() as? NSObject)

@@ -16,12 +16,10 @@ final class LoadingLineTests: XCTestCase {
 
     override func setUp() {
         super.setUp()
-        Motion.instant = false
         Motion.testReduceMotion = false
     }
 
     override func tearDown() {
-        Motion.instant = false
         Motion.testReduceMotion = nil
         super.tearDown()
     }

@@ -127,7 +127,8 @@ final class LighthouseModel: ObservableObject {
         if categories.contains(.seo), let address = page["url"] as? String, let here = URL(string: address),
            ["http", "https"].contains(here.scheme ?? "") {
             stage = "Reading robots.txt"
-            if let fetcher = session.plugin?.host?.ephemeralSession() { robots = await Robots.fetch(for: here, with: fetcher) }
+            let host = session.plugin?.host
+            if let fetcher = host?.ephemeralSession?(for: web) ?? host?.ephemeralSession() { robots = await Robots.fetch(for: here, with: fetcher) }
         }
         guard !Task.isCancelled else { return nil }
         let input = LighthouseInput(mode: mode, form: form, page: page, metrics: metrics,

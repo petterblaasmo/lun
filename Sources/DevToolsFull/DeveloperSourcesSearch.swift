@@ -106,19 +106,15 @@ enum SourceSearch {
 }
 
 /// The Search tool's state for one DevTools session: the query and its
-/// options, the results, and the files' text fetched for them.
+/// options, the results, and the files' text fetched for them. It goes with
+/// the session, a search under way with it (DeveloperSessionModels).
 @MainActor
-final class DeveloperSourcesSearchModel: ObservableObject {
-    private static var models: [ObjectIdentifier: DeveloperSourcesSearchModel] = [:]
-
+final class DeveloperSourcesSearchModel: ObservableObject, DeveloperSessionModel {
     static func of(_ session: DeveloperToolsSession) -> DeveloperSourcesSearchModel {
-        let key = ObjectIdentifier(session)
-        if let model = models[key], model.session === session { return model }
-        models = models.filter { $0.value.session != nil }
-        let model = DeveloperSourcesSearchModel(session: session)
-        models[key] = model
-        return model
+        DeveloperSessionModels.model(for: session, make: DeveloperSourcesSearchModel.init)
     }
+
+    func sessionClosed() { task?.cancel() }
 
     struct FileResult: Identifiable {
         let resource: SourceResource

@@ -619,7 +619,11 @@ final class SpaceSwipe {
     }
 
     /// How fast the fingers were carrying the rows over their last moves.
-    private func fingerSpeed() -> CGFloat {
+    private func fingerSpeed() -> CGFloat { SpaceSwipe.speed(over: trail) }
+
+    /// How fast what is under the fingers went along `trail`, its last
+    /// places. The floating video's flick reads it the same way (Float.swift).
+    static func speed(over trail: [(at: CFTimeInterval, x: CGFloat)]) -> CGFloat {
         guard let first = trail.first, let last = trail.last, last.at - first.at > 0.008 else { return 0 }
         return (last.x - first.x) / CGFloat(last.at - first.at)
     }
@@ -790,6 +794,7 @@ final class SpaceSwipe {
     /// the last space is the card for a new one.
     func slide(_ browser: Browser, to target: Int, from here: Int) {
         let width = SpaceSwipe.page(browser)
+        var target = target
         if browser.makingSpace, target != browser.spaces.count {
             browser.cancelSpaceCreation()
             // Off the card now, the rows where they are: left on it until
@@ -797,6 +802,10 @@ final class SpaceSwipe {
             // stopped, the next stroke back started from the card again,
             // and brought that same space back.
             browser.makingSpace = false
+            // Spaces are off, and the card was only looked at: back to the
+            // space it came over, not to the last of those kept from when
+            // they were on.
+            if !browser.showsSpaces { target = taken(browser) }
             let shift = CGFloat(browser.spaces.count - taken(browser)) * width
             browser.spaceSwipe -= shift
             SwipeGlide.rebase(by: -shift)
@@ -849,18 +858,34 @@ struct NewSpaceCard: View {
     private var layout: TabLayout { browser.layout }
     /// In the bar across the top: one row, the height of the tabs.
     var inline = false
+    /// What the bar has for it, inline.
+    var room: CGFloat = .infinity
     @State private var name = ""
     @State private var icon = "briefcase"
     @State private var choosing = false
     /// Its colour, by its place in Spaces.colours; 0 for none.
     @State private var colour = 0
-    /// Signed in where the other spaces are, or starting afresh.
-    @State private var shared = true
+    /// Signed in where the other spaces are, starting with a copy of that, or afresh.
+    @State private var signIns = SignInStart.shared
     @State private var hovering = false
     @FocusState private var typing: Bool
 
+    /// The bar's row with all of its field, for the bar to keep that much
+    /// clear of what moves the window.
+    static let wide: CGFloat = 600
+    /// That row but for the field: the icon, the sign-ins and the pills.
+    static let besideField: CGFloat = 428
+
+    /// The name's field gives way first, where the bar is short of room, and
+    /// still shows a name of ten letters.
+    static func field(in room: CGFloat) -> CGFloat { min(170, max(100, room - besideField)) }
+
+    /// What a test run's card comes up filled in with, for a picture: a
+    /// hidden window types nothing and hands a click to no button.
+    static var staged: (name: String, icon: String?, colour: Int, signIns: SignInStart)?
+
     private var saying: String {
-        shared ? "Signed in wherever your other spaces are." : "Its own cookies and sign-ins, starting from none."
+        signIns.saying(home: SignInCopy.home(among: browser.spaces, owns: Spaces.ownsStore))
     }
 
     var body: some View {
@@ -870,8 +895,8 @@ struct NewSpaceCard: View {
                 HStack(spacing: 8) {
                     pick(size: 13, box: CGSize(width: 28, height: 26))
                     field
-                        .frame(width: 170)
-                    Segmented(options: [(true, "Signed in"), (false, "Signed out")], selection: $shared)
+                        .frame(width: Self.field(in: room))
+                    Segmented(options: SignInStart.allCases.map { ($0, $0.nameInBar) }, selection: $signIns)
                         .fixedSize()
                         .help(saying)
                     Pill("Cancel") { cancel() }
@@ -898,10 +923,10 @@ struct NewSpaceCard: View {
                         }
                     }
                     // Most people want Google and the rest to know them here too;
-                    // some want a clean slate.
+                    // some to sign out here alone, or in as someone else.
                     VStack(alignment: .leading, spacing: 8) {
                         label("Sign-ins")
-                        Segmented(options: [(true, "As now"), (false, "Start fresh")], selection: $shared, wide: true)
+                        Segmented(options: SignInStart.allCases.map { ($0, $0.name) }, selection: $signIns, wide: true)
                         Text(saying)
                             .font(.system(size: 12))
                             .foregroundStyle(Palette.muted)
@@ -921,6 +946,9 @@ struct NewSpaceCard: View {
         }
         .onAppear {
             icon = browser.freeIcon
+            if Store.testing, let staged = Self.staged {
+                (name, icon, colour, signIns) = (staged.name, staged.icon ?? icon, staged.colour, staged.signIns)
+            }
             DispatchQueue.main.async { typing = true }
         }
         .onExitCommand(perform: cancel)
@@ -1035,7 +1063,7 @@ struct NewSpaceCard: View {
     private func create() {
         let named = name.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !named.isEmpty else { typing = true; return }
-        browser.addSpace(named: named, icon: icon, colour: colour, sharesSignIns: shared)
+        browser.addSpace(named: named, icon: icon, colour: colour, signIns: signIns)
     }
 
     /// Back to the space it was made from, the way it came.
@@ -1270,7 +1298,7 @@ struct SwipeCard: View {
 
     var body: some View {
         if inline, side.value < 0 {
-            NewSpaceCard(browser: browser, inline: true)
+            NewSpaceCard(browser: browser, inline: true, room: width)
                 .fixedSize()
                 .allowsHitTesting(false)
                 .modifier(SwipeShift(offset: browser.spaceSwipeOffset, by: layout.strip))

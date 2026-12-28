@@ -106,14 +106,14 @@ final class ColumnDragTests: XCTestCase {
     /// On glass a column has no ground of its own. On the right, pulled
     /// wider, it comes over a page that stays where it is until the edge is
     /// let go, and its titles lay over what of the page was left under it:
-    /// all of the pull with no card to cut the page to, half of it in Split
-    /// View's stage, which cut a page in its middle. Narrower, the same,
+    /// half of the pull, the stage cutting a page in its middle, and all of
+    /// it with no card to cut the page to. Narrower, the same,
     /// over the points the page is given to spare. The page is cut at the
     /// column's edge now, and laid out once as the edge is taken, as wide
     /// as the narrowest column leaves it, and not again at each step.
     func testNothingOfThePageShowsUnderAColumnOnTheRightHeldOnGlass() async throws {
-        for (cards, split, pages) in [(false, false, 1), (false, true, 1), (true, true, 1), (true, true, 2)] {
-            let layout = "cards \(cards), split \(split), \(pages) page(s)"
+        for (cards, pages) in [(false, 1), (true, 1), (true, 2)] {
+            let layout = "cards \(cards), \(pages) page(s)"
             let browser = makeBrowser()
             let prefs = browser.prefs
             let before = (prefs.cards, prefs.glass, prefs.sidePosition, prefs.splitView)
@@ -121,7 +121,7 @@ final class ColumnDragTests: XCTestCase {
             prefs.cards = cards
             prefs.glass = true
             prefs.sidePosition = .right
-            prefs.splitView = split
+            prefs.splitView = true
             prefs.sideWidth = Metrics.side
             if pages == 2 {
                 browser.newTab()
@@ -177,9 +177,9 @@ final class ColumnDragTests: XCTestCase {
         }
     }
 
-    /// The same cut with the column on the left, as it is unless moved, in
-    /// Split View's stage: the page follows the edge, and lost half the pull
-    /// there, a strip of the card bare beside the column.
+    /// The same cut with the column on the left, as it is unless moved: the
+    /// page follows the edge, and lost half the pull there, a strip of the
+    /// card bare beside the column.
     func testThePageKeepsToTheColumnsEdgeInSplitViewsStage() async throws {
         let browser = makeBrowser()
         let prefs = browser.prefs

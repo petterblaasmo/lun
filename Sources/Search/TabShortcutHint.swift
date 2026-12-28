@@ -18,7 +18,7 @@ struct TabShortcutNumber: View {
         Text(String(number))
             .font(.system(size: 12, weight: .medium))
             .monospacedDigit()
-            .foregroundStyle(Palette.ink.opacity(0.65))
+            .foregroundStyle(Palette.number)
             .frame(width: 15, height: 15)
             .allowsHitTesting(false)
             .accessibilityLabel("\(KeyCombo.spacesOnCommand ? "Control" : "Command") \(number)")

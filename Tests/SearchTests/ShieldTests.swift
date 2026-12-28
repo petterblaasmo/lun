@@ -16,11 +16,11 @@ final class ShieldTests: XCTestCase {
             let shield = Shield(store: store)
             let start = Date()
             shield.compile()
-            while shield.list == nil && shield.trouble == nil && Date().timeIntervalSince(start) < 90 {
+            while shield.lists.isEmpty && shield.trouble == nil && Date().timeIntervalSince(start) < 90 {
                 try await Task.sleep(nanoseconds: 10_000_000)
             }
             XCTAssertNil(shield.trouble)
-            let list = try XCTUnwrap(shield.list)
+            let list = try XCTUnwrap(shield.lists.first)
             identifiers.append(list.identifier)
             times.append(Date().timeIntervalSince(start))
         }
@@ -38,7 +38,7 @@ final class ShieldTests: XCTestCase {
         let first = Shield(store: store)
         first.compile()
         try await waitForList(first)
-        let identifier = try XCTUnwrap(first.list?.identifier)
+        let identifier = try XCTUnwrap(first.lists.first?.identifier)
 
         // A recognizable list in the store proves the next Shield uses the
         // saved list, instead of compiling its own under the same name.
@@ -82,11 +82,11 @@ final class ShieldTests: XCTestCase {
     }
 
     private func waitForList(_ shield: Shield) async throws {
-        for _ in 0..<9_000 where shield.list == nil && shield.trouble == nil {
+        for _ in 0..<9_000 where shield.lists.isEmpty && shield.trouble == nil {
             try await Task.sleep(nanoseconds: 10_000_000)
         }
         XCTAssertNil(shield.trouble)
-        XCTAssertNotNil(shield.list)
+        XCTAssertFalse(shield.lists.isEmpty)
     }
 
     private func markerDisplay(_ web: WKWebView) async throws -> String? {

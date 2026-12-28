@@ -12,17 +12,17 @@ final class SmartZoomTests: XCTestCase {
         super.setUp()
     }
 
-    private var motion: (Bool, Bool?, Bool?) = (false, nil, nil)
+    private var motion: (Bool?, Bool?) = (nil, nil)
 
     override func setUp() {
         super.setUp()
         _ = NSApplication.shared
-        motion = (Motion.instant, Motion.testReduceMotion, Motion.testLowPower)
-        (Motion.instant, Motion.testReduceMotion, Motion.testLowPower) = (false, false, false)
+        motion = (Motion.testReduceMotion, Motion.testLowPower)
+        (Motion.testReduceMotion, Motion.testLowPower) = (false, false)
     }
 
     override func tearDown() {
-        (Motion.instant, Motion.testReduceMotion, Motion.testLowPower) = motion
+        (Motion.testReduceMotion, Motion.testLowPower) = motion
         super.tearDown()
     }
 
@@ -166,10 +166,9 @@ final class SmartZoomTests: XCTestCase {
         Motion.testLowPower = true
         XCTAssertEqual(Motion.smartZoom, 0.16)
         Motion.testLowPower = false
+        Motion.testReduceMotion = true
         try await withPage { page in
             for scale in [CGFloat(2), 1] {
-                Motion.instant = scale == 2
-                Motion.testReduceMotion = !Motion.instant
                 XCTAssertEqual(Motion.smartZoom, 0)
                 page.smartZoom.tap(at: tap)
                 try await until("the page is at \(scale)") {

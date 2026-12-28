@@ -192,6 +192,63 @@ final class Float {
         return length > flickAt || (lifted && length > nudge)
     }
 
+    /// The window on its way to a place, on a spring about it, each way for
+    /// itself: where it is and how fast it goes at any moment. It sets off
+    /// at a speed of its own, the hand's or the one it had, so that neither
+    /// letting go of it nor turning it round stops it first.
+    struct Flight {
+        let to: NSPoint
+        let from: NSPoint
+        /// As it sets off, in points a second.
+        let speed: CGVector
+        let start: CFTimeInterval
+        /// Back out from a side: a little past its place, and back to it.
+        var bounces = false
+
+        /// Where it is, how fast it goes, and whether it is there: that is
+        /// when it has settled, not after a set time, which would cut a long
+        /// way short with a jump at the end.
+        func at(_ now: CFTimeInterval) -> (place: NSPoint, speed: CGVector, there: Bool) {
+            let t = CGFloat(max(0, now - start))
+            let longest = bounces ? Motion.flingBack.within : Motion.fling.within
+            guard t < longest else { return (to, .zero, true) }
+            let across = one(from.x - to.x, speed.dx, after: t)
+            let up = one(from.y - to.y, speed.dy, after: t)
+            guard !settled(across) || !settled(up) else { return (to, .zero, true) }
+            return (NSPoint(x: to.x + across.off, y: to.y + up.off), CGVector(dx: across.speed, dy: up.speed), false)
+        }
+
+        /// One way of it: how far off its place it is, and how fast it goes,
+        /// `t` seconds after it was `x` off and went at `v`.
+        private func one(_ x: CGFloat, _ v: CGFloat, after t: CGFloat) -> (off: CGFloat, speed: CGFloat) {
+            if bounces {
+                // Underdamped: past the place, and back to it.
+                let pull = Motion.flingBack.pull, damping = Motion.flingBack.damping
+                let turn = pull * sqrt(1 - damping * damping)
+                let fade = exp(-damping * pull * t)
+                let c = cos(turn * t), s = sin(turn * t)
+                let swing = (v + damping * pull * x) / turn
+                let back = (damping * pull * v + pull * pull * x) / turn
+                return (fade * (x * c + swing * s), fade * (v * c - back * s))
+            }
+            let pull = Motion.fling.pull
+            let fade = exp(-pull * t)
+            let push = v + pull * x
+            let off = (x + push * t) * fade
+            // Thrown harder than the spring would have it, it is at its
+            // corner sooner and is held there, rather than off the screen
+            // and back: as the rows are (SwipeGlide.travel).
+            guard off * x > 0 else { return (0, 0) }
+            return (off, (v - pull * push * t) * fade)
+        }
+
+        /// Within half a point of its place for good: a spring never swings
+        /// wider again than its speed and how far off it is allow.
+        private func settled(_ way: (off: CGFloat, speed: CGFloat)) -> Bool {
+            hypot(way.off, way.speed / (bounces ? Motion.flingBack.pull : Motion.fling.pull)) < 0.5
+        }
+    }
+
     /// How much of a pinch is taken at a time. Where every step lays the
     /// page out again, a fiftieth: below what an eye reads as a jump, and an
     /// order of magnitude less work than a step an event. Where the page
@@ -562,9 +619,10 @@ final class Float {
             uncover()
         }
 
-        ticker = Timer.scheduledTimer(withTimeInterval: 0.5, repeats: true) { [weak self] _ in
+        ticker = Timer.scheduledTimer(withTimeInterval: 0.5, repeats: true) { [weak self] timer in
             MainActor.assumeIsolated {
-                guard let self else { return }
+                // Gone without drop(): twice a second for ever otherwise.
+                guard let self else { return timer.invalidate() }
 
                 // A window that no longer holds the page has nothing to show
                 // and no reason to exist. Something else took the page back —
@@ -910,6 +968,7 @@ final class Float {
             ignoringDrag = false
             carried = false
             stopGlide()
+            caught = nil
             grab = pointer
             hand = pointer
             origin = window.frame
@@ -1061,13 +1120,15 @@ final class Float {
         private func carryPointer(to spot: NSPoint) {
             // Screen coordinates run up from the bottom, the cursor's run down
             // from the top of the first display.
-            guard Float.benchAway == nil, Float.benchScreens == nil, !Store.testing,
-                  let ground = NSScreen.screens.first else { return }
+            guard !Controls.staged, let ground = NSScreen.screens.first else { return }
             CGWarpMouseCursorPosition(CGPoint(x: spot.x, y: ground.frame.height - spot.y))
             // Without this the pointer and the physical trackpad stay parted
             // for a moment, and the next flick arrives from the wrong place.
             CGAssociateMouseAndMouseCursorPosition(1)
         }
+
+        /// A test run's window, off every screen, with no pointer over it.
+        private static var staged: Bool { Float.benchAway != nil || Float.benchScreens != nil || Store.testing }
 
         /// Two fingers flick the window to a corner, as in Dia and Arc: a
         /// swipe up takes it to the top on the side it is on, a swipe left to
@@ -1081,10 +1142,15 @@ final class Float {
         /// on there was no way to move it a little but to click and drag.
         private var swipe: CGVector = .zero
         private var flicked = false
-        /// Whether this swipe has the window under the fingers. Not one
-        /// that began while it was still on its way to a corner, which it
-        /// is left to reach, nor one at a docked window.
+        /// Whether this swipe has the window under the fingers. Not one at a
+        /// docked window, nor at one on its way that it didn't catch.
         private var placing = false
+        /// The flight the fingers laid on the window stopped it in, until
+        /// they lift: let be, it goes on.
+        private var caught: Flight?
+        /// Where the fingers had got to lately, for how fast they were going
+        /// as they let go (fingerSpeed).
+        private var trail: [(at: CFTimeInterval, swipe: CGVector)] = []
         /// Where the pointer was as the swipe began. It rides with the
         /// window while it is placed, so that the window stays the one the
         /// fingers are talking to, and is put back as the window flies off,
@@ -1112,18 +1178,28 @@ final class Float {
                 }
                 return
             }
+            // Two fingers laid on the trackpad, before they move.
+            if event.phase.contains(.mayBegin) { return catchFlight() }
             if event.phase.contains(.began) {
+                catchFlight()
+                trail = []
                 swipe = .zero
                 flicked = false
                 pulling = nil
                 sinking = false
                 pullFrom = window?.frame.origin ?? .zero
-                placing = docked == nil && gliding == nil && ticking == nil
+                placing = docked == nil && flight == nil
                 pointerFrom = NSEvent.mouseLocation
             }
             swipe.dx += step.dx
             swipe.dy += step.dy
             let lifted = event.phase.contains(.ended) || event.phase.contains(.cancelled)
+            // By when the event was, not when it is read: several read at
+            // once, after a wait, are not a fast hand. A made-up one has no
+            // time of its own.
+            let now = event.timestamp > 0 ? event.timestamp : CACurrentMediaTime()
+            if !lifted { trail.append((now, swipe)) }
+            trail.removeAll { now - $0.at > 0.08 }
 
             // Docked: a swipe back towards the middle brings it out.
             if docked != nil {
@@ -1165,7 +1241,11 @@ final class Float {
                 let settle = DispatchWorkItem { [weak self] in self?.letGo() }
                 settling = settle
                 DispatchQueue.main.asyncAfter(deadline: .now() + 0.2, execute: settle)
-                if lifted { letGo() }
+                if lifted {
+                    // At the window's own speed, a third of the fingers'.
+                    pace = CGVector(dx: fingerSpeed().dx * Controls.give, dy: 0)
+                    letGo()
+                }
                 return
             }
             // Read from the whole swipe, as the fingers lift: a swipe often
@@ -1175,7 +1255,13 @@ final class Float {
                 flicked = true
                 // To the corner it would have gone to from where it rested.
                 let from = placing ? rest : nil
-                if placing { carryPointer(to: pointerFrom) }
+                if placing {
+                    carryPointer(to: pointerFrom)
+                    // Away from where the fingers have it by now, and on at
+                    // their speed: from rest, it stopped as it was let go.
+                    window?.setFrameOrigin(NSPoint(x: pullFrom.x + swipe.dx, y: pullFrom.y + swipe.dy))
+                    pace = fingerSpeed()
+                }
                 placing = false
                 flick(swipe, from: from)
             } else if placing, !flicked, !(side.map { outward(swipe, from: $0) } ?? false) {
@@ -1185,10 +1271,35 @@ final class Float {
                 carryPointer(to: NSPoint(x: pointerFrom.x + swipe.dx, y: pointerFrom.y + swipe.dy))
             }
             if lifted {
+                // Caught and let be: on to where it was going. Two fingers
+                // that only rested a moment would otherwise leave it halfway.
+                // Moved at all, it is where they put it.
+                if let caught, swipe == .zero { glide(to: caught.to, bouncing: caught.bounces) }
+                caught = nil
                 swipe = .zero
                 flicked = false
                 placing = false
             }
+        }
+
+        /// Fingers laid on the window while it flies catch it: it stands
+        /// still under them, to be placed or flung on from there. Not on its
+        /// way into a side, which a swipe brings it back from. Nor once it
+        /// has flown out from under the pointer it leaves behind: it would
+        /// stop where the rest of the gesture may not reach it.
+        private func catchFlight() {
+            guard let flight, docked == nil, let window,
+                  Controls.staged || window.frame.contains(NSEvent.mouseLocation) else { return }
+            stopGlide()
+            caught = flight
+        }
+
+        /// How fast the fingers were going over their last moves, on screen.
+        private func fingerSpeed() -> CGVector {
+            CGVector(
+                dx: SpaceSwipe.speed(over: trail.map { (at: $0.at, x: $0.swipe.dx) }),
+                dy: SpaceSwipe.speed(over: trail.map { (at: $0.at, x: $0.swipe.dy) })
+            )
         }
 
         /// The window where it was as the swipe began.
@@ -1256,6 +1367,9 @@ final class Float {
         private func letGo() {
             settling?.cancel()
             settling = nil
+            // Caught as it came back out, and pulled again: its place is
+            // still the one it was on its way to, not where it was caught.
+            if pulling != nil, let caught, caught.bounces { pullFrom = caught.to }
             guard let side = pulling else { return }
             if docks {
                 dock(side, from: pullFrom)
@@ -1289,23 +1403,23 @@ final class Float {
         private func flick(_ way: CGVector, from: NSRect? = nil) {
             guard let window, let area else { return }
             let target = Float.corner(for: from ?? window.frame, in: area, toward: way)
-            guard target != window.frame.origin else { return }
+            guard target != window.frame.origin else { return stopGlide() }
             glide(to: target)
         }
 
         // The glide, a frame at a time off the display's own refresh — 120
         // a second on a ProMotion screen, where AppKit's window animation
-        // stepped at 60 — on a critically damped spring: quick away,
-        // settling into the corner without overshooting it.
+        // stepped at 60 — on a spring (Flight).
         private var gliding: CADisplayLink?
-        private var glideFrom: NSPoint = .zero
-        private var glideTo: NSPoint = .zero
-        private var glideStart: CFTimeInterval = 0
-        /// Back out from a side: a spring that goes a little past and settles.
-        private var glideBounces = false
+        /// The flight under way, for a test to follow.
+        private(set) var flight: Flight?
+        /// How fast the window goes by itself, or is let go of: what the
+        /// next flight sets off at. Nothing while it stands still.
+        private var pace: CGVector = .zero
 
         private func glide(to target: NSPoint, bouncing: Bool = false) {
             guard let window else { return }
+            caught = nil
             // Under Reduce Motion it is simply there, as the rows are after
             // a swipe between spaces.
             guard !Motion.reduced else {
@@ -1313,10 +1427,7 @@ final class Float {
                 window.setFrameOrigin(target)
                 return
             }
-            glideBounces = bouncing
-            glideFrom = window.frame.origin
-            glideTo = target
-            glideStart = CACurrentMediaTime()
+            flight = Flight(to: target, from: window.frame.origin, speed: pace, start: CACurrentMediaTime(), bounces: bouncing)
             if window.screen == nil {
                 // On no screen — the bench's window, off every one — there
                 // is no display to keep time by: a clock does instead.
@@ -1325,6 +1436,9 @@ final class Float {
                 }
             } else if gliding == nil {
                 let link = displayLink(target: self, selector: #selector(glideStep(_:)))
+                // As fast as the screen goes, as the rows are (SwipeGlide):
+                // left to choose, the system steps it at 60 or less.
+                link.preferredFrameRateRange = CAFrameRateRange(minimum: 80, maximum: 120, preferred: 120)
                 link.add(to: .main, forMode: .common)
                 gliding = link
             }
@@ -1332,29 +1446,16 @@ final class Float {
 
         private var ticking: Timer?
 
-        @objc private func glideStep(_ link: CADisplayLink) { glideStep() }
+        /// Where it is to be as the frame is shown, not as it is asked for.
+        @objc private func glideStep(_ link: CADisplayLink) { glideStep(at: link.targetTimestamp) }
 
-        private func glideStep() {
-            guard let window else { stopGlide(); return }
-            let t = CGFloat(CACurrentMediaTime() - glideStart)
-            let p: CGFloat
-            let done: Bool
-            if glideBounces {
-                // Underdamped: past the place, and back to it.
-                let omega = Motion.flingBack.pull, zeta = Motion.flingBack.damping
-                let damped = omega * sqrt(1 - zeta * zeta)
-                done = t > Motion.flingBack.within
-                p = done ? 1 : 1 - exp(-zeta * omega * t) * (cos(damped * t) + zeta / sqrt(1 - zeta * zeta) * sin(damped * t))
-            } else {
-                let omega = Motion.fling.pull
-                done = t > Motion.fling.within
-                p = done ? 1 : 1 - (1 + omega * t) * exp(-omega * t)
-            }
-            window.setFrameOrigin(NSPoint(
-                x: glideFrom.x + (glideTo.x - glideFrom.x) * p,
-                y: glideFrom.y + (glideTo.y - glideFrom.y) * p
-            ))
-            if done { stopGlide() }
+        /// Apart from the display, so a test can step it.
+        func glideStep(at now: CFTimeInterval = CACurrentMediaTime()) {
+            guard let window, let flight else { stopGlide(); return }
+            let (place, speed, there) = flight.at(now)
+            window.setFrameOrigin(place)
+            pace = speed
+            if there { stopGlide() }
         }
 
         private func stopGlide() {
@@ -1362,6 +1463,8 @@ final class Float {
             gliding = nil
             ticking?.invalidate()
             ticking = nil
+            flight = nil
+            pace = .zero
         }
 
         /// A pinch sizes it about the pointer: whatever is under your fingers
@@ -1382,7 +1485,16 @@ final class Float {
             // Docked, only a sliver of it is on screen: nothing there to
             // size, and sizing it would pull part of it back out at the side.
             guard let window, docked == nil else { return }
-            if event.phase.contains(.began) { pinching = 0 }
+            if event.phase.contains(.began) {
+                pinching = 0
+                // Flung, and caught by the two fingers that now pinch it: it
+                // doesn't set off again under them as the scroll that began
+                // with them is called off.
+                if (caught ?? flight)?.bounces == false {
+                    stopGlide()
+                    caught = nil
+                }
+            }
             pinching += event.magnification
 
             // Every event would mean a window resize, a web view relayout and a

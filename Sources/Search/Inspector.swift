@@ -26,7 +26,7 @@ extension Browser {
     }
 
     /// Web Inspector itself, even with a developer tools package that
-    /// inspects taking ⌥⌘I (View › Web Inspector).
+    /// inspects taking ⌥⌘I (View › Developer › Web Inspector).
     func toggleWebInspector() {
         guard let inspector = inspector() else { return }
         if asks(inspector, "isVisible") {
