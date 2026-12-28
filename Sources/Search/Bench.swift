@@ -6174,6 +6174,7 @@ final class Bench {
             // server, stale or not (film, by drawing the views afresh, shows
             // what they would draw now). "frames" pictures "every" seconds
             // apart; after the first, "action": "space" (⌃N to "index"),
+            // "panel" (the side panel opened on "site", or closed),
             // "swipe" (two fingers, "dx"), "pinfolder" (a folder's menu fold,
             // "name"); "at" names a later frame to act after. "stage": the window first staged
             // off every screen (FoldFrames.stage), so it is drawn and its
@@ -6322,6 +6323,8 @@ final class Bench {
                 if index == (request["at"] as? Int ?? 0) {
                     switch request["action"] as? String {
                     case "fold": browser.toggleFold()
+                    // The side panel opened on "site", or closed.
+                    case "panel": FoldFrames.act("panel", site: (request["site"] as? String).flatMap(URL.init(string:)), in: browser)
                     case "pinfolder":
                         // A pin folder ("name") folded or opened as its
                         // heading's menu does it (Collapse/Expand Folder).
