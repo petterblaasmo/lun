@@ -24,6 +24,7 @@ final class ChromeThemeTests: XCTestCase {
         XCTAssertTrue(said.contains("themes aren't supported"))
         XCTAssertTrue(said.contains("in Lun"))
         XCTAssertTrue(said.contains("Settings › Appearance › This space's colour"))
-        XCTAssertTrue(said.contains("Settings › Appearance › New tab"))
+        // Only places that are there: a new tab has no paint of its own.
+        XCTAssertFalse(said.contains("New tab"))
     }
 }

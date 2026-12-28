@@ -1956,12 +1956,16 @@ final class AgentControl: ObservableObject {
         show()
         // Its pages are listed under its card; nothing comes up for it.
         guard watch == nil else { return }
-        watch = Timer.scheduledTimer(withTimeInterval: Store.testing ? 0.5 : 2, repeats: true) { [weak self] _ in
+        let every: TimeInterval = Store.testing ? 0.5 : 2
+        watch = Timer.scheduledTimer(withTimeInterval: every, repeats: true) { [weak self] _ in
             MainActor.assumeIsolated {
                 guard let self else { return }
                 for each in self.sessions where each.consent.state == .allowed { self.look(at: each, now: Date()) }
             }
         }
+        // Slack, so macOS can wake for this and others at once: it runs for
+        // as long as an agent is connected, to see it idle after `idle`.
+        watch?.tolerance = every / 10
     }
 
     private func look(at session: AgentSession, now: Date) {

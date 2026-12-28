@@ -1426,7 +1426,7 @@ private struct TabPill: View, Equatable {
                 if stands {
                     StandingTab().fill(Palette.ground)
                     // One surface with the page it stands on (DeepUnder).
-                    if tab.liesDeep(walled: prefs.homeTheme != .off) {
+                    if tab.liesDeep {
                         PageGround(browser: browser).clipShape(StandingTab())
                     }
                 } else {
@@ -2221,6 +2221,14 @@ struct TabMenu: View {
         if browser.isPickedAmongOthers(tab) { manyMenu } else { singleMenu }
     }
 
+    /// The name it was given (Rename) over its page's title: a square, and
+    /// a favourite's tile above all, shows no title of its own, and its
+    /// menu is where its name is seen.
+    static func heading(_ tab: Tab) -> String {
+        if let name = tab.name?.trimmingCharacters(in: .whitespacesAndNewlines), !name.isEmpty { return name }
+        return tab.title.isEmpty ? tab.label : tab.title
+    }
+
     @ViewBuilder
     private var groupMenu: some View {
         if browser.prefs.usesTabGroups && tab.pin == nil && !tab.shy && !tab.bench {
@@ -2347,7 +2355,7 @@ struct TabMenu: View {
         // A favourite's tile has no title: its menu starts with its name,
         // the one it was given or its page's.
         if tab.pin != nil, browser.layout.showsFavoriteTiles, !(tab.listed && rows) {
-            Text(PinPreviewCard.heading(tab))
+            Text(Self.heading(tab))
             Divider()
         }
         groupMenu
@@ -2526,10 +2534,6 @@ struct TabMenu: View {
         Button("Rename") { browser.beginTabRename(tab) }
         Button("Duplicate") { browser.duplicate(tab) }
         .disabled(!tab.isWeb)
-        // Settings › Site tiles on a new tab: this page as one (HomeTiles.swift).
-        if browser.offersTile(tab) {
-            Button("Add to New Tabs") { browser.addTile(from: tab) }
-        }
         // The card a click on the tab you are on shows under its address.
         Button("Site Information…") { browser.showSiteInformation(tab) }
             .disabled(!Browser.offersSiteInformation(tab))
@@ -2569,6 +2573,11 @@ struct TabMenu: View {
         // Why it can't be, and why it hasn't on its own: a line to read,
         // not to choose (Browser.awakeLine).
         if let line = browser.awakeLine(for: tab) {
+            Button(line) {}
+                .disabled(true)
+        }
+        // And what it holds in memory, to read as well (Heavy.menuLine).
+        if let line = Heavy.menuLine(for: tab) {
             Button(line) {}
                 .disabled(true)
         }
@@ -2914,20 +2923,42 @@ struct MiddleClick: NSViewRepresentable {
     /// Look Up (`quickLook(with:)`) when the trackpad is set to it; a
     /// bookmark or a back button keeps Look Up's own nothing.
     var tap = false
+    /// A row of the column a carried tab can be let go on, with Split View
+    /// on: it covers the same row as SplitDropZone's marker would, and one
+    /// view moved with the row as it scrolls does for both. The drag only
+    /// reads where it is, so it still answers to its own button alone.
+    var drop: (browser: Browser, tab: Tab)? = nil
     let act: () -> Void
 
     func makeNSView(context: Context) -> NSView { Catch() }
 
     func updateNSView(_ view: NSView, context: Context) {
-        (view as? Catch)?.act = act
-        (view as? Catch)?.command = command
-        (view as? Catch)?.tap = tap
+        guard let view = view as? Catch else { return }
+        view.act = act
+        view.command = command
+        view.tap = tap
+        if let drop {
+            if view.browser == nil { TabDrag.shared.register(view) }
+            view.browser = drop.browser
+            view.tab = drop.tab
+        } else if view.browser != nil {
+            TabDrag.shared.unregister(view)
+            view.browser = nil
+            view.tab = nil
+        }
     }
 
-    final class Catch: NSView {
+    static func dismantleNSView(_ view: NSView, coordinator: ()) {
+        if let view = view as? Catch { TabDrag.shared.unregister(view) }
+    }
+
+    final class Catch: NSView, TabDropTarget {
         var act: () -> Void = {}
         var command = false
         var tap = false
+        weak var browser: Browser?
+        weak var tab: Tab?
+        let kind = SplitDropZone.Kind.strip
         private var pressed = false
 
         /// Whether it takes this event: the middle button's, with `command`

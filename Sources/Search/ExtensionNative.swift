@@ -204,11 +204,17 @@ enum ExtensionNative {
                         guard !port.isDisconnected else { timer.invalidate(); return }
                         port.sendMessage(["__searchNative": "alive"], completionHandler: nil)
                     }
+                    // Some slack lets macOS wake for this and others at once:
+                    // still far inside the two minutes.
+                    beating?.tolerance = 2.5
                 }
                 return
             }
             do { try pipe.write(message) } catch {
                 log.notice("A message to host \(name, privacy: .public) wasn't sent: \(error.localizedDescription, privacy: .public)")
+                // Dropped in silence, it left the extension waiting for an
+                // answer that never came: the connection ends instead.
+                if error is HostPipe.TooLong { port.disconnect(throwing: error); pipe.stop() }
             }
         }
         port.disconnectHandler = { error in
@@ -343,8 +349,15 @@ final class HostPipe: @unchecked Sendable {
     static let exitGrace: TimeInterval = 1.5
     /// How long a host has, once asked to stop, before it is killed, as in Chrome.
     static let killGrace: TimeInterval = 2
-    /// The most a host may send in one message, as in Chrome; a message to it is held to the same.
+    /// The most a host may send in one message, as in Chrome.
     static let frameCap = 1 << 20
+    /// The most a host may be sent in one, as in Chrome: far more than it
+    /// may answer with.
+    static let sendCap = 64 << 20
+    /// A message past that, in Chrome's own words.
+    struct TooLong: LocalizedError {
+        var errorDescription: String? { "Message exceeded maximum allowed size of 64MiB." }
+    }
 
     private let process = Process()
     private let input = Ends()
@@ -739,7 +752,7 @@ final class HostPipe: @unchecked Sendable {
 
     func write(_ message: Any) throws {
         let json = try JSONSerialization.data(withJSONObject: message, options: [.fragmentsAllowed])
-        guard json.count <= Self.frameCap else { throw ExtensionNative.Refused(why: "Message too long for a native host") }
+        guard json.count <= Self.sendCap else { throw TooLong() }
         var length = UInt32(json.count).littleEndian
         var frame = Data(bytes: &length, count: 4)
         frame.append(json)

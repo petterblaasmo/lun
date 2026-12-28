@@ -919,6 +919,7 @@ enum Browsers {
             // the paused pages are quiet, they can sleep too.
             let hushed = browser.hushShut()
             browser.sleepShut()
+            browser.letPanelPageGo()
             if !hushed.isEmpty {
                 DispatchQueue.main.asyncAfter(deadline: .now() + 2) { [weak browser] in browser?.sleepShut(again: false) }
             }

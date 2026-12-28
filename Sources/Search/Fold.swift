@@ -195,8 +195,7 @@ extension Browser {
         // On glass, the column keeps it until it has gone (columnGlass).
         if layout.sidebar, glassy { leaveOnGlass(!out) }
         // Going away, the page grows with the column's slide (PageRide).
-        // Under Reduce
-        // Motion or Reduce animations, where the column goes at once, the
+        // Under Reduce Motion, where the column goes at once, the
         // page is given the column's room first, and the column goes only
         // once WebKit has drawn the page at that size: gone before the page
         // was drawn, its place was a flat band of the page's ground until
@@ -508,7 +507,7 @@ extension Browser {
         // What comes over the whole window: the ⌃Tab switcher, the hidden
         // elements' list and a site's style (a click beside either puts it
         // away), and Welcome.
-        if tabSwitcher.visible || boosting != nil || welcoming || iphoneAsking { return true }
+        if tabSwitcher.visible || boosting != nil || welcoming { return true }
         // The Find bar is a pill over one corner of the page: whatever a
         // click there would land on decides. Asking the window costs far more
         // than the flags above, so only while the bar is open.

@@ -139,12 +139,9 @@ final class VaultAndUpdaterTests: XCTestCase {
         XCTAssertTrue(release(minimum: "soon").runsHere)
     }
 
-    /// Lun must never read Search's feed, or offer its lists.
+    /// Lun must never read Search's feed.
     func testNothingIsFetchedFromSearch() {
         XCTAssertNil(Updater.feed)
-        XCTAssertFalse(OptIn.offered(UserDefaults(suiteName: "com.lunbrowser.lun.test.optin-off")!))
-        XCTAssertNil(SettingsIndex.item("news.updates"))
-        XCTAssertNil(SettingsIndex.item("news.iphone"))
     }
 
     /// Each kind of Mac has a feed of its own in the release, and the Apple

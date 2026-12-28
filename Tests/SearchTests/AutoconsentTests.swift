@@ -1,11 +1,13 @@
+import JavaScriptCore
 import WebKit
 import XCTest
 @testable import Search
 
 /// Refuse cookie banners (Autoconsent.swift): nothing in a page with the
-/// switch off, DuckDuckGo's script in every frame with it on, a banner it
-/// knows answered No on stand-ins for two consent platforms, and its rules
-/// cut down for one frame as autoconsent's own filterCompactRules does.
+/// switch off, DuckDuckGo's script in every page with it on and in a frame
+/// only where a banner can be, a banner it knows answered No on stand-ins
+/// for three consent platforms, and its rules cut down for one frame as
+/// autoconsent's own filterCompactRules does.
 /// The script and the rules are the ones in the app (Autoconsent/), so
 /// nothing here fetches anything.
 @MainActor
@@ -121,9 +123,9 @@ final class AutoconsentTests: XCTestCase {
         XCTAssertNil(told, "the banner is left for you")
     }
 
-    func testOnEveryFrameGetsTheScriptInAWorldOfItsOwn() async throws {
+    func testOnEveryPageGetsTheScriptInAWorldOfItsOwn() async throws {
         let script = try XCTUnwrap(Autoconsent.script, "Autoconsent/autoconsent.js")
-        XCTAssertFalse(script.isForMainFrameOnly, "Sourcepoint and TrustArc show theirs in a frame")
+        XCTAssertFalse(script.isForMainFrameOnly, "Sourcepoint shows its own in a frame")
         XCTAssertEqual(script.injectionTime, .atDocumentStart)
         for shy in [false, true] {
             let tab = try await open(Self.unknown, on: true, shy: shy)
@@ -142,6 +144,140 @@ final class AutoconsentTests: XCTestCase {
         Shared.prefs.refusesCookieBanners = false
         tab.rearm()
         XCTAssertFalse(try XCTUnwrap(tab.contentController).userScripts.contains { $0.source.contains("autoconsent") })
+    }
+
+    // MARK: - its frames
+
+    /// Hears every frame of a page, and so knows them (WKFrameInfo).
+    private final class Frames: NSObject, WKScriptMessageHandler {
+        var known: [String: WKFrameInfo] = [:]
+        var told: String?
+        func userContentController(_ controller: WKUserContentController, didReceive message: WKScriptMessage) {
+            guard let said = message.body as? [String] else { return }
+            if said[0] == "here" { known[said[1]] = message.frameInfo } else { told = said[1] }
+        }
+    }
+
+    /// Sourcepoint's message as it comes: in a frame with nothing of its size
+    /// until it has loaded, on an address with Sourcepoint's own words in it.
+    private static let sourcepoint = """
+        <!doctype html><title>message</title><p>We value your privacy.</p>
+        <button class="message-component sp_choice_type_11" onclick="say('told', 'accept')">Accept</button>
+        <button class="message-component sp_choice_type_13" onclick="say('told', 'deny')">Reject all</button>
+        \(says)<script>say('here', 'sourcepoint')</script>
+        """
+    private static let says = "<script>function say(a, b) { window.webkit.messageHandlers.frames.postMessage([a, b]); }</script>"
+
+    func testAFrameGetsTheScriptOnlyWhereABannerCanBe() async throws {
+        let slot = "<!doctype html><title>ad</title>\(Self.says)<script>say('here', 'ad')</script>"
+        let server = try LocalPageServer([
+            "/news": .init(type: "text/html", body: """
+                <!doctype html><title>news</title><p>A newspaper.</p>\(Self.says)<script>say('here', 'page')</script>
+                <iframe src="/ad?slot=1"></iframe>
+                <iframe srcdoc="<script>window.webkit.messageHandlers.frames.postMessage(['here', 'srcdoc'])</script>"></iframe>
+                <iframe src="/index.html?message_id=1&amp;consentUUID=2" style="width:0;height:0;border:0"
+                        onload="setTimeout(() => { this.style.cssText = 'width:400px;height:300px' }, 300)"></iframe>
+                """),
+            "/ad": .init(type: "text/html", body: slot),
+            "/index.html": .init(type: "text/html", body: Self.sourcepoint),
+        ])
+        defer { server.stop() }
+        _ = NSApplication.shared
+        Shared.prefs.refusesCookieBanners = true
+        let tab = Tab(shy: false, bench: true)
+        addTeardownBlock { @MainActor in tab.close() }
+        let web = tab.web, frames = Frames()
+        try XCTUnwrap(tab.contentController).add(frames, contentWorld: .page, name: "frames")
+        web.load(URLRequest(url: server.url("/news")))
+        for _ in 0..<200 where frames.told == nil { try await Task.sleep(for: .milliseconds(100)) }
+        XCTAssertEqual(frames.told, "deny", "Sourcepoint's banner, in its frame")
+        func scripted(_ name: String) async throws -> Bool {
+            let frame = try XCTUnwrap(frames.known[name], name)
+            return try await web.evaluateJavaScript("typeof window.autoconsentReceiveMessage === 'function'",
+                                                    in: frame, contentWorld: Autoconsent.world) as? Bool == true
+        }
+        let page = try await scripted("page"), sourcepoint = try await scripted("sourcepoint")
+        let ad = try await scripted("ad"), written = try await scripted("srcdoc")
+        XCTAssertTrue(page)
+        XCTAssertTrue(sourcepoint)
+        XCTAssertFalse(ad, "an ad's frame gets the question alone")
+        XCTAssertFalse(written, "nor one the page wrote itself")
+    }
+
+    func testRunTwiceItGoesInOnce() async throws {
+        let tab = try await open(Self.unknown, on: true)
+        let source = try XCTUnwrap(Autoconsent.script).source
+        _ = try await tab.web.evaluateJavaScript("window.first = window.autoconsentReceiveMessage; 0", contentWorld: Autoconsent.world)
+        _ = try? await tab.web.evaluateJavaScript(source + "\n0", contentWorld: Autoconsent.world)
+        let same = try await tab.web.evaluateJavaScript("window.first === window.autoconsentReceiveMessage", contentWorld: Autoconsent.world)
+        XCTAssertEqual(same as? Bool, true)
+    }
+
+    /// The question on its own, as a document at `address` would answer it.
+    private func mayHold(_ address: String, frame: Bool) throws -> Bool {
+        let js = try XCTUnwrap(JSContext())
+        let url = try XCTUnwrap(URLComponents(string: address))
+        let location = ["href": address, "protocol": "\(url.scheme ?? ""):", "hostname": url.host ?? "",
+                        "search": url.percentEncodedQuery.map { "?\($0)" } ?? ""]
+        js.setObject(location, forKeyedSubscript: "location" as NSString)
+        js.evaluateScript("var window = {}; window.top = \(frame ? "{}" : "window");")
+        let answer = try XCTUnwrap(js.evaluateScript(Autoconsent.mayHoldABanner))
+        XCTAssertNil(js.exception, address)
+        XCTAssertTrue(answer.isBoolean, address)
+        return answer.toBool()
+    }
+
+    func testWhereABannerCanBe() throws {
+        for address in ["https://news.example/", "http://127.0.0.1:8080/index.html"] {
+            XCTAssertTrue(try mayHold(address, frame: false), "a page of its own: \(address)")
+            XCTAssertFalse(try mayHold(address, frame: true), "in a frame: \(address)")
+        }
+        for address in ["about:blank", "about:srcdoc", "file:///Users/me/index.html?message_id=1"] {
+            XCTAssertFalse(try mayHold(address, frame: false), address)
+            XCTAssertFalse(try mayHold(address, frame: true), address)
+        }
+        for address in ["https://ads.example/slot?id=3", "https://www.youtube.com/embed/x", "https://dropbox.example/consent"] {
+            XCTAssertFalse(try mayHold(address, frame: true), address)
+        }
+        for address in ["https://cdn.privacy-mgmt.com/index.html?message_id=1&consentUUID=2",
+                        "https://cdn.privacy-mgmt.com/privacy-manager/index.html?consentLanguage=no&message_id=1",
+                        "https://cmp.news.example/us_pm/index.html?requestUUID=1",
+                        "https://ccpa-notice.sp-prod.net/?message_id=1", "https://ccpa-pm.sp-prod.net/?ccpa_origin=x",
+                        "https://www.dropbox.com/consent", "https://web.de/", "https://www.tumblr.com/embed"] {
+            XCTAssertTrue(try mayHold(address, frame: true), address)
+        }
+    }
+
+    /// A new release with another rule for a frame, or another platform of
+    /// the script's own that looks inside one, has to be let in by hand.
+    func testTheFrameAddressesAreAllTheReleaseHas() throws {
+        let ours = try published().rules.filter { rule in
+            // As the script reads it (runContext in its lib/encoding.ts): 1 in the last place is a frame.
+            (rule[4] as? Int ?? 0) % 10 == 1 && (rule[1] as? String)?.hasPrefix("auto_") == false
+        }
+        let addresses = ours.compactMap { $0[3] as? String }
+        XCTAssertEqual(addresses, Autoconsent.frameAddresses, """
+            This release has other rules for a frame, and a frame Lun doesn't know of keeps its banner. In \
+            Sources/Search/Autoconsent.swift, make the list in Autoconsent.frameAddresses read:
+            \(addresses.map { "    #\"\($0)\"#," }.joined(separator: "\n"))
+            """)
+
+        let library = try String(contentsOf: Self.root.appendingPathComponent("Autoconsent/autoconsent.js"), encoding: .utf8)
+        XCTAssertEqual(library.components(separatedBy: "frame: true").count - 1, 1, """
+            Sourcepoint was the only platform in autoconsent.js itself that runs in a frame. Find the class with the \
+            other "frame: true", and let the addresses its detectCmp() goes by through in Autoconsent.mayHoldABanner.
+            """)
+        let start = try XCTUnwrap(library.range(of: #"this.name = "Sourcepoint-frame""#)).upperBound
+        let end = try XCTUnwrap(library.range(of: "async detectPopup()", range: start..<library.endIndex)).lowerBound
+        let looks = String(library[start..<end])
+        XCTAssertTrue(looks.contains("frame: true"))
+        func all(_ pattern: String) throws -> Set<String> {
+            let found = try NSRegularExpression(pattern: pattern).matches(in: looks, range: NSRange(looks.startIndex..., in: looks))
+            return Set(found.compactMap { Range($0.range(at: 1), in: looks).map { String(looks[$0]) } })
+        }
+        let advice = "Sourcepoint's detectCmp() in autoconsent.js goes by other addresses: let them through in Autoconsent.mayHoldABanner"
+        XCTAssertEqual(try all(#"searchParams\.has\("([^"]+)"\)"#), ["message_id", "requestUUID", "consentUUID"], advice)
+        XCTAssertEqual(try all(#"hostname === "([^"]+)""#), ["ccpa-notice.sp-prod.net", "ccpa-pm.sp-prod.net"], advice)
     }
 
     // MARK: - banners
@@ -273,7 +409,7 @@ final class AutoconsentTests: XCTestCase {
         let book = try XCTUnwrap(Autoconsent.book)
         let cut = book.rules(for: "https://ads.example/frame", mainFrame: false)
         XCTAssertEqual(names(cut), [])
-        XCTAssertEqual((cut["s"] as? [Any])?.count, 0, "its own platforms' banners are in the script, not the rules")
+        XCTAssertEqual((cut["s"] as? [Any])?.count, 0, "Sourcepoint's banners are in the script, not the rules")
     }
 
     func testAFrameGetsItsOwnFrameRuleAndATopPageDoesNot() throws {

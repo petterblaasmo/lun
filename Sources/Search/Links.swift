@@ -149,6 +149,9 @@ final class Links: NSObject, NSApplicationDelegate {
         Disk.drain()
         // And a change iCloud hasn't been offered yet (see ICloudSync.flush).
         ICloudSync.shared.flush()
+        // No picture of a page is left behind: a sleeping tab's was for
+        // waking it, and next time it wakes without.
+        KeptPicture.clear(now: true)
         // No app an extension started stays running once Lun has gone,
         // as with Chrome (idea 1549).
         if #available(macOS 15.4, *) { ExtensionNative.stopAll() }
@@ -200,6 +203,8 @@ final class Links: NSObject, NSApplicationDelegate {
         // macOS 15.4, but on 14 the first update check can beat it.
         MainActor.assumeIsolated { PerfLog.install(); _ = BrowserProxy.shared }
         Links.watchForTrouble()
+        // Sleeping tabs' pictures a run that didn't end well left behind.
+        KeptPicture.clearLeft()
         NSAppleEventManager.shared().setEventHandler(
             self, andSelector: #selector(handle(getURL:reply:)),
             forEventClass: AEEventClass(kInternetEventClass), andEventID: AEEventID(kAEGetURL)
