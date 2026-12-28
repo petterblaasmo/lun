@@ -8,7 +8,8 @@ import Foundation
 ///   - Backups/latest/<name>: the file as it was last saved.
 ///   - Backups/<yyyy-MM-dd>/<name>: the file as it was before it was first
 ///     replaced that day; the last 14 such days are kept. A loss saved over
-///     many times since still has yesterday's.
+///     many times since still has yesterday's. Once, a history too
+///     (`keepOnce`).
 ///   - Backups/shrunk/<stem>.<stamp>.json: the file as it was before one
 ///     under a quarter of its size took its place, a full row by an empty
 ///     one; the last 30 are kept.
@@ -156,6 +157,31 @@ struct Backups: Sendable {
         Self.lock.lock()
         defer { Self.lock.unlock() }
         Self.copy(live, to: latest.appendingPathComponent(name))
+    }
+
+    // MARK: - the history, once
+
+    /// A history's file as it was before its long history was first made of
+    /// it (LongHistory), in the day's folder and let go of with it. Not one
+    /// of the files kept (`keeps`): it holds no tabs, and is copied this once.
+    func keepOnce(_ name: String, now: Date = Date()) {
+        guard keepsHistory else { return }
+        Self.lock.lock()
+        let live = home.appendingPathComponent(name)
+        // A Lun that died after this did it already.
+        let done = dayFolders().contains { Self.exists($0.appendingPathComponent(name)) }
+        if !done, Self.size(live) ?? 0 > 0 {
+            Self.copy(live, to: folder.appendingPathComponent(Self.day(now), isDirectory: true).appendingPathComponent(name))
+        }
+        Self.lock.unlock()
+        prune(now: now)
+    }
+
+    /// Something in that history forgotten, or all of it.
+    func dropDays(of name: String) {
+        Self.lock.lock()
+        defer { Self.lock.unlock() }
+        for day in dayFolders() where Self.exists(day.appendingPathComponent(name)) { Self.remove(day.appendingPathComponent(name)) }
     }
 
     /// The lists as they are, before a merge (ICloudSync): true once every

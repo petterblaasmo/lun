@@ -3,7 +3,7 @@ import SwiftUI
 
 // Arranging your tabs with a coding agent: you ask the one you already run
 // to tidy up, it reads your tabs (list_tabs) and sends one plan
-// (arrange_tabs): tabs into groups, new names, tabs into Archived Tabs. Lun
+// (arrange_tabs): tabs into groups, new names, tabs into the Archive. Lun
 // does no thinking of its own. It checks the plan, shows it to you
 // (AgentArrangeCard), and carries it out in one step once you say Arrange;
 // one ⌘Z, or Undo on the line that says it is done, takes all of it back
@@ -97,7 +97,7 @@ final class AgentArrange: ObservableObject {
         var short: String {
             func count(_ n: Int, _ one: String, _ many: String) -> String? { n == 0 ? nil : n == 1 ? "1 \(one)" : "\(n) \(many)" }
             let parts = [count(work.groups.count, "group", "groups"), count(work.rename.count, "new name", "new names"),
-                         count(work.archive.count, "tab into Archived Tabs", "tabs into Archived Tabs")].compactMap { $0 }
+                         count(work.archive.count, "tab into the Archive", "tabs into the Archive")].compactMap { $0 }
             return parts.joined(separator: ", ")
         }
 
@@ -423,7 +423,7 @@ final class AgentArrange: ObservableObject {
 }
 
 extension Browser {
-    /// Why Archived Tabs can't take a tab, or shouldn't; nil when it can.
+    /// Why the Archive can't take a tab, or shouldn't; nil when it can.
     func notArchived(_ tab: Tab) -> String? {
         if let reason = busy(tab) { return reason }
         if !prefs.keepsHistory { return "history is off, so the archive keeps nothing" }
@@ -469,14 +469,15 @@ extension Browser {
         let row = Dictionary(tabs.enumerated().map { ($0.element.id, $0.offset) }, uniquingKeysWith: { a, _ in a })
         for (page, tab) in work.archive.compactMap({ page in named(page).map { (page, $0) } })
             .sorted(by: { row[$0.1.id] ?? 0 > row[$1.1.id] ?? 0 }) {
-            if archive(tab) { going.append((page, tab)) } else { left.append(.init(page: page, why: "the archive couldn't keep it")) }
+            if archive(tab, by: .lun) { going.append((page, tab)) } else { left.append(.init(page: page, why: "the archive couldn't keep it")) }
         }
         var batch: UUID?, away: [Ghost] = []
         if !going.isEmpty {
             closingTogether(.tabs) { act in
                 for (_, tab) in going {
                     rememberGroupsEmptied(by: tab)
-                    close(tab)
+                    // In the archive already, as closed by Lun.
+                    close(tab, by: nil)
                 }
                 (batch, away) = (act, ghosts.filter { $0.batch == act })
             }
@@ -496,6 +497,6 @@ extension Browser {
         }
         return ["arranged": true, "groups": made, "renamed": work.rename.map { ["page": $0.page, "name": $0.name] }, "archived": archived,
                 "left": left.map { ["page": $0.page, "why": $0.why] },
-                "note": "Done in one step. The person can take all of it back with ⌘Z. Archived tabs are under History › Archived Tabs."]
+                "note": "Done in one step. The person can take all of it back with ⌘Z. Archived tabs are under History › Archive."]
     }
 }

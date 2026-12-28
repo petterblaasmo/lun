@@ -3,7 +3,7 @@ import SwiftUI
 // A coding agent's plan for your tabs (AgentArrange), as a card at the
 // window's foot, where its other questions come up: each group with its
 // colour and the tabs it gets, the tabs with a new name, and the ones that go
-// into Archived Tabs. Tabs are shown as the column shows them, by Lun's own
+// into the Archive. Tabs are shown as the column shows them, by Lun's own
 // icon and title for each; the names the agent made up stand in quotation
 // marks. It follows the tabs while it is up (AgentArrange): one you have come
 // to use since says that it stays, one you have closed or moved is gone.
@@ -98,9 +98,9 @@ struct AgentArrangeCard: View {
             out.append(.gap)
         }
         if !work.archive.isEmpty {
-            out.append(.heading("Into Archived Tabs"))
+            out.append(.heading("Into the Archive"))
             out += going(work.archive) + staying(plan.archive)
-            out.append(.note("You find \(work.archive.count == 1 ? "it" : "them") in History › Archived Tabs"))
+            out.append(.note("You find \(work.archive.count == 1 ? "it" : "them") in History › Archive"))
             out.append(.gap)
         }
         return Array(out.dropLast())

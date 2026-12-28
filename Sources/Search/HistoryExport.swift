@@ -62,29 +62,33 @@ enum HistoryExport {
     /// Every page once, newest first. A page two histories both know keeps
     /// its latest visit and its largest count: the same rule ImportFile
     /// uses when the file comes back in.
+    ///
+    /// The whole year (LongHistory), and the places the address field knows,
+    /// which are in it but for what a full disk kept out. Put together off
+    /// the main thread: it can be a hundred thousand pages.
     @MainActor
-    static func entries(_ histories: [History]) -> [Entry] {
+    static func entries(_ histories: [History]) async -> [Entry] {
+        var pages: [LongHistory.Page] = []
+        for history in histories { pages += await history.every() + history.pages }
+        return await Task.detached(priority: .userInitiated) { [pages] in merged(pages) }.value
+    }
+
+    private static func merged(_ pages: [LongHistory.Page]) -> [Entry] {
         var byKey: [String: Entry] = [:]
-        for history in histories {
-            // A space's history still being read from its file would go
-            // out half-loaded, or empty the first time it is asked for.
-            history.settleLoad()
-            for trace in history.everything() {
-                let entry = Entry(url: trace.url.absoluteString, title: trace.title,
-                                  visitsCount: trace.count, timeUsec: microseconds(trace.last))
-                guard let old = byKey[trace.key] else {
-                    byKey[trace.key] = entry
-                    continue
-                }
-                var merged = old
-                merged.visitsCount = max(old.visitsCount, entry.visitsCount)
-                if entry.timeUsec >= old.timeUsec {
-                    merged.timeUsec = entry.timeUsec
-                    merged.url = entry.url
-                    if !entry.title.isEmpty { merged.title = entry.title }
-                }
-                byKey[trace.key] = merged
+        for page in pages {
+            let entry = Entry(url: page.url, title: page.title, visitsCount: page.count, timeUsec: microseconds(page.last))
+            guard let old = byKey[page.key] else {
+                byKey[page.key] = entry
+                continue
             }
+            var merged = old
+            merged.visitsCount = max(old.visitsCount, entry.visitsCount)
+            if entry.timeUsec >= old.timeUsec {
+                merged.timeUsec = entry.timeUsec
+                merged.url = entry.url
+                if !entry.title.isEmpty { merged.title = entry.title }
+            }
+            byKey[page.key] = merged
         }
         return byKey.values.sorted { $0.timeUsec > $1.timeUsec }
     }
@@ -92,8 +96,8 @@ enum HistoryExport {
     /// The file's bytes: readable as it stands, and with its keys in one
     /// order, so two exports of one history read the same.
     @MainActor
-    static func data(_ histories: [History]) throws -> Data {
-        try encoded(entries(histories))
+    static func data(_ histories: [History]) async throws -> Data {
+        try encoded(await entries(histories))
     }
 
     private static func encoded(_ pages: [Entry]) throws -> Data {
@@ -105,9 +109,9 @@ enum HistoryExport {
     /// Writes the file, and says how many pages it holds.
     @MainActor
     @discardableResult
-    static func write(_ histories: [History], to file: URL) throws -> Int {
-        let pages = entries(histories)
-        try encoded(pages).write(to: file, options: .atomic)
+    static func write(_ histories: [History], to file: URL) async throws -> Int {
+        let pages = await entries(histories)
+        try await Task.detached(priority: .userInitiated) { try encoded(pages).write(to: file, options: .atomic) }.value
         return pages.count
     }
 
@@ -128,7 +132,7 @@ extension Browser {
     func exportHistory() {
         if Store.testing, let file = HistoryExport.benchAnswer {
             HistoryExport.benchAnswer = nil
-            announce(exportHistory(profileID, to: file), file: file)
+            Task { announce(await exportHistory(profileID, to: file), file: file) }
             return
         }
         let profiles = Profiles.shared
@@ -144,7 +148,7 @@ extension Browser {
         let id = profileID
         let save: (NSApplication.ModalResponse) -> Void = { [weak self] answer in
             guard answer == .OK, let file = panel.url, let self else { return }
-            self.announce(self.exportHistory(id, to: file), file: file)
+            Task { self.announce(await self.exportHistory(id, to: file), file: file) }
         }
         if let window { panel.beginSheetModal(for: window, completionHandler: save) } else { save(panel.runModal()) }
     }
@@ -163,9 +167,9 @@ extension Browser {
 
     /// Writes the profile's history to the file. Says what it wrote.
     @discardableResult
-    func exportHistory(_ profile: UUID, to file: URL) -> String {
+    func exportHistory(_ profile: UUID, to file: URL) async -> String {
         do {
-            let count = try HistoryExport.write(Spaces.histories(of: profile), to: file)
+            let count = try await HistoryExport.write(Spaces.histories(of: profile), to: file)
             return count == 1 ? "1 page exported" : "\(count.formatted()) pages exported"
         } catch {
             return "Couldn't save the history: \(error.localizedDescription)"

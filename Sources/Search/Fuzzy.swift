@@ -5,16 +5,42 @@ import Foundation
 // exact matches.
 //
 // Works on bytes because it runs over the whole history on every key, and
-// String's own search was several times slower.
+// String's own search was several times slower. Only a word with something
+// outside ASCII in it is counted letter by letter, for "ø" is two bytes and
+// "국" three, and each is one letter to get wrong.
 
 enum Fuzzy {
+    /// A word as typed, made ready once for all it is held against.
+    struct Word {
+        let bytes: [UInt8]
+        fileprivate let letters: [Character]
+        /// Nothing outside ASCII in it, so its bytes are its letters.
+        fileprivate let plain: Bool
+        /// The first letter's bytes, written either way an accent can be.
+        fileprivate let first: [[UInt8]]
+        /// The typos forgiven: one, or two from ten letters. None under four
+        /// letters, where a guess is noise. Two from eight let "smootify"
+        /// find Spotify, a different site.
+        let typos: Int
+
+        init(_ word: some StringProtocol) {
+            bytes = Array(word.utf8)
+            letters = Array(word)
+            plain = bytes.allSatisfy { $0 < 0x80 }
+            let letter = String(letters.prefix(1))
+            first = plain ? [Array(letter.utf8)]
+                : [Array(letter.precomposedStringWithCanonicalMapping.utf8), Array(letter.decomposedStringWithCanonicalMapping.utf8)]
+            typos = letters.count < 4 ? 0 : letters.count < 10 ? 1 : 2
+        }
+    }
+
     /// 1 if every word is in `text` as typed, 0 if one needed a typo
     /// forgiven, nil if one isn't there. Both are lowercased.
-    static func match(_ typed: [[UInt8]], in text: String) -> Int? {
+    static func match(_ typed: [Word], in text: String) -> Int? {
         var text = text
         return text.withUTF8 { text in
             var slipped = false
-            for word in typed where !contains(text, word) {
+            for word in typed where !contains(text, word.bytes) {
                 guard nearly(word, in: text) else { return nil }
                 slipped = true
             }
@@ -22,10 +48,9 @@ enum Fuzzy {
         }
     }
 
-    /// Whether a word in `text` starts with `typed`, allowing one typo, or
-    /// two from ten letters. None under four letters, where a guess is noise.
-    /// Two from eight let "smootify" find Spotify, a different site.
-    static func nearly(_ typed: [UInt8], in text: String) -> Bool {
+    /// Whether a word in `text` starts with `typed`, give or take the typos
+    /// it is forgiven.
+    static func nearly(_ typed: Word, in text: String) -> Bool {
         var text = text
         return text.withUTF8 { nearly(typed, in: $0) }
     }
@@ -62,54 +87,76 @@ enum Fuzzy {
         byte >= 0x80 || (byte >= 0x30 && byte <= 0x39) || (byte >= 0x61 && byte <= 0x7A)
     }
 
-    private static func nearly(_ typed: [UInt8], in text: UnsafeBufferPointer<UInt8>) -> Bool {
-        let allowed = typed.count < 4 ? 0 : typed.count < 10 ? 1 : 2
-        guard allowed > 0 else { return false }
-        // Edit distance to the start of each word, where swapping two
-        // letters counts as one. Rows are reused across words.
-        let width = typed.count + allowed + 1
-        // Made at the first word worth measuring: most texts have none, and
-        // this runs for every page in the history on every key.
-        var before: [Int] = []
-        var above: [Int] = []
-        var row: [Int] = []
+    private static func nearly(_ typed: Word, in text: UnsafeBufferPointer<UInt8>) -> Bool {
+        guard typed.typos > 0 else { return false }
+        let shortest = typed.letters.count - typed.typos
         var start = 0
         while start < text.count {
             guard inWord(text[start]) else { start += 1; continue }
             var end = start
-            while end < text.count, inWord(text[end]) { end += 1 }
+            var seen: UInt8 = 0
+            while end < text.count, inWord(text[end]) { seen |= text[end]; end += 1 }
             defer { start = end }
+            // No letter is less than a byte.
+            guard end - start >= shortest else { continue }
             let word = UnsafeBufferPointer(rebasing: text[start..<end])
-            // People rarely get the first letter wrong, so require it (or a
-            // swap with the second). This skips most words cheaply.
-            guard word.count >= 2, word.count >= typed.count - allowed,
-                  word[0] == typed[0] || (word[0] == typed[1] && word[1] == typed[0])
-            else { continue }
-            if row.isEmpty {
-                before = [Int](repeating: 0, count: width)
-                above = before
-                row = before
+            if typed.plain, seen < 0x80 {
+                if typed.bytes.withUnsafeBufferPointer({ begins(word, $0, typos: typed.typos) }) { return true }
+            } else {
+                // Reading the letters out costs more than all of the above:
+                // only where the first is there, in ASCII first or second.
+                let head = UnsafeBufferPointer(rebasing: word.prefix(seen < 0x80 ? 2 : word.count))
+                if typed.first.contains(where: { contains(head, $0) }), nearly(typed, byLetterIn: word) { return true }
             }
-            let columns = min(word.count, width - 1)
-            for j in 0...columns { above[j] = j }
-            var far = false
+        }
+        return false
+    }
+
+    /// The same by letters. What `inWord` takes for one word may be several:
+    /// a dash or a quotation mark is outside ASCII too, and no letter.
+    private static func nearly(_ typed: Word, byLetterIn text: UnsafeBufferPointer<UInt8>) -> Bool {
+        let words = Array(String(decoding: text, as: UTF8.self)).split { !$0.isLetter && !$0.isNumber }
+        return typed.letters.withUnsafeBufferPointer { letters in
+            words.contains { word in word.withUnsafeBufferPointer { begins($0, letters, typos: typed.typos) } }
+        }
+    }
+
+    /// Whether `word` starts with `typed` but for so many typos: the edit
+    /// distance to each start of it, where swapping two letters counts as one.
+    private static func begins<Letter: Equatable>(_ word: UnsafeBufferPointer<Letter>, _ typed: UnsafeBufferPointer<Letter>,
+                                                  typos: Int) -> Bool {
+        // People rarely get the first letter wrong, so require it (or a
+        // swap with the second). This skips most words cheaply.
+        guard word.count >= typed.count - typos,
+              word[0] == typed[0] || (word[0] == typed[1] && word[1] == typed[0])
+        else { return false }
+        let columns = min(word.count, typed.count + typos), width = columns + 1
+        return withUnsafeTemporaryAllocation(of: Int.self, capacity: 3 * width) { cells in
+            // A start of another length costs the difference in typos, so a
+            // row is worked out only as far from the diagonal as could still
+            // match. All past that is one typo too many.
+            cells.initialize(repeating: typos + 1)
+            var before = 0, above = width, row = 2 * width
+            for j in 0...min(columns, typos) { cells[above + j] = j }
             for i in 1...typed.count {
-                row[0] = i
-                var least = i
-                for j in 1...columns {
-                    var best = min(above[j] + 1, row[j - 1] + 1, above[j - 1] + (typed[i - 1] == word[j - 1] ? 0 : 1))
+                let low = max(1, i - typos), high = min(columns, i + typos)
+                // Over what an earlier row left there.
+                cells[row + low - 1] = low == 1 ? i : typos + 1
+                var least = typos + 1
+                for j in low...high {
+                    var best = min(cells[above + j] + 1, cells[row + j - 1] + 1,
+                                   cells[above + j - 1] + (typed[i - 1] == word[j - 1] ? 0 : 1))
                     if i > 1, j > 1, typed[i - 1] == word[j - 2], typed[i - 2] == word[j - 1] {
-                        best = min(best, before[j - 2] + 1)
+                        best = min(best, cells[before + j - 2] + 1)
                     }
-                    row[j] = best
+                    cells[row + j] = best
                     least = min(least, best)
                 }
                 // Already too many typos.
-                if least > allowed { far = true; break }
+                if least > typos { return false }
                 (before, above, row) = (above, row, before)
             }
-            if !far, above[1...columns].contains(where: { $0 <= allowed }) { return true }
+            return true
         }
-        return false
     }
 }

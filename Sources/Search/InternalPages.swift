@@ -55,7 +55,7 @@ struct InternalPage: Equatable {
         case .downloads: return "Downloads"
         case .bookmarks: return "Bookmarks"
         case .passwords: return "Passwords"
-        case .archive: return "Archived Tabs"
+        case .archive: return "Archive"
         case .extensions: return "Extensions"
         case .importing: return "Bring Things Over"
         case .notes: return "What's New"

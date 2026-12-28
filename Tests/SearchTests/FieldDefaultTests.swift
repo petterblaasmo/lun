@@ -53,9 +53,9 @@ final class FieldDefaultTests: XCTestCase {
     }
 
     func testTwoLettersWrongInAnEightLetterWordAreNotATypo() {
-        XCTAssertFalse(Fuzzy.nearly(Array("smootify".utf8), in: "spotify"))
-        XCTAssertFalse(Fuzzy.nearly(Array("smootify".utf8), in: "spotify - web player: music for everyone open.spotify.com"))
-        XCTAssertTrue(Fuzzy.nearly(Array("spotfiy".utf8), in: "spotify"), "one slip still finds it")
+        XCTAssertFalse(Fuzzy.nearly(Fuzzy.Word("smootify"), in: "spotify"))
+        XCTAssertFalse(Fuzzy.nearly(Fuzzy.Word("smootify"), in: "spotify - web player: music for everyone open.spotify.com"))
+        XCTAssertTrue(Fuzzy.nearly(Fuzzy.Word("spotfiy"), in: "spotify"), "one slip still finds it")
     }
 
     // MARK: - a prefix still finishes

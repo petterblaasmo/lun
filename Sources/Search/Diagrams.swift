@@ -85,7 +85,8 @@ enum Diagrams {
 
     /// Each block drawn twice, light and dark, both kept: the sheet shows
     /// the one the reading page wears (Reader.sheet), so changing its look
-    /// in the corner, or the window's, needs nothing drawn again.
+    /// in the corner, or the window's, needs nothing drawn again. Warm
+    /// paper shows the light one, let through onto the paper by the sheet.
     ///
     /// In Lun's greys, not Mermaid's lavender: Mermaid's plain theme with
     /// every colour it would pick for itself given one of the page's. Text

@@ -332,6 +332,10 @@ struct Command: Identifiable {
             $0.switchTabs(backwards: false)
         },
         Command("tabs.previous", "Previous Tab", .tabs, KeyCombo("[", shift: true)) { $0.step(-1) },
+        // Back and forward through the tabs you were on, one a press. No key
+        // until you give one: ⌃Tab has the tab before this one.
+        Command("tabs.visitedBack", "Previous Visited Tab", .tabs, nil) { $0.jumpTab(back: true) },
+        Command("tabs.visitedForward", "Next Visited Tab", .tabs, nil) { $0.jumpTab(back: false) },
         // ⇧⌘\, Safari's for its own tab overview.
         Command("tabs.all", "Show All Tabs", .tabs, KeyCombo("\\", shift: true)) { $0.showAllTabs() },
         // Reordering from the keys. With ⌃, so a page's own ⇧ and arrows
@@ -424,7 +428,7 @@ struct Command: Identifiable {
 
         Command("history.show", "Show History…", .history, KeyCombo("y")) { $0.recalling = true },
         Command("history.downloads", "Downloads…", .history, KeyCombo("j", shift: true)) { $0.showDownloads(keyed: true) },
-        Command("history.archive", "Archived Tabs…", .history, nil) { $0.archiving = true },
+        Command("history.archive", "Archive…", .history, nil) { $0.archiving = true },
         Command("history.clearData", "Clear Browsing Data…", .history, KeyCombo("delete", shift: true)) { $0.clearBrowsingData() },
         Command("history.clear", "Clear History…", .history, nil) { HistoryClearing.ask(in: $0) },
     ] + (1...9).map { number in
@@ -812,8 +816,6 @@ extension Command {
     @MainActor static func duskListed(_ id: String, darkensPages: Bool, tab: Tab?) -> Bool {
         darkensPages || id == darken && BoostDoor.host(for: tab) != nil
     }
-    /// The archive's: with tabs never closing by themselves, not listed.
-    static let archive: Set<String> = ["history.archive"]
     /// Capture…: with Capture pages off, not listed, and its key goes on to the page.
     static let capture: Set<String> = ["view.capture"]
     /// Boost This Site…: where there is no site to boost (one of Lun's

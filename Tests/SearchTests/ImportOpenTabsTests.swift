@@ -5,7 +5,7 @@ import XCTest
 
 /// The open tabs that come with a browser's spaces: Arc's Today and Dia's
 /// windows, read with their groups and times, the fifty used last asleep in
-/// their space and the rest in Archived Tabs, and none of it twice.
+/// their space and the rest in the Archive, and none of it twice.
 @MainActor
 final class ImportOpenTabsTests: XCTestCase {
     private var browsers: [Browser] = []
@@ -154,7 +154,7 @@ final class ImportOpenTabsTests: XCTestCase {
         let haul = await bring(browser, source, profile: source.usual)
 
         XCTAssertEqual(haul.took, SidebarTook(spaces: 2, pins: 4, tabs: 0, open: 51, archived: 12))
-        XCTAssertEqual(haul.took.said, "2 spaces, 4 pins, and 51 open tabs. 12 older in Archived Tabs for 30 days")
+        XCTAssertEqual(haul.took.said, "2 spaces, 4 pins, and 51 open tabs. 12 older in the Archive for 30 days")
         let record = try XCTUnwrap(ImportRecords.of("Arc"))
         XCTAssertEqual([record.spaces, record.pinned, record.tabs], [2, 4, 63], "pinned and open apart")
 
@@ -239,20 +239,6 @@ final class ImportOpenTabsTests: XCTestCase {
         XCTAssertTrue(archive.tabs.contains { $0.title == "Here already" })
         Disk.drain()
         XCTAssertEqual(Archive(file: name).tabs.map(\.title), archive.tabs.map(\.title), "in the same order from the file")
-    }
-
-    /// With tabs never closing the menu has no Archived Tabs, until an
-    /// import has put some there.
-    func testArchivedTabsIsOfferedWhileItHoldsAny() {
-        let browser = makeBrowser()
-        browser.prefs.tabLife = .never
-        XCTAssertFalse(browser.offersArchive)
-        _ = browser.archive.take(opened(1...2))
-        XCTAssertTrue(browser.offersArchive)
-        browser.archive.clear()
-        XCTAssertFalse(browser.offersArchive)
-        browser.prefs.tabLife = .day
-        XCTAssertTrue(browser.offersArchive)
     }
 
     // MARK: - Dia

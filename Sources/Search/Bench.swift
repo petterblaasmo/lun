@@ -94,6 +94,23 @@ final class Bench {
     /// "icloudpair": Sync with iCloud over a stand-in, test runs only.
     static var pair: (sync: ICloudSync, engine: ICloudFolderEngine)?
 
+    /// That many pages spread over the last year, more of them lately, on
+    /// sites nobody has: the same ones every time.
+    private static func madeUpYear(_ pages: Int) -> [History.Place] {
+        let sites = ["fjordpost.example", "news.tidelines.example", "docs.lathe.example", "shop.oakandpine.example", "wiki.harbour.example",
+                     "forum.trailhead.example", "recipes.saltkitchen.example", "maps.northway.example", "library.evergreen.example", "video.skylark.example"]
+        let about = ["Autumn", "Sourdough", "Lighthouse", "Ferry timetable", "Wool sweater", "Cabin", "Cross-country", "Rain", "Bicycle", "Garden", "Chess", "Coffee"]
+        let kinds = ["guide", "review", "notes", "for beginners", "in pictures", "answers", "compared", "a short history"]
+        let now = Date()
+        return (0..<max(0, min(pages, 500_000))).compactMap { i in
+            let site = sites[(i * 7) % sites.count], word = about[(i / 3) % about.count], kind = kinds[(i / 5) % kinds.count]
+            let path = "\(word) \(kind)".lowercased().replacingOccurrences(of: " ", with: "-")
+            guard let url = URL(string: "https://\(site)/\(path)/\(i)") else { return nil }
+            let back = pow(Double(i) / Double(max(pages, 1)), 1.4) * 364 * 86_400
+            return History.Place(url: url, title: "\(word) \(kind), part \(i % 40 + 1)", count: 1 + (i * 31) % 9, last: now.addingTimeInterval(-back))
+        }
+    }
+
     /// See the bench's `caret`.
     static func caret(_ editor: NSTextView, in field: NSTextField) -> [String: Any] {
         guard let window = field.window else { return ["error": "no window"] }
@@ -1934,10 +1951,10 @@ final class Bench {
                 "sheetReturn": browser.window?.attachedSheet?.defaultButtonCell?.title ?? "",
                 "history": browser.recalling,
                 "downloads": browser.hoarding,
-                // History › Archived Tabs…: up or not, and what it holds
-                // for this window's profile, newest first.
+                // History › Archive…: up or not, and the tabs it holds for
+                // this window's profile, newest first, and which you closed.
                 "archive": browser.archiving,
-                "archived": browser.archive.tabs.map { ["url": $0.url.absoluteString, "title": $0.title] },
+                "archived": browser.archive.tabs.map { ["url": $0.url.absoluteString, "title": $0.title, "yours": $0.closer == .you] as [String: Any] },
                 "bookmarks": browser.bookmarking,
                 // The dropdown off the button, the ⇧⌘B card in it, and how
                 // many are kept, for every window alike.
@@ -3839,13 +3856,6 @@ final class Bench {
                 out["bookmarks"] = ["added": added, "already": already, "kept": kept, "total": browser.bookmarks.count,
                                     "top": browser.bookmarks.roots.map(\.title)]
             }
-            if what.contains("history") {
-                let places = source.places(profile: profile)
-                for place in places { browser.history.take(place.url, title: place.title, count: place.count, last: place.last) }
-                browser.history.settle()
-                out["places"] = places.count
-                ImportRecords.note(source.name, places: places.count)
-            }
             if what.contains("passwords") {
                 let outcome = Result { try source.read(profile: profile) }
                 switch outcome {
@@ -3883,26 +3893,35 @@ final class Bench {
                                "added": got.tabs, "pins": got.pins, "newGroups": got.groups,
                                "groupNames": browser.tabGroups.map(\.name)]
             }
-            // What is now recorded from it, as the sheet shows it.
-            if let record = ImportRecords.of(source.name) {
-                out["record"] = ["bookmarks": record.bookmarks, "places": record.places, "passwords": record.passwords,
-                                 "ids": record.bookmarkIDs.count]
-            }
-            if what.contains("signins") {
-                // Its cookies, as the sheet's Sign-ins tick brings them into
-                // the space on screen: how many, never a name or a value.
-                switch Result(catching: { try source.signIns(profile: profile) }) {
-                case .success(let found):
-                    browser.takeSignIns(found) {
-                        out["signins"] = ["cookies": found.cookies.count, "session": found.session,
-                                          "partitioned": found.partitioned, "unread": found.unread]
-                        answer(out)
-                    }
-                    return
-                case .failure(let error): out["signins"] = ["error": "\(error)"]
+            func rest() {
+                // What is now recorded from it, as the sheet shows it.
+                if let record = ImportRecords.of(source.name) {
+                    out["record"] = ["bookmarks": record.bookmarks, "places": record.places, "passwords": record.passwords,
+                                     "ids": record.bookmarkIDs.count]
                 }
+                if what.contains("signins") {
+                    // Its cookies, as the sheet's Sign-ins tick brings them into
+                    // the space on screen: how many, never a name or a value.
+                    switch Result(catching: { try source.signIns(profile: profile) }) {
+                    case .success(let found):
+                        browser.takeSignIns(found) {
+                            out["signins"] = ["cookies": found.cookies.count, "session": found.session,
+                                              "partitioned": found.partitioned, "unread": found.unread]
+                            answer(out)
+                        }
+                        return
+                    case .failure(let error): out["signins"] = ["error": "\(error)"]
+                    }
+                }
+                answer(out)
             }
-            answer(out)
+            guard what.contains("history") else { rest(); return }
+            Task {
+                let count = await browser.history.take(source.places(profile: profile))
+                out["places"] = count
+                ImportRecords.note(source.name, places: count)
+                rest()
+            }
 
         case "import-preview":
             // What the sheet counts as it opens, for every browser found:
@@ -3992,8 +4011,10 @@ final class Bench {
                 }
                 return
             }
-            out["said"] = browser.exportHistory(browser.profileID, to: file)
-            answer(out)
+            Task {
+                out["said"] = await browser.exportHistory(browser.profileID, to: file)
+                answer(out)
+            }
 
         case "appicon":
             // The icon in the Dock (AppIcons.swift, Tests/app_icon.py): what
@@ -4093,10 +4114,13 @@ final class Bench {
         case "history":
             // History on a --test run: "take" puts an address in as an import
             // would, since a bench tab's visits never enter it, under "title"
-            // if given, else its address; "forget" drops
+            // if given, else its address, visited "ago" seconds ago; "forget" drops
             // one as the panel's cross does; "clear" is Clear… with "all" or a
             // space's id chosen, and "scopes" what it offers to choose from.
-            // Answers with every address kept.
+            // Answers with every address the address field knows. "year" fills
+            // the last year with that many made-up pages, and "long" says
+            // what the long history holds: how many, from when to when, how
+            // large its file is, and the first with the words "typed".
             guard Store.testing else { answer(["error": "history only works on a --test run"]); return }
             if let clear = request["clear"] as? String {
                 guard clear == "all" || UUID(uuidString: clear) != nil else { answer(["error": "clear takes all or a space's id"]); return }
@@ -4107,13 +4131,41 @@ final class Bench {
                 return
             }
             if let text = request["take"] as? String, let url = Address.url(from: text) {
-                browser.history.take(url, title: request["title"] as? String ?? text, count: request["count"] as? Int ?? 1, last: Date())
+                browser.history.take(url, title: request["title"] as? String ?? text, count: request["count"] as? Int ?? 1,
+                                     last: Date().addingTimeInterval(-(request["ago"] as? Double ?? 0)))
                 browser.history.settle()
             }
             if let text = request["forget"] as? String, let url = Address.url(from: text) {
                 browser.history.forget(History.identity(for: url))
             }
-            answer(["history": browser.history.everything().map(\.url.absoluteString)])
+            let year = request["year"] as? Int, long = request["long"] as? Bool == true
+            guard year != nil || long else {
+                answer(["history": browser.history.everything().map(\.url.absoluteString)])
+                return
+            }
+            let typed = request["typed"] as? String ?? ""
+            Task {
+                let history = browser.history
+                var out: [String: Any] = [:]
+                if let year { out["taken"] = await history.take(Bench.madeUpYear(year)) }
+                let pages = await history.every()
+                let day = ISO8601DateFormatter()
+                out["pages"] = pages.count
+                out["newest"] = pages.first.map { day.string(from: $0.last) } ?? ""
+                out["oldest"] = pages.last.map { day.string(from: $0.last) } ?? ""
+                out["short"] = history.everything().count
+                out["bytes"] = (try? FileManager.default.attributesOfItem(atPath: history.long.file.path))?[.size] as? Int ?? 0
+                out["found"] = await history.page(HistoryQuery(typed), limit: 20).traces.map { ["url": $0.url.absoluteString, "title": $0.title] }
+                answer(out)
+            }
+
+        case "history-page":
+            // The History page's rows, while it is open (`ui` "history"):
+            // see HistoryListing.benched.
+            guard Store.testing, let listing = HistoryListing.bench else {
+                answer(["error": "history-page needs History open on a --test run"]); return
+            }
+            answer(listing.benched(request))
 
         case "import-file-start":
             guard Store.testing else { answer(["error": "import-file only works on a --test run"]); return }
@@ -5431,7 +5483,7 @@ final class Bench {
                 guard let group else { answer(["error": "no group “\(named)”"]); return }
                 browser.putGroupAway(group.id)
             } else if request["bringBack"] as? Bool == true {
-                // One picked from Archived Groups, by its name.
+                // One picked from the Archive, by its name.
                 guard let kept = PutAwayGroups.shared.kept(in: browser.spaceID).first(where: { $0.name == named }) else {
                     answer(["error": "no group “\(named)” put away"]); return
                 }
@@ -7467,6 +7519,38 @@ final class Bench {
                 window.contentView = nil
             }
 
+        case "reader":
+            // Reading mode on the tab on screen: "toggle", as its row in the
+            // site card does; what every article wears, as the choices in
+            // its corner set it ("ground", "face", "size"); and those
+            // choices drawn off screen to "path", since a hidden window
+            // never puts a real popover up. Test runs only.
+            guard Store.testing else { answer(["error": "reader only works on a --test run"]); return }
+            if let ground = (request["ground"] as? String).flatMap(Reader.Ground.init) { Store.settings.set(ground.rawValue, forKey: Reader.lookKey) }
+            if let face = (request["face"] as? String).flatMap(Reader.Face.init) { Store.settings.set(face.rawValue, forKey: Reader.faceKey) }
+            if let size = request["size"] as? Int { Store.settings.set(Reader.step(size), forKey: Reader.sizeKey) }
+            if request["toggle"] as? Bool == true { browser.toggleReader() }
+            let worn: [String: Any] = Reader.worn.merging(["reader": browser.active?.reader ?? false,
+                                                           "row": browser.active.map { SiteCard.reads($0) ? SiteCard.reading($0) : "" } ?? "",
+                                                           "said": browser.announcement ?? ""]) { own, _ in own }
+            guard let path = request["path"] as? String else { answer(worn); return }
+            let host = NSHostingView(rootView: ReaderChoices())
+            host.frame = NSRect(origin: .zero, size: host.fittingSize)
+            let window = NSWindow(contentRect: host.frame, styleMask: .borderless, backing: .buffered, defer: false)
+            window.isReleasedWhenClosed = false
+            window.appearance = NSApp.effectiveAppearance
+            window.contentView = host
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) {
+                host.layoutSubtreeIfNeeded()
+                guard let picture = host.bitmapImageRepForCachingDisplay(in: host.bounds) else { answer(["error": "nothing drawn"]); return }
+                host.cacheDisplay(in: host.bounds, to: picture)
+                do {
+                    try picture.representation(using: .png, properties: [:])?.write(to: URL(fileURLWithPath: path))
+                    answer(worn.merging(["saved": path]) { own, _ in own })
+                } catch { answer(["error": error.localizedDescription]) }
+                window.contentView = nil
+            }
+
         case "picked":
             // Tabs picked in the column moved together (MovePicked.swift,
             // idea 1092): into a pin folder or a group by the tab menu
@@ -8653,7 +8737,7 @@ final class Bench {
 
         default:
             answer(["error": "unknown command “\(verb)”", "commands": [
-                "tabs", "open", "cookies", "go", "openmark", "close", "wait", "sleep", "weigh", "select", "text", "nowplaying", "front", "agent", "kept", "eval", "picturemenu", "click", "type", "submit", "shot", "snap", "probe", "key", "textcheck", "resize", "hit", "pointer", "film", "float", "window", "pages", "picture", "pdf", "place", "group", "tospace", "field", "bookmark", "marks", "menu", "keyeq", "fill", "pin", "middle", "windows", "alive", "quit", "towindow", "news", "pull", "magnify", "pinch", "wheel", "notches", "space", "split", "strip", "column", "fold", "consent", "devtools", "update", "site", "little", "ui", "import", "import-preview", "import-file", "import-file-start", "import-file-status", "import-file-cancel", "remove-folder", "passwords", "accounts", "welcome", "spoken", "find", "answer", "visible", "seam", "notifications", "popups", "suggest", "translate", "profile", "settings",
+                "tabs", "open", "cookies", "go", "openmark", "close", "wait", "sleep", "weigh", "select", "text", "nowplaying", "front", "agent", "kept", "eval", "picturemenu", "click", "type", "submit", "shot", "snap", "probe", "key", "textcheck", "resize", "hit", "pointer", "film", "float", "window", "pages", "picture", "pdf", "place", "group", "tospace", "field", "bookmark", "marks", "menu", "keyeq", "fill", "pin", "middle", "windows", "alive", "quit", "towindow", "news", "pull", "magnify", "pinch", "wheel", "notches", "space", "split", "strip", "column", "fold", "consent", "devtools", "update", "site", "little", "ui", "history", "history-page", "import", "import-preview", "import-file", "import-file-start", "import-file-status", "import-file-cancel", "remove-folder", "passwords", "accounts", "welcome", "spoken", "find", "answer", "visible", "seam", "notifications", "popups", "suggest", "translate", "profile", "settings",
 
                 "tabs", "open", "cookies", "go", "openmark", "close", "wait", "sleep", "weigh", "select", "text", "nowplaying", "front", "player", "agent", "eval", "click", "type", "submit", "shot", "snap", "probe", "key", "textcheck", "resize", "hit", "cross", "pointer", "film", "float", "window", "pages", "picture", "pdf", "place", "group", "tospace", "field", "bookmark", "marks", "menu", "keyeq", "fill", "pin", "middle", "windows", "alive", "quit", "towindow", "news", "pull", "magnify", "pinch", "wheel", "notches", "space", "split", "strip", "column", "fold", "consent", "devtools", "update", "site", "little", "ui", "import", "import-preview", "import-file", "import-file-start", "import-file-status", "import-file-cancel", "remove-folder", "passwords", "accounts", "welcome", "spoken", "find", "answer", "visible", "seam", "notifications", "popups", "suggest", "translate", "profile", "settings",
             ]])

@@ -84,7 +84,7 @@ final class ReadableGreysTests: XCTestCase {
     /// in the corner, each as the sheet says it.
     func testTheReadersQuietGreyReadsInEveryLook() throws {
         let looks = Reader.sheet.components(separatedBy: ":root").filter { $0.contains("--r-ground:") }
-        XCTAssertEqual(looks.count, 3)
+        XCTAssertEqual(looks.count, 5, "light, dark by the window and by choice, paper and print")
         for look in looks {
             let ground = try colour("--r-ground", in: look), quiet = try colour("--r-quiet", in: look), aside = try colour("--r-aside", in: look)
             XCTAssertGreaterThanOrEqual(quiet.contrast(ground), 4.5, look)

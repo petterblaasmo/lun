@@ -130,7 +130,7 @@ struct SidebarTook: Equatable {
     var tabs = 0
     /// Its open tabs, asleep in their spaces.
     var open = 0
-    /// The older ones, put into Archived Tabs.
+    /// The older ones, put into the Archive.
     var archived = 0
     /// Arc's Boosts, where they came with its spaces: in the welcome.
     var boosts = 0
@@ -146,7 +146,7 @@ struct SidebarTook: Equatable {
     /// The same words as before it came.
     var said: String {
         let here = ImportSource.tally([(spaces, "space"), (pins + tabs, "pin"), (open, "open tab")])
-        let put = archived == 0 ? nil : "\(archived.formatted()) older in Archived Tabs for 30 days"
+        let put = archived == 0 ? nil : "\(archived.formatted()) older in the Archive for 30 days"
         let parts = [here.isEmpty ? nil : here, put].compactMap { $0 }
         return isEmpty ? "All here already" : (parts + ArcBoosts.also(boosts, after: !parts.isEmpty)).joined(separator: ". ")
     }

@@ -271,7 +271,7 @@ struct ImportPanel: View {
         guard arc.open > 0 else { return "None open in \(source.name)" }
         let head = "Asleep in their spaces until you go to them"
         guard arc.older > 0, browser.prefs.keepsHistory else { return head }
-        return head + ". A space keeps the \(ArcSidebar.openLimit) used last; \(arc.older.formatted()) older \(arc.older == 1 ? "one goes" : "ones go") to Archived Tabs for 30 days"
+        return head + ". A space keeps the \(ArcSidebar.openLimit) used last; \(arc.older.formatted()) older \(arc.older == 1 ? "one goes" : "ones go") to the Archive for 30 days"
     }
 
     /// Safari, and browsers on this Mac with nothing where their data should
@@ -459,7 +459,8 @@ struct ImportPanel: View {
                         on: $replaceBookmarks, none: !recorded)
             }
             Rule()
-            Checked("History", preview?.places == 0 ? "None in \(source.name)" : "The last \((preview.map { $0.places } ?? 3000).formatted()) places",
+            Checked("History", preview?.places == 0 ? "None in \(source.name)"
+                    : preview.map { "The last \($0.places.formatted()) places" } ?? "The last year of places",
                     count: counted(preview?.places), on: $wantsHistory, none: preview?.places == 0)
             Rule()
             Checked("Passwords", !source.importsPasswords ? (!source.passwordsInPasswordsApp ? "Not supported for \(source.name)"
@@ -719,7 +720,7 @@ struct ImportPanel: View {
             said[4] = Said(ok: true, text: took.spaces + took.pins + took.tabs == 0 ? "\(source.name)'s spaces and pins were all here already"
                            : "\(count(took.spaces, "new space")), \(count(took.pins, "pin")), \(count(took.tabs, "pinned tab"))")
             guard there > 0 else { return }
-            let older = took.archived == 0 ? "" : "\(took.archived.formatted()) older in Archived Tabs for 30 days"
+            let older = took.archived == 0 ? "" : "\(took.archived.formatted()) older in the Archive for 30 days"
             said[5] = Said(ok: true, text: took.open + took.archived == 0 ? "\(source.name)'s open tabs were all here already"
                            : took.open == 0 ? older
                            : "\(count(took.open, "open tab")), asleep in \(took.open == 1 ? "its space" : "their spaces")" + (older.isEmpty ? "" : "; \(older)"))

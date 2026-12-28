@@ -3,7 +3,7 @@ import SwiftUI
 import XCTest
 @testable import Search
 
-/// History, Downloads, Bookmarks and Archived Tabs drawn as pages, each
+/// History, Downloads, Bookmarks and the Archive drawn as pages, each
 /// listing sites whose icons were never kept: only one of them was open in a
 /// tab. Their icons are coloured letter tiles made here, handed over by a
 /// fetcher of the test's own, never the network. In a borderless window far

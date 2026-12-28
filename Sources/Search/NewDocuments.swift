@@ -49,7 +49,7 @@ struct NewDocument: Equatable, Sendable {
     /// Its service is in this profile's history: a look in a set, never a
     /// walk through the pages, as it is asked at every key.
     @MainActor
-    func available(in browser: Browser) -> Bool { hosts.contains { browser.history.knows($0) } }
+    func available(in browser: Browser) -> Bool { hosts.contains { browser.history.hasBeen(to: $0) } }
 
     /// The one whose words are all that was typed.
     @MainActor
