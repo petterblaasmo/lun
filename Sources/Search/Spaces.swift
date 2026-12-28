@@ -80,6 +80,17 @@ struct Space: Codable, Identifiable, Equatable {
         if let own { let (r, g, b) = own.srgb; return Color(.sRGB, red: r, green: g, blue: b) }
         return colour > 0 && Spaces.colours.indices.contains(colour) ? Spaces.colours[colour] : nil
     }
+
+    /// Its colour as its icon wears it while another space is on screen
+    /// (SpaceMark), or nil for none.
+    var resting: Color? {
+        guard let tint, let c = NSColor(tint).usingColorSpace(.sRGB) else { return nil }
+        let lab = OKLab(r: c.redComponent, g: c.greenComponent, b: c.blueComponent)
+        let light = NSColor(Spaces.resting(lab, dark: false)), dark = NSColor(Spaces.resting(lab, dark: true))
+        return Color(nsColor: NSColor(name: nil) { appearance in
+            appearance.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua ? dark : light
+        })
+    }
 }
 
 enum Spaces {
@@ -136,6 +147,19 @@ enum Spaces {
         let (r, g, b) = (strength == .subtle ? lab : strength.tone(lab, dark: dark)).srgb
         return Color(.sRGB, red: r, green: g, blue: b)
     }
+
+    /// A space's colour on its icon while another is on screen: its hue, at
+    /// the same lightness for every space, about that of the grey icons
+    /// beside it. As the colour itself, an orange or a yellow would all but
+    /// vanish on the light ground, and the row would be loud in one place
+    /// and faint in the next. Let through, as the grey is, so it holds on
+    /// another space's Vivid column too (SpaceDotsDrawnTests).
+    static func resting(_ lab: OKLab, dark: Bool) -> Color {
+        let scale = min(1, restingChroma / max(lab.chroma, 1e-9))
+        let (r, g, b) = OKLab(L: dark ? 0.80 : 0.44, a: lab.a * scale, b: lab.b * scale).srgb
+        return Color(.sRGB, red: r, green: g, blue: b).opacity(dark ? 0.72 : 0.75)
+    }
+    private static let restingChroma = 0.14
 
     /// The one of `colours` nearest a colour of a space's own, in OKLab:
     /// never none, which washes nothing. What a Search from before own
@@ -1973,13 +1997,14 @@ struct SpaceCarry: Equatable {
 }
 
 /// A space's icon on its button: in its colour and on a wash of it where the
-/// space is the one on screen, the others all grey alike, coloured or not,
-/// so a coloured space's never reads as the one you're in. Under a swipe the
-/// colour goes from icon to icon with the rows: the
+/// space is the one on screen. The others have a quiet touch of theirs
+/// (Space.resting), to be found by, and a space without a colour is grey:
+/// the wash alone says which one you're in. Under a swipe the
+/// wash goes from icon to icon with the rows: the
 /// one of the space they leave fades as the one of the space they bring
 /// comes, where a mark slid along the row would stand in the gap between two
 /// icons halfway. With the Library in the column no space is on screen, and
-/// every icon is grey. On its own, as SwipeShift is: at each step only the
+/// every icon is at rest. On its own, as SwipeShift is: at each step only the
 /// icons are drawn again, the buttons left as they are.
 struct SpaceMark: View {
     @ObservedObject var toward: SwipeToward
@@ -1992,6 +2017,8 @@ struct SpaceMark: View {
     let symbol: String
     /// The space's colour, if it has one.
     let tint: Color?
+    /// The same while another space is on screen (Space.resting).
+    let resting: Color?
     let hovering: Bool
     @Environment(\.greys) private var greys
 
@@ -2025,9 +2052,9 @@ struct SpaceMark: View {
             RoundedRectangle(cornerRadius: 8, style: .continuous)
                 .fill(tint?.opacity(0.18) ?? greys.wash)
                 .opacity(share)
-            // From the grey to the colour, one over the other.
-            icon.foregroundStyle(hovering ? Palette.ink : greys.muted)
-                .opacity((hovering ? 1 : SpaceMark.dimmed) * (1 - share))
+            // From rest to the colour, one over the other.
+            icon.foregroundStyle(hovering ? Palette.ink : resting ?? greys.muted)
+                .opacity((hovering || resting != nil ? 1 : SpaceMark.dimmed) * (1 - share))
             icon.foregroundStyle(tint ?? Palette.ink).opacity(share)
         }
         // A switch the rows don't carry it through: over to the other
@@ -2137,10 +2164,11 @@ private struct SpaceButton: View {
             // With the Library in front of it, back to it.
             if current, !browser.libraryOpen { SpaceMenu.show(for: browser) } else { browser.goToSpace(space.id) }
         } label: {
-            // Its icon in its colour, the one on screen on a wash of it
-            // (SpaceMark). Its name is in the tooltip.
+            // Its icon in a touch of its colour, the one on screen on a
+            // wash of it (SpaceMark). Its name is in the tooltip.
             SpaceMark(toward: browser.swipeToward, slide: browser.librarySlide, space: space.id, ends: ends,
-                      chosen: current, symbol: space.symbol, tint: space.tint, hovering: hovering)
+                      chosen: current, symbol: space.symbol, tint: space.tint,
+                      resting: space.resting, hovering: hovering)
                 .frame(minWidth: squeezes ? 20 : 26, idealWidth: 26, maxWidth: 26, minHeight: 26, maxHeight: 26)
                 .background {
                     if let landed {
