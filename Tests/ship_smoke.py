@@ -171,7 +171,8 @@ def main():
     base = f"http://127.0.0.1:{server.server_port}"
     guard = agent = None
     try:
-        sv.setup(agents=True)
+        # The link in a tab, which the session keeps: a small window isn't.
+        sv.setup(agents=True, **{"links.little": False})
         guard = subprocess.Popen(["osascript", "-l", "JavaScript", "-e", GUARD, sv.APP, *sv.running()],
                                  stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
         sv.launch(link=f"{base}/link")
