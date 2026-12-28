@@ -339,6 +339,9 @@ struct TabBar: View {
                 .coordinateSpace(name: "strip")
                 .onGeometryChange(for: CGPoint.self, of: { $0.frame(in: .global).origin }) { [looseFrames] in looseFrames.origin = $0 }
                 .overlay(alignment: .topLeading) { StripLandingLine(place: landingLine) }
+                .overlay(alignment: .topLeading) {
+                    SpringLight(browser: browser) { place in springSpots().first { $0.place == place }?.rect }
+                }
 
                 // Above the tabs is title bar too. The run's scroll view is
                 // AppKit's and reaches up into the title bar however short
@@ -355,7 +358,9 @@ struct TabBar: View {
         .frame(height: layout.strip)
         .onAppear { SpaceSwipe.shared.start(for: browser) }
         // A link dragged onto the row opens there.
-        .onDrop(of: [.url, .text], delegate: TabsDrop(browser: browser, landing: $landing, place: groupPlace))
+        .onDrop(of: TabsDrop.types, delegate: TabsDrop(browser: browser, landing: $landing, place: groupPlace,
+                                                       spot: { point in springSpots().first { $0.rect.contains(point) }?.place },
+                                                       group: groupLevel))
         .background {
             ZStack {
                 landing ? Palette.hover : Color.clear
@@ -689,6 +694,30 @@ struct TabBar: View {
         return GroupTree.landing(of: group, at: point.x, spans: spans, in: browser.tabGroups)
     }
 
+    /// The group whose name or tabs `point` of the row is over.
+    private func groupLevel(_ point: CGPoint) -> UUID? {
+        browser.shownTabGroups.first { shown in
+            let run = groupRun(shown.id)
+            return !run.isNull && (run.minX...run.maxX).contains(point.x)
+        }?.id
+    }
+
+    /// Every tab and group in sight along the row, and where: what a drag
+    /// held over it opens, as down the column (SideBar.springSpots).
+    private func springSpots() -> [(place: SpringPlace, rect: CGRect)] {
+        let tabs = browser.displayedTabs.flatMap { tab -> [(place: SpringPlace, rect: CGRect)] in
+            guard let rect = drawnAt(tab.id, group: browser.group(of: tab)) else { return [] }
+            return browser.standing(tab.id, at: rect, stacked: false).map { (.tab($0.id), $0.rect) }
+        }
+        let groups = browser.shownTabGroups.compactMap { group in
+            groupFrames[group.id].map { (place: SpringPlace.group(group.id), rect: $0.rect) }
+        }
+        return (tabs + groups).compactMap { spot in
+            let shown = spot.rect.intersection(looseFrames.run)
+            return shown.isEmpty ? nil : (spot.place, shown)
+        }
+    }
+
     /// Where along the row the line for it stands, in the gap beside a
     /// group; nil where that has scrolled out of sight.
     private func landingLine(_ line: GroupLanding.Line) -> CGPoint? {
@@ -698,18 +727,20 @@ struct TabBar: View {
         return seen ? CGPoint(x: x, y: run.midY) : nil
     }
 
+    /// Where an item of the row is drawn along it: a group's tab, or one in
+    /// none, as all are with groups off.
+    private func drawnAt(_ id: Tab.ID, group: UUID?) -> CGRect? {
+        browser.prefs.usesTabGroups && group != nil ? groupFrames[id]?.rect : looseFrames.rects[id]
+    }
+
     /// Where a tab, or one page of a pair, rests on the screen (Carried.home):
     /// nil where it has scrolled out of the row, or left it.
     private func home(_ tab: Tab) -> CGRect? {
-        let pair = browser.split(for: tab)
-        let key = pair?.left ?? tab.id
+        let key = browser.split(for: tab)?.left ?? tab.id
         guard browser.tabs.contains(where: { $0.id == tab.id }),
-              var rect = browser.group(of: tab) == nil ? looseFrames.rects[key] : groupFrames[key]?.rect else { return nil }
-        if let pair, let at = pair.tabs.firstIndex(of: tab.id) {
-            let each = rect.width / CGFloat(pair.tabs.count)
-            rect = CGRect(x: rect.minX + each * CGFloat(at), y: rect.midY - SplitTabHalf.pillHeight / 2, width: each, height: SplitTabHalf.pillHeight)
-        }
-        guard looseFrames.run.minX <= rect.midX, rect.midX <= looseFrames.run.maxX else { return nil }
+              let item = drawnAt(key, group: browser.group(of: tab)),
+              let rect = browser.standing(key, at: item, stacked: false).first(where: { $0.id == tab.id })?.rect,
+              looseFrames.run.minX <= rect.midX, rect.midX <= looseFrames.run.maxX else { return nil }
         return browser.onScreen(rect.offsetBy(dx: looseFrames.origin.x, dy: looseFrames.origin.y))
     }
 

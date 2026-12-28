@@ -854,7 +854,7 @@ private struct TileDragging: ViewModifier {
                 .onDrag {
                     dragged = id
                     order = tiles().map(\.id)
-                    return NSItemProvider(object: id.uuidString as NSString)
+                    return OwnDrag.carry(id.uuidString)
                 }
                 .onDrop(of: [.plainText], delegate: Drop(id: id, dragged: $dragged, order: $order, put: put))
         } else {

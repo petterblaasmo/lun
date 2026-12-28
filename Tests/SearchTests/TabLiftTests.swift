@@ -28,7 +28,7 @@ final class TabLiftTests: XCTestCase {
 
     override func tearDown() async throws {
         lift.put(flying: true)
-        lift.pressed = { NSEvent.pressedMouseButtons & 1 != 0 }
+        Hand.down = Hand.pressed
         Motion.testReduceMotion = nil
         TabDrag.testPointer = nil
         for window in windows { window.contentView = nil; window.close() }
@@ -173,7 +173,7 @@ final class TabLiftTests: XCTestCase {
     func testTheButtonFoundUpEndsTheCarry() async throws {
         let browser = makeBrowser()
         var down = true, ended = 0
-        lift.pressed = { down }
+        Hand.down = { down }
         CarryGuard.open(UUID()) { ended += 1 }
         carry(browser.tabs[0], in: browser)
         let card = try XCTUnwrap(lift.content?.window)
@@ -197,7 +197,7 @@ final class TabLiftTests: XCTestCase {
         browser.select(browser.tabs[4])
         try await settle()
         let tab = browser.tabs[1]
-        let row = try XCTUnwrap(place(tab.id, in: window))
+        let row = try XCTUnwrap(window.drawnRow(tab.id))
         let start = NSPoint(x: row.minX + 40, y: row.midY)
         try await drag(from: start, to: NSPoint(x: browser.layout.columnWidth + 60, y: row.midY - 6), in: window)
         XCTAssertEqual(lift.shown, tab.id)
@@ -233,7 +233,7 @@ final class TabLiftTests: XCTestCase {
         browser.window = window
         try await settle()
         for tab in [browser.tabs[1], browser.tabs[3]] {
-            let row = try XCTUnwrap(place(tab.id, in: window))
+            let row = try XCTUnwrap(window.drawnRow(tab.id))
             try await drag(from: NSPoint(x: row.midX, y: strip / 2), to: NSPoint(x: row.midX, y: -60), in: window)
             XCTAssertEqual(lift.shown, tab.id)
             TabDrag.shared.cancel()
@@ -291,17 +291,6 @@ final class TabLiftTests: XCTestCase {
         XCTAssertFalse(NSScreen.screens.contains { $0.frame.intersects(window.frame) }, "never on a screen")
         windows.append(window)
         return window
-    }
-
-    /// Where `tab`'s row is drawn in the window: a view of AppKit's own in
-    /// it says whose it is (TabDropTarget).
-    private func place(_ tab: UUID, in window: NSWindow) -> NSRect? {
-        func find(_ view: NSView) -> NSView? {
-            if let row = view as? any TabDropTarget, row.kind == .strip, row.tab?.id == tab { return row }
-            for child in view.subviews { if let found = find(child) { return found } }
-            return nil
-        }
-        return window.contentView.flatMap(find).map { $0.convert($0.bounds, to: nil) }
     }
 
     /// Pressed at `start` and carried to `end`, still held; the pointer the

@@ -1,11 +1,10 @@
 import AppKit
-import XCTest
-@testable import Search
 
-/// A system drag as AppKit hands it to the view it is over, for a drop a
-/// hidden run can't make: a real one starts only from a press of the mouse.
+/// A system drag as AppKit hands it to the view it is over, for the tests
+/// and the bench ("hold"): a hidden run can't make a real one, which starts
+/// only from a press of the mouse.
 @MainActor
-final class DragOver: NSObject, NSDraggingInfo {
+final class DragOver: NSObject, @preconcurrency NSDraggingInfo {
     private let board: NSPasteboard
     private let window: NSWindow
     private var point: NSPoint = .zero
@@ -83,4 +82,33 @@ final class DragOver: NSObject, NSDraggingInfo {
                                 using block: (NSDraggingItem, Int, UnsafeMutablePointer<ObjCBool>) -> Void) {}
     var springLoadingHighlight: NSSpringLoadingHighlight { .none }
     func resetSpringLoading() {}
+}
+
+extension NSWindow {
+    /// Where a tab is drawn in the window, down the column or across the
+    /// top, nil while its row isn't made: a view of AppKit's own in it says
+    /// whose it is (TabDropTarget).
+    @MainActor
+    func drawnRow(_ tab: UUID) -> NSRect? {
+        func find(_ view: NSView) -> NSView? {
+            if let row = view as? any TabDropTarget, row.kind == .strip, row.tab?.id == tab { return row }
+            for child in view.subviews { if let found = find(child) { return found } }
+            return nil
+        }
+        return contentView.flatMap(find).map { $0.convert($0.bounds, to: nil) }
+    }
+
+    /// Where the groups' headings are drawn down the column, from the top:
+    /// each takes drops itself, and nothing else there is as tall.
+    @MainActor
+    var drawnHeadings: [NSRect] {
+        func all(_ view: NSView) -> [NSView] { [view] + view.subviews.flatMap(all) }
+        return (contentView.map(all) ?? [])
+            .filter { !$0.registeredDraggedTypes.isEmpty && $0.bounds.height == GroupHeading.height }
+            .map { $0.convert($0.bounds, to: nil) }.sorted { $0.minY > $1.minY }
+    }
+}
+
+extension NSRect {
+    var middle: NSPoint { NSPoint(x: midX, y: midY) }
 }

@@ -6231,7 +6231,7 @@ final class Bench {
             // what they would draw now). "frames" pictures "every" seconds
             // apart; after the first, "action": "space" (⌃N to "index"),
             // "swipe" (two fingers, "dx"), "pinfolder" (a folder's menu fold,
-            // "name"); "at" names a later frame to act after. "stage": the window first staged
+            // "name"), "hold" (holdDrag); "at" names a later frame to act after. "stage": the window first staged
             // off every screen (FoldFrames.stage), so it is drawn and its
             // glides run at the display's pace. Test runs, hidden, only.
             guard Store.testing, NSApp.isHidden else { answer(["error": "layershot is for hidden test runs"]); return }
@@ -6427,6 +6427,7 @@ final class Bench {
                         // "escape": Escape pressed at the last, before it is let go.
                         self.handCarry(points, in: held, holding: request["option"] as? Bool == true ? .option : [],
                                        escaping: request["escape"] as? Bool == true) { sent in hands.append([(CACurrentMediaTime() - started) * 1000] + sent) }
+                    case "hold": self.holdDrag(request, in: held, of: browser)
                     case "swipe":
                         let dx = request["dx"] as? Double ?? -160
                         SpaceSwipe.shared.start(for: browser)
@@ -8150,6 +8151,33 @@ final class Bench {
                 if kind == .leftMouseUp { TabDrag.testPointer = nil }
             }
         }
+    }
+
+    /// The layershot's "hold": a system drag (DragOver) held "for" seconds
+    /// over a tab ("over", its id) or a group's name down the column
+    /// ("heading", counted from the top), then let go ("drop") or carried
+    /// off. It carries a link or a file ("carrying", its address), or a
+    /// group by its own name ("group").
+    private func holdDrag(_ request: [String: Any], in window: NSWindow, of browser: Browser) {
+        let tab = find(["id": request["over"] ?? ""], in: browser)
+        let heading = (request["heading"] as? Int).flatMap { window.drawnHeadings.dropFirst($0).first }
+        guard let point = (tab.flatMap { window.drawnRow($0.id) } ?? heading)?.middle else { return }
+        let group = browser.tabGroups.first { $0.name == request["group"] as? String }?.id
+        GroupLanding.shared.carried = group
+        let link = (request["carrying"] as? String).flatMap(NSURL.init) ?? NSURL(fileURLWithPath: "/etc/hosts")
+        let drag = DragOver(window, carrying: [group.map { GroupLanding.mark($0) as NSString } ?? link])
+        let until = CACurrentMediaTime() + (request["for"] as? Double ?? 1)
+        Hand.down = { true }
+        func hold() {
+            guard CACurrentMediaTime() >= until else {
+                drag.move(to: point)
+                DispatchQueue.main.asyncAfter(deadline: .now() + 1.0 / 60) { hold() }
+                return
+            }
+            if request["drop"] as? Bool == true { drag.drop() } else { drag.leave() }
+            Hand.down = Hand.pressed
+        }
+        hold()
     }
 
     private func splitCommand(

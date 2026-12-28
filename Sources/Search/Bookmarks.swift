@@ -940,7 +940,7 @@ struct BookmarkOutline: View {
         .onDrag {
             dragging = node.id
             settleWhenLetGo()
-            return NSItemProvider(object: node.id.uuidString as NSString)
+            return OwnDrag.carry(node.id.uuidString)
         }
         .modifier(Landing(
             isFolder: node.isFolder,
@@ -999,7 +999,7 @@ struct BookmarkOutline: View {
         let expanded = $expanded
         let work = DispatchWorkItem { withAnimation(Motion.settle) { _ = expanded.wrappedValue.insert(id) } }
         spring = work
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.7, execute: work)
+        DispatchQueue.main.asyncAfter(deadline: .now() + SpringHold.wait, execute: work)
     }
 
     /// SwiftUI says when a row lands on the list, not when it is let go

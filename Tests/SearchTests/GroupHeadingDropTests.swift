@@ -104,7 +104,7 @@ final class GroupHeadingDropTests: XCTestCase {
 
         // The first, over the last loose tab: last of the groups.
         var drag = carry(ids[0], in: window)
-        try drag.move(to: XCTUnwrap(row(loose[1].id, in: window)))
+        try drag.move(to: XCTUnwrap(window.drawnRow(loose[1].id)).middle)
         XCTAssertEqual(GroupLanding.shared.line, GroupLanding.Line(group: ids[2], below: true), "the line under them all")
         XCTAssertTrue(drag.drop())
         XCTAssertNil(GroupLanding.shared.line, "the line goes with the drag")
@@ -114,7 +114,7 @@ final class GroupHeadingDropTests: XCTestCase {
         // Over a tab of a group, its last: after that group, not into it.
         let second = try XCTUnwrap(browser.tabs(in: ids[1]).last)
         drag = carry(ids[0], in: window)
-        try drag.move(to: XCTUnwrap(row(second.id, in: window)))
+        try drag.move(to: XCTUnwrap(window.drawnRow(second.id)).middle)
         drag.drop()
         try await settle()
         XCTAssertEqual(browser.tabGroups.map(\.id), [ids[1], ids[0], ids[2]])
@@ -130,7 +130,7 @@ final class GroupHeadingDropTests: XCTestCase {
 
         // Carried off again, nothing is left of it.
         drag = carry(ids[2], in: window)
-        try drag.move(to: XCTUnwrap(row(loose[1].id, in: window)))
+        try drag.move(to: XCTUnwrap(window.drawnRow(loose[1].id)).middle)
         XCTAssertNotNil(GroupLanding.shared.line)
         drag.leave()
         XCTAssertNil(GroupLanding.shared.line)
@@ -161,6 +161,22 @@ final class GroupHeadingDropTests: XCTestCase {
         XCTAssertEqual(browser.tabs.count, count, "no tab opened")
     }
 
+    /// A link let go on a group's heading goes in that group; before, the
+    /// heading took no link and it was refused.
+    func testALinkLetGoOnAHeadingGoesInTheGroup() async throws {
+        let browser = makeBrowser()
+        let window = makeWindow(SideBar(browser: browser, prefs: browser.prefs), width: browser.prefs.sideWidth, height: 500)
+        try await settle()
+        let group = browser.tabGroups[1].id
+        XCTAssertEqual(window.drawnHeadings.count, 3)
+        let drag = DragOver(window, carrying: [NSURL(string: "https://example.com/")!])
+        drag.move(to: window.drawnHeadings[1].middle)
+        XCTAssertTrue(drag.drop())
+        try await settle()
+        XCTAssertEqual(browser.tabs(in: group).count, 3)
+        XCTAssertEqual(browser.tabs(in: group).last?.id, browser.activeID)
+    }
+
     /// A link still opens where it is let go, a heading's drag from before
     /// it or not.
     func testALinkStillOpens() async throws {
@@ -172,7 +188,7 @@ final class GroupHeadingDropTests: XCTestCase {
             GroupLanding.shared.carried = stale
             let count = browser.tabs.count, groups = browser.tabGroups
             let drag = DragOver(window, carrying: [NSURL(string: "https://example.com/")!])
-            try drag.move(to: XCTUnwrap(row(loose[1].id, in: window)))
+            try drag.move(to: XCTUnwrap(window.drawnRow(loose[1].id)).middle)
             XCTAssertTrue(drag.drop())
             try await settle()
             XCTAssertEqual(browser.tabs.count, count + 1)
@@ -230,16 +246,6 @@ final class GroupHeadingDropTests: XCTestCase {
         XCTAssertFalse(NSScreen.screens.contains { $0.frame.intersects(window.frame) }, "never on a screen")
         windows.append(window)
         return window
-    }
-
-    /// The middle of `tab`'s row (see TabGroupDragOutTests).
-    private func row(_ tab: UUID, in window: NSWindow) -> NSPoint? {
-        func find(_ view: NSView) -> NSView? {
-            if let row = view as? MiddleClick.Catch, row.tab?.id == tab { return row }
-            for child in view.subviews { if let found = find(child) { return found } }
-            return nil
-        }
-        return window.contentView.flatMap(find).map { $0.convert(NSPoint(x: 70, y: $0.bounds.midY), to: nil) }
     }
 
     private func settle() async throws {

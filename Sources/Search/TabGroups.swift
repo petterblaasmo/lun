@@ -323,6 +323,21 @@ final class GroupLanding: ObservableObject {
         guard text.hasPrefix(mark) else { return nil }
         return UUID(uuidString: String(text.dropFirst(mark.count)))
     }
+
+    /// Something let go: the group a heading's drag carries handed to
+    /// `land`, anything else to `take`. What it is is read only then.
+    func letGo(_ providers: [NSItemProvider], land: @escaping (UUID) -> Void, take: @escaping () -> Bool) -> Bool {
+        guard carried != nil,
+              let provider = providers.first(where: { $0.canLoadObject(ofClass: String.self) }) else { return take() }
+        carried = nil
+        _ = provider.loadObject(ofClass: String.self) { text, _ in
+            DispatchQueue.main.async {
+                // Not a group after all, its drag let go elsewhere.
+                if let id = text.flatMap(GroupLanding.group(in:)) { land(id) } else { _ = take() }
+            }
+        }
+        return true
+    }
 }
 
 /// The line a group carried by its heading would land at, on the group's
@@ -343,7 +358,8 @@ struct GroupLandingLine: View {
 /// A heading let go on another: across the top, in its place; down the
 /// column, before, into or after it by the third of the heading the hand
 /// is on (GroupTree.dropPlace). Down the column the line shows where
-/// before and after are, and the heading's wash only into.
+/// before and after are, and the heading's wash only into. A link let go on
+/// it goes in it; held over it, folded, it opens (SpringOpen).
 private struct GroupHeadingDrop: DropDelegate {
     let browser: Browser
     let group: TabGroup
@@ -355,48 +371,47 @@ private struct GroupHeadingDrop: DropDelegate {
 
     func dropUpdated(info: DropInfo) -> DropProposal? {
         aim(info)
-        // ⌥ copies the group (Browser.copyTabGroup), and the pointer says so.
-        return NSEvent.modifierFlags.contains(.option) ? DropProposal(operation: .copy) : nil
+        return TabsDrop.proposal(info)
     }
 
     func dropExited(info: DropInfo) {
         dropping = false
         GroupLanding.shared.show(nil)
+        SpringOpen.shared.leave()
     }
 
     func performDrop(info: DropInfo) -> Bool {
         dropping = false
         GroupLanding.shared.show(nil)
-        GroupLanding.shared.carried = nil
+        SpringOpen.shared.end(in: group.id)
         let location = info.location
         let copying = NSEvent.modifierFlags.contains(.option)
-        guard let provider = info.itemProviders(for: [.text]).first(where: { $0.canLoadObject(ofClass: String.self) }) else { return false }
-        _ = provider.loadObject(ofClass: String.self) { value, _ in
-            guard let value else { return }
-            DispatchQueue.main.async {
-                guard let id = GroupLanding.group(in: value),
-                      let index = browser.tabGroups.firstIndex(where: { $0.id == group.id }) else { return }
-                // Across the top, where groups are drawn flat, it
-                // takes this one's place, as it always has.
-                if horizontal {
-                    if copying {
-                        guard id != group.id else { return }
-                        browser.copyTabGroup(id, into: group.parent, before: group.id)
-                    } else {
-                        browser.moveTabGroup(id, to: index)
-                    }
-                } else if let place = GroupTree.dropPlace(of: id, at: location.y, height: height, on: group, in: browser.tabGroups) {
-                    GroupLanding.land(id, at: place, copying: copying, in: browser)
+        let providers = info.itemProviders(for: [.url, .text])
+        return GroupLanding.shared.letGo(providers) { id in
+            guard let index = browser.tabGroups.firstIndex(where: { $0.id == group.id }) else { return }
+            // Across the top, where groups are drawn flat, it
+            // takes this one's place, as it always has.
+            if horizontal {
+                if copying {
+                    guard id != group.id else { return }
+                    browser.copyTabGroup(id, into: group.parent, before: group.id)
+                } else {
+                    browser.moveTabGroup(id, to: index)
                 }
+            } else if let place = GroupTree.dropPlace(of: id, at: location.y, height: height, on: group, in: browser.tabGroups) {
+                GroupLanding.land(id, at: place, copying: copying, in: browser)
             }
+        } take: {
+            // A link let go on its name goes in it.
+            browser.take(providers, inGroup: group.id)
         }
-        return true
     }
 
     private func aim(_ info: DropInfo) {
         let groups = browser.tabGroups
         guard !horizontal, let carried = GroupLanding.shared.current, groups.contains(where: { $0.id == carried }) else {
-            dropping = true
+            dropping = GroupLanding.shared.current != nil || TabsDrop.opens(info)
+            SpringOpen.shared.over(TabsDrop.own ? nil : .group(group.id), in: browser)
             return
         }
         let place = GroupTree.dropPlace(of: carried, at: info.location.y, height: height, on: group, in: groups)
@@ -430,11 +445,11 @@ private struct GroupHeadingShared: ViewModifier {
                     }
                 }
             }
-            .onDrop(of: [.text], delegate: GroupHeadingDrop(browser: browser, group: group, horizontal: horizontal,
-                                                            height: height, dropping: $dropping))
+            .onDrop(of: TabsDrop.types, delegate: GroupHeadingDrop(browser: browser, group: group, horizontal: horizontal,
+                                                                   height: height, dropping: $dropping))
             .onDrag {
                 GroupLanding.shared.carried = group.id
-                return NSItemProvider(object: GroupLanding.mark(group.id) as NSString)
+                return OwnDrag.carry(GroupLanding.mark(group.id))
             }
             .contextMenu {
                 // First, as Chrome has it: a tab at the group's end, in front.

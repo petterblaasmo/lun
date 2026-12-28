@@ -1,10 +1,15 @@
 import SwiftUI
+import UniformTypeIdentifiers
 
 /// Something dragged over the tabs, down the column or across the top, where
 /// no group's heading takes it (GroupHeadingDrop): a link opens as a tab, as
 /// it always has, and a group carried by its heading goes among the groups
 /// by where the hand is, the line showing where. Before, the heading's own
-/// mark opened as an address and the group stayed (Search #2698).
+/// mark opened as an address and the group stayed (Search #2698). Held over
+/// a tab, a folded group or a pin folder, it opens that (SpringOpen).
+///
+/// One for them all, which works out the row under the hand: a drop of its
+/// own on every row would be a view more in each.
 struct TabsDrop: DropDelegate {
     let browser: Browser
     /// A link is over them: the whole column, or row, greys.
@@ -12,50 +17,85 @@ struct TabsDrop: DropDelegate {
     /// Where a group let go at this point goes (GroupTree.landing), nil
     /// where it would stay.
     let place: (UUID, CGPoint) -> GroupPlace?
+    /// What is under this point that a drag held there may open.
+    let spot: (CGPoint) -> SpringPlace?
+    /// The group whose tabs are level with this point.
+    let group: (CGPoint) -> UUID?
+
+    /// A picture too: it opens no tab, but it can be held over one.
+    static let types: [UTType] = [.url, .text, .image]
+
+    /// A row of Lun's own is what is dragged.
+    static var own: Bool { OwnDrag.underWay || GroupLanding.shared.current != nil }
+
+    /// Whether it may be a link, as far as can be told before it is let go.
+    static func opens(_ info: DropInfo) -> Bool { !own && info.hasItemsConforming(to: [.url, .text]) }
+
+    /// What the pointer says letting go would do: ⌥ copies a group
+    /// (Browser.copyTabGroup), and what would do nothing says so.
+    static func proposal(_ info: DropInfo) -> DropProposal? {
+        if GroupLanding.shared.current != nil {
+            return NSEvent.modifierFlags.contains(.option) ? DropProposal(operation: .copy) : nil
+        }
+        return opens(info) ? nil : DropProposal(operation: .forbidden)
+    }
 
     func dropEntered(info: DropInfo) { aim(info) }
 
     func dropUpdated(info: DropInfo) -> DropProposal? {
         aim(info)
-        // ⌥ copies a group, and the pointer says so, as over a heading.
-        return carried != nil && NSEvent.modifierFlags.contains(.option) ? DropProposal(operation: .copy) : nil
+        return TabsDrop.proposal(info)
     }
 
-    func dropExited(info: DropInfo) { leave() }
+    func dropExited(info: DropInfo) {
+        landing = false
+        GroupLanding.shared.show(nil)
+        SpringOpen.shared.leave()
+    }
 
     func performDrop(info: DropInfo) -> Bool {
-        leave()
-        let providers = info.itemProviders(for: [.url, .text])
+        landing = false
+        GroupLanding.shared.show(nil)
         let point = info.location
+        // In a group this drag has opened, it stays there; over any other
+        // it is a new tab like the rest.
+        let into = group(point).flatMap { SpringOpen.shared.opened($0) ? $0 : nil }
+        SpringOpen.shared.end(in: into)
+        let providers = info.itemProviders(for: [.url, .text])
         let copying = NSEvent.modifierFlags.contains(.option)
-        guard GroupLanding.shared.carried != nil,
-              let provider = providers.first(where: { $0.canLoadObject(ofClass: String.self) }) else { return browser.take(providers) }
-        GroupLanding.shared.carried = nil
-        _ = provider.loadObject(ofClass: String.self) { text, _ in
-            DispatchQueue.main.async {
-                // Not a group after all, its drag let go elsewhere: a link.
-                guard let id = text.flatMap(GroupLanding.group(in:)) else { _ = browser.take(providers); return }
-                if let place = place(id, point) { GroupLanding.land(id, at: place, copying: copying, in: browser) }
-            }
+        return GroupLanding.shared.letGo(providers) { id in
+            if let place = place(id, point) { GroupLanding.land(id, at: place, copying: copying, in: browser) }
+        } take: {
+            browser.take(providers, inGroup: into)
         }
-        return true
-    }
-
-    /// The group in the hand, if that is what is dragged, and one of this
-    /// window's: another window's has no place here.
-    private var carried: UUID? {
-        GroupLanding.shared.current.flatMap { id in browser.tabGroups.contains { $0.id == id } ? id : nil }
     }
 
     private func aim(_ info: DropInfo) {
-        let group = GroupLanding.shared.current
-        if landing != (group == nil) { landing = group == nil }
-        if let carried { GroupLanding.shared.show(carried, going: place(carried, info.location), in: browser) }
+        let opens = TabsDrop.opens(info)
+        if landing != opens { landing = opens }
+        // Another window's group has no place here.
+        if let carried = GroupLanding.shared.current, browser.tabGroups.contains(where: { $0.id == carried }) {
+            GroupLanding.shared.show(carried, going: place(carried, info.location), in: browser)
+        }
+        if TabsDrop.own {
+            SpringOpen.shared.over(nil, in: browser)
+        } else {
+            SpringOpen.shared.over(info.location, in: browser, find: spot)
+        }
     }
+}
 
-    private func leave() {
-        landing = false
-        GroupLanding.shared.show(nil)
+extension Browser {
+    /// The tabs standing at `rect` as one item of the row, `id` the first of
+    /// them, and where each is: one alone, or a pair's side by side, or one
+    /// over the other down the column (`stacked`).
+    func standing(_ id: Tab.ID, at rect: CGRect, stacked: Bool) -> [(id: Tab.ID, rect: CGRect)] {
+        guard prefs.splitView, let pair = splits.first(where: { $0.left == id }) else { return [(id, rect)] }
+        let each = (stacked ? rect.height : rect.width) / CGFloat(pair.tabs.count)
+        return pair.tabs.enumerated().map { at, id in
+            (id, stacked ? CGRect(x: rect.minX, y: rect.minY + each * CGFloat(at), width: rect.width, height: each)
+                : CGRect(x: rect.minX + each * CGFloat(at), y: rect.midY - SplitTabHalf.pillHeight / 2, width: each, height: SplitTabHalf.pillHeight))
+        }
     }
 }
 

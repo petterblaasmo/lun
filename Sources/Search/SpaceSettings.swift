@@ -91,7 +91,7 @@ private struct SpaceRow: View {
         .accessibilityLabel("Reorder \(space.name)")
         .onDrag {
             dragging = space.id
-            return NSItemProvider(object: space.id.uuidString as NSString)
+            return OwnDrag.carry(space.id.uuidString)
         } preview: {
             HStack(spacing: 8) {
                 Image(systemName: space.symbol)

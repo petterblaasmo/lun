@@ -639,8 +639,13 @@ struct SideBar: View {
                 }
             }
         }
+        .overlay(alignment: .topLeading) {
+            SpringLight(browser: browser) { place in springSpots().first { $0.place == place }?.rect }
+        }
         .coordinateSpace(name: "side")
-        .onDrop(of: [.url, .text], delegate: TabsDrop(browser: browser, landing: $landing, place: groupPlace))
+        .onDrop(of: TabsDrop.types, delegate: TabsDrop(browser: browser, landing: $landing, place: groupPlace,
+                                                       spot: { point in springSpots().first { $0.rect.contains(point) }?.place },
+                                                       group: groupLevel))
         // Another space's row comes in all at once, as a swipe lands it
         // (SpaceSwipe.slide): the glide and settle below, made for a tab or
         // two moving, took every row of both spaces out and in, the longer
@@ -2458,12 +2463,10 @@ struct SideBar: View {
     /// Where a tab's row, or its line of a pair's, rests on the screen
     /// (Carried.home): nil where the scroll has it out of sight.
     private func home(_ tab: Tab) -> CGRect? {
-        guard var rect = rowRect(browser.split(for: tab)?.left ?? tab.id, in: dropFrames()) else { return nil }
-        if let pair = browser.split(for: tab), let at = pair.tabs.firstIndex(of: tab.id) {
-            let each = rect.height / CGFloat(pair.tabs.count)
-            rect = CGRect(x: rect.minX, y: rect.minY + each * CGFloat(at), width: rect.width, height: each)
-        }
-        guard frames.room.minY <= rect.midY, rect.midY <= frames.room.maxY else { return nil }
+        let key = browser.split(for: tab)?.left ?? tab.id
+        guard let row = rowRect(key, in: dropFrames()),
+              let rect = browser.standing(key, at: row, stacked: true).first(where: { $0.id == tab.id })?.rect,
+              frames.room.minY <= rect.midY, rect.midY <= frames.room.maxY else { return nil }
         return browser.onScreen(rect.offsetBy(dx: frames.origin.x, dy: frames.origin.y))
     }
 
@@ -2485,11 +2488,67 @@ struct SideBar: View {
     /// sidebar and not on a heading: by its height among the groups, whose
     /// rows are not all drawn (GroupTree.landing).
     private func groupPlace(_ group: UUID, at point: CGPoint) -> GroupPlace? {
-        let spans = columnPlan(rest: true).units.compactMap { unit -> (group: UUID, run: ClosedRange<CGFloat>)? in
+        GroupTree.landing(of: group, at: point.y - frames.side.y - frames.rows.minY, spans: groupSpans, in: browser.tabGroups)
+    }
+
+    /// The group whose heading or tabs are level with `point` of the sidebar.
+    private func groupLevel(_ point: CGPoint) -> UUID? {
+        groupSpans.first { $0.run.contains(point.y - frames.side.y - frames.rows.minY) }?.group
+    }
+
+    /// What each group drawn takes down the rows, its heading and its tabs.
+    private var groupSpans: [(group: UUID, run: ClosedRange<CGFloat>)] {
+        columnPlan(rest: true).units.compactMap { unit in
             guard case .group(let group, _, _, _) = unit.kind else { return nil }
             return (group.id, unit.y...(unit.y + unit.height))
         }
-        return GroupTree.landing(of: group, at: point.y - frames.side.y - frames.rows.minY, spans: spans, in: browser.tabGroups)
+    }
+
+    /// Every tab, group and pin folder of the column in sight, and where in
+    /// the sidebar: what a drag held over it opens (SpringOpen). Worked out
+    /// as the hand moves over them, from the same places as a tab let go
+    /// there, so no row has a drop of its own.
+    private func springSpots() -> [(place: SpringPlace, rect: CGRect)] {
+        var rows: [(place: SpringPlace, rect: CGRect)] = []
+        func add(_ id: Tab.ID, _ rect: CGRect) {
+            rows += browser.standing(id, at: rect, stacked: true).map { (.tab($0.id), $0.rect) }
+        }
+        let drawn = dropFrames()
+        for id in drawn.loose.keys { if let rect = rowRect(id, in: drawn) { add(id, rect) } }
+        for (id, member) in drawn.groups {
+            guard let rect = rowRect(id, in: drawn) else { continue }
+            if member.tab == nil { rows.append((.group(id), rect)) } else { add(id, rect) }
+        }
+        if let listed = frames.listed, layout.showsPinRows {
+            let at = { (rect: CGRect) in rect.offsetBy(dx: listed.minX, dy: listed.minY) }
+            if browser.showsPinFolderRows {
+                for (line, rect) in measuredPinLines().lines {
+                    switch line {
+                    case .folder(let folder, _): rows.append((.pinFolder(folder.id), at(rect)))
+                    case .pin(let id, _): add(id, at(rect))
+                    case .item: break
+                    }
+                }
+            } else {
+                let pins = browser.listedPins.filter { browser.standsInRow($0) }
+                var y: CGFloat = 0
+                for (pin, step) in zip(pins, steps(pins)) {
+                    add(pin.id, at(CGRect(x: 0, y: y, width: listed.width, height: step - SideBar.gap)))
+                    y += step
+                }
+            }
+        }
+        // What is scrolled out from between the squares and the foot is not
+        // under the hand there.
+        rows = rows.compactMap { row in
+            let shown = row.rect.intersection(frames.room)
+            return shown.isEmpty ? nil : (row.place, shown)
+        }
+        let grid = frames.grid?.origin ?? .zero
+        let squares = zip(pinnedTabs, pinCells(pinnedTabs.count)).map { tab, cell in
+            (place: SpringPlace.tab(tab.id), rect: cell.offsetBy(dx: grid.x, dy: grid.y))
+        }
+        return (squares + rows).map { ($0.place, $0.rect.offsetBy(dx: frames.side.x, dy: frames.side.y)) }
     }
 
     /// Just after a space came into the scroll (room.arrived), a change of

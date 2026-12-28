@@ -58,8 +58,6 @@ final class TabLift {
     /// that another tab picked up meanwhile is carried by a new one.
     private var flight: Flight?
     private var watching: Timer?
-    /// The button was up when last looked at (watch).
-    private var released = false
     private var closing: NSObjectProtocol?
 
     private struct Flight {
@@ -86,9 +84,6 @@ final class TabLift {
     var frame: CGRect? { (carrying ? panel : flight?.panel)?.card }
     /// Where it is going, let go of, for the tests.
     var going: CGRect? { flight?.to }
-    /// Whether the button that carries it is still down. A test's hand
-    /// presses no button, so it stands in for it here.
-    var pressed: () -> Bool = { NSEvent.pressedMouseButtons & 1 != 0 }
 
     /// Goes with the hand at `point`. `from`: the card, asked for once, as
     /// it comes off its row. `across`: off the row across the top.
@@ -168,8 +163,8 @@ final class TabLift {
     }
 
     /// While it is in the hand: its window closing takes it away; and the
-    /// button found up with no end heard (looked at twice, so the end has
-    /// had its turn) ends the carry as CarryGuard does at the next press.
+    /// button found up with no end heard ends the carry, as CarryGuard does
+    /// at the next press.
     private func watch(_ browser: Browser) {
         unwatch()
         if let window = browser.window {
@@ -177,20 +172,11 @@ final class TabLift {
                 MainActor.assumeIsolated { self?.put(flying: true) }
             }
         }
-        guard pressed() else { return }
-        released = false
-        let timer = Timer(timeInterval: 0.2, repeats: true) { [weak self] _ in
-            MainActor.assumeIsolated {
-                guard let self else { return }
-                let before = self.released
-                self.released = !self.pressed()
-                guard before, self.released else { return }
-                CarryGuard.endAll()
-                self.put()
-            }
+        guard Hand.down() else { return }
+        watching = Hand.whenUp { [weak self] in
+            CarryGuard.endAll()
+            self?.put()
         }
-        RunLoop.main.add(timer, forMode: .common)
-        watching = timer
     }
 
     private func unwatch() {

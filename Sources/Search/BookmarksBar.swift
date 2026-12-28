@@ -156,7 +156,7 @@ struct BookmarksBar: View {
                     .onDrag {
                         dragging = node.id
                         settleWhenLetGo()
-                        return NSItemProvider(object: node.id.uuidString as NSString)
+                        return OwnDrag.carry(node.id.uuidString)
                     }
                     .onDrop(of: [.text], delegate: Spot(
                         width: widths[node.id] ?? 1,

@@ -7370,9 +7370,13 @@ final class Browser: NSObject, ObservableObject {
     }
 
     /// A link let go of over the tabs becomes a tab among them, `unless` it
-    /// is this one.
-    func take(_ providers: [NSItemProvider], unless own: String? = nil) -> Bool {
+    /// is this one; at the end of `group`, let go in one.
+    func take(_ providers: [NSItemProvider], unless own: String? = nil, inGroup group: UUID? = nil) -> Bool {
         var took = false
+        func opened(_ url: URL) {
+            let tab = open(url, foreground: true)
+            if let group { move(tab, toGroup: group) }
+        }
         for provider in providers {
             if provider.canLoadObject(ofClass: URL.self) {
                 took = true
@@ -7380,13 +7384,13 @@ final class Browser: NSObject, ObservableObject {
                     // Words load as a URL too: a group's heading let go here
                     // opened "search-group:…" as a tab (see opens).
                     guard let url, url.absoluteString != own, Self.opens(url) else { return }
-                    DispatchQueue.main.async { self.open(url, foreground: true) }
+                    DispatchQueue.main.async { opened(url) }
                 }
             } else if provider.canLoadObject(ofClass: String.self) {
                 took = true
                 _ = provider.loadObject(ofClass: String.self) { text, _ in
                     guard let text, !Self.ownDrag(text), let url = Address.url(from: text), Self.opens(url) else { return }
-                    DispatchQueue.main.async { self.open(url, foreground: true) }
+                    DispatchQueue.main.async { opened(url) }
                 }
             }
         }
