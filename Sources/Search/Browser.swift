@@ -2320,6 +2320,7 @@ final class Browser: NSObject, ObservableObject {
                 }
                 history.settle()
                 ImportRecords.note(source.name, places: places.count)
+                FirstPins.shared.look(in: source, profile: profile, places: places, for: self)
                 done(places.count)
             }
         }

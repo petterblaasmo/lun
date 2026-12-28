@@ -219,6 +219,7 @@ struct WelcomePanel: View {
                     .foregroundStyle(Palette.ink)
                     .transition(.opacity)
                 }
+                if !choosing { FirstPinsRow(browser: browser) }
             }
 
             if !unreadable.isEmpty {
@@ -470,6 +471,7 @@ struct WelcomePanel: View {
     // MARK: - doing
 
     private func next() {
+        if page == 1, !choosing { FirstPins.shared.pin(in: browser) }
         if page < pages - 1 { turn(to: page + 1, forward: true) } else { finish() }
     }
 
