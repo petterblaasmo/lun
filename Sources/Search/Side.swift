@@ -991,6 +991,7 @@ struct SideBar: View {
                                 .onChange(of: prefs.roomyTabs) {
                                     guard !icons, let id = browser.activeSplit?.left ?? browser.activeID else { return }
                                     withAnimation(Store.testing ? nil : Motion.glide) { scroll(proxy, to: id) }
+                                    scrollOnceStill(proxy)
                                 }
                                 // A turn of the run loop later, as the row across
                                 // the top does it (TabBar.reveal): the folded
@@ -1009,10 +1010,11 @@ struct SideBar: View {
                                 // tab is gone to.
                                 .onAppear {
                                     scrolledSpace = browser.spaceID
-                                    let stayed = room.fitted.map {
-                                        $0.active == browser.activeID && $0.height == room.height && $0.roomy == prefs.roomyTabs
-                                    } ?? false
+                                    let grew = room.fitted.map { $0.roomy != prefs.roomyTabs } ?? false
+                                    let stayed = !grew
+                                        && room.fitted.map { $0.active == browser.activeID && $0.height == room.height } ?? false
                                     room.fitted = nil
+                                    if grew { scrollOnceStill(proxy) }
                                     guard !stayed, let id = browser.activeID else { return }
                                     // At once too, so a space whose row has just
                                     // grown too long to fit doesn't show its top
@@ -2590,6 +2592,16 @@ struct SideBar: View {
             proxy.scrollTo(SideBar.activeMark, anchor: anchor)
         } else {
             proxy.scrollTo(id, anchor: anchor)
+        }
+    }
+
+    /// The tab in front in sight once every row has glided to another
+    /// height (Motion.glide takes about half a second to settle): asked for
+    /// while they move, the scroll goes by where they are just then.
+    private func scrollOnceStill(_ proxy: ScrollViewProxy) {
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) {
+            guard let id = browser.activeSplit?.left ?? browser.activeID else { return }
+            withAnimation(Store.testing ? nil : Motion.glide) { scroll(proxy, to: id) }
         }
     }
 

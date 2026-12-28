@@ -1981,11 +1981,13 @@ final class Preferences: ObservableObject {
 
     /// The Mac's text size looked at again: past its default, or back, the
     /// column's rows glide to their other height, as they did when it was a
-    /// switch. The same as before, nothing is set and nothing drawn.
-    func takeTextSize() {
+    /// switch. The same as before, nothing is set and nothing drawn. Without
+    /// the glide on a test run, unless it is asked for: a hidden probe's
+    /// window draws no frames to glide in.
+    func takeTextSize(_ motion: Animation? = Store.testing ? nil : Motion.glide) {
         let larger = MacTextSize.now.isLarger
         guard larger != roomyTabs else { return }
-        withAnimation(Motion.glide) { roomyTabs = larger }
+        withAnimation(motion) { roomyTabs = larger }
     }
 
     /// Increase Contrast turned on or off in System Settings while Lun
