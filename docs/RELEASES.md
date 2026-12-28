@@ -20,6 +20,8 @@ A release is a milestone, named for its version, with a one-line theme. Each tak
 - Features go in the minor version after, grouped by theme (tabs and spaces, history and pages).
 - `Later` holds what is worth doing but too big for now, or waiting on WebKit.
 
+`./release.sh` cuts a release from `main`, and stops unless main's last full test run passed: the nightly's, or one started with `gh workflow run ci.yml --ref main`, not more than three days old. `python3 scripts/ci/nightly.py` says how it went and what failed.
+
 When a release ships, close its milestone. Move anything left to the next one rather than leaving it behind.
 
 ## Closing
