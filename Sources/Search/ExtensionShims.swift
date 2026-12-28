@@ -3081,8 +3081,6 @@ enum ExtensionShims {
         // when the port opens. One that hears anything, or holds a second,
         // ends the waiting; ports the extension closes itself never count
         // (those without end are the browser's to stop: ExtensionCosts.swift).
-        // Off with the rest of the brake for now (ExtensionLedger.acts).
-        const holdsPorts = \#(ExtensionLedger.acts);
         const hurry = { quick: 0, last: 0, until: 0, wait: 0, since: 0, closed: 0, waiting: 0 };
         const spared = 5, most = 300, longest = 15000;
         const closedByOther = (opened, said) => {
@@ -3179,8 +3177,7 @@ enum ExtensionShims {
           // WebKit selects the connection's background before the following
           // observation reads its identity. An absent/loading background is
           // bound to the next creation, never to a retired worker.
-          const port = track(connect(...args));
-          return holdsPorts ? watched(port) : port;
+          return watched(track(connect(...args)));
         };
         const incoming = runtime.onConnect;
         if (incoming && typeof incoming.addListener === "function") {

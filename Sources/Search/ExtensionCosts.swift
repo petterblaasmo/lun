@@ -50,11 +50,12 @@ import WebKit
 ///   it anything: a page is dead to its tab. So a wild second is followed
 ///   by a look at who made it (`cutOff`).
 struct ExtensionLedger {
-    /// Whether Lun acts on a loop: answers it slowly, holds its ports that
-    /// keep closing (ExtensionShims), ends a process WebKit gave up, restarts
-    /// it and pauses it. Off for the first release: a limit that is too tight
-    /// would break a busy but honest extension, so it is only counted, and
-    /// logged as it is passed. No switch in Settings.
+    /// Whether Lun acts on a loop: answers it slowly, ends a process WebKit
+    /// gave up, restarts it and pauses it. Off for the first release: a limit
+    /// that is too tight would break a busy but honest extension, so it is
+    /// only counted, and logged as it is passed. No switch in Settings. A
+    /// port the other end keeps closing is held either way (ExtensionShims):
+    /// that cures a known fault (#1785) and has nothing to do with the limit.
     ///
     /// Before it is turned on, on Macs with extensions in daily use:
     ///

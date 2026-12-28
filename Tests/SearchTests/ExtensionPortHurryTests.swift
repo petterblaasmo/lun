@@ -3,24 +3,20 @@ import XCTest
 @testable import Search
 
 /// An extension that opens its port again the moment it closes doesn't go
-/// round as fast as the Mac can when its worker can't start (#1785), once the
-/// brake is on (ExtensionLedger.acts): turned on in the script here.
+/// round as fast as the Mac can when its worker can't start (#1785).
 @available(macOS 15.4, *)
 final class ExtensionPortHurryTests: XCTestCase {
     /// The whole shim, in a page (or a website, `content`), with React
     /// Developer Tools' own way of keeping a port, and a clock to turn.
     /// `before` runs with WebKit's own ports still in place.
-    private func page(content: Bool, before: String = "", holds: Bool = true) throws -> JSContext {
+    private func page(content: Bool, before: String = "") throws -> JSContext {
         let fixture = URL(fileURLWithPath: #filePath).deletingLastPathComponent()
             .deletingLastPathComponent().appendingPathComponent("ExtensionWorkerRecovery/shim-harness.js")
         let js = try XCTUnwrap(JSContext())
         js.evaluateScript("const console = { log() {}, error() {} };\n" + (try String(contentsOf: fixture, encoding: .utf8)))
         js.evaluateScript("const fixture = recoveryFixture(\(content)); Object.assign(globalThis, fixture.root); window = globalThis; top = globalThis;")
         js.evaluateScript(before)
-        let written = "const holdsPorts = \(ExtensionLedger.acts);"
-        XCTAssertTrue(ExtensionShims.script.contains(written))
-        js.evaluateScript(ExtensionShims.script.replacingOccurrences(of: "__SEARCH_WORKER_GENERATION__", with: "0")
-            .replacingOccurrences(of: written, with: "const holdsPorts = \(holds);"))
+        js.evaluateScript(ExtensionShims.script.replacingOccurrences(of: "__SEARCH_WORKER_GENERATION__", with: "0"))
         js.evaluateScript("""
             fixture.timers.length = 0;
             const native = fixture.nativePorts;
@@ -64,15 +60,6 @@ final class ExtensionPortHurryTests: XCTestCase {
             // Five at once, then 0.25, 0.5, 1, 2, 4, 8, 15, 15 s apart.
             XCTAssertGreaterThan(opened, 8, "It is still tried")
             XCTAssertLessThan(opened, 20, "content: \(content)")
-        }
-    }
-
-    func testNoPortIsHeldWhileTheBrakeOnlyLogs() throws {
-        for content in [true, false] {
-            let js = try page(content: content, holds: false)
-            js.evaluateScript("connectPort(); while (native.length < 1000) closeAll();")
-            XCTAssertNil(js.exception?.toString())
-            XCTAssertGreaterThanOrEqual(int(js, "native.length"), 1_000, "each at once, no clock turned")
         }
     }
 

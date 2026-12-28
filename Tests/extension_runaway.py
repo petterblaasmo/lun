@@ -4,8 +4,9 @@ one never is (#1785, #1804) — in a hidden probe.
 
 For now the brake only counts and logs (ExtensionLedger.acts, off for its
 first release). The app says which way it was built, and this checks that way:
-the loops are then left running, not slowed, restarted or paused, and seen to
-pass the limit. What follows is for the day it is on.
+the last two loops are then left running, not slowed, restarted or paused, and
+seen to pass the limit. Broken worker is held back in the page either way. What
+follows is for the day the brake is on.
 
 Build first (`./build.sh`), then `python3 Tests/extension_runaway.py`. Same
 harness as split_view.py: started hidden in a world of its own, removed
@@ -165,8 +166,7 @@ def main():
         before = count(ids); time.sleep(10); rate = (count(ids) - before) / 10
         e = now("Broken worker"); acts = e["costs"]["acts"]
         print(f"        the brake {'acts' if acts else 'only logs'}", flush=True)
-        if acts: t.ok("held back in the page: under two connects a second from four tabs", rate < 2, f"{rate}/s")
-        else: t.ok("not held back, and seen to pass the limit", rate > 20 and e["costs"]["passed"] > 0, f"{rate}/s {e['costs']}")
+        t.ok("held back in the page: under two connects a second from four tabs", rate < 2, f"{rate}/s")
         t.ok("neither restarted nor paused for it", e["enabled"] and not e.get("paused") and not any("loop" in r for r in e["reported"]), str(e.get("reported")))
         close(ids); sv.cmd({"do": "ext-remove", "id": e["id"], "yes": True})
 
