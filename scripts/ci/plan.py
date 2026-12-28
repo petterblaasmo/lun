@@ -164,6 +164,9 @@ def main() -> int:
         said.insert(0, f"Quick run ({why}): the whole suite runs once it is ready and on main."
                     if mode == "quick" else f"Every class, though {why}:")
 
+    # A trial branch only: the classes that failed on train/28.
+    mode, classes = "quick", "AgentArrangeTests OneArchiveTests HistoryLinksTests HistoryRowsTests FirstPinsTests PastedLinksTests TestWorldTests TabLiftTests SplitAxisTests TimerSlackTests ReduceMotionTests FrontPillTests LandingsTests PageColourTests LiveTurnTests TabSwitcherPressTests WorkCountTests PeekDimmingTests PinchToTabsTests LongHistoryTests LongHistoryReachTests ColumnDragTests EdgeGiveTests HeldRoomTests NameDelayTests PanelSlideTests PinKeyTests SmallWindowCommandTests StrengthTapsTests"
+
     try:
         runs = others()
         which, why, short = mac(runs)
