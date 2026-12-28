@@ -76,6 +76,12 @@ final class DataPagesTabTests: XCTestCase {
         XCTAssertEqual(own, "undefined0")
         let scripts = tab.web.configuration.userContentController.userScripts
         XCTAssertFalse(scripts.contains { $0.source.contains("__lunData.draw") })
+
+        // Back to the file, which WebKit may keep as it was drawn.
+        tab.web.goBack()
+        try await until { tab.showsData == .json }
+        let back = try await string(tab, "document.querySelector('pre').textContent")
+        XCTAssertEqual(back, Self.answer)
     }
 
     // MARK: -
