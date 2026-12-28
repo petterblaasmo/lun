@@ -159,7 +159,8 @@ final class TabSwitcher: ObservableObject {
     private var picturing: DispatchWorkItem?
     private var reveal: DispatchWorkItem?
     private var previewRequested = false
-    private var generation = UUID()
+    /// One opening of the panel, until it is put away.
+    private(set) var generation = UUID()
     var active: Bool { home != nil }
 
     /// The latest tab left that is still among `row`, other than `id`: where
@@ -517,6 +518,11 @@ struct TabSwitcherOverlay: View {
                 }
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
             }
+            // Put away and brought up again in one turn (Show All Tabs with
+            // ⌃Tab's grid up), it would be the same panel to SwiftUI, its
+            // cards where they were: their places, emptied by `cancel`, were
+            // never told again, and no press found a card.
+            .id(switcher.generation)
             .task(id: switcher.selectedID) {
                 try? await Task.sleep(nanoseconds: 120_000_000)
                 guard !Task.isCancelled else { return }
