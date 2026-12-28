@@ -15,17 +15,15 @@ enum RowEnd: Hashable {
     case close
     /// The page is let go and the row stays: a minus, as Arc's pins say it.
     case putDown
-    /// A pin already put down goes for good: a cross, as a grouped row put
-    /// away goes for good with its cross (Browser.closeTab).
+    /// A pin already put down goes for good: a cross.
     case removePin
 
-    /// `putsAway` is Browser.putsAway, read when the row was made; `asleep`
-    /// is read from the tab as the row is drawn. A pin pinned with its pair
-    /// put down keeps no button: Delete closes both its pages, and ⌘Z could
-    /// bring only one back.
-    static func of(pinned: Bool, asleep: Bool, paired: Bool, putsAway: Bool) -> RowEnd {
-        if pinned { return !asleep ? .putDown : paired ? .none : .removePin }
-        return putsAway && !asleep ? .putDown : .close
+    /// `asleep` is read from the tab as the row is drawn. A pin pinned with
+    /// its pair put down keeps no button: Delete closes both its pages, and
+    /// ⌘Z could bring only one back.
+    static func of(pinned: Bool, asleep: Bool, paired: Bool) -> RowEnd {
+        guard pinned else { return .close }
+        return !asleep ? .putDown : paired ? .none : .removePin
     }
 
     var symbol: String { self == .putDown ? "minus" : "xmark" }

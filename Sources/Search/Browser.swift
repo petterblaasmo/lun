@@ -4058,10 +4058,9 @@ final class Browser: NSObject, ObservableObject {
         reopen()
     }
 
-    /// Groups closed with Close Group, or with every tab they held in some
-    /// other bulk close, kept while a tab they held can still come back
-    /// with ⌘⇧T: the first one back brings its group back too,
-    /// named as it was and where it was among the others.
+    /// Groups gone with their last tab, or with Close Group, kept while a
+    /// tab they held can still come back with ⌘⇧T: the first one back brings
+    /// its group back too, named as it was and where it was among the others.
     private var closedGroups: [UUID: (group: TabGroup, at: Int)] = [:]
 
     enum CloseKind {
@@ -7222,17 +7221,12 @@ final class Browser: NSObject, ObservableObject {
     }
 
     /// Close Tab as a hand asks for it: ⌘W, the cross or a middle click on
-    /// the row, the tab's menu. A tab in a group is put away rather than
-    /// closed, as Arc keeps a folder's tabs (idea 398): its page is let go,
-    /// its row stays in the group, and a click opens it again at the page it
-    /// was on. Asked again of a row already put away, it goes for good,
-    /// remembered for ⇧⌘T, as Arc's cross on a folder tab that isn't open
-    /// deletes it. Everything that closes many at once (Close Other Tabs,
-    /// Close Tabs Below, Clear, Close Group) and every close the browser
-    /// makes on its own still closes with close(_:).
-    func closeTab(_ tab: Tab) {
-        if putsAway(tab) { putAway(tab) } else { close(tab) }
-    }
+    /// the row, the tab's menu. A tab in a group closes as any other does,
+    /// and ⇧⌘T brings it back into its group: a group is for now, a pin or
+    /// a pin folder for keeping. It was only put away at first, its row left
+    /// dimmed, and closed when asked again (idea 398, #1360), which read as
+    /// a close that failed.
+    func closeTab(_ tab: Tab) { close(tab) }
 
     /// ⌘T or ⇧⌘N with every window closed. The menus then act on the window
     /// closed last, which is kept while the app runs, and the new tab was
@@ -7246,17 +7240,6 @@ final class Browser: NSObject, ObservableObject {
         } else if let window, window.isMiniaturized {
             window.deminiaturize(nil)
         }
-    }
-
-    /// Whether Close Tab puts this tab away rather than closing it: a page
-    /// open in a group, with groups on. Not an empty tab, which has nothing
-    /// to come back to, nor one already put away or asleep: that one goes.
-    /// Nor one put away, gone back to, and still at that page: ⌘W reaches
-    /// only the tab on screen, so it put that tab away again each time, and
-    /// a grouped tab could be closed only out of its group (idea 1189).
-    func putsAway(_ tab: Tab) -> Bool {
-        prefs.usesTabGroups && group(of: tab) != nil && !tab.asleep && !tab.isBlank && !tab.bench
-            && tab.address != nil && !(tab.putAwayAt.map { Browser.samePage($0, tab.address) } ?? false)
     }
 
     /// Whether Close Tab from a tab's menu would do anything. A loose or
@@ -7275,29 +7258,7 @@ final class Browser: NSObject, ObservableObject {
         }
     }
 
-    /// A grouped tab's page let go where it stands, as a pin is put down:
-    /// out of its pair, if it was in one, the row left in the group, and you
-    /// on whatever you were looking at before. It comes back at the address
-    /// it had: a tab in a group keeps no page of its own to go home to, as a
-    /// pin does, so this is where it was, not where it was when grouped.
-    func putAway(_ tab: Tab) {
-        guard tabs.contains(where: { $0.id == tab.id }) else { return }
-        // Its page goes, and its peek, hidden or not, with it.
-        closePeek(of: tab)
-        leaveSplit(tab, inRow: true)
-        heldDialogs.removeValue(forKey: tab.id)?.forEach { $0.dismiss() }
-        dropQuestions(for: tab.id)
-        dropCertificateAsks(for: tab.id)
-        forgetCertificates(for: tab.id)
-        if floating == tab.id { land(covering: false) }
-        if pictured == tab.id { pictured = nil }
-        tab.putAwayAt = tab.address
-        tab.rest()
-        if activeID == tab.id { leave(tab) }
-        writeSession(now: true)
-    }
-
-    /// Off a pin or a grouped tab just put away, onto the tab looked at last.
+    /// Off a pin just put down, onto the tab looked at last.
     /// Ordinary tabs first. Falling back to the most recent tab of any kind
     /// meant closing one pin landed you on another pin, and ⌘W bounced
     /// between the two instead of getting you out of them. With Settings ›
@@ -7540,7 +7501,13 @@ final class Browser: NSObject, ObservableObject {
             let openPin = backToPin
                 ? (back.flatMap { $0.pin != nil && !$0.asleep ? $0 : nil } ?? tabs.first { $0.pin != nil && !$0.asleep })
                 : nil
-            select(partner ?? itsPin ?? openPin ?? before ?? tabs[min(index, tabs.count - 1)])
+            // The last of a group goes to the one before it there rather than
+            // out of the group, or into the next one, unfolded for it.
+            let right = tabs[min(index, tabs.count - 1)]
+            let left = index > 0 ? tabs[index - 1] : right
+            let its = group(of: tab)
+            let neighbour = its != nil && group(of: right) != its && group(of: left) == its ? left : right
+            select(partner ?? itsPin ?? openPin ?? before ?? neighbour)
         }
         rememberSession()
     }
@@ -7672,10 +7639,9 @@ final class Browser: NSObject, ObservableObject {
     }
 
     /// ⌘W, or the tab menu's Close Tabs, with tabs picked in the column (⌘-
-    /// or ⇧-click): each one closed as ⌘W closes it — a pin put down, a tab
-    /// in a group put away — and all remembered as one, so one ⇧⌘T brings
-    /// them back. The pages on screen go last: closed first, a neighbour
-    /// would wake only to be closed.
+    /// or ⇧-click): each one closed as ⌘W closes it, a pin put down, and all
+    /// remembered as one, so one ⇧⌘T brings them back. The pages on screen
+    /// go last: closed first, a neighbour would wake only to be closed.
     func closePickedTabs() {
         let going = pickedTabs, onScreen = visibleTabIDs
         guard !going.isEmpty else { return }
@@ -7952,7 +7918,7 @@ final class Browser: NSObject, ObservableObject {
     }
 
     /// The group a tab coming back goes into: its own, while groups are on
-    /// and it is there to go into. A group Close Group took comes back first
+    /// and it is there to go into. A group closed since comes back first
     /// (closedGroups), named as it was and where it was, opened; `back` says
     /// so, for the row to be arranged around it.
     private func regroup(_ ghost: Ghost) -> (id: UUID?, back: Bool) {
@@ -7990,7 +7956,11 @@ final class Browser: NSObject, ObservableObject {
         // Search's own pages have no address, only their search:// one: kept
         // by that, so ⇧⌘T after closing History brings History back rather
         // than the tab closed before it.
-        guard !tab.shy, let url = tab.address ?? tab.page?.url else { return }
+        guard !tab.shy else { return }
+        // Before what has no address is left out: an empty tab can be the
+        // last of a group whose pages were closed before it.
+        rememberGroupsEmptied(by: tab)
+        guard let url = tab.address ?? tab.page?.url else { return }
         if let closer { archive(tab, by: closer) }
         ghosts.append(Ghost(url: url, title: tab.title, index: index, groupID: tab.groupID,
                             space: Spaces.owner(of: tab.store), partner: partner, edge: edge ?? .right, was: tab.id, batch: batching?.id,
@@ -8757,6 +8727,9 @@ final class Browser: NSObject, ObservableObject {
             for tab in going where visibleTabIDs.contains(tab.id) { close(tab, by: nil) }
         }
         if let batch { ghosts.removeAll { $0.batch == batch } }
+        // Nor its groups, which a tab closed out of one earlier would make
+        // again beside the ones the list holds.
+        for member in inside { closedGroups[member] = nil }
         if let last = Browser.lastClose, !ghosts.contains(where: { $0.id == last.ghost }) { Browser.lastClose = nil }
         for member in inside.reversed() where tabGroups.contains(where: { $0.id == member }) { removeTabGroup(member) }
         removeEmptyGroup(group.parent)
@@ -9354,9 +9327,8 @@ final class Browser: NSObject, ObservableObject {
         switch action {
         case .close:
             // A pin not on screen is put down where it is and keeps its
-            // card, as ⌘W puts one down, without taking you anywhere; a tab
-            // in a group is put away the same way (closeTab).
-            if tab.pin != nil || putsAway(tab), id != activeID, partner == nil {
+            // card, as ⌘W puts one down, without taking you anywhere.
+            if tab.pin != nil, id != activeID, partner == nil {
                 tab.rest()
                 writeSession(now: true)
                 return switcher.redraw()

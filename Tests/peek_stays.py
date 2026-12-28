@@ -284,8 +284,8 @@ try:
     t.ok("turned off: the hidden peek goes, and none comes over this tab", not peeked(st) and not st["peekShown"], st["peekFrom"])
     t.ok("turned off: nor is one left waiting", st["parkedPeeks"] == [], st["parkedPeeks"])
 
-    # Groups: a grouped tab put away (⌘W, or the row's cross) takes its
-    # hidden peek with it, rather than keeping it for when it is opened.
+    # Groups: a grouped tab closed (⌘W, or the row's cross) takes its
+    # hidden peek with it.
     sv.setup(**{"links.peek.stays": True, "tabs.groups": True}); sv.launch()
     grouped, other = sv.page("grouped"), sv.page("other")
     sv.cmd({"do": "group", "id": grouped, "new": True, "name": "Work"})
@@ -293,7 +293,7 @@ try:
     sv.cmd({"do": "peek", "url": f"{sv.BASE}/peeked"}); until(lambda: probe()["peekShown"])
     select(other)
     sv.sp("closeTab", id=grouped); time.sleep(0.4)
-    t.ok("groups: its tab put away, the hidden peek goes", not peeked(probe()), probe()["peekFrom"])
+    t.ok("groups: its tab closed, the hidden peek goes", not peeked(probe()), probe()["peekFrom"])
 
     # Kept from the other page of a pair, beside (⌥⌘↩): beside the page it
     # came from, not the one in front. A split with room takes it in as a

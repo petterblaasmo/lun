@@ -9135,8 +9135,8 @@ final class Bench {
             reply()
 
         case "closeTab":
-            // Close Tab as a hand asks for it — ⌘W, the row's cross, its
-            // menu — where a tab in a group is put away (Browser.closeTab).
+            // Close Tab as a hand asks for it: ⌘W, the row's cross, its
+            // menu (Browser.closeTab).
             guard let page = tab() else { answer(["error": "split closeTab needs id"]); return }
             browser.closeTab(page)
             reply()
@@ -9147,7 +9147,7 @@ final class Bench {
             // window's rows take no pointer.
             guard let page = tab() else { answer(["error": "split rowEnd needs id"]); return }
             let end = RowEnd.of(pinned: page.pin != nil, asleep: page.asleep,
-                                paired: browser.pinnedPair(of: page) != nil, putsAway: browser.putsAway(page))
+                                paired: browser.pinnedPair(of: page) != nil)
             let names: [RowEnd: String] = [.none: "none", .close: "close", .putDown: "putDown", .removePin: "removePin"]
             if request["press"] as? Bool == true {
                 switch end {

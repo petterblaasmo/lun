@@ -190,7 +190,7 @@ extension RowEnd {
     /// already put down, nothing.
     @MainActor static func of(_ tab: Tab, in browser: Browser) -> RowEnd {
         guard tab.pin == nil else { return browser.canClose(tab) ? .putDown : .none }
-        return browser.putsAway(tab) ? .putDown : .close
+        return .close
     }
 }
 
