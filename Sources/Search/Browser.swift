@@ -2522,6 +2522,7 @@ final class Browser: NSObject, ObservableObject {
                 cleared.leave()
             }
         }
+        Backups.signedOut()
         cleared.notify(queue: .main, execute: done)
         announce("Signed out of everything")
     }
@@ -2640,6 +2641,7 @@ final class Browser: NSObject, ObservableObject {
         Favicons.shared.forgetAll()
         SiteSearch.forget()
         Shared.forgetDownloadAddresses()
+        Backups.wipe(of: profileID, deleted: space.map { !Spaces.ownsStore($0) } ?? true)
         announce("History cleared")
     }
 
@@ -2655,6 +2657,7 @@ final class Browser: NSObject, ObservableObject {
         }
         forgetClosed(with: space, since: since)
         Shared.forgetDownloadAddresses(since: since)
+        Backups.wipe(of: profileID, since: since, deleted: space.map { !Spaces.ownsStore($0) } ?? true)
         announce("History cleared")
     }
 
@@ -4262,6 +4265,7 @@ final class Browser: NSObject, ObservableObject {
             }
             // What a deleted space left behind, if WebKit wouldn't let it go then.
             Spaces.sweep()
+            Backups.tidy()
         }
         // Asked to stay out of the way: it starts that way (see Fold.swift).
         folded = sidebar && prefs.sideHides
@@ -5762,9 +5766,11 @@ final class Browser: NSObject, ObservableObject {
         if let id, let at = tabs.firstIndex(where: { $0.id == id }), indices[id] == nil {
             active = tabs[at].isBlank && !tabs[at].shy ? -1 : max(0, tabs[..<at].filter(kept).count - 1)
         }
-        let keptGroups = groups?.filter { group in
-            entries.contains { $0.groupID == group.id }
-        }
+        // Only a page written keeps its group, and the groups around that
+        // one: those can hold nothing but groups, and were gone after a
+        // relaunch, with their names.
+        let named = Set(entries.compactMap(\.groupID))
+        let keptGroups = groups.map { GroupTree.holding($0, named: named) }
         // The pages of a split that are in the file: an empty page, or a
         // private one, isn't written. Two or more left stay a split, their
         // shares made up between them; one alone comes back as a tab.

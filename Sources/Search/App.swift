@@ -136,6 +136,8 @@ struct SearchApp: App {
                 Button(browser.reopenTitle) { browser.reopen() }
                     .shortcut("file.reopen")
                     .disabled(browser.ghosts.isEmpty && Browsers.lastClosedAt == nil)
+                // A space deleted lately (BringBackSpace.swift).
+                BringBackSpaceMenu(browser: browser, shows: browser.showsSpaces && !browser.isPopup)
                 Divider()
                 Button("Open Address…") { browser.edit() }
                     .shortcut("file.openAddress")

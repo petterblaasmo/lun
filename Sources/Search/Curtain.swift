@@ -217,7 +217,7 @@ final class Curtain: ObservableObject {
             let snapshot = byHost
             let file = Curtain.file
             DispatchQueue.global(qos: .utility).async {
-                guard !Store.held(file), let data = try? JSONEncoder().encode(snapshot) else { return }
+                guard Store.mayWrite(file), let data = try? JSONEncoder().encode(snapshot) else { return }
                 try? FileManager.default.createDirectory(
                     at: file.deletingLastPathComponent(), withIntermediateDirectories: true
                 )

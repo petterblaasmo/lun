@@ -285,50 +285,185 @@ enum Store {
     /// do about a folder that won't take a rename.
     static func quarantine(_ file: URL) {
         guard FileManager.default.fileExists(atPath: file.path) else { return }
-        let stamp = Int(Date().timeIntervalSince1970)
-        let aside = file.deletingLastPathComponent()
-            .appendingPathComponent("\(file.deletingPathExtension().lastPathComponent).unreadable-\(stamp).json")
-        try? FileManager.default.moveItem(at: file, to: aside)
+        var stamp = Int(Date().timeIntervalSince1970)
+        func aside() -> URL {
+            file.deletingLastPathComponent()
+                .appendingPathComponent("\(file.deletingPathExtension().lastPathComponent).unreadable-\(stamp).json")
+        }
+        // Two of one file in the same second: neither takes the other's name.
+        while FileManager.default.fileExists(atPath: aside().path) { stamp += 1 }
+        try? FileManager.default.moveItem(at: file, to: aside())
     }
 
     /// A list read whole at launch and written whole at every change: what
     /// `decode` makes of it, or nil when there is nothing to read. One that
     /// is there but doesn't read is set aside (quarantine) before anything
     /// is saved: read as empty and written over at the next change, it took
-    /// everything it held with it. If it can't be set aside it is `held`.
-    /// An empty file has nothing to keep, and is as good as none.
-    static func read<T>(_ file: URL, _ decode: (Data) -> T?) -> T? {
+    /// everything it held with it. If it can't be set aside it is `held`,
+    /// until a save finds that it can (mayWrite). An empty file has nothing
+    /// to keep, and is as good as none.
+    ///
+    /// For one of the files that hold the shape of the browser there are
+    /// copies (Backups): the newest that reads takes its place, and is what
+    /// is read. Held, it is what is read all the same.
+    ///
+    /// A file that wouldn't open is not a file that is damaged. With every
+    /// file open that Lun may have, or the Mac, there is one kept back for
+    /// this (Spare), and it is tried for half a second, a wait there is only
+    /// then. After that it is set aside as any other, whole as it is: left
+    /// where it was for the next launch, nothing of this run could be saved,
+    /// and a day of tabs would go for one bad moment. Anything else (no
+    /// permission, a disk error) will be the same in a moment, and is set
+    /// aside at once, which asks nothing of what is in the file.
+    ///
+    /// `open` is how the file is read, for a test or the history's own.
+    static func read<T>(_ file: URL, _ decode: (Data) -> T?, from open: (URL) throws -> Data = { try Data(contentsOf: $0) }) -> T? {
+        // As it was last saved, when that save is still on its way (see Disk).
+        Disk.settle(file)
+        // From the first list a launch reads, while there still is one.
+        let spare = spare
+        // With no lock held: the history is read this way beside everything
+        // else a launch reads, and takes a good part of a second.
+        var found = look(at: file, decode, open)
+        for pause: useconds_t in [0, 10_000, 40_000, 150_000, 300_000] {
+            guard case .shut(let why) = found, passing(why) else { break }
+            usleep(pause)
+            found = spare.lent { look(at: file, decode, open) }
+        }
+        if case .kept(let value) = found { return value }
         reading.lock()
         defer { reading.unlock() }
-        let files = FileManager.default
-        guard files.fileExists(atPath: file.path) else {
+        // Once more, now that nobody else is at it: another thread may have
+        // set the same file aside since, and a new one be in its place.
+        found = spare.lent { look(at: file, decode, open) }
+        switch found {
+        case .kept(let value): return value
+        case .missing:
             stuck.remove(file)
             return nil
+        case .empty, .damaged, .shut: break
         }
-        if let data = try? Data(contentsOf: file) {
-            if let kept = decode(data) { return kept }
-            if data.isEmpty { return nil }
+        // Found before the file is moved, so there is no moment with neither.
+        let copy = spare.lent { Backups.newest(of: file, decode) }
+        if synced.contains(file.lastPathComponent), !misread.contains(file.lastPathComponent) {
+            misread.append(file.lastPathComponent)
         }
-        // Read again and again in a run, and tried once: it is set aside at
-        // the next launch that can, with nothing of this run in its place.
-        guard !stuck.contains(file) else { return nil }
-        quarantine(file)
-        let moved = !files.fileExists(atPath: file.path)
-        if !moved { stuck.insert(file) }
-        NSLog("Lun: %@ didn't read; %@", file.lastPathComponent, moved ? "set aside" : "it couldn't be set aside, and isn't written over")
-        return nil
+        if case .empty = found {
+            if copy == nil { return nil }
+        } else {
+            // Read again and again in a run, and tried once: from then on by
+            // the saves.
+            guard !stuck.contains(file) else { return copy?.value }
+            quarantine(file)
+            let moved = !FileManager.default.fileExists(atPath: file.path)
+            if !moved { stuck.insert(file) }
+            NSLog("Lun: %@ didn't read; %@", file.lastPathComponent,
+                  moved ? "set aside" : "it couldn't be set aside, and isn't written over")
+        }
+        if let copy, !stuck.contains(file) {
+            let data = copy.data
+            Disk.write(file, now: true) { data }
+            NSLog("Lun: %@ is back as its newest copy has it", file.lastPathComponent)
+        }
+        return copy?.value
+    }
+
+    /// The lists both syncs carry that didn't read, until a sync has met
+    /// them (Sync.pass, ICloudSync.recover). One that is back as an older
+    /// copy has it, or isn't back at all, lacks what this Mac had since; a
+    /// sync that took that for deleted here would delete it on every other
+    /// Mac. In the settings, as Lun can quit before a sync has run.
+    static var misread: [String] {
+        get { settings.stringArray(forKey: "lists.misread") ?? [] }
+        set { settings.set(newValue.isEmpty ? nil : newValue, forKey: "lists.misread") }
+    }
+    private static let synced = ["spaces.json", "pins.json", "pin-folders.json"]
+
+    private enum Found<T> {
+        case missing, empty, kept(T), damaged
+        /// There, and wouldn't open: the system's word for why, if it gave one.
+        case shut(Int32?)
+    }
+
+    private static func look<T>(at file: URL, _ decode: (Data) -> T?, _ open: (URL) throws -> Data) -> Found<T> {
+        guard FileManager.default.fileExists(atPath: file.path) else { return .missing }
+        do {
+            let data = try open(file)
+            if let kept = decode(data) { return .kept(kept) }
+            return data.isEmpty ? .empty : .damaged
+        } catch {
+            let error = error as NSError
+            let cause = error.userInfo[NSUnderlyingErrorKey] as? NSError ?? error
+            return .shut(cause.domain == NSPOSIXErrorDomain ? Int32(cause.code) : nil)
+        }
+    }
+
+    /// Whether a file that wouldn't open says nothing about the file.
+    private static func passing(_ why: Int32?) -> Bool {
+        why.map { [EMFILE, ENFILE, ENOMEM, EINTR, EAGAIN].contains($0) } ?? false
     }
 
     /// Whether a file `read` couldn't read nor set aside is still there:
-    /// nothing is written over it then, and it isn't removed.
+    /// nothing is written over it then (mayWrite), and it isn't removed.
+    /// What it would have held may be used as it is in memory meanwhile.
     static func held(_ file: URL) -> Bool {
         reading.lock()
         defer { reading.unlock() }
-        return stuck.contains(file) && FileManager.default.fileExists(atPath: file.path)
+        guard stuck.contains(file) else { return false }
+        if FileManager.default.fileExists(atPath: file.path) { return true }
+        // Gone since, by hand or with what it was for: the next one written
+        // in its place is this run's own.
+        stuck.remove(file)
+        return false
     }
 
-    private static let reading = NSLock()
+    /// Asked before a list is saved. The list in memory came from not reading
+    /// the file that is held, so it is never put over it; but nothing of a
+    /// run would be saved while it lay there. So each save tries once more to
+    /// set it aside, and the first that can goes on. What is there by then
+    /// may read well, mended by hand or by the disk's own coming back: it is
+    /// set aside all the same, as this list was made without it.
+    static func mayWrite(_ file: URL) -> Bool {
+        reading.lock()
+        defer { reading.unlock() }
+        guard held(file) else { return true }
+        quarantine(file)
+        guard !held(file) else { return false }
+        NSLog("Lun: %@ could be set aside after all, and is saved again", file.lastPathComponent)
+        return true
+    }
+
+    /// Nothing held, as at a launch: a test's.
+    static func holdNothing() {
+        reading.lock()
+        defer { reading.unlock() }
+        stuck = []
+    }
+
+    /// Taken again by its own thread: `read` may write a file as it reads it.
+    private static let reading = NSRecursiveLock()
     nonisolated(unsafe) private static var stuck: Set<URL> = []
+
+    /// One file open from the start, let go of for as long as it takes to
+    /// read or write another. An app may have 256 open, as macOS starts it;
+    /// at that, nothing opens, and every list there is would read as damaged
+    /// and every save go nowhere, for as long as it lasts.
+    final class Spare: @unchecked Sendable {
+        /// -1 with none, lent or not to be had. Under `reading`.
+        private var descriptor = Spare.take()
+
+        private static func take() -> Int32 { Darwin.open("/dev/null", O_RDONLY | O_CLOEXEC) }
+
+        func lent<T>(_ work: () -> T) -> T {
+            reading.lock()
+            defer { reading.unlock() }
+            if descriptor >= 0 { close(descriptor) }
+            descriptor = -1
+            defer { if descriptor < 0 { descriptor = Spare.take() } }
+            return work()
+        }
+    }
+    static let spare = Spare()
 
     /// Settings live apart too: a test that changes what the tabs wear or
     /// where the tabs go must not change yours.
@@ -366,6 +501,8 @@ enum Store {
 /// What holds, whichever thread asks and whichever queue writes
 /// (DiskTests):
 /// - the newest write asked for of a file is the one left on disk;
+/// - a file that didn't read is never written over: it is set aside first,
+///   and with that not to be done nothing is written (Store.mayWrite);
 /// - a write overtaken before its turn is never encoded;
 /// - the file is whole at every moment, the old one or the new: each write
 ///   is made beside it and renamed into its place, so a crash halfway
@@ -397,6 +534,9 @@ enum Disk {
     /// thread: quitting doesn't wait for a queue. `brisk`, for a small file
     /// wanted on disk within the moment (see the queue).
     static func write(_ file: URL, now: Bool = false, brisk: Bool = false, _ encode: @escaping @Sendable () -> Data?) {
+        // One that is there and didn't read, nor could be set aside: here,
+        // for every list there is, rather than remembered by each of them.
+        guard Store.mayWrite(file) else { return }
         lock.lock()
         count += 1
         let turn = count
@@ -418,7 +558,11 @@ enum Disk {
             let folder = file.deletingLastPathComponent()
             let aside = folder.appendingPathComponent(".\(file.lastPathComponent).\(turn).writing")
             try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
-            guard (try? data.write(to: aside)) != nil else { return }
+            let write = { (try? data.write(to: aside)) != nil }
+            guard write() || Store.spare.lent(write) else { return }
+            // Its copies, with no lock held: the last runs after the rename.
+            Backups.before(replacing: file, with: data.count)
+            defer { Backups.wrote(file, data.count) }
             lock.lock()
             defer { lock.unlock() }
             if newest[file] == turn, rename(aside.path, file.path) == 0 { return }

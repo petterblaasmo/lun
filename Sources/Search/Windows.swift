@@ -1075,7 +1075,6 @@ enum Browsers {
         // window is on screen, and a launch for a small window can end
         // before one ever is.
         if !restored { records = carried(records, over: read()) }
-        guard !Store.held(file) else { return }
         // Frozen before it goes to the Disk queue.
         let snapshot = records
         Disk.write(file, now: now, brisk: true) { try? JSONEncoder().encode(snapshot) }
@@ -1088,6 +1087,14 @@ enum Browsers {
     static func carried(_ open: [WindowRecord], over stored: [WindowRecord]) -> [WindowRecord] {
         var seen = Set(open.map(\.id))
         return open + stored.dropFirst().filter { seen.insert($0.id).inserted }
+    }
+
+    /// A space's rows in last time's other windows, while they haven't been
+    /// brought back (see `save`).
+    static func waitingRows(of space: UUID) -> [Session.Shape] {
+        guard !restored else { return [] }
+        let open = Set(saved.map(\.record.id))
+        return read().dropFirst().filter { !open.contains($0.id) }.compactMap { $0.rows[space.uuidString] }
     }
 
     /// Soon, not now: a window being dragged moves many times a second.

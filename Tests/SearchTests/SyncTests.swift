@@ -263,6 +263,33 @@ final class SyncTests: XCTestCase {
         XCTAssertEqual(SyncItems.applyBookmarks(b.items).map(\.id), tree.dropFirst().map(\.id))
     }
 
+    /// A Mac whose spaces and pins are back from an older copy (Backups):
+    /// what was added and changed since comes back to it, and nothing goes
+    /// from the others. What it deleted stays deleted, and what only the
+    /// copy has is added.
+    func testListsBackFromAnOlderCopyDeleteNothingElsewhere() {
+        let a = mac("A", ["space:1": "one", "space:2": "two", "order:spaces": "1,2", "pin:1:x": "old", "bm:1": "kept"]), b = mac("B")
+        settle([a, b], from: 1000)
+        let copy = a.items
+        a.items["space:3"] = "three"
+        a.items["order:spaces"] = "1,3"
+        a.items["pin:1:x"] = "new"
+        a.items["space:2"] = nil
+        settle([a, b], from: 2000)
+        let agreed = b.items
+
+        a.items = SyncMerge.agreed(copy.merging(["pin:1:y": "made since"]) { $1 }, base: a.base ?? [:])
+        settle([a, b], from: 3000)
+        XCTAssertEqual(b.items, agreed.merging(["pin:1:y": "made since"]) { $1 })
+        XCTAssertEqual(a.items, b.items)
+
+        // The bookmarks are another file, read as it was: one gone is gone.
+        a.items = SyncMerge.agreed(copy.filter { $0.key != "bm:1" }, base: a.base ?? [:])
+        settle([a, b], from: 4000)
+        XCTAssertNil(b.items["bm:1"])
+        XCTAssertEqual(b.items["space:3"], "three")
+    }
+
     func testEachProfileIsItsOwnFolder() {
         let work = UUID(), home = UUID()
         let aWork = mac("A", ["x": "work"], scope: Sync.scope(work))

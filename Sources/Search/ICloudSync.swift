@@ -625,9 +625,14 @@ protocol ICloudLocal: AnyObject {
     /// The places this Mac visited, newest first; nil while the history is
     /// still being read from its file, when what it holds isn't known yet.
     func history() -> [DeviceHistory.Place]?
+    /// Whether the spaces, pins or pin folders didn't read since this was
+    /// last asked, and are an older copy or none (Store.misread).
+    func misread() -> Bool
 }
 
 extension ICloudLocal {
+    /// Never, for a stand-in with no files.
+    func misread() -> Bool { false }
     /// None, for a stand-in that has no groups.
     func openGroups(for pages: [DeviceTabs.Page]) -> [DeviceTabs.Group]? { nil }
     /// Not known, for a stand-in that has no history: none goes up.
@@ -844,16 +849,22 @@ final class ICloudSync: ObservableObject {
     /// first, so the rest have theirs: a space comes back under its own
     /// id, which its tabs, pins and sign-ins on this Mac are kept by.
     ///
+    /// Lists back from an older copy (Backups) are no more a place to start
+    /// from, and aren't empty to be told by: they are met the same way,
+    /// iCloud's first. What was deleted here since that copy was made can
+    /// come back; what was added since would have gone from every device.
+    ///
     /// Bookmarks come back when most of them are missing as well: an old
     /// bookmarks.json put back would go up as the newest list (#1743).
     /// Fewer missing are taken for deleted just before Lun ended, and the
     /// list as it was is kept in a file in case they weren't.
     private func recover() {
         guard ledger.joined else { return }
-        if ICloudMerge.isStart(spaces: local.spaces()) { apply("spaces", joining: true) }
+        let behind = local.misread()
+        if behind || ICloudMerge.isStart(spaces: local.spaces()) { apply("spaces", joining: true) }
         for space in local.spaces() {
-            if local.pinFolders(space.id).isEmpty { apply(ICloudMerge.foldersKey(space.id), joining: true) }
-            if local.pins(space.id).isEmpty { apply("pins." + space.id.uuidString, joining: true) }
+            if behind || local.pinFolders(space.id).isEmpty { apply(ICloudMerge.foldersKey(space.id), joining: true) }
+            if behind || local.pins(space.id).isEmpty { apply("pins." + space.id.uuidString, joining: true) }
         }
         let known = ICloudMerge.bookmarks(in: ledger.values), marks = local.bookmarks()
         if ledger.bookmarksBase == nil {
@@ -1878,9 +1889,10 @@ final class MacSide: ICloudLocal {
     private func remove(_ space: Space) {
         let profile = Profile.personalID
         if let window = Browsers.all.first(where: { $0.profileID == profile && !$0.isPopup && $0.spaces.contains { $0.id == space.id } }) {
-            window.deleteSpace(space.id)
+            window.deleteSpace(space.id, bySync: true)
             return
         }
+        DeletedSpace.keep(space, bySync: true)
         Spaces.write(Spaces.read(profile: profile).filter { $0.id != space.id }, profile: profile)
         Session.erase(space: space.id)
         Pins.forget(space.id)
@@ -1907,6 +1919,14 @@ final class MacSide: ICloudLocal {
     func settings() -> SharedSettings { ICloudMerge.settings(Shared.prefs) }
 
     func adopt(settings: SharedSettings) { ICloudMerge.apply(settings, to: Shared.prefs) }
+
+    func misread() -> Bool {
+        _ = Spaces.read()
+        Pins.load()
+        PinFolders.load()
+        defer { Store.misread = [] }
+        return !Store.misread.isEmpty
+    }
 
     /// The Personal profile's own history: never a space signed out of the
     /// others (Spaces.history), whose pages stay in that space.
