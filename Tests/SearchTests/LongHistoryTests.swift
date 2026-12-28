@@ -528,6 +528,34 @@ final class LongHistoryTests: XCTestCase {
         XCTAssertEqual(left(stem).map(\.lastPathComponent), [], "one never opened in this run")
     }
 
+    /// Damaged where nobody has looked, and found to be so only when the file
+    /// is written anew after something was forgotten: what was forgotten
+    /// isn't left in the one set aside.
+    func testDamageFoundAfterAForgettingLeavesNoneOfItAside() async throws {
+        try await written(2_600, and: "hiddenword")
+        var bytes = try Data(contentsOf: long)
+        // The page of rows (13) with one of the oldest, which history.json
+        // has no room for, so nothing asks for it at launch.
+        let row = Data("Reading 100".utf8)
+        let leaf = try XCTUnwrap(stride(from: 0, to: bytes.count, by: 4_096).first { bytes[$0] == 13 && bytes[$0..<$0 + 4_096].range(of: row) != nil })
+        bytes.replaceSubrange(leaf..<leaf + 4_096, with: Data(repeating: 0x5A, count: 4_096))
+        try bytes.write(to: long)
+
+        let history = history()
+        await history.ready()
+        history.forget(History.identity(for: address("https://last.example/hiddenword")))
+        history.flush()
+        let all = await every(history)
+        XCTAssertGreaterThan(all.count, 2_500)
+        history.flush()
+        Disk.drain()
+        XCTAssertEqual(try holding("hiddenword"), [])
+        // Its words can stand anywhere in that one: it goes whole.
+        XCTAssertEqual(left(stem).filter { $0.lastPathComponent.contains(".unreadable-") }, [])
+        XCTAssertEqual(try sql("PRAGMA integrity_check"), ["ok"])
+        history.retire()
+    }
+
     /// Cleared with another browser's history still on its way in: what is
     /// left of that doesn't land after it.
     func testAClearWhileAnImportComesInIsAClear() async throws {

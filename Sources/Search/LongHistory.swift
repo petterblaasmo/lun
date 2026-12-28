@@ -100,8 +100,8 @@ final class LongHistory: @unchecked Sendable {
     private var standIn: Database?
     /// Handed over and not in the file yet.
     private var owed: [Change] = []
-    /// Set aside while something in it was to be forgotten: gone too, once
-    /// what of it reads is in the new one without that.
+    /// Set aside while something in it was to be forgotten, or had just been:
+    /// gone too, once what of it reads is in the new one without that.
     private var asides: [String] = []
     private var failures = 0
     /// No try before this: after a failure.
@@ -276,19 +276,21 @@ final class LongHistory: @unchecked Sendable {
     }
 
     private func sweep() {
-        guard unswept, let db = open else { return }
+        guard unswept, open != nil else { return }
         do {
             // All of it or none, as any other write. It takes twice the
             // file's size in memory for as long as it lasts: a tenth of a
             // second for 100,000 pages.
-            try db.run("VACUUM")
-            try db.run("DELETE FROM about WHERE name = 'unswept'")
+            try open?.run("VACUUM")
+            try open?.run("DELETE FROM about WHERE name = 'unswept'")
             unswept = false
         } catch {
+            // The first to have read all of it, and it is damaged.
+            if Database.damaged(error), setAside() { land(); return }
             NSLog("Lun: couldn't write %@ anew: %@", file.lastPathComponent, "\(error)")
             sweep(after: 300)
         }
-        try? db.run("PRAGMA wal_checkpoint(TRUNCATE)")
+        try? open?.run("PRAGMA wal_checkpoint(TRUNCATE)")
     }
 
     private func missed(_ error: Error) {
@@ -328,7 +330,8 @@ final class LongHistory: @unchecked Sendable {
         }
         while files.fileExists(atPath: aside("")) { stamp += 1 }
         guard rename(file.path, aside("")) == 0 else { return false }
-        if owed.contains(where: \.forgets) { asides.append(aside("")) }
+        if unswept || owed.contains(where: \.forgets) { asides.append(aside("")) }
+        unswept = false
         for part in LongHistory.parts.dropFirst() { rename(file.path + part, aside(part)) }
         var saved: [String: Page] = [:]
         LongHistory.lengthen(aside(""))
