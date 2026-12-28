@@ -9,22 +9,23 @@ import QuartzCore
 /// one, nor a page's corners from its row's (#1701).
 enum LayerPicture {
     /// A whole window: its frame's layers one at a time and laid over each
-    /// other here, since the frame drawn as one comes out empty.
+    /// other here, since the frame drawn as one comes out empty. At `time`,
+    /// with what moves where it was then; now, without one.
     @MainActor
-    static func window(_ frame: CALayer, scale: CGFloat) -> CGImage? {
+    static func window(_ frame: CALayer, scale: CGFloat, at time: CFTimeInterval? = nil) -> CGImage? {
         let size = frame.bounds.size
         guard let space = CGColorSpace(name: CGColorSpace.sRGB),
               let over = CGContext(data: nil, width: Int(size.width * scale), height: Int(size.height * scale), bitsPerComponent: 8,
                                    bytesPerRow: 0, space: space, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) else { return nil }
         over.scaleBy(x: scale, y: scale)
         for layer in frame.sublayers ?? [] where !layer.isHidden {
-            if let picture = composited(layer, scale: scale) { over.draw(picture, in: layer.frame) }
+            if let picture = composited(layer, scale: scale, at: time) { over.draw(picture, in: layer.frame) }
         }
         return over.makeImage()
     }
 
     @MainActor
-    static func composited(_ layer: CALayer, scale: CGFloat) -> CGImage? {
+    static func composited(_ layer: CALayer, scale: CGFloat, at time: CFTimeInterval? = nil) -> CGImage? {
         guard let device = MTLCreateSystemDefaultDevice(), let queue = device.makeCommandQueue(),
               let space = CGColorSpace(name: CGColorSpace.sRGB) else { return nil }
         let size = layer.bounds.size
@@ -57,7 +58,7 @@ enum LayerPicture {
             renderer.layer = root
             renderer.bounds = root.bounds
         }
-        renderer.beginFrame(atTime: CACurrentMediaTime(), timeStamp: nil)
+        renderer.beginFrame(atTime: time ?? CACurrentMediaTime(), timeStamp: nil)
         renderer.addUpdate(renderer.bounds)
         renderer.render()
         renderer.endFrame()

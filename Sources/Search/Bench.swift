@@ -8528,6 +8528,10 @@ final class Bench {
                 answer(["error": "no split stage in this window"]); return
             }
             reply(["motion": found.motionNow, "dividers": found.dividerFrames])
+        case "film":
+            // Another split action, "act", timed and pictured frame by frame
+            // (SplitFrames).
+            SplitFrames.run(browser, request, act: { self.splitCommand($0, browser: browser) { _ in } }, answer)
         case "pose":
             // A card as a page's question would put up, with no page waiting
             // on it: a page that asks is held by WebKit until it is answered,

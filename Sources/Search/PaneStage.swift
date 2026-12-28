@@ -1316,6 +1316,22 @@ extension PaneStage {
         }
     }
 
+    /// Where each page is drawn this moment and where it is laid out, and the
+    /// pictures over them: for the bench (SplitFrames).
+    var moment: [String: Any] {
+        func box(_ r: CGRect) -> [Double] { [r.minX, r.minY, r.width, r.height].map { (Double($0) * 100).rounded() / 100 } }
+        var pages: [[String: Any]] = []
+        for (index, tab) in tabs.enumerated() where index < slots.count && !slots[index].isHidden {
+            let layer = slots[index].layer
+            pages.append(["id": tab.id.uuidString.prefix(8).lowercased(), "laid": box(slots[index].frame),
+                          "drawn": box(layer?.presentation()?.frame ?? slots[index].frame),
+                          "opacity": Double(layer?.presentation()?.opacity ?? 1)])
+        }
+        return ["pages": pages, "pictures": pictures.map { view in
+            ["drawn": box(view.layer?.presentation()?.frame ?? view.frame), "opacity": Double(view.layer?.presentation()?.opacity ?? 1)] as [String: Any]
+        }]
+    }
+
     /// The pictures moving now, where each started and where it is going,
     /// and where it is this moment: for the bench.
     var motionNow: [[String: [Double]]] {
