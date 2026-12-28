@@ -6294,8 +6294,19 @@ final class Browser: NSObject, ObservableObject {
         rememberSession()
     }
 
-    /// A page one place left or right in its split, its share going with
-    /// it (SplitControls.swift). Of a pair, the same as Swap Pages; of three
+    /// The divider's menu › Rotate: side by side to one above the other, and
+    /// back, the pages in the order they had, each with its share. Only
+    /// where the window has room for them that way: turned without it, all
+    /// but one would be gone.
+    func rotateSplit() {
+        guard let pair = activeSplit, let index = splits.firstIndex(where: { $0.id == pair.id }) else { return }
+        if let window, let stage = PaneStage.stages.object(forKey: window), !stage.turns { return announce("Not enough room to rotate") }
+        splits[index].axis = pair.axis.turned
+        rememberSession()
+    }
+
+    /// A page one place left or right in its split (or up or down), its share
+    /// going with it (SplitControls.swift). Of a pair, the same as Swap Pages; of three
     /// or four, only it and its neighbour change places. The column follows,
     /// as it does a swap.
     func moveInSplit(_ tab: Tab, by step: Int) {

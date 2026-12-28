@@ -1,18 +1,33 @@
 import Foundation
 
-/// Tabs shown side by side, sharing one place in the row. The first tab is
-/// the split's place among the others; the rest follow it, next to it.
+/// Tabs shown side by side or one above the other, sharing one place in the
+/// row. The first tab is the split's place among the others; the rest follow
+/// it, next to it.
 ///
-/// Two to four pages, side by side (`most`). The shape is a list with an
-/// axis, so one above the other needs no other file format later: the file
-/// keeps these as they are (see Session.Split), and a file written with two
-/// reads as it always did.
+/// Two to four pages (`most`), all of them the same way: a row, or a column.
+/// The shape is a list with an axis, which the file has always kept as it is
+/// (see Session.Split), so a file written with two reads as it always did.
 struct TabSplit: Identifiable, Equatable {
     enum Axis: String, Codable {
         /// Side by side, the first on the left.
         case horizontal
         /// One above the other, the first on top.
         case vertical
+
+        /// The other way, as Rotate turns a split.
+        var turned: Axis { self == .horizontal ? .vertical : .horizontal }
+        /// The edges of a page that another comes in at, lying this way.
+        var edges: [Edge] { self == .horizontal ? [.left, .right] : [.top, .bottom] }
+    }
+
+    /// An edge of a page: where a tab carried onto it goes.
+    enum Edge: String, CaseIterable {
+        case left, right, top, bottom
+
+        /// The way the two pages lie, with one put at this edge.
+        var axis: Axis { self == .left || self == .right ? .horizontal : .vertical }
+        /// Whether the one put there is the first of them.
+        var before: Bool { self == .left || self == .top }
     }
 
     /// The most pages one split holds, as Arc's: past four side by side,
@@ -72,15 +87,15 @@ struct TabSplit: Identifiable, Equatable {
 
     func contains(_ tab: Tab.ID) -> Bool { tabs.contains(tab) }
 
-    /// The page beside this one: the next to its right, or, for the last,
-    /// the one to its left. Of two, the other one. Where the keys go when
-    /// this one leaves.
+    /// The page beside this one: the next to its right (or under it), or,
+    /// for the last, the one before it. Of two, the other one. Where the
+    /// keys go when this one leaves.
     func partner(of tab: Tab.ID) -> Tab.ID? {
         guard let index = tabs.firstIndex(of: tab), tabs.count > 1 else { return nil }
         return index + 1 < tabs.count ? tabs[index + 1] : tabs[index - 1]
     }
 
-    /// Whether `tab` stands before `other` in it (to the left, side by side).
+    /// Whether `tab` stands before `other` in it: to the left, or above.
     func isBefore(_ tab: Tab.ID, _ other: Tab.ID?) -> Bool {
         guard let other, let a = tabs.firstIndex(of: tab), let b = tabs.firstIndex(of: other) else { return false }
         return a < b
@@ -121,11 +136,11 @@ struct TabSplit: Identifiable, Equatable {
         return tabs.count >= 2
     }
 
-    /// The narrowest share a page has, of `count`: a fifth of the stage
+    /// The least share a page has, of `count`: a fifth of the stage
     /// for two, as it always was; a tenth for three or four.
     static func least(_ count: Int) -> Double { count <= 2 ? 0.2 : 0.1 }
 
-    /// No page narrower than its least share; shares that add up to 1.
+    /// No page under its least share; shares that add up to 1.
     static func clamp(_ sizes: [Double]) -> [Double] {
         if sizes.count == 2 {
             let first = min(0.8, max(0.2, sizes[0].isFinite ? sizes[0] : 0.5))

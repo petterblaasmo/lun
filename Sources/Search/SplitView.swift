@@ -72,6 +72,7 @@ struct SplitStage: View {
             action: { action in
                 switch action {
                 case .swap: browser.swapSplit()
+                case .rotate: browser.rotateSplit()
                 case .even: browser.evenSplit()
                 case .separate: if let tab = browser.active { browser.detachSplit(tab) }
                 case .closeBoth: browser.closeSplit()
