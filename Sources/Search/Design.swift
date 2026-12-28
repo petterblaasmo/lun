@@ -941,6 +941,10 @@ enum Motion {
     /// be seen whatever the Mac running it has chosen.
     nonisolated(unsafe) static var testReduceMotion: Bool?
 
+    /// A test run's own length for a reveal: long, a fade can be looked at
+    /// halfway on a Mac that takes longer over one picture than the fade.
+    nonisolated(unsafe) static var testReveal: TimeInterval?
+
     /// Whether the Mac is short of power: Low Power Mode is on, or it is hot
     /// enough that macOS is holding its processors back. Then the two springs
     /// below become a short ease-out. A spring keeps moving long after it
@@ -1108,7 +1112,7 @@ enum Motion {
         case .glide: return reduced ? 0 : light ? 0.16 : 0.34
         case .dissolve: return 0.2
         case .slow: return reduced ? 0 : light ? 0.16 : 0.45
-        case .reveal: return 0.12
+        case .reveal: return testReveal ?? 0.12
         }
     }
 
