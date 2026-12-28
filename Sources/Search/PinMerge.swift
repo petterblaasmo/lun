@@ -27,7 +27,9 @@ extension ICloudMerge {
     /// first (`keeps`). What was unpinned here stays so either way.
     static func merge(pins theirs: [PinDef], ours: [PinDef], base: [PinDef]?, theirsNewer: Bool,
                       keeps: Bool = false) -> [PinDef] {
-        let was = byID(base ?? [], \.id), their = byID(theirs, \.id), mine = byID(ours, \.id)
+        let before = base ?? [], here = ours
+        let theirs = named(theirs, as: before), ours = named(ours, as: before)
+        let was = byID(before, \.id), their = byID(theirs, \.id), mine = byID(ours, \.id)
         let lost = isLost(base ?? [], in: theirs), all = lost || keeps
         var chosen = met(theirs: their, ours: mine, base: was, theirsNewer: theirsNewer, keeps: all,
                          both: met(_:_:since:), changed: { pin, before in
@@ -54,8 +56,49 @@ extension ICloudMerge {
         }
         if !keeps { drop(new(ours, not: their), alreadyIn: new(theirs, not: mine)) }
 
-        return order(theirs.map(\.id), ours.map(\.id), base: base?.map(\.id), oursLead: lost || !theirsNewer)
-            .compactMap { chosen[$0] }
+        return named(order(theirs.map(\.id), ours.map(\.id), base: base?.map(\.id), oursLead: lost || !theirsNewer)
+            .compactMap { chosen[$0] }, as: here)
+    }
+
+    /// `pins`, each split under the id `other` has for the same pins
+    /// together. A `pair` only tells which pins stand side by side: a window
+    /// gives its splits new ones each time it opens. Taken for a change, one
+    /// put back a split unpinned on another Mac, and two Macs would take
+    /// turns writing theirs.
+    static func named(_ pins: [PinDef], as other: [PinDef]) -> [PinDef] {
+        func splits(_ list: [PinDef]) -> [UUID: Set<UUID>] {
+            list.reduce(into: [:]) { sets, pin in if let pair = pin.pair { sets[pair, default: []].insert(pin.id) } }
+        }
+        let theirs = splits(other), ours = splits(pins)
+        // Of two versions together (`together`) the later, as `outgoing`.
+        let known = other.reduce(into: [Set<UUID>: UUID]()) { ids, pin in if let pair = pin.pair, let set = theirs[pair] { ids[set] = pair } }
+        return pins.map { pin in
+            var pin = pin
+            if let set = pin.pair.flatMap({ ours[$0] }), let pair = known[set] { pin.pair = pair }
+            return pin
+        }
+    }
+
+    /// A space's pins as its record has them: its own, and the ones in the
+    /// record (`last`) that this Mac shows in every space now, by id or as
+    /// the same page. That list stays on this Mac, so for the others the
+    /// pin still is the space's. Left out, it was unpinned on them; or,
+    /// three at once, read there as lost and sent back, and left out here
+    /// again, without end.
+    static func whole(_ own: [PinDef], over last: Data?, everySpace: [PinDef]) -> [PinDef] {
+        guard !everySpace.isEmpty, let last = last.flatMap({ decode([PinDef].self, $0) }) else { return own }
+        let mine = Set(own.map(\.id)), ids = Set(everySpace.map(\.id)), pages = Set(everySpace.map(\.home))
+        let away = last.filter { !mine.contains($0.id) && (ids.contains($0.id) || pages.contains($0.home)) }
+        guard !away.isEmpty else { return own }
+        let all = byID(away + own, \.id), record = last.map(\.id).filter { all[$0] != nil }
+        return order(record, own.map(\.id), base: record, oursLead: true).compactMap { all[$0] }
+    }
+
+    /// The pins as they go up over `last`, the record as it was: its splits'
+    /// ids stay (`named`).
+    static func forCloud(_ pins: [PinDef], over last: Data?) -> [PinDef] {
+        guard pins.contains(where: { $0.pair != nil }), let last = last.flatMap({ decode([PinDef].self, $0) }) else { return pins }
+        return named(pins, as: last)
     }
 
     /// Whether `list` is `known` after a loss rather than after somebody
