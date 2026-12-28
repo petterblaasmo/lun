@@ -2,8 +2,8 @@ import AppKit
 
 // Several addresses pasted or dropped in the address field, one per line or
 // parted by spaces, as a column out of a sheet or a message comes: a row on
-// top, "Open 10 Links", opens them all. The field keeps one line, and AppKit
-// puts a space where each line ended, so the list is read back out of it.
+// top, "Open 10 Links", opens them all. The field keeps one line, with a
+// space where each line ended, so the list is read back out of it.
 //
 // Return never opens ten tabs by surprise, nor asks a search engine for ten
 // addresses: the first press only puts the highlight on the row, and the
@@ -55,6 +55,13 @@ struct PastedLinks: Equatable, Sendable {
     }
 
     // MARK: - the field
+
+    /// A text of several lines as the one the field has; nil when it is one
+    /// already, and goes in as it is.
+    static func oneLine(_ text: String) -> String? {
+        guard text.contains(where: \.isNewline) else { return nil }
+        return text.split(whereSeparator: \.isNewline).joined(separator: " ")
+    }
 
     /// The last list pasted or dropped in an address field, as a number that
     /// says nothing of what was in it.

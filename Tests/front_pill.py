@@ -69,6 +69,24 @@ def click(label, by, id):
     t.ok(f"{label}: a click brings the row back in sight", where(c) is None and edge(c) is None, (c.get("live"), c["room"], edge(c)))
 
 
+def lift(label, front, id, down=420):
+    """Another row taken in the hand with the pill there: the pill makes way,
+    and the row stays in the hand. In the column hosted by itself, the only
+    one a hidden probe's hand can carry a row in (layershot)."""
+    select(front); top(); time.sleep(0.8)
+    out = Path(sv.SUPPORT) / "frames"; out.mkdir(parents=True, exist_ok=True)
+    # Lifted, held for half a second, and let go where it was.
+    hand = [[60, 15 + min(3 * n, 18)] for n in range(40)] + [[60, 15]]
+    frames = sv.cmd({"do": "layershot", "path": str(out / "lift"), "frames": 170, "stage": True, "scale": 1, "column": True,
+                     "down": down, "at": 90, "action": "carry", "row": id, "hand": hand})["frames"]
+    before, after = frames[:90], frames[90:]
+    t.ok(f"{label}: the pill is there before", before[-1].get("pill") == "top", before[-1])
+    held = [n for n, f in enumerate(after) if f["carries"]]
+    t.ok(f"{label}: it is in the hand, and stays there", len(held) > 20 and held == list(range(held[0], held[-1] + 1)), held)
+    t.ok(f"{label}: the pill is gone meanwhile", held and "pill" not in after[held[-1]], after[held[-1]] if held else None)
+    t.ok(f"{label}: nothing is held once let go", after[-1]["carries"] == 0, after[-1])
+
+
 def main():
     try:
         sv.setup(**{"tabs.groups": True, "sidebar": True, "spaces": True, "pins.list": True}); sv.launch()
@@ -97,6 +115,8 @@ def main():
         t.ok("back in the space: on its tab, and no pill", where(c) is None and edge(c) is None, (where(c), c.get("pill")))
         select(ids[28]); c = col()
         t.ok("a tab gone to: scrolled there with no pill", where(c) is None and edge(c) is None, (where(c), c.get("pill")))
+        # Last: the column hosted for it is the one the bench hears of then.
+        lift("a row picked up", ids[8], ids[20])
     finally:
         t.done(); sv.finish()
     sys.exit(1 if t.failed else 0)

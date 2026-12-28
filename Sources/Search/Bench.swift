@@ -6728,7 +6728,10 @@ final class Bench {
                 // or with "wide" all of it.
                 let across = request["wide"] as? Bool == true ? size.width : min(size.width, 420)
                 let w = Int(across * scale), h = Int(size.height * scale)
-                var shot: [String: Any] = ["t": Int((CACurrentMediaTime() - started) * 1000), "space": browser.space.name]
+                var shot: [String: Any] = ["t": Int((CACurrentMediaTime() - started) * 1000), "space": browser.space.name,
+                                           "carries": CarryGuard.count]
+                // The tab in front's pill, scrolled away (FrontPill).
+                if let pill = FrontPill.drawn { shot["pill"] = pill.edge == .top ? "top" : "bottom" }
                 if real {
                     let drawing = CACurrentMediaTime()
                     if let image = LayerPicture.window(drawn, scale: scale)?.cropping(to: CGRect(x: 0, y: 0, width: w, height: h)) {
@@ -6767,6 +6770,15 @@ final class Bench {
                                     "w": Double(size.width), "h": Double(size.height), "alpha": Double(panel.alphaValue)]
                 }
                 shots.append(shot)
+                // "down": the column's rows scrolled this far, half a second
+                // before the action: made, the column goes to its tab first.
+                if let down = request["down"] as? Double, let host = column?.contentView, index == (request["at"] as? Int ?? 0) - 30 {
+                    func scrolls(in view: NSView) -> [NSScrollView] { (view as? NSScrollView).map { [$0] } ?? view.subviews.flatMap(scrolls) }
+                    if let list = scrolls(in: host).first(where: { ($0.documentView?.frame.height ?? 0) > $0.frame.height }) {
+                        list.contentView.scroll(to: NSPoint(x: 0, y: down))
+                        list.reflectScrolledClipView(list.contentView)
+                    }
+                }
                 // "at": the frame after which the action is taken, so a
                 // few frames picture what came before it.
                 if index == (request["at"] as? Int ?? 0) {
@@ -6805,7 +6817,12 @@ final class Bench {
                         // points from its top left, one a sixtieth of a
                         // second apart, pressed at the first and let go at
                         // the last, as a hand's events are delivered.
-                        let points = (request["hand"] as? [[Double]] ?? []).filter { $0.count == 2 }
+                        // "row": a tab, the points from its row's top left.
+                        var points = (request["hand"] as? [[Double]] ?? []).filter { $0.count == 2 }
+                        if let id = request["row"] {
+                            guard let tab = self.find(["id": id], in: browser), let row = held.drawnRow(tab.id) else { break }
+                            points = points.map { [$0[0] + Double(row.minX), $0[1] + Double(held.frame.height - row.maxY)] }
+                        }
                         // "option": ⌥ held from the press to the letting go.
                         // "escape": Escape pressed at the last, before it is let go.
                         self.handCarry(points, in: held, holding: request["option"] as? Bool == true ? .option : [],
