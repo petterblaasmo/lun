@@ -49,7 +49,25 @@ enum SiteCardPanel {
     /// let go of those views as it drew the squares again — for a pin
     /// brought back at launch, the one you are on, or one put down — and
     /// Site Settings… did nothing on them (idea 1118).
-    private static var squares: [Tab.ID: (frame: CGRect, owner: UUID)] = [:]
+    /// A tab can have two for a moment, the newest last: pinned in the column
+    /// of icons, its loose tile is still on its way out, measuring itself, as
+    /// the pin's comes. It took the pin's place, and then went with it.
+    private static var squares: [Tab.ID: [(owner: UUID, frame: CGRect)]] = [:]
+
+    private static func note(_ frame: CGRect, of id: Tab.ID, by owner: UUID) {
+        if let i = squares[id]?.firstIndex(where: { $0.owner == owner }) {
+            squares[id]?[i].frame = frame
+        } else {
+            squares[id, default: []].append((owner, frame))
+        }
+    }
+
+    /// What `owner` said of `id`, forgotten, and nothing another square said.
+    private static func forget(_ id: Tab.ID, by owner: UUID) {
+        squares[id]?.removeAll { $0.owner == owner }
+        if squares[id]?.isEmpty == true { squares[id] = nil }
+    }
+
     /// What the card hangs from under a square: a view of no size to speak
     /// of, never hit, moved onto the square each time.
     private static var mark: NSView?
@@ -57,7 +75,7 @@ enum SiteCardPanel {
     /// The square's place in `window`, made into a view the card can hang
     /// from; nil when the square isn't drawn there.
     static func square(for id: Tab.ID, in window: NSWindow?) -> NSView? {
-        guard let window, let content = window.contentView, let frame = squares[id]?.frame,
+        guard let window, let content = window.contentView, let frame = squares[id]?.last?.frame,
               frame.width > 0, frame.height > 0 else { return nil }
         let rect = content.isFlipped ? frame
             : CGRect(x: frame.minX, y: content.bounds.height - frame.maxY, width: frame.width, height: frame.height)
@@ -85,19 +103,18 @@ enum SiteCardPanel {
             content
                 .onGeometryChange(for: CGRect.self, of: { $0.frame(in: .global) }) { now in
                     frame = now
-                    if on { squares[id] = (now, me) }
+                    if on { note(now, of: id, by: me) }
                 }
                 .onChange(of: on) { _, on in
-                    if on { squares[id] = (frame, me) } else if squares[id]?.owner == me { squares[id] = nil }
+                    if on { note(frame, of: id, by: me) } else { forget(id, by: me) }
                 }
                 // Another tab come into this square (Browser.rowKey).
                 .onChange(of: id) { was, now in
-                    if on, let seen = squares[was], seen.owner == me {
-                        squares[was] = nil
-                        squares[now] = seen
-                    }
+                    guard on, squares[was]?.contains(where: { $0.owner == me }) == true else { return }
+                    forget(was, by: me)
+                    note(frame, of: now, by: me)
                 }
-                .onDisappear { if squares[id]?.owner == me { squares[id] = nil } }
+                .onDisappear { forget(id, by: me) }
         }
     }
 
