@@ -21,7 +21,8 @@ import SQLite3
 /// - Each launch, what history.json holds is laid in again (`catchUp`): the
 ///   first launch with this file, the visits of an older Lun run in between,
 ///   and one that died too early, are all that one thing.
-/// - What is cleared is out of the file, its free pages and its log.
+/// - What is cleared is out of the file, its free pages and its log
+///   (`sweep`).
 ///
 /// Everything runs on a queue of the file's own; nothing waits for it but the
 /// last save of a quit. No search index beside it: going through 100,000
@@ -99,11 +100,17 @@ final class LongHistory: @unchecked Sendable {
     private var standIn: Database?
     /// Handed over and not in the file yet.
     private var owed: [Change] = []
+    /// Set aside while something in it was to be forgotten: gone too, once
+    /// what of it reads is in the new one without that.
+    private var asides: [String] = []
     private var failures = 0
     /// No try before this: after a failure.
     private var rests = 0.0
     /// Cleared in this run: what is begun after it is no first time.
     private var cleared = false
+    /// Something was forgotten and the file not written anew since.
+    private var unswept = false
+    private var sweeps = 0
     private var closed = false
 
     init(file: URL, copy: @escaping @Sendable (Bool) -> Void = { _ in }, gone: @escaping @Sendable ([URL]) -> Void = { _ in }) {
@@ -153,12 +160,32 @@ final class LongHistory: @unchecked Sendable {
     }
 
     private func look(after wait: Double) {
-        queue.asyncAfter(deadline: .now() + wait) { self.land() }
+        queue.asyncAfter(deadline: .now() + wait) {
+            // Come for by something else since.
+            guard self.waiting() else { return }
+            self.land()
+        }
+    }
+
+    private func waiting() -> Bool {
+        lock.lock()
+        defer { lock.unlock() }
+        return !inbox.isEmpty || !owed.isEmpty
     }
 
     /// Quitting: what waits, in the file before this returns.
     func flush() {
-        queue.sync { _ = land(atOnce: true) }
+        queue.sync {
+            _ = land(atOnce: true)
+            sweep()
+        }
+    }
+
+    /// Lets go of the file, as a Lun that ends does: for a test that looks at
+    /// it, or damages it, from beside. Opened again when it is next needed.
+    func close() {
+        flush()
+        queue.sync { open = nil }
     }
 
     /// Its profile or space deleted: the file gone, and nothing written again.
@@ -209,13 +236,19 @@ final class LongHistory: @unchecked Sendable {
                 // What is forgotten isn't to be found in a copy, nor in one
                 // made now of the file it is still in.
                 if forgets { copy(false) }
-                try db.whole { for change in owed { forgotten += try apply(change, to: db, copying: !forgets) } }
+                try db.whole {
+                    for change in owed { forgotten += try apply(change, to: db, copying: !forgets) }
+                    if forgets { try db.set("unswept", to: "") }
+                }
                 owed = []
                 failures = 0
                 rests = 0
                 // What was cleared is still in the log until the log is put
                 // into the file and cut off.
                 if forgets || db.logged > 4_000_000 { try? db.run("PRAGMA wal_checkpoint(TRUNCATE)") }
+                if forgets { sweep(after: 2) }
+                for aside in asides { for part in LongHistory.parts { try? FileManager.default.removeItem(atPath: aside + part) } }
+                asides = []
                 if !forgotten.isEmpty { gone(forgotten) }
                 return true
             } catch {
@@ -226,6 +259,33 @@ final class LongHistory: @unchecked Sendable {
             }
         }
         return false
+    }
+
+    /// The file written anew from the rows that are left. Rows taken out are
+    /// written over (secure_delete), but where SQLite had moved one within its
+    /// page, making room for another, what it was can still be read there.
+    ///
+    /// Shortly after, once: a line taken away and the next one a second later,
+    /// each time, would have the list wait for the whole file twice. Kept in
+    /// the file until it is done, so a Lun that dies before it does it next time.
+    private func sweep(after wait: Double) {
+        unswept = true
+        sweeps += 1
+        let this = sweeps
+        queue.asyncAfter(deadline: .now() + wait) { if this == self.sweeps { self.sweep() } }
+    }
+
+    private func sweep() {
+        guard unswept, let db = open else { return }
+        do {
+            try db.rewrite()
+            try db.run("DELETE FROM about WHERE name = 'unswept'")
+            unswept = false
+        } catch {
+            NSLog("Lun: couldn't write %@ anew: %@", file.lastPathComponent, "\(error)")
+            sweep(after: 300)
+        }
+        try? db.run("PRAGMA wal_checkpoint(TRUNCATE)")
     }
 
     private func missed(_ error: Error) {
@@ -243,6 +303,7 @@ final class LongHistory: @unchecked Sendable {
         copy(false)
         open = nil
         cleared = true
+        unswept = false
         LongHistory.remove(file)
         // One that won't go is emptied instead, by the change itself.
         guard !FileManager.default.fileExists(atPath: file.path) else { return }
@@ -264,15 +325,27 @@ final class LongHistory: @unchecked Sendable {
         }
         while files.fileExists(atPath: aside("")) { stamp += 1 }
         guard rename(file.path, aside("")) == 0 else { return false }
+        if owed.contains(where: \.forgets) { asides.append(aside("")) }
         for part in LongHistory.parts.dropFirst() { rename(file.path + part, aside(part)) }
         var saved: [String: Page] = [:]
+        LongHistory.lengthen(aside(""))
         if let old = try? Database(aside("")) {
-            // From both ends, as far as each goes.
-            for way in ["ASC", "DESC"] {
-                try? old.run("SELECT key, url, title, site, findable, door, count, last FROM places ORDER BY id \(way)") { row in
-                    let page = row.page
-                    // A row read from a damaged file is only as good as its address.
-                    if let url = URL(string: page.url), History.identity(for: url) == page.key { saved[page.key] = page }
+            // As far as it goes, and on again from behind what doesn't read:
+            // a little way, then twice that, until something does.
+            var from = 0, step = 1
+            while from < 1 << 40 {
+                let start = from
+                do {
+                    try old.run("SELECT key, url, title, site, findable, door, count, last, id FROM places WHERE id >= ? ORDER BY id", [.int(from)]) { row in
+                        let page = row.page
+                        from = row.int(8) + 1
+                        // A row read from a damaged file is only as good as its address.
+                        if let url = URL(string: page.url), History.identity(for: url) == page.key { saved[page.key] = page }
+                    }
+                    break
+                } catch {
+                    step = from > start ? 1 : step * 2
+                    from += step
                 }
             }
         }
@@ -280,6 +353,15 @@ final class LongHistory: @unchecked Sendable {
         if !saved.isEmpty { owed.insert(.take(Array(saved.values)), at: 0) }
         if !owed.contains(where: { if case .catchUp = $0 { return true } else { return false } }) { anew() }
         return true
+    }
+
+    /// A file shorter than it says it is (its 29th to 32nd byte), made that
+    /// long with nothing: SQLite looks at none of it otherwise.
+    private static func lengthen(_ path: String) {
+        guard let file = FileHandle(forReadingAtPath: path), let head = try? file.read(upToCount: 32), head.count == 32 else { return }
+        let says = head.suffix(4).reduce(0) { $0 << 8 | Int($1) } * 4_096
+        guard head.starts(with: Data("SQLite format 3".utf8)), says > Database.size(path), says < 4 << 30 else { return }
+        truncate(path, off_t(says))
     }
 
     // MARK: - what each change does
@@ -377,6 +459,9 @@ final class LongHistory: @unchecked Sendable {
         if let open { return open }
         try FileManager.default.createDirectory(at: file.deletingLastPathComponent(), withIntermediateDirectories: true)
         let db = try Database(file.path)
+        // Whole pages, always: one cut off within its last reads as if
+        // nothing were wrong, but for a page or two under a broken name.
+        if db.size % 4_096 != 0 { throw Database.Failure(code: SQLITE_CORRUPT, words: "cut off") }
         // Read by others while it is written, and one sync now and then
         // rather than two for every visit.
         try db.run("PRAGMA journal_mode = WAL")
@@ -384,6 +469,7 @@ final class LongHistory: @unchecked Sendable {
         try db.run("PRAGMA journal_size_limit = 1000000")
         try LongHistory.prepare(db)
         if cleared { try db.set("begun", to: "\(Date())") }
+        if try db.word("unswept") != nil { sweep(after: 2) }
         open = db
         return db
     }
@@ -713,9 +799,19 @@ private final class Database {
         return try work()
     }
 
-    /// Bytes in the log.
-    var logged: Int {
-        ((try? FileManager.default.attributesOfItem(atPath: path + "-wal"))?[.size] as? Int) ?? 0
+    /// The whole file from its rows alone, by way of a file of SQLite's own
+    /// that has no name: in memory it would be the size of all of them.
+    func rewrite() throws {
+        try run("PRAGMA temp_store = FILE")
+        defer { try? run("PRAGMA temp_store = MEMORY") }
+        try run("VACUUM")
+    }
+
+    /// Bytes in the file, and in the log.
+    var size: Int { Database.size(path) }
+    var logged: Int { Database.size(path + "-wal") }
+    static func size(_ path: String) -> Int {
+        ((try? FileManager.default.attributesOfItem(atPath: path))?[.size] as? Int) ?? 0
     }
 
     func word(_ name: String) throws -> String? {

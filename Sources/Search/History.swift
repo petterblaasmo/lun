@@ -213,6 +213,9 @@ final class History: ObservableObject {
     private var recentCache: [Trace]?
     /// Something in memory the file doesn't have yet.
     private var owed = false
+    /// When the long history last had all of `visits` laid in: at launch, and
+    /// once a day after it, which is also when pages older than a year go.
+    private var laidIn = Date()
     /// A write waiting out `save`'s pause.
     private var pausing = false
     /// Visits counted at most: far more than anyone makes, and room to add.
@@ -472,6 +475,10 @@ final class History: ObservableObject {
                 once.count = 1
                 hand(.visit(once))
             }
+        }
+        if abs(laidIn.timeIntervalSinceNow) > 86_400 {
+            laidIn = Date()
+            hand(.catchUp(pages), within: 1)
         }
         prune()
         save()
