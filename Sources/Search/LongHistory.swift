@@ -1,3 +1,4 @@
+import CryptoKit
 import Foundation
 import SQLite3
 
@@ -20,7 +21,8 @@ import SQLite3
 ///   half way has the file as it was.
 /// - Each launch, what history.json holds is laid in again (`catchUp`): the
 ///   first launch with this file, the visits of an older Lun run in between,
-///   and one that died too early, are all that one thing.
+///   and one that died too early, are all that one thing. Only a file that is
+///   to the byte the one this Lun last wrote, and said to be all here, isn't.
 /// - What is cleared is out of the file, its free pages and its log
 ///   (`sweep`).
 ///
@@ -51,8 +53,11 @@ final class LongHistory: @unchecked Sendable {
         case take([Page])
         /// The same, still to be made into pages: a whole history of them.
         case bring([History.Place])
-        /// What history.json holds, at launch.
-        case catchUp([Page])
+        /// What history.json holds, at launch, and which file that was
+        /// (`mark`): one that is all in here already isn't gone through.
+        case catchUp([Page], mark: String? = nil)
+        /// Everything in the history.json with this mark is here.
+        case holds(String)
         /// Titles that changed since their visit, by key.
         case titles([String: Page])
         case forget(Set<String>)
@@ -63,7 +68,7 @@ final class LongHistory: @unchecked Sendable {
         var forgets: Bool {
             switch self {
             case .forget, .site, .between, .clear: return true
-            case .visit, .take, .bring, .catchUp, .titles: return false
+            case .visit, .take, .bring, .catchUp, .holds, .titles: return false
             }
         }
     }
@@ -90,6 +95,8 @@ final class LongHistory: @unchecked Sendable {
     // Under the lock.
     private var inbox: [Change] = []
     private var titles: [String: Page] = [:]
+    /// The history.json last made, until the next write says it is all here.
+    private var small: String?
     /// When the next look at the inbox is, as the system's uptime.
     private var wakes = Double.infinity
     private var retired = false
@@ -150,13 +157,27 @@ final class LongHistory: @unchecked Sendable {
         case .visit(let page): if !page.title.isEmpty { titles[page.key] = nil }
         case .forget(let keys): for key in keys { titles[key] = nil }
         case .clear, .site, .between: titles = [:]
-        case .take, .bring, .catchUp, .titles: break
+        case .take, .bring, .catchUp, .holds, .titles: break
         }
         inbox.append(change)
         let due = ProcessInfo.processInfo.systemUptime + wait
         guard due < wakes else { return }
         wakes = due
         look(after: wait)
+    }
+
+    /// What a history.json is told by.
+    static func mark(_ data: Data) -> String {
+        SHA256.hash(data: data).map { String(format: "%02x", $0) }.joined()
+    }
+
+    /// history.json was made, with `mark`, from places that have all been
+    /// handed over. Goes in with the next write, after them, in one go: a
+    /// file that says it holds them does, or says nothing.
+    func holds(_ mark: String) {
+        lock.lock()
+        defer { lock.unlock() }
+        if !retired { small = mark }
     }
 
     private func look(after wait: Double) {
@@ -217,6 +238,8 @@ final class LongHistory: @unchecked Sendable {
         inbox = []
         if !titles.isEmpty { owed.append(.titles(titles)) }
         titles = [:]
+        if let small { owed.append(.holds(small)) }
+        small = nil
     }
 
     /// Everything handed over so far, written. False while it waits, for room
@@ -382,7 +405,8 @@ final class LongHistory: @unchecked Sendable {
             """, page.values)
         case .take(let pages): try take(pages, into: db)
         case .bring(let places): try take(places.compactMap(\.page), into: db)
-        case .catchUp(let pages): try catchUp(pages, into: db, copying: copying)
+        case .catchUp(let pages, let mark): try catchUp(pages, mark: mark, into: db, copying: copying)
+        case .holds(let mark): try db.set("holds", to: mark)
         case .titles(let new):
             for (key, page) in new {
                 try db.run("UPDATE places SET title = ?, findable = ? WHERE key = ?", [.text(page.title), .text(page.findable), .text(key)])
@@ -421,12 +445,17 @@ final class LongHistory: @unchecked Sendable {
     /// up, in one go with what makes this the first time or not. A front page
     /// there is counted and dated by every page under it (History.record);
     /// here it is only itself, so one that is in already stays as it is.
-    private func catchUp(_ pages: [Page], into db: Database, copying: Bool) throws {
-        if try db.word("begun") == nil {
+    ///
+    /// Most launches find the file the last quit left, all of it in here
+    /// already: 2,000 pages looked up one by one, 16 ms, for nothing.
+    private func catchUp(_ pages: [Page], mark: String?, into db: Database, copying: Bool) throws {
+        let begun = try db.word("begun") != nil
+        if !begun {
             if copying { copy(true) }
             try db.set("begun", to: "\(Date())")
         }
-        for page in pages {
+        let here = try begun && mark != nil && db.word("holds") == mark
+        for page in here ? [] : pages {
             try db.run(page.door ? Self.insert + " ON CONFLICT(key) DO NOTHING" : """
             \(Self.insert) ON CONFLICT(key) DO UPDATE SET url = iif(excluded.last > last, excluded.url, url),
             findable = iif(excluded.last >= last AND excluded.title <> '', excluded.findable, findable),
@@ -435,6 +464,7 @@ final class LongHistory: @unchecked Sendable {
             WHERE excluded.last > last OR excluded.count > count OR (excluded.last = last AND excluded.title NOT IN ('', title))
             """, page.values)
         }
+        if let mark, !here { try db.set("holds", to: mark) }
         try tidy(db, keeping: Set(pages.map(\.key)))
     }
 
