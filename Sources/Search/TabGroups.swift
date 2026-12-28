@@ -164,12 +164,12 @@ struct GroupHeading: View {
     private var short: some View {
         shortFace
         .contentShape(RoundedRectangle(cornerRadius: 6, style: .continuous))
-        .onTapGesture { withAnimation(Motion.settle) { browser.toggleTabGroup(group.id) } }
+        .onTapGesture(perform: fold)
+        .help(group.collapsed ? "\(group.name) — folded" : group.name)
+        .modifier(SpokenHeading(name: group.name, folded: group.collapsed, fold: fold))
         .modifier(GroupHeadingShared(browser: browser, group: group, dragSpace: dragSpace, dropping: $dropping,
                                      height: Self.compactHeight))
         .hovers($hovering)
-        .help(group.collapsed ? "\(group.name) — folded" : group.name)
-        .accessibilityLabel(group.name)
         // Rename Group: no room for the name here, so it is typed beside.
         .popover(isPresented: Binding(get: { editing }, set: { if !$0 { browser.editingGroupID = nil } }),
                  hangingFrom: browser.prefs.sidePosition == .right ? .leading : .trailing) {
@@ -231,7 +231,8 @@ struct GroupHeading: View {
     private var long: some View {
         longFace
         .contentShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
-        .onTapGesture { if !editing { withAnimation(Motion.settle) { browser.toggleTabGroup(group.id) } } }
+        .onTapGesture { if !editing { fold() } }
+        .modifier(SpokenHeading(name: group.name, folded: group.collapsed, editing: editing, fold: fold))
         .modifier(GroupHeadingShared(browser: browser, group: group, dragSpace: dragSpace, dropping: $dropping,
                                      horizontal: horizontal, height: horizontal ? 28 : Self.height))
         .hovers($hovering)
@@ -247,6 +248,11 @@ struct GroupHeading: View {
                 DispatchQueue.main.async { focused = true }
             }
         }
+    }
+
+    /// A click on the heading, and what it answers VoiceOver with.
+    private func fold() {
+        withAnimation(Motion.settle) { browser.toggleTabGroup(group.id) }
     }
 
     private func commit() {

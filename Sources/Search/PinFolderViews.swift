@@ -98,9 +98,9 @@ struct PinFolderHeading: View {
         // Only while it can open: off, the heading is what it always was.
         .background { if measured { FolderPeek.Holder(spot: spot) } }
         .onDisappear { if measured { FolderPeek.gone(folder.id, from: browser) } }
+        // With icons only the name is typed beside it, not in it.
+        .modifier(SpokenHeading(name: folder.name, folded: shut, editing: editing && !compact) { Self.fold(folder.id, in: browser) })
         .contextMenu { menu }
-        .accessibilityLabel(folder.name)
-        .accessibilityHint(folder.collapsed ? "Folded folder" : "Folder")
     }
 
     private var shortFace: some View {
