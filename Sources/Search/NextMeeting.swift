@@ -47,7 +47,7 @@ final class NextMeeting: ObservableObject {
     final class Says: ObservableObject {
         @Published fileprivate(set) var sign: Sign?
     }
-    private var says: [UUID: Says] = [:]
+    private var voices: [UUID: Says] = [:]
     /// Every pin's that is no calendar.
     private static let silent = Says()
 
@@ -94,9 +94,9 @@ final class NextMeeting: ObservableObject {
     func says(_ tab: Tab) -> Says {
         guard Self.calendar(tab) else { return Self.silent }
         let id = Self.id(tab)
-        if let one = says[id] { return one }
+        if let one = voices[id] { return one }
         let one = Says()
-        says[id] = one
+        voices[id] = one
         return one
     }
 
@@ -159,7 +159,7 @@ final class NextMeeting: ObservableObject {
     private func stop() {
         tick?.invalidate()
         tick = nil
-        clock.map(NotificationCenter.default.removeObserver)
+        if let clock { NotificationCenter.default.removeObserver(clock) }
         clock = nil
         looks.values.forEach { $0.cancel() }
         looks = [:]
@@ -187,7 +187,7 @@ final class NextMeeting: ObservableObject {
         guard on, !pins.isEmpty else { return stop() }
         let ids = Set(pins.map(Self.id))
         known = known.filter { ids.contains($0.key) }
-        says = says.filter { ids.contains($0.key) }
+        voices = voices.filter { ids.contains($0.key) }
         say()
         pins.forEach { read($0) }
         schedule()
@@ -196,8 +196,8 @@ final class NextMeeting: ObservableObject {
     private func say() {
         let now = now
         known = known.mapValues { Self.kept($0, now: now) }
-        for id in known.keys where says[id] == nil { says[id] = Says() }
-        for (id, one) in says {
+        for id in known.keys where voices[id] == nil { voices[id] = Says() }
+        for (id, one) in voices {
             let sign = known[id].flatMap { Self.sign(of: $0, at: now) }
             if one.sign != sign { one.sign = sign }
         }
@@ -343,7 +343,7 @@ struct PinBadge: ViewModifier {
     }
 
     /// White, as on the count, unless the space's colour is too light for it.
-    static func ink(on colour: Color) -> Color {
+    nonisolated static func ink(on colour: Color) -> Color {
         guard let own = NSColor(colour).usingColorSpace(.sRGB) else { return .white }
         let ground = PageColour(red: own.redComponent, green: own.greenComponent, blue: own.blueComponent)
         return ground.contrast(PageColour(red: 1, green: 1, blue: 1)) >= 3.5 ? .white : .black

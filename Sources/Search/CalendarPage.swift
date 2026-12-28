@@ -574,8 +574,8 @@ extension CalendarPage {
             case (_?, nil): return nil
             default:
                 // "9 – 10" alone is as likely a score.
-                guard a.sure || group(15) != nil, let time = time(a.hour, a.minute, a.noon) else { return nil }
-                from = time
+                guard a.sure || group(15) != nil, let own = time(a.hour, a.minute, a.noon) else { return nil }
+                from = own
             }
             return Span(from: from, to: to, fromDay: day(1) ?? day(8), toDay: day(9) ?? day(16))
         }
