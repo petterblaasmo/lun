@@ -37,6 +37,11 @@ PDF = (b"%PDF-1.4\n1 0 obj<</Type/Catalog/Pages 2 0 R>>endobj\n2 0 obj<</Type/Pa
        b"3 0 obj<</Type/Page/Parent 2 0 R/MediaBox[0 0 300 300]>>endobj\ntrailer<</Root 1 0 R>>\n%%EOF")
 
 
+# Set when "/held" may answer: a busy Mac takes longer over the steps of a
+# check than a silence of so many seconds lasts.
+held = threading.Event()
+
+
 class Pages(BaseHTTPRequestHandler):
     def give(self, body, kind="text/html; charset=utf-8", **head):
         body = body if isinstance(body, bytes) else body.encode()
@@ -63,6 +68,8 @@ class Pages(BaseHTTPRequestHandler):
                 time.sleep(2.5); self.give(f"document.getElementById('app').innerHTML = {TEXT!r}", "text/javascript")
             elif path == "/silent":
                 time.sleep(3); self.give(top + TEXT)
+            elif path == "/held":
+                held.wait(20); self.give(top + TEXT)
             elif path == "/image":
                 self.give(f"{top}{TEXT}<img src='/late.png?{time.time()}'>")
             elif path == "/app":
@@ -208,7 +215,7 @@ def main():
         settled(t, "Settings", page, act=lambda: sv.cmd({"do": "ui", "settings": True}))
         sv.sp("select", id=page); time.sleep(0.5)
 
-        go(page, "/silent?4"); time.sleep(1)
+        go(page, "/held"); time.sleep(1)
         before = line()["drawn"]
         other = sv.page("b")
         t.ok("another tab in front: nothing runs", not line()["drawn"]["moves"] and not line()["shown"], line())
@@ -219,7 +226,7 @@ def main():
         time.sleep(0.5)
         t.ok("out of sight: nothing runs", still["shown"] and not still["drawn"]["moves"] and line()["drawn"]["at"] == still["drawn"]["at"], (still, line()))
         sv.cmd({"do": "seam", "visible": True})
-        time.sleep(3)
+        held.set(); time.sleep(3)
 
         sv.cmd({"do": "layershot", "path": f"{folder}/stage", "frames": 1, "stage": True, "reduceMotion": True})
         go(page, "/silent?5")
