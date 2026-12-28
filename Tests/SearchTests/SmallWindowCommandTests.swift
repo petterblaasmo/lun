@@ -113,6 +113,9 @@ final class SmallWindowCommandTests: XCTestCase {
     /// tab behind found in or copied.
     func testFindAndDuplicateDoNothing() throws {
         let (row, small, window) = try beside()
+        // ⌘D as a Lun from before the bookmark had it.
+        ShortcutStore.shared.assign(KeyCombo("d"), to: "tabs.duplicate")
+        defer { ShortcutStore.shared.resetAll() }
         XCTAssertNil(try press("f", 3, .command, in: window))
         XCTAssertNil(try press("d", 2, .command, in: window))
         for id in ["edit.find", "edit.findNext", "edit.findPrevious", "tabs.duplicate"] {
@@ -138,10 +141,12 @@ final class SmallWindowCommandTests: XCTestCase {
         let (row, small, window) = try beside()
         let place = try XCTUnwrap(small.tab.address)
         defer { browser.bookmarks.bookmark(for: place).map { browser.bookmarks.remove($0.id) } }
-        XCTAssertNil(try press("b", 11, [.command, .shift], in: window))
+        XCTAssertNil(try press("d", 2, .command, in: window))
         XCTAssertNotNil(browser.bookmarks.bookmark(for: place))
         XCTAssertNil(browser.bookmarks.bookmark(for: try XCTUnwrap(row[0].address)), "not the tab behind")
         XCTAssertEqual(small.said?.hasPrefix("Bookmarked"), true, small.said ?? "nothing said")
+        XCTAssertNil(try press("b", 11, [.command, .shift], in: window))
+        XCTAssertEqual(small.said, "Already a bookmark", "⇧⌘B is a second way to it")
         XCTAssertEqual(said(of: small, "bookmarks.add", key: window), "Already a bookmark")
         XCTAssertFalse(browser.bookmarksOpen)
         XCTAssertNil(browser.announcement)

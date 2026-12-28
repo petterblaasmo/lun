@@ -28,7 +28,10 @@ import UniformTypeIdentifiers
 enum SettingsFile {
     /// What the file says it is, to be told from any other property list.
     static let format = "lun-settings"
-    static let version = 1
+    /// 2 since ⌘D is the bookmark's. The file has only the shortcuts that
+    /// differ from Lun's own, so one from before is read against the keys
+    /// Lun had then (ShortcutStore.offer).
+    static let version = 2
     /// The size no settings file comes near.
     static let limit = 1 << 20
 
@@ -139,7 +142,8 @@ enum SettingsFile {
         // Notes the app keeps, not choices: the welcome walked through, what
         // a launch settled once, the kind of build passkeys were last set
         // under, the update hidden from the window.
-        "welcomed", SidebarDefault.settledKey, NewTabDefault.settledKey, "passkeys.for", "passkeys.entitled", UpdateNotice.hiddenKey,
+        "welcomed", SidebarDefault.settledKey, NewTabDefault.settledKey, ShortcutStore.settledKey,
+        "passkeys.for", "passkeys.entitled", UpdateNotice.hiddenKey,
         // Where things were left: the column narrowed to its strip, the
         // widths the column and the side panel were dragged to, the last
         // answers to Which Space, the sites last put in the side panel (a
@@ -221,7 +225,8 @@ enum SettingsFile {
         }
         reading.ignored += settings.keys.filter { !keys.contains($0) }.sorted()
         if let value = top["shortcuts"] {
-            if let offer = shortcuts.offer(value) { reading.shortcuts = offer } else { reading.ignored.append("shortcuts") }
+            let before = (top["version"] as? Int ?? 1) < 2
+            if let offer = shortcuts.offer(value, before: before) { reading.shortcuts = offer } else { reading.ignored.append("shortcuts") }
         }
         return reading
     }

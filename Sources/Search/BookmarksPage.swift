@@ -182,7 +182,7 @@ struct BookmarksPanel: View {
         Plate("Bookmarks", width: 600, tools: AnyView(tools), close: { browser.bookmarking = false }) {
             VStack(alignment: .leading, spacing: 14) {
                 if bookmarks.isEmpty {
-                    Nothing("Nothing kept yet. Add this page with ⇧⌘B, or bring yours in below.")
+                    Nothing(ShortcutStore.shared.relabel("Nothing kept yet. Add this page with ⌘D, or bring yours in below."))
                 } else if !query.isEmpty {
                     found
                 } else {

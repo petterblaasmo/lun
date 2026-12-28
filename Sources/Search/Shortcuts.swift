@@ -387,7 +387,9 @@ struct Command: Identifiable {
         Command("tabs.rename", "Rename Tab", .tabs, nil) { browser in
             if let tab = browser.active { browser.beginTabRename(tab) }
         },
-        Command("tabs.duplicate", "Duplicate Tab", .tabs, KeyCombo("d")) { $0.duplicate() },
+        // No key until you give one: ⌘D was its own, and is the bookmark's
+        // now, as in Safari, Chrome and Firefox (ShortcutStore.settle).
+        Command("tabs.duplicate", "Duplicate Tab", .tabs, nil) { $0.duplicate() },
         Command("tabs.copyAddress", "Copy Address", .tabs, KeyCombo("c", shift: true)) { $0.copyAddressOrPicked() },
         Command("tabs.copyMarkdown", "Copy as Markdown Link", .tabs, nil) { $0.copyMarkdownLink() },
         Command("tabs.pasteAndGo", "Paste and Go", .tabs, KeyCombo("v", shift: true)) { $0.pasteAndGo() },
@@ -399,7 +401,8 @@ struct Command: Identifiable {
         // No key until you give one.
         Command("tabs.sleep", "Put to Sleep", .tabs, nil) { $0.sleepFront() },
 
-        Command("bookmarks.add", "Add This Page", .bookmarks, KeyCombo("b", shift: true)) { $0.bookmarkCurrent() },
+        // ⇧⌘B runs it too (ShortcutStore.secondKey).
+        Command("bookmarks.add", "Add This Page", .bookmarks, KeyCombo("d")) { $0.bookmarkCurrent() },
         Command("bookmarks.addAll", "Bookmark All Tabs…", .bookmarks, nil) { $0.bookmarkAllTabs() },
         Command("bookmarks.show", "Show Bookmarks…", .bookmarks, nil) { $0.bookmarking = true },
         Command("bookmarks.bar", "Show Bookmarks Bar", .bookmarks, nil) { browser in
@@ -448,9 +451,12 @@ final class ShortcutStore: ObservableObject {
     private var manifest: [String: Override] = [:]
 
     init() {
-        let saved = Store.settings.data(forKey: "shortcuts")
-            .flatMap { try? JSONDecoder().decode([String: Override].self, from: $0) } ?? [:]
-        changed = ShortcutStore.kept(saved)
+        ShortcutStore.settle(Store.settings, testing: Store.testing, ranBefore: SidebarDefault.ranBefore(in: Store.folder))
+        changed = ShortcutStore.kept(ShortcutStore.saved(in: Store.settings))
+    }
+
+    private static func saved(in store: UserDefaults) -> [String: Override] {
+        store.data(forKey: "shortcuts").flatMap { try? JSONDecoder().decode([String: Override].self, from: $0) } ?? [:]
     }
 
     /// Read with the same rules the Settings box keeps: a key that isn't
@@ -539,20 +545,38 @@ final class ShortcutStore: ObservableObject {
     var anyChanged: Bool { !changed.isEmpty }
 
     /// Changed commands, and Space keys which have no menu to handle their defaults.
+    /// Not one on the key it had before ⌘D was the bookmark's: that key goes
+    /// the way it always went, to a page that uses it first (ContentView.take).
     func customCommand(on combo: KeyCombo) -> Command? {
-        Command.all.first { (changed[$0.id] != nil || $0.section == .spaces) && key(for: $0.id) == combo }
+        Command.all.first {
+            (changed[$0.id] != nil && ShortcutStore.former[$0.id] != combo || $0.section == .spaces) && key(for: $0.id) == combo
+        }
     }
+
+    /// ⇧⌘B on Add This Page, whose key it was before ⌘D: it still works, on
+    /// no menu line, until the command has a key of your own (or none) or
+    /// ⇧⌘B is given to something else.
+    func secondKey(for id: String) -> KeyCombo? {
+        guard id == "bookmarks.add", changed[id] == nil, let second = ShortcutStore.former[id],
+              !changed.values.contains(where: { $0.key == second }) else { return nil }
+        return second
+    }
+
+    /// Whether `combo` runs a command of Lun's: its key, or its second one.
+    func has(_ id: String, _ combo: KeyCombo) -> Bool { key(for: id) == combo || secondKey(for: id) == combo }
 
     /// A key an extension may not have: one of the Mac's, or one of
     /// Search's commands has as things stand.
     func keepsFromExtensions(_ combo: KeyCombo) -> Bool {
-        KeyCombo.isReserved(combo) || KeyCombo.isBrowserOnly(combo) || Command.all.contains { key(for: $0.id) == combo }
+        KeyCombo.isReserved(combo) || KeyCombo.isBrowserOnly(combo) || Command.all.contains { has($0.id, combo) }
     }
 
     /// A key the menus had that no command has now: the page's again —
     /// unless you gave it to an extension's command.
     func isFreed(_ combo: KeyCombo) -> Bool {
-        guard Command.all.contains(where: { $0.defaultKey == combo && changed[$0.id] != nil }),
+        guard Command.all.contains(where: {
+            changed[$0.id] != nil && ($0.defaultKey == combo || ShortcutStore.former[$0.id] == combo)
+        }),
               !Command.all.contains(where: { key(for: $0.id) == combo })
         else { return false }
         if #available(macOS 15.4, *), extensionCommands().contains(where: { key(for: $0.id) == combo }) { return false }
@@ -626,13 +650,14 @@ final class ShortcutStore: ObservableObject {
     /// change, and the change. Its entries are read as launch reads the
     /// settings' own (`kept`); one that isn't an entry, or names a command
     /// Lun doesn't have, is passed over. Nil when it isn't shortcuts at all.
-    func offer(_ value: Any) -> (count: Int, apply: @MainActor () -> Void)? {
+    /// `before`: from a Lun whose ⌘D was Duplicate Tab's, which it doesn't say.
+    func offer(_ value: Any, before: Bool = false) -> (count: Int, apply: @MainActor () -> Void)? {
         guard let entries = value as? [String: Any] else { return nil }
         var taken: [String: Override] = [:]
         for (id, entry) in entries where Command.named(id) != nil || id.hasPrefix("ext:") {
             if let override: Override = SettingsFile.Plist.decode(entry) { taken[id] = override }
         }
-        let wanted = ShortcutStore.kept(taken)
+        let wanted = before ? ShortcutStore.fromBefore(ShortcutStore.kept(taken)) : ShortcutStore.kept(taken)
         let count = Set(wanted.keys).union(changed.keys).filter { wanted[$0] != changed[$0] }.count
         return (count, { [weak self] in self?.take(wanted) })
     }
@@ -643,12 +668,56 @@ final class ShortcutStore: ObservableObject {
         applyExtensions()
     }
 
-    private func save() {
+    private func save() { ShortcutStore.write(changed, to: Store.settings) }
+
+    private static func write(_ changed: [String: Override], to store: UserDefaults) {
         if changed.isEmpty {
-            Store.settings.removeObject(forKey: "shortcuts")
+            store.removeObject(forKey: "shortcuts")
         } else {
-            Store.settings.set(try? JSONEncoder().encode(changed), forKey: "shortcuts")
+            store.set(try? JSONEncoder().encode(changed), forKey: "shortcuts")
         }
+    }
+}
+
+// ⌘D bookmarks the page, as in Safari, Chrome and Firefox (28 Dec 2026). It
+// was Duplicate Tab's, and Add This Page was on ⇧⌘B alone: a newcomer
+// pressed ⌘D, got a second tab and believed the page was saved. Nobody
+// already using Lun has a key change under their hand.
+extension ShortcutStore {
+    /// Set at the first launch of a build that knows the new keys (see
+    /// NewTabDefault.settledKey).
+    static let settledKey = "shortcuts.settled"
+
+    /// The keys the two commands had before.
+    private static let former = ["tabs.duplicate": KeyCombo("d"), "bookmarks.add": KeyCombo("b", shift: true)]
+
+    /// One time only, before the keys are first read. A Lun that ran before
+    /// this build has the keys it had written down as its own. A test world
+    /// has the new ones. `ranBefore` is asked first: it looks in Lun's
+    /// folder, and a second Lun stops there (InstanceLock), with nothing
+    /// written.
+    static func settle(_ store: UserDefaults, testing: Bool, ranBefore: @autoclosure () -> Bool) {
+        guard !store.bool(forKey: settledKey) else { return }
+        let before = !testing && (ranBefore() || SidebarDefault.traces.contains { store.object(forKey: $0) != nil })
+        store.set(true, forKey: settledKey)
+        if before { write(fromBefore(kept(saved(in: store))), to: store) }
+    }
+
+    /// Changes made on top of the keys from before, said on top of today's:
+    /// each of the two on the key it had, which is the one you gave it, none
+    /// if you took it away, or else the key from before, unless you had
+    /// given that to something else.
+    private static func fromBefore(_ entries: [String: Override]) -> [String: Override] {
+        var now = entries
+        for (id, key) in former {
+            let had: KeyCombo? = if let own = entries[id] {
+                own.key
+            } else {
+                entries.values.contains { $0.key == key } ? nil : key
+            }
+            now[id] = had == Command.named(id)?.defaultKey ? nil : Override(key: had)
+        }
+        return now
     }
 }
 
