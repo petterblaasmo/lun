@@ -73,6 +73,8 @@ enum Hand {
             timer.invalidate()
             MainActor.assumeIsolated { done() }
         }
+        // About then will do: woken with the Mac's other work.
+        timer.tolerance = 0.02
         // While a drag is tracked too.
         RunLoop.main.add(timer, forMode: .common)
         return timer

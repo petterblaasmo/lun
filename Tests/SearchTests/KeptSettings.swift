@@ -59,7 +59,6 @@ enum KeptSettings {
         keep("developerLocal", \.developerLocal)
         keep("navigationLeft", \.navigationLeft)
         keep("compactStrip", \.compactStrip)
-        keep("bench", \.bench)
         keep("agents", \.agents)
         keep("look", \.look)
         keep("defaultSidebar", \.defaultSidebar)

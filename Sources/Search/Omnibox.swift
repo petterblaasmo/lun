@@ -1352,9 +1352,14 @@ private final class AddressEditor: NSTextView {
     static let plain = NSPasteboard.PasteboardType("NSStringPboardType")
 
     /// Pasted or dropped: a list of links is offered as one (PastedLinks.swift).
+    /// Its lines go in as one, a space where each ended: not every AppKit does
+    /// that itself, and a field with a line end in it shows its first line only.
     override func readSelection(from board: NSPasteboard, type: NSPasteboard.PasteboardType) -> Bool {
         PastedLinks.note(board)
-        return super.readSelection(from: board, type: type)
+        guard type == .string || type == Self.plain, let text = board.string(forType: .string),
+              let line = PastedLinks.oneLine(text) else { return super.readSelection(from: board, type: type) }
+        insertText(line, replacementRange: selectedRange())
+        return true
     }
 
     /// Dragged out as copied, and as plain text alone: the rich text beside

@@ -65,9 +65,17 @@ final class PastedLinksTests: XCTestCase {
             board.setString(lines.joined(separator: "\n") + "\n", forType: .string)
             editor.selectAll(nil)
             XCTAssertTrue(editor.readSelection(from: board))
-            XCTAssertFalse(field.stringValue.contains("\n"))
+            XCTAssertEqual(field.stringValue, lines.joined(separator: " "))
             XCTAssertEqual(PastedLinks.offered(for: field.stringValue)?.urls.count, 3, field.stringValue)
         }
+        // Lines of words too, into the middle of what is there.
+        editor.selectAll(nil)
+        editor.insertText("ab", replacementRange: editor.selectedRange())
+        board.clearContents()
+        board.setString("one\r\n\r\ntwo\n", forType: .string)
+        editor.setSelectedRange(NSRange(location: 1, length: 0))
+        XCTAssertTrue(editor.readSelection(from: board))
+        XCTAssertEqual(field.stringValue, "aone twob")
         XCTAssertNil(PastedLinks.offered(for: "a.example/1 b.example/9"), "bare names typed by hand stay a search")
         XCTAssertNotNil(PastedLinks.offered(for: "https://a.example/1 b.example/9"))
     }
