@@ -247,19 +247,15 @@ private struct SplitTabHalf: View {
                 // item clears it, so a half keeps its cross till another takes it.
                 else if stacked, hovered == tab.id { hovered = nil }
             }
+            .help(title)
+            .modifier(SpokenTab(tab, in: browser, live: focused, editing: editing, half: true, rest: rest,
+                                asking: browser.paneQuestions.contains { $0.tab == tab.id }) { browser.closeTab(tab) })
             .contextMenu { TabMenu(browser: browser, tab: tab, close: { browser.closeTab(tab) }) }
     }
 
     var body: some View {
         if interactive {
             handled
-                .accessibilityElement(children: editing ? .contain : .ignore)
-                .accessibilityLabel(title)
-                .accessibilityValue(focused ? "Focused page" : "")
-                .accessibilityHint("Click to focus this page; right-click for tab actions")
-                .accessibilityAction(named: "Focus page") { browser.focusPane(tab) }
-                .accessibilityAction(named: "Close tab") { browser.closeTab(tab) }
-                .help(title)
         } else {
             // One of the map's: only its picture (see SideRow's body).
             ringed(laidOut)

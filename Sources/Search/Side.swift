@@ -3548,12 +3548,14 @@ private struct PinSquare: View, Equatable {
         // row's is: a hidden probe has no pointer.
         .onAppear { Bench.rowAppeared(tab.id, hover: { hovering = $0 }) }
         .onDisappear { Bench.rowDisappeared(tab.id) }
-        .contextMenu { TabMenu(browser: browser, tab: tab, close: { browser.close(tab) }) }
         // Another space's page draws its squares too: only this space's say
         // where they are.
         .modifier(SiteCardPanel.Square(id: tab.id, on: browser.tabs.contains { $0 === tab }))
         // The glance says its name, and more.
         .help(prefs.pinPreviews ? "" : tab.label)
+        .modifier(SpokenTab(tab, in: browser, live: live, editing: lettering, unread: prefs.showsPinCounts ? tab.unread : nil,
+                            peeked: peek != nil) { browser.close(tab) })
+        .contextMenu { TabMenu(browser: browser, tab: tab, close: { browser.close(tab) }) }
         .animation(nil, value: hovering)
         .transition(.row(from: .center))
     }
@@ -3893,6 +3895,7 @@ private struct SideRow: View, Equatable {
             Bench.rowDisappeared(was)
             Bench.rowAppeared(now, hover: hover)
         }
+        .modifier(SpokenTab(tab, in: browser, live: live, editing: editing, end: end, rest: rest, peeked: peek != nil, close: close))
         .contextMenu { TabMenu(browser: browser, tab: tab, close: close) }
         .animation(nil, value: hovering)
         .animation(Motion.glide, value: editing)
