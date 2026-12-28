@@ -282,6 +282,14 @@ cp Autoconsent/autoconsent.js Autoconsent/rules.json Autoconsent/LICENSE "$APP/C
 # with a diagram in it, in reading mode.
 mkdir -p "$APP/Contents/Resources/Mermaid"
 cp Mermaid/mermaid.js Mermaid/LICENSE "$APP/Contents/Resources/Mermaid/"
+# Lun's actions in Shortcuts and Spotlight (LunIntents.swift). Not in a dev
+# build: macOS would list each one's beside the real Lun's, for every copy
+# built in every worktree. SEARCH_INTENTS=1 puts them in one, to look at what
+# was written; opened, that copy is in Shortcuts until it is unregistered
+# (lsregister -u) and gone.
+if [ "$DEV" != 1 ] || [ "${SEARCH_INTENTS:-}" = 1 ]; then
+  scripts/app-intents.sh "$APP" "$BINARY" "$ARCH" "$MINIMUM" "$APPID"
+fi
 
 # Symbols stay out of the app. The linker leaves every function's name and a
 # map back to the source in the binary — 15,000 entries, more than half of
