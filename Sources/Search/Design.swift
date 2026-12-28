@@ -1255,9 +1255,10 @@ enum Motion {
     /// for it.
     static let spacePull: Double = 34
 
-    /// The floating video flung to a corner: critically damped, quick away
-    /// and into the corner without going past it, there within `within`.
-    static let fling: (pull: CGFloat, within: CGFloat) = (15, 0.6)
+    /// The floating video flung to a corner: critically damped, away at the
+    /// hand's speed and into the corner without going past it. It is over
+    /// when it has settled (Float.Flight), `within` at the very most.
+    static let fling: (pull: CGFloat, within: CGFloat) = (15, 1)
 
     /// The same let back out from a side: underdamped (`damping` is the
     /// ratio), a little past its place and back to it.
