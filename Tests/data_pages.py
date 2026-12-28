@@ -104,6 +104,8 @@ def main():
         t.ok("JSON from this Mac starts set out", '\n  "id": 9007199254740993,\n' in text and '"rating": 4.80,' in text, text[:200])
         t.ok("its letters are UTF-8 with no character set named", '"Harbour Café"' in text, text[:200])
         t.ok("a script in it is only words", ev(id, "document.title + document.scripts.length") == "0")
+        # Find looks in the tab in front, and `open` opens behind.
+        sv.sp("select", id=id); time.sleep(0.5)
         found = sv.cmd({"do": "find", "text": "cardamom"})["status"]
         t.ok("Find counts it once, not in the hidden text too", "1" in found and "2" not in found, found)
         sv.cmd({"do": "click", "id": id, "selector": "#lun-pretty-print"})
