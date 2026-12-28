@@ -166,6 +166,13 @@ struct SplitStage: View {
     }
 }
 
+/// The shape and the margin the bands and the preview's places share, so
+/// nothing shifts as one gives way to the other.
+private enum SplitDropSurface {
+    static let inset: CGFloat = 6
+    static var shape: RoundedRectangle { RoundedRectangle(cornerRadius: 10, style: .continuous) }
+}
+
 /// A page's two edges while a tab is carried over it: the bands that split
 /// it, as wide as TabDrag reads them, faint, so the page shows through. Over
 /// the middle, letting go splits nothing; this says so before it happens.
@@ -184,15 +191,15 @@ private struct SplitDropHint: View {
 
     private var edge: some View {
         ZStack {
-            RoundedRectangle(cornerRadius: 10, style: .continuous)
+            SplitDropSurface.shape
                 .fill(Palette.ground.opacity(0.35))
-            RoundedRectangle(cornerRadius: 10, style: .continuous)
+            SplitDropSurface.shape
                 .strokeBorder(Palette.drop, lineWidth: 1)
             Image(systemName: "rectangle.split.2x1")
                 .font(.system(size: 15))
                 .foregroundStyle(Palette.muted)
         }
-        .padding(6)
+        .padding(SplitDropSurface.inset)
         .frame(width: band)
     }
 }
@@ -327,22 +334,23 @@ private struct SplitDropPreview: View {
     }
 
     var body: some View {
-        HStack(spacing: 2) {
+        HStack(spacing: PaneStage.gutter) {
             ForEach(places, id: \.id) { place in
                 half(title: place.title, proposed: place.proposed)
             }
         }
-        .padding(10)
+        // Once round the whole, not round each place: between two, the gap
+        // is the one the split will have.
+        .padding(SplitDropSurface.inset)
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .background(Palette.ground.opacity(0.12))
     }
 
     private func half(title: String, proposed: Bool) -> some View {
         ZStack {
-            Rectangle().fill(proposed ? Palette.ink.opacity(0.06) : Palette.ground.opacity(0.42))
-            RoundedRectangle(cornerRadius: 10, style: .continuous)
+            SplitDropSurface.shape.fill(proposed ? Palette.ink.opacity(0.06) : Palette.ground.opacity(0.42))
+            SplitDropSurface.shape
                 .strokeBorder(proposed ? Palette.ink.opacity(0.3) : Palette.ink.opacity(0.12), lineWidth: 1)
-                .padding(6)
             Text(title.isEmpty ? "New Tab" : title)
                 .font(.system(size: 13, weight: proposed ? .medium : .regular))
                 .foregroundStyle(Palette.ink.opacity(proposed ? 0.78 : 0.48))
