@@ -80,7 +80,7 @@ extension Browser {
         }
         return [spaceID.uuidString] + tabs.map { "\($0.id)/\($0.groupID?.uuidString ?? "")/\($0.pinFolder?.uuidString ?? "")" }
             + tabGroups.map { "\($0.id)/\($0.collapsed)" } + folders
-            + splits.map { "\($0.id)/\($0.tabs.map(\.uuidString))/\($0.sizes)" }
+            + splits.map { "\($0.id)/\($0.tabs.map(\.uuidString))/\($0.sizes)/\($0.axis)" }
             + (kind == .move ? [] : [(activeSplit?.id ?? activeID)?.uuidString ?? ""])
     }
 

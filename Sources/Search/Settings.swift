@@ -404,7 +404,7 @@ struct SettingsPanel: View {
                 }
                 .contentShape(RoundedRectangle(cornerRadius: Radius.card, style: .continuous))
             }
-            .buttonStyle(.plain)
+            .buttonStyle(Gives(to: 0.98))
             .onHover { hovering = $0 }
             .animation(Motion.quick, value: hovering)
         }

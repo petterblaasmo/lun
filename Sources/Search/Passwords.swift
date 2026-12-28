@@ -241,7 +241,7 @@ struct PasswordsPanel: View {
                 .background(on ? Palette.fill : hovering ? Palette.hover : .clear, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
                 .contentShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
             }
-            .buttonStyle(.plain)
+            .buttonStyle(Gives(to: 0.98))
             .hovers($hovering)
             .accessibilityAddTraits(on ? .isSelected : [])
         }

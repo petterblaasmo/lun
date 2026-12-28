@@ -931,7 +931,7 @@ struct BookmarkOutline: View {
         .onDrag {
             dragging = node.id
             settleWhenLetGo()
-            return NSItemProvider(object: node.id.uuidString as NSString)
+            return OwnDrag.carry(node.id.uuidString)
         }
         .modifier(Landing(
             isFolder: node.isFolder,
@@ -990,7 +990,7 @@ struct BookmarkOutline: View {
         let expanded = $expanded
         let work = DispatchWorkItem { withAnimation(Motion.settle) { _ = expanded.wrappedValue.insert(id) } }
         spring = work
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.7, execute: work)
+        DispatchQueue.main.asyncAfter(deadline: .now() + SpringHold.wait, execute: work)
     }
 
     /// SwiftUI says when a row lands on the list, not when it is let go
@@ -1365,6 +1365,7 @@ struct BookmarkCard: View {
             .contentShape(Rectangle())
         }
         .menuStyle(.button)
+        // Plain: its menu comes up on the press itself, with nothing to give.
         .buttonStyle(.plain)
         .menuIndicator(.hidden)
         .hovers($overFolder)
@@ -1841,7 +1842,7 @@ final class BookmarkMenu: NSObject, NSMenuDelegate {
 
     @objc private func openAll(_ item: NSMenuItem) {
         guard let urls = item.representedObject as? [URL], let browser = shown else { return }
-        for url in urls { browser.open(url, foreground: false, atEnd: true, from: browser.active, mayWait: true) }
+        for url in urls { browser.landed(browser.open(url, foreground: false, atEnd: true, from: browser.active, mayWait: true)) }
     }
 
     /// SwiftUI's delegate, with the bookmarks put in after its update.

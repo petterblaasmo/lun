@@ -970,7 +970,7 @@ struct NewSpaceCard: View {
                 .id(icon)
                 .transition(.opacity)
         }
-        .buttonStyle(.plain)
+        .buttonStyle(Gives(to: 0.92))
         .hovers($hovering)
         .help(inline ? "New space — choose its icon" : "Choose an icon")
         .popover(isPresented: $choosing, hangingFrom: .bottom) { icons }

@@ -77,6 +77,7 @@ struct SplitStage: View {
             action: { action in
                 switch action {
                 case .swap: browser.swapSplit()
+                case .rotate: browser.rotateSplit()
                 case .even: browser.evenSplit()
                 case .separate: if let tab = browser.active { browser.detachSplit(tab) }
                 case .closeBoth: browser.closeSplit()
@@ -98,8 +99,10 @@ struct SplitStage: View {
             ZStack(alignment: .topLeading) {
                 ForEach(shown) { tab in
                     if let frame = SplitStage.frame(for: tab.id, in: frames, shown: shown.count) {
-                        PaneLayers(browser: browser, tab: tab, paired: shown.count > 1, width: frame.width,
-                                   hovered: hovered == tab.id, corner: corner, squareTop: squareTop)
+                        PaneLayers(browser: browser, tab: tab, paired: shown.count > 1, size: frame.size,
+                                   hovered: hovered == tab.id, corner: corner,
+                                   // One lying under another is round at its top.
+                                   squareTop: squareTop && frame.minY < 1)
                             .frame(width: frame.width, height: frame.height)
                             .offset(x: frame.minX, y: frame.minY)
                             // At the pages' own frames, never on a spring:
@@ -124,6 +127,10 @@ struct SplitStage: View {
                             .environment(\.spaceTint, browser.washSpace.tint)
                     }
                 }
+                // The pages as they were, while a page comes or goes.
+                PaneCurtainView()
+                    .allowsHitTesting(false)
+                    .accessibilityHidden(true)
                 // Move, take out or close the page under the pointer, with
                 // Settings › Browsing › Mouse and trackpad › Controls over a
                 // page in Split View on. Not while a tab is carried over the
@@ -148,7 +155,7 @@ struct SplitStage: View {
                 // the split itself is shown.
                 if drag.preview == nil, let over = drag.over, over.browserID == ObjectIdentifier(browser),
                    let frame = frames[over.targetID] {
-                    SplitDropHint(width: frame.width)
+                    SplitDropHint(size: frame.size, edges: over.edges)
                         .frame(width: frame.width, height: frame.height)
                         .offset(x: frame.minX, y: frame.minY)
                         .transition(.opacity)
@@ -170,34 +177,48 @@ struct SplitStage: View {
     }
 }
 
-/// A page's two edges while a tab is carried over it: the bands that split
-/// it, as wide as TabDrag reads them, faint, so the page shows through. Over
+/// The shape and the margin the bands and the preview's places share, so
+/// nothing shifts as one gives way to the other.
+private enum SplitDropSurface {
+    static let inset: CGFloat = 6
+    static var shape: RoundedRectangle { RoundedRectangle(cornerRadius: 10, style: .continuous) }
+}
+
+/// A page's edges while a tab is carried over it: the bands that split it,
+/// as far in as TabDrag reads them, faint, so the page shows through. Over
 /// the middle, letting go splits nothing; this says so before it happens.
 private struct SplitDropHint: View {
-    let width: CGFloat
-
-    private var band: CGFloat { min(width / 2, max(TabDrag.band, width * TabDrag.bandShare)) }
+    let size: CGSize
+    /// The edges the tab may go to: the sides, the top and the foot, or both.
+    let edges: Set<TabSplit.Edge>
 
     var body: some View {
-        HStack(spacing: 0) {
-            edge
-            Spacer(minLength: 0)
-            edge
+        // The corners are the sides': the top and the foot have what is left.
+        let sides = edges.contains(.left) ? min(size.width / 2, TabSplit.Edge.left.reach(in: size)) : 0
+        ZStack {
+            ForEach(TabSplit.Edge.allCases.filter(edges.contains), id: \.self) { edge in
+                switch edge {
+                case .left, .right:
+                    band(edge).frame(width: sides).frame(maxWidth: .infinity, alignment: edge.before ? .leading : .trailing)
+                case .top, .bottom:
+                    band(edge).frame(height: edge.reach(in: size)).padding(.horizontal, sides)
+                        .frame(maxHeight: .infinity, alignment: edge.before ? .top : .bottom)
+                }
+            }
         }
     }
 
-    private var edge: some View {
+    private func band(_ edge: TabSplit.Edge) -> some View {
         ZStack {
-            RoundedRectangle(cornerRadius: 10, style: .continuous)
+            SplitDropSurface.shape
                 .fill(Palette.ground.opacity(0.35))
-            RoundedRectangle(cornerRadius: 10, style: .continuous)
+            SplitDropSurface.shape
                 .strokeBorder(Palette.drop, lineWidth: 1)
-            Image(systemName: "rectangle.split.2x1")
+            Image(systemName: edge.axis.symbol)
                 .font(.system(size: 15))
                 .foregroundStyle(Palette.muted)
         }
-        .padding(6)
-        .frame(width: band)
+        .padding(SplitDropSurface.inset)
     }
 }
 
@@ -207,7 +228,7 @@ private struct PaneLayers: View {
     @ObservedObject var browser: Browser
     @ObservedObject var tab: Tab
     let paired: Bool
-    let width: CGFloat
+    let size: CGSize
     var hovered = false
     /// The page's corners, for Search's own pages drawn here (see InternalPages.swift).
     var corner: CGFloat = 0
@@ -288,7 +309,7 @@ private struct PaneLayers: View {
 
             // What this page asked, over this page alone.
             if let question = browser.paneQuestions.first(where: { $0.tab == tab.id }) {
-                PaneQuestionCard(browser: browser, tab: tab, question: question, width: width)
+                PaneQuestionCard(browser: browser, tab: tab, question: question, size: size)
                     .id(question.id)
                     // A card, so it comes as the other cards do.
                     .transition(.card)
@@ -343,28 +364,31 @@ private struct SplitDropPreview: View {
         let label: (Tab.ID) -> String = { id in tabs.first { $0.id == id }?.label ?? "Page" }
         var row = (split?.tabs ?? [preview.targetID]).filter { $0 != preview.sourceID }
             .map { (id: $0.uuidString, title: label($0), proposed: false) }
-        let at = row.firstIndex { $0.id == preview.targetID.uuidString }.map { preview.side == .left ? $0 : $0 + 1 } ?? row.count
+        let at = row.firstIndex { $0.id == preview.targetID.uuidString }.map { preview.side.before ? $0 : $0 + 1 } ?? row.count
         row.insert((id: "carried", title: carried, proposed: true), at: min(at, row.count))
         return row
     }
 
     var body: some View {
-        HStack(spacing: 2) {
+        let lying = preview.side.axis == .horizontal ? AnyLayout(HStackLayout(spacing: PaneStage.gutter))
+            : AnyLayout(VStackLayout(spacing: PaneStage.gutter))
+        lying {
             ForEach(places, id: \.id) { place in
                 half(title: place.title, proposed: place.proposed)
             }
         }
-        .padding(10)
+        // Once round the whole, not round each place: between two, the gap
+        // is the one the split will have.
+        .padding(SplitDropSurface.inset)
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .background(Palette.ground.opacity(0.12))
     }
 
     private func half(title: String, proposed: Bool) -> some View {
         ZStack {
-            Rectangle().fill(proposed ? Palette.placeFill : Palette.ground.opacity(0.42))
-            RoundedRectangle(cornerRadius: 10, style: .continuous)
+            SplitDropSurface.shape.fill(proposed ? Palette.placeFill : Palette.ground.opacity(0.42))
+            SplitDropSurface.shape
                 .strokeBorder(proposed ? Palette.place : Palette.placeRest, lineWidth: 1)
-                .padding(6)
             Text(title.isEmpty ? "New Tab" : title)
                 .font(.system(size: 13, weight: proposed ? .medium : .regular))
                 .foregroundStyle(proposed ? Palette.placeName : Palette.placeNameRest)
@@ -475,12 +499,14 @@ private struct PaneQuestionCard: View {
     @ObservedObject var browser: Browser
     let tab: Tab
     let question: PaneQuestion
-    let width: CGFloat
+    let size: CGSize
 
     @State private var text = ""
     @State private var ready = false
 
     private var prompting: Bool { if case .prompt = question.kind { return true } else { return false } }
+    /// How far down the page it hangs: less on a low one.
+    private var top: CGFloat { size.height < 400 ? 12 : 56 }
 
     var body: some View {
         ZStack(alignment: .top) {
@@ -502,7 +528,9 @@ private struct PaneQuestionCard: View {
                         .textSelection(.enabled)
                         .frame(maxWidth: .infinity, alignment: .leading)
                 }
-                .frame(maxHeight: 200)
+                // On a low page, one above another, what is asked scrolls
+                // so its answers stay on the page.
+                .frame(maxHeight: min(200, max(18, size.height - top - (prompting ? 150 : 118))))
                 .fixedSize(horizontal: false, vertical: true)
                 if prompting {
                     TextField("", text: $text)
@@ -523,10 +551,10 @@ private struct PaneQuestionCard: View {
                 .padding(.top, 2)
             }
             .padding(18)
-            .frame(width: min(380, max(0, width - 32)))
+            .frame(width: min(380, max(0, size.width - 32)))
             .elevated(.float, in: RoundedRectangle(cornerRadius: Radius.panel, style: .continuous))
             .simultaneousGesture(TapGesture().onEnded { browser.focusPane(tab) })
-            .padding(.top, 56)
+            .padding(.top, top)
         }
         .onAppear {
             if case .prompt(let given) = question.kind { text = given }

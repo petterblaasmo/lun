@@ -44,11 +44,16 @@ struct GroupDropFrames: PreferenceKey {
 }
 
 /// Where each tab in no group is drawn, in the row's space, for where a tab
-/// carried out of its group lands among them (#1009). Written as the rows
+/// carried out of its group lands among them (#1009), and for where one
+/// carried off the row across the top comes back to. Written as the rows
 /// are laid out and read once, when the tab is let go: a box rather than a
 /// preference, so a row that moves redraws nothing (see ColumnFrames).
 final class LooseFrames {
     var rects: [UUID: CGRect] = [:]
+    /// What of the row shows, its tabs scrolled in it when they don't fit.
+    var run: CGRect = .zero
+    /// The row's own space in the window's.
+    var origin: CGPoint = .zero
 }
 
 /// A tab of a group let go outside every group: in front of the tab in no
@@ -157,6 +162,7 @@ struct GroupHeading: View {
         .foregroundStyle(titleColour(hovering: hovering))
         .frame(maxWidth: .infinity)
         .frame(height: Self.compactHeight)
+        .background { if !inMap { browser.warmth(on: group.id, corner: 6) } }
         .background(RoundedRectangle(cornerRadius: 6, style: .continuous)
             .fill(dropping ? greys.wash : (hovering ? greys.tileHover : greys.tile)))
     }
@@ -169,7 +175,8 @@ struct GroupHeading: View {
         .modifier(SpokenHeading(name: group.name, folded: group.collapsed, fold: fold))
         .modifier(GroupHeadingShared(browser: browser, group: group, dragSpace: dragSpace, dropping: $dropping,
                                      height: Self.compactHeight))
-        .hovers($hovering)
+        .onHover { hovering = $0 }
+        .hoverGround(hovering)
         // Rename Group: no room for the name here, so it is typed beside.
         .popover(isPresented: Binding(get: { editing }, set: { if !$0 { browser.editingGroupID = nil } }),
                  hangingFrom: browser.prefs.sidePosition == .right ? .leading : .trailing) {
@@ -221,6 +228,7 @@ struct GroupHeading: View {
         .frame(height: horizontal ? 28 : Self.height)
         .frame(maxWidth: horizontal ? nil : .infinity, alignment: .leading)
         .fixedSize(horizontal: horizontal, vertical: false)
+        .background { if !inMap { browser.warmth(on: group.id) } }
         .background(RoundedRectangle(cornerRadius: 10, style: .continuous)
             .fill(dropping ? greys.wash : (hovering ? greys.hover : .clear)))
     }
@@ -232,7 +240,8 @@ struct GroupHeading: View {
         .modifier(SpokenHeading(name: group.name, folded: group.collapsed, editing: editing, fold: fold))
         .modifier(GroupHeadingShared(browser: browser, group: group, dragSpace: dragSpace, dropping: $dropping,
                                      horizontal: horizontal, height: horizontal ? 28 : Self.height))
-        .hovers($hovering)
+        .onHover { hovering = $0 }
+        .hoverGround(hovering)
         .onChange(of: editing) { _, now in
             if now {
                 draft = group.name
@@ -274,7 +283,7 @@ final class GroupLanding: ObservableObject {
     @Published fileprivate(set) var line: Line?
     /// The group picked up by its heading: a system drag says what it
     /// carries only once let go, and the line needs it before.
-    fileprivate var carried: UUID? {
+    var carried: UUID? {
         didSet { session = nil }
     }
     /// The drag pasteboard's count when the drag that picked it up was
@@ -284,7 +293,7 @@ final class GroupLanding: ObservableObject {
     private init() {}
 
     /// The group carried in the drag under way, if it is one.
-    fileprivate var current: UUID? {
+    var current: UUID? {
         guard let carried else { return nil }
         let count = NSPasteboard(name: .drag).changeCount
         if session == nil { session = count }
@@ -293,6 +302,52 @@ final class GroupLanding: ObservableObject {
 
     func show(_ line: Line?) {
         if self.line != line { withAnimation(Motion.settle) { self.line = line } }
+    }
+
+    /// The line where `id` would go, none where it would stay.
+    func show(_ id: UUID, going place: GroupPlace?, in browser: Browser) {
+        let line = place.flatMap {
+            GroupTree.landingLine(of: id, parent: $0.parent, before: $0.before, shown: browser.shownTabGroups,
+                                  in: browser.tabGroups, copying: NSEvent.modifierFlags.contains(.option))
+        }
+        show(line.map { Line(group: $0.group, below: $0.below) })
+    }
+
+    /// `id` let go at `place`, or with ⌥ a copy of it.
+    static func land(_ id: UUID, at place: GroupPlace, copying: Bool, in browser: Browser) {
+        withAnimation(Motion.settle) {
+            if copying {
+                browser.copyTabGroup(id, into: place.parent, before: place.before)
+            } else {
+                browser.nestTabGroup(id, into: place.parent, before: place.before)
+            }
+        }
+    }
+
+    private static let mark = "search-group:"
+
+    /// What a group's heading puts on the pasteboard as it is dragged.
+    static func mark(_ id: UUID) -> String { mark + id.uuidString }
+
+    /// The group a dragged heading carries, if `text` is its mark.
+    static func group(in text: String) -> UUID? {
+        guard text.hasPrefix(mark) else { return nil }
+        return UUID(uuidString: String(text.dropFirst(mark.count)))
+    }
+
+    /// Something let go: the group a heading's drag carries handed to
+    /// `land`, anything else to `take`. What it is is read only then.
+    func letGo(_ providers: [NSItemProvider], land: @escaping (UUID) -> Void, take: @escaping () -> Bool) -> Bool {
+        guard carried != nil,
+              let provider = providers.first(where: { $0.canLoadObject(ofClass: String.self) }) else { return take() }
+        carried = nil
+        _ = provider.loadObject(ofClass: String.self) { text, _ in
+            DispatchQueue.main.async {
+                // Not a group after all, its drag let go elsewhere.
+                if let id = text.flatMap(GroupLanding.group(in:)) { land(id) } else { _ = take() }
+            }
+        }
+        return true
     }
 }
 
@@ -314,7 +369,8 @@ struct GroupLandingLine: View {
 /// A heading let go on another: across the top, in its place; down the
 /// column, before, into or after it by the third of the heading the hand
 /// is on (GroupTree.dropPlace). Down the column the line shows where
-/// before and after are, and the heading's wash only into.
+/// before and after are, and the heading's wash only into. A link let go on
+/// it goes in it; held over it, folded, it opens (SpringOpen).
 private struct GroupHeadingDrop: DropDelegate {
     let browser: Browser
     let group: TabGroup
@@ -326,66 +382,53 @@ private struct GroupHeadingDrop: DropDelegate {
 
     func dropUpdated(info: DropInfo) -> DropProposal? {
         aim(info)
-        // ⌥ copies the group (Browser.copyTabGroup), and the pointer says so.
-        return NSEvent.modifierFlags.contains(.option) ? DropProposal(operation: .copy) : nil
+        return TabsDrop.proposal(info)
     }
 
     func dropExited(info: DropInfo) {
         dropping = false
         GroupLanding.shared.show(nil)
+        SpringOpen.shared.leave()
     }
 
     func performDrop(info: DropInfo) -> Bool {
         dropping = false
         GroupLanding.shared.show(nil)
-        GroupLanding.shared.carried = nil
+        SpringOpen.shared.end(in: group.id)
         let location = info.location
         let copying = NSEvent.modifierFlags.contains(.option)
-        guard let provider = info.itemProviders(for: [.text]).first(where: { $0.canLoadObject(ofClass: String.self) }) else { return false }
-        _ = provider.loadObject(ofClass: String.self) { value, _ in
-            guard let value else { return }
-            DispatchQueue.main.async {
-                guard value.hasPrefix("search-group:"),
-                      let id = UUID(uuidString: String(value.dropFirst("search-group:".count))),
-                      let index = browser.tabGroups.firstIndex(where: { $0.id == group.id }) else { return }
-                // Across the top, where groups are drawn flat, it
-                // takes this one's place, as it always has.
-                if horizontal {
-                    if copying {
-                        guard id != group.id else { return }
-                        browser.copyTabGroup(id, into: group.parent, before: group.id)
-                    } else {
-                        browser.moveTabGroup(id, to: index)
-                    }
-                } else if let place = GroupTree.dropPlace(of: id, at: location.y, height: height, on: group, in: browser.tabGroups) {
-                    withAnimation(Motion.settle) {
-                        if copying {
-                            browser.copyTabGroup(id, into: place.parent, before: place.before)
-                        } else {
-                            browser.nestTabGroup(id, into: place.parent, before: place.before)
-                        }
-                    }
+        let providers = info.itemProviders(for: [.url, .text])
+        return GroupLanding.shared.letGo(providers) { id in
+            guard let index = browser.tabGroups.firstIndex(where: { $0.id == group.id }) else { return }
+            // Across the top, where groups are drawn flat, it
+            // takes this one's place, as it always has.
+            if horizontal {
+                if copying {
+                    guard id != group.id else { return }
+                    browser.copyTabGroup(id, into: group.parent, before: group.id)
+                } else {
+                    browser.moveTabGroup(id, to: index)
                 }
+            } else if let place = GroupTree.dropPlace(of: id, at: location.y, height: height, on: group, in: browser.tabGroups) {
+                GroupLanding.land(id, at: place, copying: copying, in: browser)
             }
+        } take: {
+            // A link let go on its name goes in it.
+            browser.take(providers, inGroup: group.id)
         }
-        return true
     }
 
     private func aim(_ info: DropInfo) {
         let groups = browser.tabGroups
         guard !horizontal, let carried = GroupLanding.shared.current, groups.contains(where: { $0.id == carried }) else {
-            dropping = true
+            dropping = GroupLanding.shared.current != nil || TabsDrop.opens(info)
+            SpringOpen.shared.over(TabsDrop.own ? nil : .group(group.id), in: browser)
             return
         }
         let place = GroupTree.dropPlace(of: carried, at: info.location.y, height: height, on: group, in: groups)
         let into = place.map { $0.parent == group.id && $0.before == nil } ?? false
         dropping = into
-        let line = place.flatMap { place in
-            into ? nil : GroupTree.landingLine(of: carried, parent: place.parent, before: place.before,
-                                               shown: browser.shownTabGroups, in: groups,
-                                               copying: NSEvent.modifierFlags.contains(.option))
-        }
-        GroupLanding.shared.show(line.map { GroupLanding.Line(group: $0.group, below: $0.below) })
+        GroupLanding.shared.show(carried, going: into ? nil : place, in: browser)
     }
 }
 
@@ -413,11 +456,11 @@ private struct GroupHeadingShared: ViewModifier {
                     }
                 }
             }
-            .onDrop(of: [.text], delegate: GroupHeadingDrop(browser: browser, group: group, horizontal: horizontal,
-                                                            height: height, dropping: $dropping))
+            .onDrop(of: TabsDrop.types, delegate: GroupHeadingDrop(browser: browser, group: group, horizontal: horizontal,
+                                                                   height: height, dropping: $dropping))
             .onDrag {
                 GroupLanding.shared.carried = group.id
-                return NSItemProvider(object: "search-group:\(group.id.uuidString)" as NSString)
+                return OwnDrag.carry(GroupLanding.mark(group.id))
             }
             .contextMenu {
                 // First, as Chrome has it: a tab at the group's end, in front.

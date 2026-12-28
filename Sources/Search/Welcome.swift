@@ -729,7 +729,7 @@ struct WelcomePanel: View {
                 .background(Palette.ink.opacity(enabled || busy ? (hovering ? 0.86 : 1) : 0.35), in: Capsule())
                 .contentShape(Capsule())
             }
-            .buttonStyle(.plain)
+            .buttonStyle(Gives(to: 0.98, dims: false))
             .onHover { hovering = $0 }
             .animation(Motion.quick, value: hovering)
         }
@@ -762,7 +762,7 @@ struct WelcomePanel: View {
                 .padding(.vertical, 4)
                 .contentShape(Rectangle())
             }
-            .buttonStyle(.plain)
+            .buttonStyle(Gives(to: 0.96))
             .onHover { hovering = $0 }
             .animation(Motion.quick, value: hovering)
         }
@@ -898,7 +898,7 @@ struct WelcomePanel: View {
                 .frame(width: 104, height: 100)
                 .modifier(Pick(chosen: chosen, hovering: hovering && !done, done: done))
             }
-            .buttonStyle(.plain)
+            .buttonStyle(Gives(dims: false))
             .disabled(done)
             .onHover { hovering = $0 }
             .animation(Motion.quick, value: hovering)
@@ -959,7 +959,7 @@ struct WelcomePanel: View {
                 .padding(10)
                 .modifier(Pick(chosen: chosen, hovering: hovering, tick: .bottomTrailing))
             }
-            .buttonStyle(.plain)
+            .buttonStyle(Gives(to: 0.98))
             .onHover { hovering = $0 }
             .animation(Motion.quick, value: hovering)
             .animation(Motion.settle, value: chosen)

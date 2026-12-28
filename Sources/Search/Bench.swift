@@ -2409,7 +2409,9 @@ final class Bench {
             // (above it: negative), as the folded tabs' watch sees it, and
             // moved there: the watch's own monitor hears the move. Without
             // them, the Mac's own again. The window is to be staged first
-            // (layershot), so that it is there to be under it.
+            // (layershot), so that it is there to be under it. "menu": as if
+            // one came up under the pointer (true) or was put away (false):
+            // a real one would be on the screen, waiting for a hand.
             guard Store.testing, NSApp.isHidden, let window = browser.window else { answer(["error": "edgepointer is for hidden test runs"]); return }
             BenchSeams.pointer = (request["x"] as? Double).flatMap { x in (request["down"] as? Double).map { down in
                 NSPoint(x: window.frame.minX + x, y: window.frame.maxY - down)
@@ -2419,6 +2421,9 @@ final class Bench {
                                              timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber,
                                              context: nil, eventNumber: 0, clickCount: 0, pressure: 0) {
                 NSApp.postEvent(move, atStart: false)
+            }
+            if let menu = request["menu"] as? Bool {
+                NotificationCenter.default.post(name: menu ? NSMenu.didBeginTrackingNotification : NSMenu.didEndTrackingNotification, object: NSMenu())
             }
             DispatchQueue.main.asyncAfter(deadline: .now() + (request["wait"] as? Double ?? 0.3)) {
                 answer(["folded": browser.folded, "peeking": browser.peeking])
@@ -3068,6 +3073,10 @@ final class Bench {
             }
             walk(root)
             answer(["lines": lines, "folded": browser.folded, "sidebar": browser.sidebar])
+
+        case "hearth":
+            // The glow under a page with nothing to show yet (HearthFrames).
+            answer(HearthFrames.run(browser, request))
 
         case "cross":
             // A tab's cross clicked as a hand clicks it (#308), the tab's own
@@ -5310,6 +5319,8 @@ final class Bench {
             // ("y" from the window's top) as AppKit would hand it, so a row
             // that swallowed the wheel would show. Positive goes down the
             // list. Nothing is shown or brought forward. Test runs only.
+            // The tab in front scrolled away, where its "pill" is; asked with
+            // "pill": true, it is clicked.
             guard Store.testing else { answer(["error": "columnscroll only works on a --test run"]); return }
             guard let window = browser.window ?? Links.window, let frame = window.contentView?.superview,
                   browser.sidebar
@@ -5351,6 +5362,11 @@ final class Bench {
                     out["live"] = [Double(live.minY), Double(live.maxY)]
                 }
                 if let row = SideBar.newTabRow { out["newTab"] = [Double(row.minY), Double(row.maxY)] }
+                // The tab in front's pill, scrolled away (FrontPill).
+                if let pill = FrontPill.drawn {
+                    out["pill"] = ["edge": pill.edge == .top ? "top" : "bottom", "x": [Double(pill.rect.minX), Double(pill.rect.maxX)],
+                                   "y": [Double(pill.rect.minY), Double(pill.rect.maxY)]] as [String: Any]
+                }
                 answer(out)
             }
             // "peek": the column folded away (⌘S) and out over the page, as
@@ -5358,6 +5374,12 @@ final class Bench {
             if let out = request["peek"] as? Bool {
                 if out != browser.folded { browser.toggleFold() }
                 browser.peek(out)
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.8) { report() }
+                return
+            }
+            // "pill": its pill clicked (FrontPill).
+            if request["pill"] as? Bool == true, let pill = FrontPill.drawn {
+                pill.go()
                 DispatchQueue.main.asyncAfter(deadline: .now() + 0.8) { report() }
                 return
             }
@@ -6564,7 +6586,10 @@ final class Bench {
             // what they would draw now). "frames" pictures "every" seconds
             // apart; after the first, "action": "space" (⌃N to "index"),
             // "swipe" (two fingers, "dx"), "pinfolder" (a folder's menu fold,
-            // "name"), "textSize" (the Mac's, "size"); "at" names a later frame to act after. "stage": the window first staged
+            // "name"), "hold" (holdDrag), "land" (links opened behind the page,
+            // "urls", and the tab "id" sent to the space at "index"),
+            // "textSize" (the Mac's, "size"); "at" names a later frame to act
+            // after. "stage": the window first staged
             // off every screen (FoldFrames.stage), so it is drawn and its
             // glides run at the display's pace. Test runs, hidden, only.
             guard Store.testing, NSApp.isHidden else { answer(["error": "layershot is for hidden test runs"]); return }
@@ -6669,6 +6694,7 @@ final class Bench {
             let real = request["real"] as? Bool == true
             var shots: [[String: Any]] = []
             var pictures: [(Int, CGImage)] = []
+            var lifts: [(String, CGImage?)] = []
             // Where the hand was sent for "carry", and when: [ms, x, y].
             var hands: [[Double]] = []
             func take(_ index: Int) {
@@ -6677,6 +6703,10 @@ final class Bench {
                         let file = path + String(format: "-%02d.png", at)
                         if let data = NSBitmapImageRep(cgImage: image).representation(using: .png, properties: [:]),
                            (try? data.write(to: URL(fileURLWithPath: file))) != nil { shots[at]["file"] = file }
+                    }
+                    for (file, image) in lifts {
+                        guard let image, let data = NSBitmapImageRep(cgImage: image).representation(using: .png, properties: [:]) else { continue }
+                        try? data.write(to: URL(fileURLWithPath: file))
                     }
                     if let column {
                         column.contentView = nil
@@ -6707,6 +6737,27 @@ final class Bench {
                     // Written once the filming is over.
                     if let image = ctx.makeImage() { pictures.append((index, image)) }
                 }
+                // "lift": the card a tab is carried as off its row, a window
+                // of its own over the others (TabLift), pictured by itself,
+                // with where it lies from the drawn window's top left.
+                if request["lift"] as? Bool == true, let card = TabLift.shared.content, let panel = card.window,
+                   TabLift.shared.carrying || panel.isVisible, !NSScreen.screens.contains(where: { $0.frame.intersects(panel.frame) }) {
+                    if panel.canHide { panel.canHide = false; panel.orderFront(nil) }
+                    let size = card.bounds.size, file = path + String(format: "-%02d-lift.png", index)
+                    if let ctx = CGContext(data: nil, width: Int(size.width * scale), height: Int(size.height * scale), bitsPerComponent: 8,
+                                           bytesPerRow: 0, space: CGColorSpace(name: CGColorSpace.sRGB)!,
+                                           bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue), let layer = card.layer {
+                        ctx.scaleBy(x: scale, y: scale)
+                        if real, let image = LayerPicture.composited(layer, scale: scale) {
+                            ctx.draw(image, in: CGRect(origin: .zero, size: size))
+                        } else {
+                            layer.render(in: ctx)
+                        }
+                        lifts.append((file, ctx.makeImage()))
+                    }
+                    shot["lift"] = ["file": file, "x": Double(panel.frame.minX - held.frame.minX), "y": Double(held.frame.maxY - panel.frame.maxY),
+                                    "w": Double(size.width), "h": Double(size.height), "alpha": Double(panel.alphaValue)]
+                }
                 shots.append(shot)
                 // "at": the frame after which the action is taken, so a
                 // few frames picture what came before it.
@@ -6721,6 +6772,16 @@ final class Bench {
                         }
                     case "peek": browser.peek(true)
                     case "unpeek": browser.peek(false)
+                    case "land":
+                        // As the middle button on a link and Move to Space do it.
+                        if let from = browser.active {
+                            for url in (request["urls"] as? [String] ?? []).compactMap(URL.init(string:)) {
+                                withAnimation(Motion.settle) { _ = browser.openFromHistory(url, from: from, foreground: false) }
+                            }
+                        }
+                        if let index = request["index"] as? Int, browser.spaces.indices.contains(index - 1), let tab = find(request, in: browser) {
+                            browser.move(tab, toSpace: browser.spaces[index - 1].id)
+                        }
                     case "textSize":
                         // The Mac's text size ("size", as `ui` takes it)
                         // changed with the column on screen, gliding.
@@ -6738,7 +6799,10 @@ final class Bench {
                         // the last, as a hand's events are delivered.
                         let points = (request["hand"] as? [[Double]] ?? []).filter { $0.count == 2 }
                         // "option": ⌥ held from the press to the letting go.
-                        self.handCarry(points, in: held, holding: request["option"] as? Bool == true ? .option : []) { sent in hands.append([(CACurrentMediaTime() - started) * 1000] + sent) }
+                        // "escape": Escape pressed at the last, before it is let go.
+                        self.handCarry(points, in: held, holding: request["option"] as? Bool == true ? .option : [],
+                                       escaping: request["escape"] as? Bool == true) { sent in hands.append([(CACurrentMediaTime() - started) * 1000] + sent) }
+                    case "hold": self.holdDrag(request, in: held, of: browser)
                     case "swipe":
                         let dx = request["dx"] as? Double ?? -160
                         SpaceSwipe.shared.start(for: browser)
@@ -8687,7 +8751,7 @@ final class Bench {
     /// hear nothing handed to a view. Meant for a borderless window (layershot's
     /// "column"), which never becomes key, so the press is not taken as
     /// the one that would make it so. Told each point as it is sent.
-    private func handCarry(_ points: [[Double]], in window: NSWindow, holding keys: NSEvent.ModifierFlags = [],
+    private func handCarry(_ points: [[Double]], in window: NSWindow, holding keys: NSEvent.ModifierFlags = [], escaping: Bool = false,
                            told: @escaping ([Double]) -> Void) {
         for (step, at) in points.enumerated() {
             DispatchQueue.main.asyncAfter(deadline: .now() + Double(step) / 60) {
@@ -8700,11 +8764,39 @@ final class Bench {
                     windowNumber: window.windowNumber, context: nil, eventNumber: step, clickCount: 1,
                     pressure: kind == .leftMouseUp ? 0 : 1) else { return }
                 told(at)
+                if escaping, kind == .leftMouseUp { TabDrag.shared.cancel() }
                 TabClick.note(event)
                 window.sendEvent(event)
                 if kind == .leftMouseUp { TabDrag.testPointer = nil }
             }
         }
+    }
+
+    /// The layershot's "hold": a system drag (DragOver) held "for" seconds
+    /// over a tab ("over", its id) or a group's name down the column
+    /// ("heading", counted from the top), then let go ("drop") or carried
+    /// off. It carries a link or a file ("carrying", its address), or a
+    /// group by its own name ("group").
+    private func holdDrag(_ request: [String: Any], in window: NSWindow, of browser: Browser) {
+        let tab = find(["id": request["over"] ?? ""], in: browser)
+        let heading = (request["heading"] as? Int).flatMap { window.drawnHeadings.dropFirst($0).first }
+        guard let point = (tab.flatMap { window.drawnRow($0.id) } ?? heading)?.middle else { return }
+        let group = browser.tabGroups.first { $0.name == request["group"] as? String }?.id
+        GroupLanding.shared.carried = group
+        let link = (request["carrying"] as? String).flatMap(NSURL.init) ?? NSURL(fileURLWithPath: "/etc/hosts")
+        let drag = DragOver(window, carrying: [group.map { GroupLanding.mark($0) as NSString } ?? link])
+        let until = CACurrentMediaTime() + (request["for"] as? Double ?? 1)
+        Hand.down = { true }
+        func hold() {
+            guard CACurrentMediaTime() >= until else {
+                drag.move(to: point)
+                DispatchQueue.main.asyncAfter(deadline: .now() + 1.0 / 60) { hold() }
+                return
+            }
+            if request["drop"] as? Bool == true { drag.drop() } else { drag.leave() }
+            Hand.down = Hand.pressed
+        }
+        hold()
     }
 
     private func splitCommand(
@@ -8849,13 +8941,41 @@ final class Bench {
                 answer(["error": "split pair needs id and with"])
                 return
             }
-            let side = request["side"] as? String ?? "left"
-            guard side == "left" || side == "right" else {
-                answer(["error": "split pair side must be left or right"])
+            guard let edge = TabSplit.Edge(rawValue: request["side"] as? String ?? "left") else {
+                answer(["error": "split pair side must be left, right, top or bottom"])
                 return
             }
-            browser.pair(dragged, with: target, onLeft: side == "left")
+            browser.pair(dragged, with: target, at: edge)
             reply()
+
+        case "carry":
+            // A tab ("id") carried over the page "with" and held there, as
+            // its row's drag tells TabDrag, "at" [x, y] of that page's size
+            // from its top left: which edges take it, and the one shown.
+            // "drop": let go there, as Carried does; else held until "off".
+            guard let carried = tab(), let window = browser.window else { answer(["error": "split carry needs id"]); return }
+            if request["off"] as? Bool == true {
+                TabDrag.shared.cancel()
+                _ = TabDrag.shared.finish(browser: browser, tab: carried)
+                TabDrag.testPointer = nil
+                return reply()
+            }
+            guard let web = tab("with")?.built, web.window === window, let at = request["at"] as? [Double], at.count == 2 else {
+                answer(["error": "split carry needs with, a page on screen, and at"]); return
+            }
+            let page = web.convert(web.bounds, to: nil)
+            TabDrag.testPointer = window.convertPoint(toScreen: NSPoint(x: page.minX + page.width * at[0], y: page.maxY - page.height * at[1]))
+            _ = TabDrag.shared.update(browser: browser, tab: carried, translation: .zero)
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) {
+                _ = TabDrag.shared.update(browser: browser, tab: carried, translation: .zero)
+                let edges = (TabDrag.shared.over?.edges ?? []).map(\.rawValue).sorted(), edge = TabDrag.shared.preview?.side.rawValue ?? ""
+                if request["drop"] as? Bool == true {
+                    let finished = TabDrag.shared.finish(browser: browser, tab: carried)
+                    TabDrag.testPointer = nil
+                    if case .stage(let target, let edge) = finished.drop { browser.pair(finished.source, with: target, at: edge) }
+                }
+                reply(["edges": edges, "edge": edge])
+            }
 
         case "focus", "select":
             guard let page = tab() else { answer(["error": "split focus needs id"]); return }
@@ -8868,6 +8988,14 @@ final class Bench {
             // window, comes to this one (PageHandover.swift).
             guard let page = tab() else { answer(["error": "split showHere needs id"]); return }
             browser.showHere(page)
+            reply()
+
+        case "name":
+            // Rename Split…: the field in its row, or with "name" the name
+            // itself, as Return keeps it.
+            guard let page = tab() else { answer(["error": "split name needs id"]); return }
+            if let name = request["name"] as? String { browser.split(for: page).map { browser.rename(split: $0.id, to: name) } }
+            else { browser.beginSplitRename(page) }
             reply()
 
         case "detach":
@@ -9025,6 +9153,10 @@ final class Bench {
                 answer(["error": "no split stage in this window"]); return
             }
             reply(["motion": found.motionNow, "dividers": found.dividerFrames])
+        case "film":
+            // Another split action, "act", timed and pictured frame by frame
+            // (SplitFrames).
+            SplitFrames.run(browser, request, act: { self.splitCommand($0, browser: browser) { _ in } }, answer)
         case "pose":
             // A card as a page's question would put up, with no page waiting
             // on it: a page that asks is held by WebKit until it is answered,
@@ -9085,6 +9217,7 @@ final class Bench {
             if page == nil { found.mouseExited(with: event) } else { found.mouseMoved(with: event) }
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) { reply() }
         case "swap": browser.swapSplit(); reply()
+        case "rotate": browser.rotateSplit(); reply()
         case "even": browser.evenSplit(); reply()
         case "scrollTogether": browser.toggleScrollTogether(); reply()
         case "closeBoth": browser.closeSplit(); reply()
@@ -9190,6 +9323,7 @@ final class Bench {
                     "axis": pair.axis.rawValue,
                     "focused": short(pair.focused),
                     "together": pair.scrollsTogether,
+                    "name": pair.name ?? "",
                 ] as [String: Any]
             },
             "activeID": short(browser.activeID),

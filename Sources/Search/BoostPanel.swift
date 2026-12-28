@@ -173,6 +173,7 @@ struct BoostPanel: View {
             .contentShape(Rectangle())
         }
         .menuStyle(.button)
+        // Plain: its menu comes up on the press itself, with nothing to give.
         .buttonStyle(.plain)
         .menuIndicator(.hidden)
         .fixedSize()
@@ -669,7 +670,7 @@ struct BoostCode: View {
                     .foregroundStyle(Palette.muted)
                 Spacer(minLength: 8)
                 Button("Open File…", action: openFile)
-                    .buttonStyle(.plain)
+                    .buttonStyle(Gives(to: 0.94))
                     .font(.system(size: 12, weight: .semibold))
                     .foregroundStyle(Palette.ink)
                     .help("Read CSS in from a .css file")

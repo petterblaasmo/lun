@@ -325,11 +325,11 @@ struct ProfileBadge: View {
                 )
                 .contentShape(Rectangle())
         }
-        .buttonStyle(.plain)
+        .buttonStyle(Gives(to: 0.88))
         .onHover { hovering = $0 }
         .help("Profile: \(name)")
         .accessibilityLabel("Profile \(name)")
-        .animation(Motion.quick, value: hovering)
+        .hoverGround(hovering)
     }
 }
 

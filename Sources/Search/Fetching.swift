@@ -904,8 +904,8 @@ struct FetchDoor: View {
                 )
                 .contentShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
             }
-            .buttonStyle(.plain)
-            .hovers($hovering)
+            .buttonStyle(Gives(to: 0.88))
+            .onHover { hovering = $0 }
             .shortcutHelp(library == nil ? "Downloads" : "Library", library == nil ? "history.downloads" : nil)
             .accessibilityLabel(library == nil ? "Downloads" : "Library")
             .accessibilityAddTraits(library == true ? .isSelected : [])
@@ -946,7 +946,7 @@ struct FetchDoor: View {
             .animation(Motion.quick, value: fetches.done)
             .animation(Motion.checkFade, value: checkGone)
             .animation(Motion.quick, value: fetches.showing)
-            .animation(Motion.quick, value: hovering)
+            .hoverGround(hovering)
         }
     }
 }

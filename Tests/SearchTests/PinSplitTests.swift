@@ -249,6 +249,137 @@ final class PinSplitTests: XCTestCase {
         XCTAssertEqual(browser.split(for: tabs[2])?.tabs, [tabs[0].id, tabs[2].id])
     }
 
+    // MARK: - a name of its own (idea dia-28)
+
+    /// Given one, it is on every pin of the split and in the session, and
+    /// another window has it; taken away, it is gone from all of them.
+    func testANamedSplitKeepsItsNameInEveryWindow() throws {
+        let browser = makeBrowser()
+        let tabs = made
+        browser.pair(tabs[1], with: tabs[0], onLeft: false)
+        browser.pin(tabs[0])
+        XCTAssertFalse(text(Pins.defs(browser.spaceID)).contains("pairName"), "nothing new in the file without one")
+        let pair = try XCTUnwrap(browser.pinnedPair(of: tabs[0]))
+        XCTAssertEqual(pair.lines, 2)
+
+        browser.rename(split: pair.id, to: "  Invoices ")
+        XCTAssertEqual(browser.pinnedPair(of: tabs[1])?.name, "Invoices")
+        XCTAssertEqual(browser.pinnedPair(of: tabs[1])?.lines, 1, "one line, its name on it")
+        XCTAssertEqual(Pins.defs(browser.spaceID).map(\.pairName), ["Invoices", "Invoices"])
+        let written = browser.session(browser.tabs, active: browser.activeID, groups: browser.tabGroups, splits: browser.splits)
+        XCTAssertEqual(written.splits.map(\.name), ["Invoices"])
+
+        let other = Browser(record: WindowRecord())
+        browsers.append(other)
+        func theirs() -> TabSplit? { other.tabs.first { $0.pinID == tabs[0].pinID }.flatMap { other.pinnedPair(of: $0) } }
+        XCTAssertEqual(theirs()?.name, "Invoices")
+        browser.rename(split: pair.id, to: "Books")
+        XCTAssertEqual(theirs()?.name, "Books")
+        browser.rename(split: pair.id, to: " ")
+        XCTAssertNil(browser.pinnedPair(of: tabs[0])?.name)
+        XCTAssertNotNil(theirs())
+        XCTAssertNil(theirs()?.name)
+        XCTAssertFalse(text(Pins.defs(browser.spaceID)).contains("pairName"))
+    }
+
+    /// Rotated, every pin of it says so, another window turns with it at
+    /// once, and turned back nothing of it is left in the file. Its shares
+    /// stay each window's own.
+    func testATurnedSplitLiesTheSameInEveryWindow() throws {
+        let browser = makeBrowser()
+        let tabs = made
+        browser.pair(tabs[1], with: tabs[0], onLeft: false)
+        browser.pin(tabs[0])
+        XCTAssertFalse(text(Pins.defs(browser.spaceID)).contains("stacked"))
+        let other = Browser(record: WindowRecord())
+        browsers.append(other)
+        func theirs() -> TabSplit? { other.tabs.first { $0.pinID == tabs[0].pinID }.flatMap { other.pinnedPair(of: $0) } }
+        XCTAssertEqual(theirs()?.axis, .horizontal)
+
+        browser.select(tabs[0])
+        browser.setSplitSizes(try XCTUnwrap(browser.pinnedPair(of: tabs[0])).id, [0.7, 0.3])
+        browser.rotateSplit()
+        XCTAssertEqual(browser.pinnedPair(of: tabs[0])?.axis, .vertical)
+        XCTAssertEqual(Pins.defs(browser.spaceID).map(\.stacked), [true, true])
+        XCTAssertEqual(Pins.defs(browser.spaceID).compactMap(\.size), [], "only one every space shows has its shares there")
+        XCTAssertEqual(theirs()?.axis, .vertical)
+        XCTAssertEqual(theirs()?.sizes, [0.5, 0.5])
+        browser.rotateSplit()
+        XCTAssertEqual(theirs()?.axis, .horizontal)
+        XCTAssertFalse(text(Pins.defs(browser.spaceID)).contains("stacked"), "nothing new in the file for one side by side")
+        // Half of it let go under the other: still the pinned split.
+        let id = browser.pinnedPair(of: tabs[0])?.id
+        browser.pair(tabs[1], with: tabs[0], at: .bottom)
+        XCTAssertEqual(browser.pinnedPair(of: tabs[0])?.id, id)
+        XCTAssertEqual(browser.pinnedPair(of: tabs[0])?.tabs, [tabs[0].id, tabs[1].id])
+        XCTAssertEqual(theirs()?.axis, .vertical)
+    }
+
+    /// Typed where Rename is typed, on the split's first line, whichever
+    /// page was asked; Rename on a page of a named split is the split's.
+    func testRenameSplitTypesInTheRow() throws {
+        let browser = makeBrowser()
+        let tabs = made
+        browser.prefs.listsPins = true
+        browser.pair(tabs[1], with: tabs[0], onLeft: false)
+        browser.pin(tabs[0])
+        guard browser.renamesInPlace(tabs[0]) else { return XCTFail("would ask in a sheet") }
+        browser.beginSplitRename(tabs[1])
+        XCTAssertEqual(browser.editingTab, tabs[0].id)
+        XCTAssertEqual(browser.tabDraft, "")
+        browser.tabDraft = "Invoices"
+        browser.commitTabEdit()
+        XCTAssertNil(browser.editingTab)
+        XCTAssertEqual(browser.pinnedPair(of: tabs[0])?.name, "Invoices")
+        XCTAssertNil(tabs[0].name, "the page keeps its own title")
+
+        browser.beginTabRename(tabs[1])
+        XCTAssertTrue(browser.renamingSplit)
+        XCTAssertEqual(browser.tabDraft, "Invoices")
+        browser.cancelTabEdit()
+        XCTAssertFalse(browser.renamingSplit)
+        XCTAssertEqual(browser.pinnedPair(of: tabs[0])?.name, "Invoices")
+    }
+
+    /// Out of the pins it keeps its name while it stands; apart, it is gone.
+    func testUnpinnedTheSplitKeepsItsNameWhileItStands() throws {
+        let browser = makeBrowser()
+        let tabs = made
+        browser.pair(tabs[1], with: tabs[0], onLeft: false)
+        browser.pin(tabs[0])
+        browser.rename(split: try XCTUnwrap(browser.pinnedPair(of: tabs[0])).id, to: "Invoices")
+        browser.unpin(tabs[0])
+        XCTAssertEqual(browser.split(for: tabs[0])?.name, "Invoices")
+        browser.detachSplit(tabs[0])
+        browser.pair(tabs[1], with: tabs[0], onLeft: false)
+        XCTAssertNil(browser.split(for: tabs[0])?.name)
+    }
+
+    /// The name is the split's only when all its pins carry it: a Lun that
+    /// doesn't know the field leaves it on a pin put beside another one.
+    func testANameLeftOnOnePinIsNoName() throws {
+        let one = PinDef(id: UUID(), letter: "A", home: "https://a.example/", title: "A", pair: UUID(), pairName: "Invoices")
+        var two = one
+        XCTAssertEqual(PinDef.splitName([one, two]), "Invoices")
+        two.pairName = nil
+        XCTAssertNil(PinDef.splitName([one, two]))
+        XCTAssertNil(PinDef.splitName([]))
+        // An older file, and an older Lun's view of a newer one.
+        let older = Data(#"{"id":"\#(UUID().uuidString)","letter":"A","home":"h","title":"t"}"#.utf8)
+        XCTAssertNil(try JSONDecoder().decode(PinDef.self, from: older).pairName)
+        struct Before: Decodable { var id: UUID; var letter: String; var pair: UUID? }
+        XCTAssertEqual(try JSONDecoder().decode([Before].self, from: JSONEncoder().encode([one])).first?.pair, one.pair)
+    }
+
+    func testTheSessionWritesANameOnlyWhenThereIsOne() throws {
+        let plain = try JSONEncoder().encode(Session.Split(tabs: [0, 1], sizes: [0.5, 0.5]))
+        XCTAssertFalse(String(decoding: plain, as: UTF8.self).contains("name"))
+        let named = try JSONEncoder().encode(Session.Split(tabs: [0, 1], sizes: [0.5, 0.5], name: "Invoices"))
+        XCTAssertEqual(try JSONDecoder().decode(Session.Split.self, from: named).name, "Invoices")
+    }
+
+    private func text(_ defs: [PinDef]) -> String { (try? JSONEncoder().encode(defs)).map { String(decoding: $0, as: UTF8.self) } ?? "" }
+
     func testATabOutsideASplitIsNotOffered() {
         let browser = makeBrowser()
         XCTAssertNil(browser.pinnableSplit(made[0]))

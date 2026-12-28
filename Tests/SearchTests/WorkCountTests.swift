@@ -29,6 +29,8 @@ final class WorkCountTests: XCTestCase {
         "⌘ held": ["row": 0, "sidebar": 0, "content": 0, "tabNumber": 30, "told": 0],
         "a page loading": ["row": 10, "sidebar": 0, "content": 0, "told": 0],
         "a title changing": ["row": 2, "sidebar": 0, "content": 0, "told": 0],
+        // The title changing, and nothing for the glow (Landings).
+        "a row glowing": ["row": 2, "sidebar": 0, "content": 0, "told": 0],
         "scrolled back": ["row": 0, "sidebar": 0, "content": 0, "told": 0],
         "a space changed": ["row": 30, "sidebar": 1, "content": 1, "told": 18],
         "a tab picked, tabs across the top": ["stripSlot": 2, "tabbar": 1, "content": 1, "told": 1],
@@ -91,6 +93,21 @@ final class WorkCountTests: XCTestCase {
         let asleep = browser.tabs[5]
         try await check("a title changing") { asleep.restore(url: try XCTUnwrap(asleep.address), title: "Another title") }
         XCTAssertGreaterThan(Bench.bodies["row", default: 0], 0, "its row says it")
+    }
+
+    /// A row that warms as a tab lands in it is drawn once to begin it, here
+    /// by a title of its own, and not again while it glows or as it ends.
+    func testARowGlowing() async throws {
+        let (browser, _) = try await laidOut()
+        let tab = browser.tabs[5]
+        try await check("a row glowing") {
+            browser.landed(tab)
+            let beat = try XCTUnwrap(browser.landings.beat(on: tab.id))
+            tab.restore(url: try XCTUnwrap(tab.address), title: "Another title")
+            try await Task.sleep(for: .seconds(Motion.warmth + 0.3))
+            XCTAssertFalse(browser.landings.begin(beat, on: tab.id), "its row has glowed")
+        }
+        XCTAssertGreaterThan(Bench.bodies["row", default: 0], 0)
     }
 
     func testScrolledBackOverRowsAlreadySeen() async throws {

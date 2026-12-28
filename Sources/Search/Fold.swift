@@ -923,6 +923,7 @@ struct Fold: View {
         .onAppear {
             hideLights()
             watch()
+            OpenMenus.watch()
         }
         .onDisappear {
             resetPending()
@@ -1009,18 +1010,40 @@ struct Fold: View {
         .onChange(of: browser.editingInline) { _, open in
             if !open, !inside, browser.peeking, !holding { peek(false) }
         }
+        // A menu put away with the pointer off the tabs, and the site card:
+        // where the pointer is decides again, without it having to move.
+        // A turn later, once the menu is no longer counted.
+        .onReceive(NotificationCenter.default.publisher(for: NSMenu.didEndTrackingNotification)) { _ in
+            guard browser.peeking else { return }
+            DispatchQueue.main.async { follow() }
+        }
+        .onReceive(SiteCardPanel.up.$tab.dropFirst()) { tab in
+            if tab == nil, browser.peeking { DispatchQueue.main.async { follow() } }
+        }
     }
 
-    /// A popover opened from a button in the column, still open: the
-    /// bookmarks list, the Library or the extensions menu. Folding the
-    /// column would take it along, so it holds the column out wherever the
-    /// pointer has gone, on the way to a bookmark over the page included
-    /// (#88). The address bar being typed in is the same: it stays until it
-    /// is closed.
+    /// Something opened from the column, still open: the bookmarks list, the
+    /// extensions menu, any menu (OpenMenus), the site card. Folding the
+    /// column would take it along, or leave it hanging from nothing, so it
+    /// holds the column out wherever the pointer has gone, on the way to a
+    /// bookmark over the page included (#88). The address bar being typed in
+    /// is the same: it stays until it is closed.
     private var holding: Bool {
         if browser.bookmarksOpen || browser.librarySlide.hangs || browser.editingInline || browser.peekHeld { return true }
         if #available(macOS 15.4, *), Extensions.of(browser.profileID).menuOpen { return true }
-        return false
+        return [OpenMenus.from, SiteCardPanel.from(in: browser.window)].contains { $0.map(onTabs) == true }
+    }
+
+    /// Whether `screen`, a point on the screen, is on the column or the
+    /// strip as it stands out over the page.
+    private func onTabs(_ screen: NSPoint) -> Bool {
+        guard let window = browser.window else { return false }
+        let point = window.convertPoint(fromScreen: screen)
+        let size = window.frame.size
+        guard point.x >= 0, point.x <= size.width, point.y >= 0, point.y <= size.height else { return false }
+        guard layout.sidebar else { return size.height - point.y <= layout.strip + pointer.lowered }
+        let distance = onRight ? size.width - point.x : point.x
+        return distance <= layout.columnWidth + (floating ? Metrics.cardGap : 0)
     }
 
     /// Folded, and not taken over by a page filling the screen.
