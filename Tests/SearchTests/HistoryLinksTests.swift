@@ -158,6 +158,8 @@ final class HistoryLinksTests: XCTestCase {
         try choose("Add to Bookmarks", in: stage.listing.entries(for: first))
         XCTAssertTrue(browser.bookmarks.contains(first.url))
         XCTAssertEqual(titles(stage.listing.entries(for: first))[2], "Already a Bookmark (off)")
+        try await Task.sleep(for: .milliseconds(100))
+        XCTAssertEqual(try stage.menu(0)[2], "Already a Bookmark", "in the menu itself too")
         // One with no title is kept by its address.
         try choose("Add to Bookmarks", in: stage.listing.entries(for: try trace(2, stage)))
         XCTAssertEqual(browser.bookmarks.bookmark(for: try trace(2, stage).url)?.title, "kart.invalid/2")

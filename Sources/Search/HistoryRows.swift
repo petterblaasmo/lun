@@ -134,7 +134,7 @@ struct HistoryRows: View {
             .hovers($hovering)
             // Behind the list, in front with ⇧, as on Back and on a bookmark.
             .overlay { MiddleClick { listing.click(trace, Rewind.held.contains(.shift) ? .front : .behind) } }
-            .contextMenu { RowMenu(trace: trace, listing: listing) }
+            .contextMenu { RowMenu(trace: trace, listing: listing, picking: listing.picking) }
         }
     }
 
@@ -166,10 +166,12 @@ struct HistoryRows: View {
         }
     }
 
-    /// Made as it opens, so it is about what is chosen then.
+    /// SwiftUI keeps a row's menu once made: it watches what it is about, or
+    /// it would say Forget This Page with three of them chosen since.
     private struct RowMenu: View {
         let trace: History.Trace
         let listing: HistoryListing
+        @ObservedObject var picking: HistoryPicking
 
         var body: some View { BookmarkActions.Lines(entries: listing.entries(for: trace)) }
     }

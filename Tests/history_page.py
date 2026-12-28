@@ -97,7 +97,6 @@ def main():
     t = sv.T()
     try:
         sv.setup()
-        os.system(f"defaults write {sv.SUITE} look -string light")
         os.makedirs(f"{sv.SUPPORT}/icons", exist_ok=True)
         for host, rgb in ICONS.items():
             open(f"{sv.SUPPORT}/icons/{host}.png", "wb").write(png(rgb))

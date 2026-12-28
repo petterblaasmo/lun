@@ -111,6 +111,25 @@ final class HistoryStage {
         try await Task.sleep(for: .milliseconds(60))
     }
 
+    /// The titles in the `n`th row's right-click menu, as the window makes it,
+    /// never shown.
+    func menu(_ n: Int) throws -> [String] {
+        let point = row(n, 300)
+        let event = try XCTUnwrap(NSEvent.mouseEvent(
+            with: .rightMouseDown, location: point, modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime,
+            windowNumber: window.windowNumber, context: nil, eventNumber: 0, clickCount: 1, pressure: 1
+        ))
+        var view = window.contentView?.hitTest(point)
+        while let here = view {
+            if let menu = here.menu(for: event) {
+                menu.update()
+                return menu.items.filter { !$0.isSeparatorItem }.map(\.title)
+            }
+            view = here.superview
+        }
+        return []
+    }
+
     enum Key: UInt16 {
         case down = 125, up = 126, delete = 51, escape = 53, space = 49, enter = 36, end = 119, home = 115
         var characters: String {

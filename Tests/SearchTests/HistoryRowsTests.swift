@@ -66,6 +66,20 @@ final class HistoryRowsTests: XCTestCase {
         XCTAssertEqual(HistoryRows.said(2), "2 pages selected")
     }
 
+    /// SwiftUI keeps a row's menu between one right-click and the next.
+    func testTheMenuFollowsWhatIsChosen() async throws {
+        let shown = try await show(.made(30, apart: 1, newest: noon))
+        let one = ["Open in New Tab", "Copy Address", "Add to Bookmarks", "Forget This Page", "Forget Everything from This Site…"]
+        XCTAssertEqual(try shown.menu(1), one)
+        for key in ["k1", "k3"] { shown.listing.tick(try XCTUnwrap(shown.listing.traces[key]), range: false) }
+        try await Task.sleep(for: .milliseconds(100))
+        XCTAssertEqual(try shown.menu(1), ["Open in New Tabs", "Copy Addresses", "Add to Bookmarks", "Forget 2 Pages"])
+        XCTAssertEqual(try shown.menu(2), one, "one that isn't chosen, about itself")
+        shown.listing.tick(try XCTUnwrap(shown.listing.traces["k5"]), range: false)
+        try await Task.sleep(for: .milliseconds(100))
+        XCTAssertEqual(try shown.menu(3).last, "Forget 3 Pages")
+    }
+
     // MARK: - the keys
 
     func testTheArrowsChooseAndDeleteRemoves() async throws {
