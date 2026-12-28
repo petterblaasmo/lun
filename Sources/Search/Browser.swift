@@ -3676,6 +3676,9 @@ final class Browser: NSObject, ObservableObject {
     /// The window a "Pop-up blocked" line is about, and the tab that asked:
     /// clicked, the line opens it as the tab's sign would (PopUnders.swift).
     @Published private(set) var announcedPopup: (tab: Tab.ID, popup: BlockedPopup)?
+    /// The plan of a coding agent's a line says was carried out: Undo on the
+    /// line takes it back (PlanUndo).
+    @Published private(set) var announcedPlan: UUID?
     /// "Always open notion.so in Work?", after a tab was moved there (see
     /// SpaceRoutes.offer).
     @Published var ruleOffer: RuleOffer?
@@ -3772,8 +3775,9 @@ final class Browser: NSObject, ObservableObject {
     }
 
     func announce(_ text: String, file: URL? = nil, tab: Tab.ID? = nil,
-                  popup: (tab: Tab.ID, popup: BlockedPopup)? = nil) {
+                  popup: (tab: Tab.ID, popup: BlockedPopup)? = nil, plan: UUID? = nil) {
         announcement = text
+        announcedPlan = plan
         announcedFile = file
         announcedTab = tab
         announcedPopup = popup
@@ -3782,7 +3786,9 @@ final class Browser: NSObject, ObservableObject {
         hush = work
         // A line that can be clicked stays long enough to reach: a file's
         // longest, as its name is read first.
-        let stay: TimeInterval = file != nil ? 4 : tab != nil || popup != nil ? 3 : 1.7
+        // Longer still for one that undoes what you just said yes to: the row
+        // it changed is looked over first.
+        let stay: TimeInterval = plan != nil ? 8 : file != nil ? 4 : tab != nil || popup != nil ? 3 : 1.7
         DispatchQueue.main.asyncAfter(deadline: .now() + stay, execute: work)
     }
 
@@ -3791,7 +3797,19 @@ final class Browser: NSObject, ObservableObject {
         announcedFile = nil
         announcedTab = nil
         announcedPopup = nil
+        announcedPlan = nil
     }
+
+    /// Undo on the line that says a plan was carried out: what ⌘Z does.
+    func undoAnnounced() {
+        guard announcesPlan else { return }
+        hush?.cancel()
+        unsay()
+        undoPlan()
+    }
+
+    /// Whether that line has an Undo.
+    var announcesPlan: Bool { announcedPlan != nil && announcedPlan == lastPlan?.id && canUndoPlan }
 
     /// A line no longer true, taken down if it is still up.
     func takeBack(_ text: String) {
@@ -3846,6 +3864,10 @@ final class Browser: NSObject, ObservableObject {
         var scene: [Tab.ID]?
     }
     static var lastClose: LastClose?
+    /// The coding agent's plan carried out last in this window (PlanUndo),
+    /// and whether nothing has been pressed or clicked since.
+    var lastPlan: PlanUndo?
+    static var planJustDone = false
 
     /// What `LastClose.scene` compares: the tab in front, then the row.
     private var closeScene: [Tab.ID] { [activeID].compactMap { $0 } + tabs.map(\.id) }
@@ -7423,8 +7445,11 @@ final class Browser: NSObject, ObservableObject {
     /// session's tabs do, but for the one you were on, which comes back in
     /// front; the empty tab Clear left there goes, if nothing has been
     /// typed into it. Closed from somewhere else, a pin say, you stay there.
-    private func reopen(batch: UUID) {
-        let members = ghosts.filter { $0.batch == batch }
+    /// The tabs made, by the ones they were.
+    /// `kept`: what a plan's undo holds of them itself (PlanUndo).
+    @discardableResult
+    func reopen(batch: UUID, kept: [Ghost]? = nil) -> [Tab.ID: Tab] {
+        let members = kept ?? ghosts.filter { $0.batch == batch }
         ghosts.removeAll { $0.batch == batch }
         var back: [Tab.ID: Tab] = [:]
         var front: Tab?
@@ -7467,7 +7492,9 @@ final class Browser: NSObject, ObservableObject {
         // Only this Clear's own undo lets its empty tab go: a Close Group
         // made after it, undone first, leaves the Clear's still to undo.
         if lastClear?.batch == batch { lastClear = nil }
+        lastPlan?.follow(back.mapValues(\.id))
         rememberSession()
+        return back
     }
 
     /// One tab or bulk close, from the History menu.
@@ -7493,6 +7520,7 @@ final class Browser: NSObject, ObservableObject {
         leaving()
         tabs.insert(tab, at: safeInsertionIndex(ghost.index))
         if group.back { arrangeGroupedTabs() }
+        if let was = ghost.was { lastPlan?.follow([was: tab.id]) }
         activeID = tab.id
         editing = false
         typed = ""
@@ -7581,6 +7609,7 @@ final class Browser: NSObject, ObservableObject {
     /// with their history. A bulk close is one act: closed across `since`,
     /// it counts as after it.
     private func forgetGhosts(since: Date, where going: (Ghost) -> Bool) {
+        if let plan = lastPlan, plan.at >= since, plan.away.contains(where: going) { lastPlan = nil }
         let batches = Set(ghosts.filter { $0.at >= since }.compactMap(\.batch))
         let gone = Set(ghosts.filter { going($0) && ($0.at >= since || $0.batch.map(batches.contains) == true) }.map(\.id))
         guard !gone.isEmpty else { return }
@@ -8324,7 +8353,7 @@ final class Browser: NSObject, ObservableObject {
     /// Before a tab closes: its group, if this is its last tab, and each
     /// group around that one left holding nothing, remembered for ⇧⌘T at
     /// their places (closedGroups).
-    private func rememberGroupsEmptied(by page: Tab) {
+    func rememberGroupsEmptied(by page: Tab) {
         var current = group(of: page)
         while let id = current, let at = tabGroups.firstIndex(where: { $0.id == id }) {
             let inside = Set(GroupTree.subtree(of: id, in: tabGroups))
@@ -8508,7 +8537,7 @@ final class Browser: NSObject, ObservableObject {
     /// groups' order, then the tabs in none. The one place that order is
     /// made, run after every change to the row (see `tabs`) and to a group.
     /// Nothing while groups are off: the row stays as you left it.
-    private func arrangeGroupedTabs(_ on: Bool? = nil) {
+    func arrangeGroupedTabs(_ on: Bool? = nil) {
         guard on ?? prefs.usesTabGroups else { return }
         let representatives = displayedTabs
         let pins = representatives.filter { $0.pin != nil }
@@ -8584,7 +8613,7 @@ final class Browser: NSObject, ObservableObject {
 
     /// A group lasts as long as its tabs, or a group inside it has some:
     /// the last one gone, it goes too, and so may the group around it.
-    private func removeEmptyGroup(_ id: UUID?) {
+    func removeEmptyGroup(_ id: UUID?) {
         guard let id, tabGroups.contains(where: { $0.id == id }) else { return }
         let inside = Set(GroupTree.subtree(of: id, in: tabGroups))
         guard !tabs.contains(where: { $0.groupID.map(inside.contains) == true }) else { return }
@@ -9120,6 +9149,8 @@ final class Browser: NSObject, ObservableObject {
     func openAgentPage(_ url: URL, store: WKWebsiteDataStore, load: Bool = true, extensions: Bool = false) -> Tab {
         let configuration = Web.configuration(store: store, extensions: extensions)
         configuration.preferences.inactiveSchedulingPolicy = .none
+        // With them it is a live tab's, signed in as you.
+        if !extensions { AgentHardening.begin(configuration, at: url) }
         let tab = Tab(bench: true, configuration: configuration)
         tab.agent = true
         prepare(tab)
@@ -11792,6 +11823,7 @@ extension Browser: WKNavigationDelegate, WKUIDelegate {
                                made: webView.configuration.mediaTypesRequiringUserActionForPlayback)
                 PrivacySignal.apply(to: preferences, shy: shy)
                 HTTPSFirst.apply(to: preferences, for: url)
+                AgentHardening.apply(to: preferences, for: action, in: self?.tab(for: webView), of: self)
             }
             // A dev server's tab of yours recorded from before the request
             // leaves, the first time held until its inspector answers; any
@@ -12314,6 +12346,8 @@ extension Browser: WKNavigationDelegate, WKUIDelegate {
         if opener.agent {
             let tab = Tab(bench: true, configuration: configuration)
             tab.agent = true
+            // In its opener's store: signed in as you if that is.
+            tab.asYou = opener.asYou
             tab.opener = from
             if clicked { opener.popupGesture.opened(tab.id) }
             prepare(tab)
