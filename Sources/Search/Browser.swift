@@ -3593,7 +3593,7 @@ final class Browser: NSObject, ObservableObject {
         if address == nil, tabPicked == nil, tabOffers.first?.links != nil { tabPicked = 0; return }
         if address == nil, let picked = tabPicked, tabOffers.indices.contains(picked) {
             let offer = tabOffers[picked]
-            if aside, offer.tab == nil, !offer.kind.isCommand {
+            if aside, offer.tab == nil, !offer.kind.isCommand || offer.newDocument != nil {
                 cancelTabEdit()
                 open(offer.url, foreground: front, from: tab, mayWait: true)
                 return
