@@ -33,6 +33,8 @@ enum OpenAndTidyBench {
         case "undo":
             guard browser.canUndoMove || browser.canUndoClose else { answer(["error": "⌘Z has nothing to undo"]); return }
             if browser.canUndoMove { browser.undoMove() } else { browser.undoClose() }
+        // Group Tabs by Site, in a column with no empty space left to click.
+        case "group": browser.groupTabsBySite()
         // The browsers macOS names, and what asking costs a menu.
         case "browsers":
             func ms(_ run: () -> Void) -> Double {
@@ -53,7 +55,7 @@ enum OpenAndTidyBench {
                 answer(["error": "no such browser in the menu"]); return
             }
             menu.performActionForItem(at: at)
-        default: answer(["error": "openandtidy takes state, newtab, edit, away, paste, return, undo, browsers or choose"]); return
+        default: answer(["error": "openandtidy takes state, newtab, edit, away, paste, return, undo, group, browsers or choose"]); return
         }
         DispatchQueue.main.asyncAfter(deadline: .now() + (request["wait"] as? Double ?? 0.4)) { answer(state(of: browser)) }
     }

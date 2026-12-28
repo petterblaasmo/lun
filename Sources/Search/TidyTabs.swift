@@ -10,6 +10,9 @@ enum TidyTabs {
     /// This many loose tabs of a site are worth a group.
     static let enough = 3
 
+    /// Posted with the browser once its loose tabs have been gathered.
+    static let grouped = Notification.Name("LunTabsGrouped")
+
     /// The menu's lines for the row as it stands. What each does is worked
     /// out again when it is chosen: the row may have moved on.
     static func lines(for browser: Browser) -> [(title: String, run: () -> Void)] {
@@ -154,6 +157,14 @@ extension Browser {
             }
             // Named already: not left open to be typed over.
             editingGroupID = nil
+        }
+        // Groups stand above the loose tabs, so the one in front may have
+        // been pushed out of sight. Once its row is laid out, and again when
+        // a column that had room for them all until now has begun to scroll.
+        for wait in [0, 0.35] {
+            DispatchQueue.main.asyncAfter(deadline: .now() + wait) { [weak self] in
+                NotificationCenter.default.post(name: TidyTabs.grouped, object: self)
+            }
         }
     }
 }

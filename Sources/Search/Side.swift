@@ -983,6 +983,12 @@ struct SideBar: View {
                                     // scroll stopped where its first one left it.
                                     withAnimation(Store.testing ? nil : Motion.glide) { scroll(proxy, to: representative) }
                                 }
+                                // Still seen when tabs were gathered in groups
+                                // above it (TidyTabs.swift).
+                                .onReceive(NotificationCenter.default.publisher(for: TidyTabs.grouped, object: browser)) { _ in
+                                    guard let id = browser.activeSplit?.left ?? browser.activeID else { return }
+                                    withAnimation(Store.testing ? nil : Motion.glide) { scroll(proxy, to: id) }
+                                }
                                 // A turn of the run loop later, as the row across
                                 // the top does it (TabBar.reveal): the folded
                                 // column comes out mid-animation, and asked at

@@ -208,6 +208,27 @@ def tidied():
     t.ok("⌘Z: no group, every tab where it was", st["groups"] == [] and [x["id"] for x in st["tabs"]] == order, (st["groups"], paths(st)))
 
 
+def kept_in_sight():
+    """The groups go above the loose tab in front, in a column that scrolls
+    and in one that begins to as they are made."""
+    def column(): return sv.cmd({"do": "columnscroll"})
+    def seen(c): return c["scrolls"] and c["room"][0] - 1 <= c["live"][0] and c["live"][1] <= c["room"][1] + 1
+    c = column()
+    t.ok("one tab in front above many: the column scrolls", seen(c) and c["offset"] < 40, c)
+    st = do("group", wait=1.2)
+    c = column()
+    t.ok("Group Tabs by Site: the tab in front is still in sight", len(st["groups"]) == 7 and c["offset"] > 0 and seen(c), (st["groups"], c))
+    do("undo", wait=1)
+    m = column()["measured"]
+    sv.cmd({"do": "resize", "width": 1000, "height": 760 + m["needed"] - m["room"] + 12, "steps": 1})
+    time.sleep(1)
+    c = column()
+    t.ok("the window made just tall enough for them all", not c["scrolls"], (m, c))
+    do("group", wait=1.2)
+    c = column()
+    t.ok("…and with groups they no longer fit: still in sight", seen(c), c)
+
+
 try:
     # ⌘T brings up the field over the page, as in a new Lun: a test world
     # starts with it opening an empty tab.
@@ -221,6 +242,14 @@ try:
     # A world of its own for the row, as tabs opened above are of one site.
     sv.quit(); sv.setup(sidebar=True); sv.launch()
     tidied()
+    sv.quit(); sv.setup(sidebar=True)
+    folder = Path(sv.SUPPORT); folder.mkdir(parents=True, exist_ok=True)
+    row = [{"url": f"{sv.BASE}/front", "title": "In front"}] + [
+        {"url": f"https://{site}.example/{n}", "title": f"{site} {n}"} for n in range(3) for site in ("ada", "bo", "cy", "di", "eli", "fay", "gus")]
+    (folder / "session.json").write_text(json.dumps({"tabs": row, "active": 0}))
+    sv.launch()
+    sv.cmd({"do": "resize", "width": 1000, "height": 760, "steps": 1}); time.sleep(1)
+    kept_in_sight()
 finally:
     t.done(); sv.finish()
 sys.exit(1 if t.failed else 0)
