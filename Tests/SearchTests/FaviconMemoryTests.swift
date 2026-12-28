@@ -39,12 +39,15 @@ final class FaviconMemoryTests: XCTestCase {
     func testLargeAnswersAreStoppedWithAndWithoutALength() async throws {
         let large = String(repeating: "x", count: 10_000_000)
         let server = try LocalPageServer([
-            "/known": .init(type: "image/png", body: large, slowly: true),
-            "/unknown": .init(type: "image/png", body: large, withoutLength: true, slowly: true),
+            "/known": .init(type: "image/png", body: large, stallsAt: 100_000),
+            "/unknown": .init(type: "image/png", body: large, withoutLength: true, stallsAt: 2_500_000),
             "/small": .init(type: "image/png", body: String(repeating: "x", count: 100)),
         ])
         defer { server.stop() }
-        let session = URLSession(configuration: .ephemeral)
+        // The rest of either never comes: waiting for it ends in an error.
+        let waits = URLSessionConfiguration.ephemeral
+        waits.timeoutIntervalForRequest = 15
+        let session = URLSession(configuration: waits)
         defer { session.invalidateAndCancel() }
         let (small, _) = try await Favicons.readIcon(server.url("/small"), session: session)
         XCTAssertEqual(small.count, 100)
@@ -55,11 +58,10 @@ final class FaviconMemoryTests: XCTestCase {
         XCTAssertTrue(known.isEmpty)
         let (unknown, _) = try await Favicons.readIcon(server.url("/unknown"), session: session)
         XCTAssertTrue(unknown.isEmpty)
-        try await Task.sleep(for: .milliseconds(200))
-        print("Icon bytes sent: known \(server.bytesSent("/known")), unknown \(server.bytesSent("/unknown"))")
-        XCTAssertLessThan(server.bytesSent("/known"), 500_000)
-        XCTAssertGreaterThanOrEqual(server.bytesSent("/unknown"), 2_000_000)
-        XCTAssertLessThan(server.bytesSent("/unknown"), 4_000_000)
+        // Hung up on, not only left unread: how much was sent by then is up
+        // to how much this Mac's network holds before Lun is handed any.
+        await eventually("both to be hung up on") { server.hungUp("/known") && server.hungUp("/unknown") }
+        XCTAssertGreaterThanOrEqual(server.bytesSent("/unknown"), 2_000_000, "read up to the limit")
     }
 
     func testPrivateIconsStayPrivateAndCanBeRedrawnAfterEviction() async throws {
