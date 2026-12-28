@@ -69,13 +69,13 @@ final class PopupGestureRelayTests: XCTestCase {
         first.close()
         XCTAssertFalse(first.popupGesture.take(origin: nil, mainFrame: true, now: 11))
         XCTAssertTrue(PopupGestureRelay.tab(for: second.web) === second)
-        XCTAssertEqual(controller.userScripts.filter { $0.source == PopupGestureRelay.script }.count, 1)
+        XCTAssertEqual(controller.userScripts.filter { $0.source == LightScript.of(PopupGestureRelay.script) }.count, 1)
         try await checkMessageDelivery(to: second)
         // Installing the next tab must still replace the retained name cleanly.
         let third = makeTab()
         second.close()
         XCTAssertTrue(PopupGestureRelay.tab(for: third.web) === third)
-        XCTAssertEqual(controller.userScripts.filter { $0.source == PopupGestureRelay.script }.count, 1)
+        XCTAssertEqual(controller.userScripts.filter { $0.source == LightScript.of(PopupGestureRelay.script) }.count, 1)
         try await checkMessageDelivery(to: third)
         third.close()
     }

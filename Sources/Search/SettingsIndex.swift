@@ -759,9 +759,9 @@ enum SettingsIndex {
 
         // Privacy
         .init(id: "shield", group: "blocking", icon: "shield.lefthalf.filled",
-              title: "Block ads and trackers", detail: "Third parties whose only job is to watch, and YouTube's ads",
-              more: "On YouTube, the ads announced in the player's own data are taken out before the video starts. Turn it off for one site in its card: click the tab you're on.",
-              keys: ["shield"], words: ["adblock", "ad blocker", "ads", "youtube"]),
+              title: "Block ads and trackers", detail: "Ads, pop-ups and trackers on every site, and YouTube's ads",
+              more: "The lists are EasyList and EasyPrivacy. They come with Lun; nothing is fetched or sent. On YouTube, the ads announced in the player's own data are taken out before the video starts. Turn it off for one site in its card: click the tab you're on.",
+              keys: ["shield"], words: ["adblock", "ad blocker", "ads", "youtube", "easylist", "easyprivacy", "filter lists", "pop-ups"]),
         .init(id: "privacy.cookieBanners", group: "blocking", icon: "hand.thumbsdown",
               title: "Refuse cookie banners", detail: "A site's cookie pop-up is answered No and closed, usually before you see it",
               more: "Reject all where the pop-up has it, only what is needed where it doesn't, with DuckDuckGo's autoconsent. Its rules for the pop-ups most sites use come with Lun; nothing is fetched or sent. One it doesn't know, or with no way to say no, stays as it is: ⇧⌘H hides it for good.",

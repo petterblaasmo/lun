@@ -13458,6 +13458,10 @@ extension Browser: WKNavigationDelegate, WKUIDelegate {
         }
     }
 
+    /// WebKit's code for a page a content rule stopped: EasyList has some
+    /// hundred sites that are nothing but ads, and an extension may have more.
+    static let blockedCode = 104
+
     private func message(for code: Int) -> String {
         switch code {
         case NSURLErrorCannotFindHost, NSURLErrorDNSLookupFailed:
@@ -13470,6 +13474,8 @@ extension Browser: WKNavigationDelegate, WKUIDelegate {
             return "The site refused the connection."
         case NSURLErrorSecureConnectionFailed, NSURLErrorServerCertificateUntrusted:
             return "The connection isn't secure."
+        case Self.blockedCode:
+            return "An ad blocker stopped this page."
         default:
             return "The page didn't load."
         }

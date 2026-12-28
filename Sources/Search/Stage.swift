@@ -1664,6 +1664,7 @@ struct Trouble: View {
         case NSURLErrorTimedOut: return "\(host) isn’t answering"
         case NSURLErrorCannotConnectToHost: return "\(host) refused the connection"
         case NSURLErrorSecureConnectionFailed, NSURLErrorServerCertificateUntrusted: return "The connection to \(host) isn’t secure"
+        case Browser.blockedCode: return "An ad blocker stopped \(host)"
         default: return message
         }
     }
@@ -1684,6 +1685,11 @@ struct Trouble: View {
         case NSURLErrorTimedOut: return "The site is down or too busy to reply."
         case NSURLErrorCannotConnectToHost: return "The site’s server is there, and isn’t taking visits."
         case NSURLErrorSecureConnectionFailed, NSURLErrorServerCertificateUntrusted: return "Lun didn’t open it: what you send could be read on the way."
+        // The way on, where there is one: not in a private tab or a small
+        // window, nor for what an extension stopped.
+        case Browser.blockedCode:
+            guard let tab, let browser, let site = SiteCard.blockerHost(tab, browser), !Shield.shared.isPaused(on: site) else { return nil }
+            return "To open it anyway, click its tab and turn off Block Ads and Trackers."
         default: return nil
         }
     }
