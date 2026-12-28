@@ -147,9 +147,11 @@ enum PinchPath {
 
     /// How much is seen of the empty place the page leaves. The page is still
     /// there, under the grid's ground, and has to be back by the time its
-    /// card is reached, since Show All Tabs has it there. Squared, it only
-    /// ever comes, and never outshines the page that is moving.
-    static func empty(_ progress: CGFloat) -> CGFloat { 1 - progress * progress }
+    /// card is reached, since Show All Tabs has it there. It comes over the
+    /// last of the way, the grid all but whole by then: any sooner, the page
+    /// was seen twice, once in the hand and once at its full size through
+    /// the thin cards.
+    static func empty(_ progress: CGFloat) -> CGFloat { 1 - pow(progress, 6) }
 
     /// A page off its place casts a shadow. In its place, and in its card, it
     /// lies flat.

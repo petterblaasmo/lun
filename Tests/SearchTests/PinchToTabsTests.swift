@@ -159,6 +159,7 @@ final class PinchToTabsTests: XCTestCase {
                           "the card's own picture is never seen under it")
         }
         XCTAssertEqual(PinchPath.empty(0), 1)
+        XCTAssertGreaterThan(PinchPath.empty(0.6), 0.9, "seen twice, it showed through the cards")
         XCTAssertEqual(PinchPath.empty(1), 0, "the page is back under the grid, as Show All Tabs has it")
         XCTAssertEqual(PinchPath.lifted(0), 0)
         XCTAssertEqual(PinchPath.lifted(0.5), 1)
