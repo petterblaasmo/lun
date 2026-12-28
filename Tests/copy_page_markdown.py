@@ -220,12 +220,14 @@ def picked(article, app, docs, rtl):
     asleep = open_("/twice"); sv.sp("select", id=app)
     slept = sv.cmd({"do": "sleep", "id": asleep, "hand": True})
     t.ok("one put to sleep", slept["asleep"], slept)
-    # Picked in another order than the column's.
-    sv.sp("pick", ids=[app, asleep, rtl, docs]); got = copy("picked"); parts = got["copied"].split("\n\n---\n\n#")
-    titles = [p.lstrip("# ").split("\n")[0] for p in got["copied"].split("\n") if p.startswith("# ")]
-    t.ok("four tabs, in the column's order", titles == ["Board", "Array.map()", "المد والجزر", "Twice"], titles)
-    t.ok("…the one asleep gives its title and link", got["copied"].endswith(f"\n\n---\n\n# Twice\n{BASE}/twice\n"), got["copied"][-200:])
-    t.ok("…and sleeps on", next(x for x in sv.cmd({"do": "tabs"})["tabs"] if x["id"] == asleep[:8] or asleep.lower().startswith(x["id"].lower())).get("asleep", True))
+    # Picked in another order than the column's; the bench wants the tab in
+    # front first, as a second ⌘-click would take it out again.
+    names = {app: "Board", rtl: "المد والجزر", asleep: "Twice", docs: "Array.map()"}
+    column = [names[id] for id in sv.order(sv.sp("pick", ids=[app, rtl, asleep, docs])) if id in names]
+    got = copy("picked"); titles = [line[2:] for line in got["copied"].split("\n") if line.startswith("# ")]
+    t.ok("four tabs, in the column's order", len(titles) == 4 and titles == column != list(names.values()), (titles, column))
+    t.ok("…the one asleep gives its title and link", f"\n\n---\n\n# Twice\n{BASE}/twice\n\n---\n\n# " in got["copied"], got["copied"])
+    t.ok("…and sleeps on", next(x for x in sv.cmd({"do": "tabs"})["tabs"] if asleep.lower().startswith(x["id"].lower()))["asleep"] is True)
     t.ok("…and it says so", got["said"] == "3 pages copied, 1 as a link only", got["said"])
     t.ok("the menu bar's and its key take the picked ones too", copy()["copied"] == got["copied"])
     print(f"        four tabs: {got['ms']:.0f} ms"); clean("several", got)
@@ -258,7 +260,9 @@ def highlight():
     page = open_("/words?a=1#low")
 
     def link(words, to=None, nth=0):
-        pick(page, words, to, nth); return sv.cmd({"do": "highlightlink", "id": page})
+        # In front, as a page that is right-clicked is: its window says it.
+        sv.sp("select", id=page); time.sleep(0.2); pick(page, words, to, nth)
+        return sv.cmd({"do": "highlightlink", "id": page})
 
     def opened(address):
         tab = sv.sp("open", url=address)["resultID"]; sv.cmd({"do": "wait", "id": tab, "seconds": 20}); time.sleep(0.5)
