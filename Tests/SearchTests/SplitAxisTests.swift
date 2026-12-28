@@ -199,8 +199,8 @@ final class SplitAxisTests: XCTestCase {
 
     func testUpAndDownWhereThePagesLieSo() throws {
         try withBrowser { browser, t in
-            func run(_ id: String) { Command.named(id)?.run(browser) }
-            func offered(_ typed: String) -> [String] { AddressCommand.listed(typed, in: browser).compactMap(\.commandID) }
+            @MainActor func run(_ id: String) { Command.named(id)?.run(browser) }
+            @MainActor func offered(_ typed: String) -> [String] { AddressCommand.listed(typed, in: browser).compactMap(\.commandID) }
             browser.pair(t[1], with: t[0], at: .right)
             run("tabs.focusUpperPane")
             XCTAssertEqual(browser.activeID, t[1].id, "side by side, up is the page's own")
