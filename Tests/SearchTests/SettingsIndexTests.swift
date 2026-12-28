@@ -200,6 +200,12 @@ final class SettingsIndexTests: XCTestCase {
         XCTAssertTrue(SettingsIndex.find("autoplay").contains { $0.id == "media.click" })
         XCTAssertTrue(SettingsIndex.find("spelling").contains { $0.id == "autocorrect" })
         XCTAssertTrue(SettingsIndex.find("split").contains { $0.id == "note.split" })
+        // Its switch is gone (RetiredSettings), and the click has to be
+        // found somewhere: said, in no row on the page.
+        for words in ["peek", "shift click", "preview"] {
+            XCTAssertTrue(SettingsIndex.find(words).contains { $0.id == "note.peek" && $0.findOnly && $0.kind == .note }, words)
+        }
+        XCTAssertFalse(SettingsIndex.find("peek").contains { $0.id == "links.peek" })
         // Taken out of Settings in Lun (RetiredSettings): not found either.
         XCTAssertFalse(SettingsIndex.find("shift enter").contains { $0.id == "search.shift" })
         // The loading line is Lun's call now: no row, found by no words.

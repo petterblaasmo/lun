@@ -4741,8 +4741,10 @@ final class Bench {
 
         case "peek":
             // A link's page in the peek panel over the tab in front, as a
-            // shift-click on it would open it (see Peek.swift); "close" puts
-            // it away. Only on a SEARCH_PROBE run.
+            // shift-click on it would open it (see Peek.swift), with "at"
+            // [x, y] a click there in the window, from the top left (a hidden
+            // run's clicks never pass the window's own watch, PeekOrigin);
+            // "close" puts it away. Only on a SEARCH_PROBE run.
             guard Store.testing else { answer(["error": "peek only works on a --test run"]); return }
             if request["url"] as? String == "close" {
                 browser.closePeek()
@@ -4785,6 +4787,9 @@ final class Bench {
             }
             guard let tab = browser.active, let text = request["url"] as? String, let url = URL(string: text)
             else { answer(["error": "peek needs a tab in front and an address"]); return }
+            if let at = request["at"] as? [Double], at.count == 2 {
+                browser.lastPress = (CGPoint(x: at[0], y: at[1]), CACurrentMediaTime())
+            }
             browser.peek(url, from: tab)
             answer(["peek": url.absoluteString])
 

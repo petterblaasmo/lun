@@ -108,6 +108,7 @@ final class ReduceAnimationsTests: XCTestCase {
         XCTAssertNil(Motion.slow)
         XCTAssertEqual(Motion.duration(.settle), 0)
         XCTAssertNotNil(Motion.dissolve)
+        XCTAssertNotNil(Motion.reveal)
         XCTAssertEqual(Motion.duration(.reveal), 0.12)
         XCTAssertEqual(Motion.duration(.dissolve), 0.2)
         // The loading line stops running and still fades out.
@@ -119,6 +120,7 @@ final class ReduceAnimationsTests: XCTestCase {
         XCTAssertTrue(Motion.popovers)
         Motion.instant = true
         XCTAssertNil(Motion.dissolve)
+        XCTAssertNil(Motion.reveal)
         XCTAssertEqual(Motion.duration(.reveal), 0)
         XCTAssertEqual(Motion.lineFades, 0)
     }

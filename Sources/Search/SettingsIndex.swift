@@ -1006,6 +1006,10 @@ enum SettingsIndex {
         .init(id: "note.switcher", group: "mouse", icon: "rectangle.stack",
               title: "Keys in the tab switcher", detail: "Always there: ⌃W, ⌃R, ⌃M and ⌃O while ⌃Tab is up",
               keys: ["switcher.keys"], words: ["ctrl tab", "switcher"], kind: .note, findOnly: true),
+        // The click is said as it is chosen (Settings.detail).
+        .init(id: "note.peek", group: "links", icon: "eye",
+              title: "Peek at a link", detail: "Always there: Shift-click it",
+              words: ["peek", "preview", "shift click"], kind: .note, findOnly: true),
         .init(id: "note.links", group: "links", icon: "link",
               title: "Show where links go", detail: "Always there: a link's address at the bottom of the page",
               keys: ["links.show"], words: ["status bar", "hover"], kind: .note, findOnly: true),

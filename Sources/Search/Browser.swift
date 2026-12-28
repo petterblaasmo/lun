@@ -3656,7 +3656,8 @@ final class Browser: NSObject, ObservableObject {
     let fetches = Shared.fetches
     /// Where and when the pointer last went down in this window, in the
     /// top-left points SwiftUI's frames are in (ContentView.watchKeys): where
-    /// a download's flight sets off from (DownloadFlight.swift).
+    /// a download's flight sets off from (DownloadFlight.swift), and a peek
+    /// comes out of (PeekOrigin).
     var lastPress: (at: CGPoint, time: CFTimeInterval)?
     /// A new download's file on its way to the downloads button.
     @Published var flight: DownloadTrip?
@@ -4067,11 +4068,14 @@ final class Browser: NSObject, ObservableObject {
     var afterSpaceCreated: ((Space) -> Void)?
     /// A link's page, peeked at over this one (see Peek.swift).
     @Published var peekTab: Tab?
+    /// Where the peek was asked for, which it comes out of and goes back to.
+    var peekOrigin = PeekOrigin()
     /// How far two fingers spreading on the peek are towards opening it as a
     /// tab, 0 to 1 (see PageView.magnify): the panel grows with it.
     @Published var peekPinch: CGFloat = 0
-    /// The peek grown to the page's whole size, on its way to being the tab.
-    @Published var peekFill = false
+    /// The peek kept and on its way to being the tab: the place it grows to
+    /// (see keepPeek). None while it is only looked at.
+    @Published var peekGrowth: PeekGrowth?
     /// The tab the peek was opened from: a pin wears the peek's icon while
     /// it is up (see PeekBadge).
     @Published var peekFrom: UUID?
@@ -11912,10 +11916,10 @@ extension Browser: WKNavigationDelegate, WKUIDelegate {
         // The chosen modified click: a peek at the link, over this
         // page (see Peek.swift). Only from a tab in the row — within a peek,
         // a link just goes.
-        if prefs.peeksLinks, action.navigationType == .linkActivated,
+        if action.navigationType == .linkActivated,
            ["http", "https"].contains(scheme),
            action.modifierFlags.intersection([.shift, .command, .option, .control]) == prefs.peekClick.flags,
-           let from = tab(for: webView), !peekInFront {
+           let from = peekOpener(for: webView) {
             decisionHandler(.cancel)
             DispatchQueue.main.async { [weak self] in self?.peek(url, from: from) }
             return
@@ -12564,6 +12568,17 @@ extension Browser: WKNavigationDelegate, WKUIDelegate {
     private func refuseAgentDownload(_ download: WKDownload) {
         AgentControl.log.notice("a download in an agent's tab was refused")
         download.cancel { _ in }
+    }
+
+    /// WebKit's right-click menu about to come up, and what is under the
+    /// pointer, asked of a delegate that answers this name, outside the
+    /// public framework. The menu is given back as it came; the page keeps
+    /// the link's address, which nothing says once the menu is its own to
+    /// fill (PageView.willOpenMenu): Peek at Link needs it.
+    @objc(_webView:contextMenu:forElement:)
+    func webView(_ webView: WKWebView, contextMenu menu: NSMenu, forElement element: NSObject) -> NSMenu {
+        (webView as? PageView)?.menuLink = PageView.link(of: element)
+        return menu
     }
 
     /// Download Linked File in the right-click menu. WebKit starts the

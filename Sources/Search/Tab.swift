@@ -3664,7 +3664,7 @@ final class PageView: WKWebView {
             peekSpread = 0
             peekArmed = false
             if open {
-                browser.openPeekGrown()
+                browser.keepPeek()
             } else {
                 withAnimation(Motion.quick) { browser.peekPinch = 0 }
             }
@@ -3683,6 +3683,9 @@ final class PageView: WKWebView {
     /// page in it itself; Search adding them again showed each one twice.
     override func willOpenMenu(_ menu: NSMenu, with event: NSEvent) {
         super.willOpenMenu(menu, with: event)
+        // The link it is for, told just before this menu, for it alone.
+        let link = menuLink
+        menuLink = nil
         // Over a picture (ImageRelay, told just before this menu, for this
         // menu only): one that is no link gets this app's picture menu; one
         // that is keeps this one, its Copy Image and Download Image, which
@@ -3748,6 +3751,23 @@ final class PageView: WKWebView {
                 while at < menu.items.count,
                       menu.items[at].isAlternate || menu.items[at].identifier?.rawValue == "SearchOpenLinkInSplitView" { at += 1 }
                 menu.insertItem(shy, at: at)
+            }
+            // Peek at Link, first after the new tab: what a Shift-click does,
+            // for whoever doesn't know the click, and only where it would.
+            // Its own item with the link's address, as the click has it,
+            // rather than WebKit's window for the link.
+            if let link, Browser.peekable(link), let browser, let from = browser.peekOpener(for: self),
+               browser.visibleTabIDs.contains(from.id) {
+                let peek = NSMenuItem(title: "Peek at Link", action: #selector(peekAtLink(_:)), keyEquivalent: "")
+                peek.identifier = NSUserInterfaceItemIdentifier("SearchPeekAtLink")
+                peek.target = self
+                peek.representedObject = link
+                if let height = window?.contentView?.bounds.height {
+                    peekPoint = CGPoint(x: event.locationInWindow.x, y: height - event.locationInWindow.y)
+                }
+                var at = index + 1
+                while at < menu.items.count, menu.items[at].isAlternate { at += 1 }
+                menu.insertItem(peek, at: at)
             }
             openLink = (item.target, item.action)
             item.title = "Open Link in New Tab"
@@ -3907,6 +3927,29 @@ final class PageView: WKWebView {
     func takeBehind() -> Bool {
         defer { behindSince = nil }
         return behindSince.map { Date().timeIntervalSince($0) < 1 } ?? false
+    }
+
+    /// The link under the right-click, told as WebKit's menu for it comes up
+    /// (Browser's contextMenu).
+    var menuLink: URL?
+
+    /// The link in what WebKit says is under the pointer (its
+    /// _WKContextMenuElementInfo): asked for by name, and none from a WebKit
+    /// that no longer has the names.
+    static func link(of element: NSObject) -> URL? {
+        guard element.responds(to: NSSelectorFromString("hitTestResult")),
+              let hit = element.value(forKey: "hitTestResult") as? NSObject,
+              hit.responds(to: NSSelectorFromString("absoluteLinkURL")) else { return nil }
+        return hit.value(forKey: "absoluteLinkURL") as? URL
+    }
+
+    /// Where the menu with Peek at Link in it was opened, from the window's
+    /// top left: the peek comes out of the link, not of the menu's item.
+    private var peekPoint: CGPoint?
+
+    @objc private func peekAtLink(_ item: NSMenuItem) {
+        guard let link = item.representedObject as? URL, let browser, let from = browser.peekOpener(for: self) else { return }
+        browser.peek(link, from: from, at: peekPoint)
     }
 
     /// WebKit's Copy Link, for Copy Clean Link to clean what it copies.

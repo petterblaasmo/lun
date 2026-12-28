@@ -122,6 +122,23 @@ def main():
             # Closed, it is gone, and the rest goes on in the first window.
             windows("close", n=n)
             t.ok("the private window closed is gone", len(windows()) == len(before), windows())
+        # Peek at Link: right after the new tab, and the link's page in the
+        # panel over this one, as a Shift-click on it opens it.
+        sv.sp("select", id=a); time.sleep(0.4)
+        r = menu(a, ("Peek at Link", "peeked")); time.sleep(0.3)
+        items = r.get("menu", [])
+        t.ok("Peek at Link: right after Open Link in New Tab",
+             items[:3] == ["Open Link in New Tab", "Open Link in New Tab and Go to It", "Peek at Link"], items)
+        p = sv.cmd({"do": "probe"})
+        t.ok("…peeks at the link over the page it is on, in no tab",
+             p["peekShown"] and p["peek"].endswith("/peeked") and p["peekFrom"].lower().startswith(a.lower())
+             and not any(u.endswith("/peeked") for u in r["urls"]), (p["peek"], p["peekFrom"], r["urls"]))
+        sv.cmd({"do": "peek", "url": "close"}); time.sleep(0.5)
+        # A mail address is no page to look at: no item.
+        sv.ev(a, "document.body.innerHTML = '<a href=\"mailto:ada@post.example\" style=\"font-size:60px;line-height:120px\">write</a>'; true")
+        time.sleep(0.3)
+        r = sv.cmd({"do": "linkmenu", "id": a, "x": 60, "y": 60, "pick": "Peek at Link"})
+        t.ok("on a mail address: no Peek at Link", r.get("menu") and "Peek at Link" not in r["menu"], r.get("menu"))
         # No Open Link: a click does that. Picking it chooses nothing, so the
         # page stays where it is.
         sv.sp("select", id=a); time.sleep(0.4)
