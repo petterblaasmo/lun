@@ -145,6 +145,11 @@ enum DevHost {
     /// The package's own content world: never the page's, never Search's.
     static var world: WKContentWorld { host?.isolatedWorld ?? .defaultClient }
 
+    /// A session for what is asked on `web`'s behalf.
+    static func session(for web: WKWebView?) -> URLSession? {
+        web.flatMap { host?.ephemeralSession?(for: $0) } ?? host?.ephemeralSession()
+    }
+
     static func isPrivate(_ web: WKWebView?) -> Bool {
         guard let web else { return true }
         return host?.isPrivate(web) ?? !web.configuration.websiteDataStore.isPersistent

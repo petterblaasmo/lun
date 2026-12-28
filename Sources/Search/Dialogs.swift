@@ -40,6 +40,66 @@ final class HeldQuestion {
     deinit { drop?() }
 }
 
+/// A page's question up over a window, or waiting there behind another
+/// sheet, known by the tab that asked it so that it goes with the tab:
+/// closed with ⌘W, the tab went and its question stayed, a page that was no
+/// longer there asking. Held by whatever answers the question, and only
+/// known of here: let go with that, it is up no more.
+@MainActor
+final class ShownQuestion {
+    private struct Known { weak var question: ShownQuestion? }
+    private static var known: [Known] = []
+
+    private let tab: Tab.ID?
+    private var takeDown: (() -> Void)?
+    /// It went with its page, unanswered: no is not what the person said.
+    private(set) var taken = false
+
+    init(by tab: Tab.ID?, takeDown: @escaping () -> Void) {
+        self.tab = tab
+        self.takeDown = takeDown
+        Self.known.removeAll { $0.question == nil }
+        Self.known.append(Known(question: self))
+    }
+
+    func answered() { takeDown = nil }
+
+    static func isUp(for tab: Tab.ID) -> Bool {
+        known.contains { $0.question?.tab == tab && $0.question?.takeDown != nil }
+    }
+
+    /// Its page is gone: everything it has up. The newest first, or one
+    /// waiting behind another would come up as that one goes.
+    static func takeDown(for tab: Tab.ID) {
+        for one in known.reversed() {
+            guard let question = one.question, question.tab == tab, let takeDown = question.takeDown else { continue }
+            question.takeDown = nil
+            question.taken = true
+            takeDown()
+        }
+    }
+}
+
+/// A page's file chooser, answered exactly once. WebKit raises, and takes Lun
+/// with it, when the reply it hands over is let go without being called, and
+/// AppKit can let go of a sheet's completion without calling it: that quit
+/// Search on macOS 27.4. Let go unanswered, it answers as cancelled; a second
+/// answer is ignored.
+@MainActor
+final class FileChoice {
+    private var reply: (([URL]?) -> Void)?
+
+    init(_ reply: @escaping ([URL]?) -> Void) { self.reply = reply }
+
+    func answer(_ urls: [URL]?) {
+        let reply = reply
+        self.reply = nil
+        reply?(urls)
+    }
+
+    deinit { reply?(nil) }
+}
+
 /// A question from a page of the pair on screen, drawn over that page alone
 /// (see PaneQuestionCard), so the other page goes on working. Answered
 /// exactly once, whatever happens to it: WebKit wants every one answered,
@@ -99,9 +159,16 @@ extension Browser {
         paneQuestions.removeAll { $0.id == question.id }
     }
 
-    /// A page closed, gone to another address, or out of Split View: what it
-    /// asked is answered as dismissed.
-    func dropQuestions(for tab: Tab.ID? = nil) {
+    /// A page closed or put away, or its process gone: what it asked, over
+    /// itself or over the window, is answered as dismissed.
+    func dropQuestions(for tab: Tab.ID) {
+        dropPaneQuestions(for: tab)
+        ShownQuestion.takeDown(for: tab)
+    }
+
+    /// A page gone to another address, or out of Split View: what it asked
+    /// over itself is answered as dismissed.
+    func dropPaneQuestions(for tab: Tab.ID? = nil) {
         let dropping = paneQuestions.filter { tab == nil || $0.tab == tab }
         guard !dropping.isEmpty else { return }
         paneQuestions.removeAll { question in dropping.contains { $0.id == question.id } }
@@ -133,6 +200,17 @@ extension Browser {
         return question
     }
 
+    /// Puts a page's question up over the window, to go with the tab that
+    /// asked (ShownQuestion). Taken down with it, `drop`, as for one that
+    /// was held and never came up.
+    func put(_ question: Question, over webView: WKWebView, drop: @escaping () -> Void, then finish: @escaping (Bool) -> Void) {
+        let shown = ShownQuestion(by: certificateTab(for: webView)?.id) { [weak question] in question?.dismiss() }
+        Dialogs.show(question, over: webView) { ok in
+            shown.answered()
+            shown.taken ? drop() : finish(ok)
+        }
+    }
+
     func webView(
         _ webView: WKWebView,
         runJavaScriptAlertPanelWithMessage message: String,
@@ -154,8 +232,9 @@ extension Browser {
         if let tab = paneAsking(webView) {
             return askInPane(tab, frame: frame, message: message, kind: .alert) { _, _ in done() }
         }
-        ask(from: webView, show: {
-            Dialogs.show(Dialogs.question(from: frame, saying: message, cancel: nil), over: webView) { _ in done() }
+        ask(from: webView, show: { [weak self] in
+            guard let self else { return done() }
+            put(Dialogs.question(from: frame, saying: message, cancel: nil), over: webView, drop: done) { _ in done() }
         }, drop: done)
     }
 
@@ -178,9 +257,11 @@ extension Browser {
         if let tab = paneAsking(webView) {
             return askInPane(tab, frame: frame, message: message, kind: .confirm) { ok, _ in completionHandler(ok) }
         }
-        ask(from: webView, show: {
-            Dialogs.show(Dialogs.question(from: frame, saying: message), over: webView) { ok in completionHandler(ok) }
-        }, drop: { completionHandler(false) })
+        let drop = { completionHandler(false) }
+        ask(from: webView, show: { [weak self] in
+            guard let self else { return drop() }
+            put(Dialogs.question(from: frame, saying: message), over: webView, drop: drop) { ok in completionHandler(ok) }
+        }, drop: drop)
     }
 
     func webView(
@@ -200,12 +281,14 @@ extension Browser {
                 completionHandler(ok ? (text ?? "") : nil)
             }
         }
-        ask(from: webView, show: {
+        let drop = { completionHandler(nil) }
+        ask(from: webView, show: { [weak self] in
+            guard let self else { return drop() }
             let question = Dialogs.question(from: frame, saying: prompt, fields: [.init(initial: defaultText ?? "")])
-            Dialogs.show(question, over: webView) { ok in
+            put(question, over: webView, drop: drop) { ok in
                 completionHandler(ok ? question.text : nil)
             }
-        }, drop: { completionHandler(nil) })
+        }, drop: drop)
     }
 
     // MARK: - choosing a file
@@ -216,26 +299,29 @@ extension Browser {
         initiatedByFrame frame: WKFrameInfo,
         completionHandler: @escaping ([URL]?) -> Void
     ) {
+        // Once on every way out of here, whatever becomes of the panel.
+        let choice = FileChoice(completionHandler)
         // A coding agent's page never has a file chosen for it by a panel:
         // only the files its attach names, from the folder you gave it
         // (AgentFiles); otherwise nothing.
         if let tab = tab(for: webView), tab.agent {
             if let files = AgentControl.shared.filesForChooser(in: tab, multiple: parameters.allowsMultipleSelection) {
-                return completionHandler(files)
+                return choice.answer(files)
             }
             AgentControl.log.notice("a file chooser in an agent's tab was refused")
-            return completionHandler(nil)
+            return choice.answer(nil)
         }
         // Over its own page only, as its other questions are (see ask): a
         // page behind, or the other page of a pair, choosing a file would
         // have it chosen under the page you are looking at. A test run never
         // shows one — it would be a window on the screen of whoever is
         // working beside it — and is answered as cancelled.
+        // One in its place, so a test sees it go with its tab too.
         if Store.testing {
-            Dialogs.askedInTest.append("Choose a file (\(frame.securityOrigin.host))")
-            return completionHandler(nil)
+            return put(Question("Choose a file (\(frame.securityOrigin.host))", confirm: "Open"), over: webView,
+                       drop: { choice.answer(nil) }) { _ in choice.answer(nil) }
         }
-        ask(from: webView, show: {
+        ask(from: webView, show: { [weak self] in
             let panel = NSOpenPanel()
             panel.canChooseFiles = true
             panel.canChooseDirectories = parameters.allowsDirectories
@@ -244,15 +330,26 @@ extension Browser {
             // The site the file goes to, named.
             let host = frame.securityOrigin.host
             panel.message = host.isEmpty ? "Choose a file for this page" : "Choose a file for \(host)"
-            let finish: (NSApplication.ModalResponse) -> Void = { answer in
-                completionHandler(answer == .OK ? panel.urls : nil)
+            let window = Dialogs.window(for: webView)
+            // Its tab gone: the page has its answer first, so the panel's
+            // own ending finds nothing to answer. Up, it is cancelled as by
+            // its own button; one waiting behind another sheet has no
+            // button yet, and is taken out of the line.
+            let shown = ShownQuestion(by: self?.certificateTab(for: webView)?.id) { [weak choice, weak panel, weak window] in
+                choice?.answer(nil)
+                guard let panel else { return }
+                if let window, !panel.isVisible { window.endSheet(panel, returnCode: .cancel) } else { panel.cancel(nil) }
             }
-            if let window = Dialogs.window(for: webView) {
+            let finish: (NSApplication.ModalResponse) -> Void = { answer in
+                shown.answered()
+                choice.answer(answer == .OK ? panel.urls : nil)
+            }
+            if let window {
                 panel.beginSheetModal(for: window, completionHandler: finish)
             } else {
                 finish(panel.runModal())
             }
-        }, drop: { completionHandler(nil) })
+        }, drop: { choice.answer(nil) })
     }
 
     // MARK: - a site that asks who you are, or can't prove who it is
@@ -285,124 +382,249 @@ extension Browser {
     /// is taken on trust; anything else, a .local name or a private address
     /// on the same Wi-Fi included, is asked about, once per site per launch,
     /// and only for the page itself, never for something a page pulled in.
+    ///
+    /// The check is made away from the main thread (CertificateCheck). Until
+    /// it is done WebKit's handler hasn't been called at all, so nothing is
+    /// sent or shown; and the handler is called once on every path
+    /// (ChallengeReply), a no where nobody is left to ask.
     private func trust(
         _ webView: WKWebView,
         _ challenge: URLAuthenticationChallenge,
         _ completionHandler: @escaping (URLSession.AuthChallengeDisposition, URLCredential?) -> Void
     ) {
+        let reply = ChallengeReply(completionHandler)
         guard let trust = challenge.protectionSpace.serverTrust else {
-            completionHandler(.performDefaultHandling, nil)
-            return
-        }
-        if SecTrustEvaluateWithError(trust, nil) {
-            completionHandler(.performDefaultHandling, nil)
+            reply.answer(.performDefaultHandling)
             return
         }
         let host = challenge.protectionSpace.host.lowercased()
+        CertificateCheck.shared.ask(trust) { [weak self, weak webView] verdict in
+            switch verdict {
+            case .trusted:
+                reply.answer(.performDefaultHandling)
+            case .untrusted(let trouble):
+                guard let self, let webView else { return reply.answer(.cancelAuthenticationChallenge) }
+                self.untrusted(webView, host, trust, trouble, reply)
+            }
+        }
+    }
+
+    /// A certificate that doesn't hold up (see `trust`). The excuses, the tab
+    /// and its address are looked at here, once the check is done, and not
+    /// before: any of them may have changed while it ran.
+    private func untrusted(
+        _ webView: WKWebView,
+        _ host: String,
+        _ trust: SecTrust,
+        _ trouble: CertificateTrouble,
+        _ reply: ChallengeReply
+    ) {
         // The exact certificate that was shown, not the site: another bad one
         // on the same name asks again.
         let excuse = Dialogs.excuse(host, trust)
         if Dialogs.isLoopback(host) || Dialogs.excused.contains(excuse) {
-            completionHandler(.useCredential, URLCredential(trust: trust))
+            reply.answer(.useCredential, URLCredential(trust: trust))
             return
         }
-        // A picture, a script, a font from a site with a bad certificate is
-        // simply not loaded. Only the page you asked for is worth a question.
-        // A small window's page as well: unasked, it failed as not secure
-        // with no way on, where a tab asks.
-        guard let tab = ownTab(for: webView),
-              (tab.address?.host() ?? tab.pending?.host())?.lowercased() == host
-        else {
-            completionHandler(.performDefaultHandling, nil)
+        guard let tab = askingForItself(webView, host) else {
+            reply.answer(.performDefaultHandling)
             return
         }
+        // One question for all the page's connections meeting this
+        // certificate at once: the others wait on it (TrustAnswers).
+        let id = tab.id
+        let settle: (TrustAnswers.Answer) -> Void = { TrustAnswers.shared.answer(excuse, site: host, tab: id, $0) }
+        guard TrustAnswers.shared.join(excuse, site: host, tab: id, then: { answer in
+            switch answer {
+            case .goOn: reply.answer(.useCredential, URLCredential(trust: trust))
+            case .goBack, .dropped: reply.answer(.cancelAuthenticationChallenge)
+            case .leftToWebKit: reply.answer(.performDefaultHandling)
+            }
+        }) else { return }
         // Wi-Fi that wants a sign-in answers for every site with a
         // certificate of its own, and asking whether to trust it is the wrong
         // question (#508). One look first: held, the page fails as untrusted,
         // as it would have, and says to sign in instead.
         guard CaptivePortal.mayBeHeld(host), !tab.forWiFiSignIn else {
-            askTrust(webView, host, trust, excuse, completionHandler)
+            askTrust(webView, host, trust, trouble, excuse, settle)
             return
         }
-        Task { @MainActor [weak self] in
-            let verdict = await CaptivePortal.look()
+        let route = BrowserProxy.shared.route(of: tab.store)
+        Task { @MainActor [weak self, weak webView] in
+            let verdict = await CaptivePortal.look(route: route)
+            // The look can take seconds. The tab closed or gone elsewhere
+            // meanwhile, there is no page left to ask about.
+            guard let self, let webView, let tab = self.askingForItself(webView, host), tab.id == id else {
+                return settle(.leftToWebKit)
+            }
             if case .signIn(let page) = verdict {
                 tab.wifiSignIn = CaptivePortal.signInPage(page)
-                completionHandler(.performDefaultHandling, nil)
-                return
+                return settle(.leftToWebKit)
             }
             tab.wifiSignIn = nil
-            guard let self else { return completionHandler(.cancelAuthenticationChallenge, nil) }
-            self.askTrust(webView, host, trust, excuse, completionHandler)
+            self.askTrust(webView, host, trust, trouble, excuse, settle)
         }
+    }
+
+    /// The tab a site is asked about over: only the page you asked for is
+    /// worth a question. A picture, a script, a font from a site with a bad
+    /// certificate is simply not loaded. A small window's page as well:
+    /// unasked, it failed as not secure with no way on, where a tab asks.
+    private func askingForItself(_ webView: WKWebView, _ host: String) -> Tab? {
+        guard let tab = ownTab(for: webView),
+              (tab.address?.host() ?? tab.pending?.host())?.lowercased() == host
+        else { return nil }
+        return tab
     }
 
     private func askTrust(
         _ webView: WKWebView,
         _ host: String,
         _ trust: SecTrust,
+        _ trouble: CertificateTrouble,
         _ excuse: String,
-        _ completionHandler: @escaping (URLSession.AuthChallengeDisposition, URLCredential?) -> Void
+        _ settle: @escaping (TrustAnswers.Answer) -> Void
     ) {
+        let drop = { settle(.dropped) }
         // Over its own tab only, as a page's own questions are (see ask).
-        ask(from: webView, show: {
+        ask(from: webView, show: { [weak self] in
+            guard let self else { return drop() }
             // Go Back is the answer Return gives; Continue Anyway is the
-            // one that takes the risk, in the warning's colour.
+            // one that takes the risk, in the warning's colour. Looking at
+            // the certificate answers nothing.
             let question = Question("\(host) can't prove who it is",
-                                    detail: "Its certificate isn't trusted by this Mac. Someone could be reading what you send. Continue only if you know why it looks like this.",
-                                    confirm: "Continue Anyway", cancel: "Go Back", destructive: true, returnCancels: true)
-            Dialogs.show(question, over: webView) { ok in
-                guard ok else {
-                    completionHandler(.cancelAuthenticationChallenge, nil)
-                    return
-                }
+                                    detail: trouble.says + " Someone could be reading what you send. Continue only if you know why it looks like this.",
+                                    confirm: "Continue Anyway", cancel: "Go Back", destructive: true, returnCancels: true,
+                                    aside: .init(title: "Show Certificate") { SiteCard.show(trust, over: $0) })
+            put(question, over: webView, drop: drop) { ok in
+                guard ok else { return settle(.goBack) }
                 Dialogs.excused.insert(excuse)
-                completionHandler(.useCredential, URLCredential(trust: trust))
+                settle(.goOn)
             }
-        }, drop: { completionHandler(.cancelAuthenticationChallenge, nil) })
+        }, drop: drop)
     }
 
     /// A site behind a name and a password — a staging server, a router. One
     /// wrong answer gets another go; the second is taken as "not for me".
+    /// WebKit is answered once on every path (ChallengeReply), a no where
+    /// nobody pressed Sign In.
     private func signIn(
         _ webView: WKWebView,
         _ challenge: URLAuthenticationChallenge,
         _ completionHandler: @escaping (URLSession.AuthChallengeDisposition, URLCredential?) -> Void
     ) {
-        guard challenge.previousFailureCount < 2 else {
-            completionHandler(.cancelAuthenticationChallenge, nil)
-            return
+        let reply = ChallengeReply(completionHandler)
+        var refused: SentSignIn?
+        if challenge.previousFailureCount > 0, let tab = certificateTab(for: webView), let sent = tab.signInSent,
+           sent.space == HTTPAuthSpace(challenge.protectionSpace) {
+            tab.signInSent = nil
+            refused = sent
+            sent.takeBack()
         }
+        guard challenge.previousFailureCount < 2 else { return reply.answer(.cancelAuthenticationChallenge) }
         // A tab behind yours asking for a name and a password would put the
         // question over the page you are looking at, where it would pass for
         // that page's. It waits for its own tab, as a page's questions do.
+        let drop = { reply.answer(.cancelAuthenticationChallenge) }
         ask(from: webView, show: { [weak self] in
-            self?.askSignIn(webView, challenge, completionHandler)
-        }, drop: { completionHandler(.cancelAuthenticationChallenge, nil) })
+            guard let self else { return drop() }
+            askSignIn(webView, challenge, refused: refused, reply)
+        }, drop: drop)
     }
 
+    /// The server asking, where a sign-in may be kept for it and filled in
+    /// for it: the page of a tab of yours and nothing else, as `trust` judges
+    /// it (HTTPAuthentication.forPage). Never a proxy, a private tab, or a
+    /// tab a coding agent opened or is working in.
+    private func signInKept(for webView: WKWebView, _ space: URLProtectionSpace) -> HTTPAuthSpace? {
+        guard webView.configuration.websiteDataStore.isPersistent,
+              let tab = certificateTab(for: webView), !tab.shy, !tab.agent, !tab.agentWorking,
+              HTTPAuthentication.forPage(tab.address?.host() ?? tab.pending?.host(), asking: space.host)
+        else { return nil }
+        return HTTPAuthSpace(space)
+    }
+
+    /// Whether Remember is offered at all: not where you said Lun doesn't
+    /// keep passwords, for this site or for any, nor where an extension has
+    /// taken that over, as for a page's own sign-in (onCredentials).
+    private func offersToRemember(_ host: String) -> Bool {
+        guard prefs.savesPasswords, !Vault.isNever(host.lowercased()) else { return false }
+        if #available(macOS 15.4, *), Extensions.of(profileID).passwordSavingTakenBy != nil { return false }
+        return true
+    }
+
+    /// `refused`: what was just sent, when it wasn't accepted. What is kept
+    /// goes into the boxes, for the person to send or not; one refused a
+    /// moment ago doesn't, or Return would send it again.
     private func askSignIn(
         _ webView: WKWebView,
         _ challenge: URLAuthenticationChallenge,
-        _ completionHandler: @escaping (URLSession.AuthChallengeDisposition, URLCredential?) -> Void
+        refused: SentSignIn?,
+        _ reply: ChallengeReply
     ) {
         let space = challenge.protectionSpace
-        var detail = space.realm.map { "“\($0)”" } ?? "The site wants a name and a password."
+        let server = signInKept(for: webView, space)
+        let kept = server.flatMap { Vault.kept(for: $0).first }
+        let inTheClear = HTTPAuthSpace(space)?.inTheClear == true
+        var detail = space.realm.flatMap { $0.isEmpty ? nil : "“\($0)”" } ?? "The site wants a name and a password."
         if challenge.previousFailureCount > 0 {
             detail += "\nThat wasn't accepted — try again."
         }
-        let question = Question("\(space.host) asks you to sign in", detail: detail, confirm: "Sign In",
-                                fields: [.init(placeholder: "Name"), .init(placeholder: "Password", secret: true)])
-        Dialogs.show(question, over: webView) { ok in
-            guard ok else {
-                completionHandler(.cancelAuthenticationChallenge, nil)
-                return
-            }
-            completionHandler(
-                .useCredential,
-                URLCredential(user: question.texts[0], password: question.texts[1], persistence: .forSession)
-            )
+        // In the site card's words for the same thing (SiteCard).
+        if inTheClear {
+            detail += "\nThe connection isn't secure: anything sent to this site can be read on the way."
         }
+        let question = Question("\(space.host) asks you to sign in", detail: detail, confirm: "Sign In",
+                                fields: [.init(placeholder: "Name", initial: refused?.user ?? (prefs.fillsPasswords ? kept?.user : nil) ?? ""),
+                                         .init(placeholder: "Password", secret: true)],
+                                check: server != nil && (kept != nil || offersToRemember(space.host)) ? "Remember this sign-in" : nil)
+        // Ticked, but for what anyone on the way can read: that is yours to
+        // say. One kept already is ticked as it is, and unticking forgets it.
+        question.checked = question.check != nil && (refused?.remember ?? (kept != nil || !inTheClear))
+        if challenge.previousFailureCount == 0, prefs.fillsPasswords, let kept { fill(question, with: kept, from: webView, space) }
+        let drop = { reply.answer(.cancelAuthenticationChallenge) }
+        put(question, over: webView, drop: drop) { [weak self] ok in
+            guard ok else { return drop() }
+            let (user, password) = (question.texts[0], question.texts[1])
+            self?.signInSent(user, password, by: webView, space, remember: question.check == nil ? nil : question.checked, filled: kept)
+            reply.answer(.useCredential, URLCredential(user: user, password: password, persistence: .forSession))
+        }
+    }
+
+    /// The kept password into its box, once the Mac's owner has said so where
+    /// that is asked (Vault.FillProof), and not over anything typed
+    /// meanwhile. The question is up while the Mac asks, so you can see what
+    /// for; a no leaves the box empty.
+    private func fill(_ question: Question, with kept: Kept, from webView: WKWebView, _ space: URLProtectionSpace) {
+        let fill: (Bool) -> Void = { [weak self, weak question, weak webView] ok in
+            guard ok, let self, let question, let webView, question.answered == nil,
+                  question.texts[0] == kept.user, question.texts[1].isEmpty,
+                  let server = kept.http, signInKept(for: webView, space) == server,
+                  let password = Vault.secret(of: kept)
+            else { return }
+            question.texts[1] = password
+        }
+        guard prefs.asksBeforeFilling else { return fill(true) }
+        Vault.FillProof.ask(space.host.lowercased(), shy: false, fill)
+    }
+
+    /// Sign In was pressed. `remember`: how the tick was left, nil when there
+    /// was none. Judged again whose page it is: the question may have stood
+    /// a while.
+    private func signInSent(_ user: String, _ password: String, by webView: WKWebView, _ space: URLProtectionSpace,
+                            remember: Bool?, filled: Kept?) {
+        guard let tab = certificateTab(for: webView), let asking = HTTPAuthSpace(space) else { return }
+        var takeBack = {}
+        if let remember, let server = signInKept(for: webView, space) {
+            let kept = HTTPAuthentication.submit(user: user, password: password, for: server, remember: remember, filled: filled)
+            takeBack = { [weak self] in
+                kept.takeBack()
+                self?.relist()
+            }
+            if !kept.done { announce("The keychain refused it") }
+            if remember || filled != nil { relist() }
+        }
+        tab.signInSent = SentSignIn(space: asking, user: user, remember: remember, takeBack: takeBack)
     }
 
     // MARK: - a page whose process went away
@@ -500,9 +722,16 @@ enum Dialogs {
 
     /// A test run's questions, in the order they would have been shown.
     static var askedInTest: [String] = []
+    /// The last of them, for the bench to read and to draw (`question`).
+    static var lastInTest: Question?
     /// Titles a test run answers with the confirm button, each once (bench
     /// `agree`); every other question is answered as cancelled.
     static var agreesInTest: [String] = []
+    /// What such a run types in one first (bench `agree`).
+    static var typesInTest: [String: (Question) -> Void] = [:]
+    /// A test of what takes a question down: left unanswered, for the test
+    /// to answer (lastInTest).
+    static var leavesUpInTest = false
 
     @MainActor static func show(
         _ question: Question,
@@ -516,7 +745,10 @@ enum Dialogs {
         // to it (agreesInTest).
         if Store.testing {
             askedInTest.append(question.title)
+            lastInTest = question
+            if leavesUpInTest { return question.wait(finish) }
             let agreed = agreesInTest.firstIndex(of: question.title).map { agreesInTest.remove(at: $0) } != nil
+            if agreed { typesInTest.removeValue(forKey: question.title)?(question) }
             finish(agreed)
             return
         }

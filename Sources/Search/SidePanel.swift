@@ -365,6 +365,13 @@ final class SidePanelPages: NSObject {
     /// The page up in this window's panel, for SidePanelView and the bench.
     func web(in browser: Browser) -> WKWebView? { pages[ObjectIdentifier(browser)]?.web }
 
+    /// The websites up in a panel, or kept since it closed, in every window:
+    /// they follow Pages at 120 Hz as tabs do (FrameRate). An extension's own
+    /// page is made from the extension's configuration and isn't among them.
+    var siteViews: [WKWebView] {
+        (pages.values + kept.values.map(\.page)).compactMap { $0.owner == nil ? $0.web : nil }
+    }
+
     /// A website's page that arrived (committed) in this window's panel: what
     /// its line names, what goes to a tab and what follows a space switch.
     /// Not where it is only on its way to.
@@ -571,6 +578,7 @@ final class SidePanelPages: NSObject {
         // this window's tabs are, never another profile's.
         Store.network()
         let configuration = Web.configuration(space: space, store: browser.panelStore(space))
+        FrameRate.apply(to: configuration.preferences)
         configuration.preferences.javaScriptCanOpenWindowsAutomatically = false
         let web = PanelSiteView(frame: NSRect(x: 0, y: 0, width: 380, height: 600), configuration: configuration)
         let delegate = SitePanelDelegate(browser: browser)
@@ -593,10 +601,14 @@ final class SidePanelPages: NSObject {
         SidePanelPages.dress(web, for: url)
         pages[key] = Page(web: web, delegate: delegate)
         // Not before Shield's list is ready, at launch (see Shield.whenReady),
-        // and not into a page another site has replaced meanwhile.
+        // nor the sign-ins of the last run (SessionCookies.beforeLoad), and
+        // not into a page another site has replaced meanwhile.
+        let store = configuration.websiteDataStore
         Shield.shared.whenReady { [weak self, weak web] in
-            guard let self, let web, self.pages[key]?.web === web else { return }
-            web.load(URLRequest(url: url))
+            SessionCookies.beforeLoad(in: store) {
+                guard let self, let web, self.pages[key]?.web === web else { return }
+                web.load(URLRequest(url: url))
+            }
         }
     }
 
@@ -617,9 +629,12 @@ final class SidePanelPages: NSObject {
     /// was worn in a tab and not beside it (#1649). And what spares a tab
     /// its ads (#1686): Shield's list on or off for the site, as Browser's
     /// decidePolicyFor tunes a tab's, YouTube's ad scripts, the elements
-    /// hidden on the site, and Refuse cookie banners. And whether something
-    /// is typed in it, for when the panel closes (PageDrafts). Only those: the
-    /// rest of a tab's scripts talk to a Tab this page doesn't have.
+    /// hidden on the site, and Refuse cookie banners. And your own page
+    /// scripts (UserScripts.swift), which ran in a tab and not beside it
+    /// (upstream Search #2614). And whether something is typed in it, for when
+    /// the panel closes (PageDrafts). Only those: the rest of a tab's scripts
+    /// talk to a Tab this page doesn't have. Asked for again at each address
+    /// on the way, so a redirect gets what the page it ends on wears.
     static func dress(_ web: WKWebView, for url: URL?) {
         let host = SiteStyles.host(of: url)
         let controller = web.configuration.userContentController
@@ -642,6 +657,7 @@ final class SidePanelPages: NSObject {
         if let dusk = Dusk.shared.script(for: host) {
             scripts.append(Armed.script(dusk, .atDocumentStart, mainFrameOnly: false, in: Web.world))
         }
+        scripts += UserScripts.shared.scripts(for: url)
         guard !controller.userScripts.elementsEqual(scripts, by: ===) else { return }
         controller.removeAllUserScripts()
         scripts.forEach(controller.addUserScript)
@@ -786,6 +802,13 @@ private final class SitePanelDelegate: NSObject, ObservableObject, WKNavigationD
         browser.flatMap { SidePanelPages.shared.kept(in: $0) }?.web === web
     }
 
+    /// WebKit's warning about a fraudulent site: its Go Back closes the panel
+    /// where there is nothing before the page (FraudWarning.swift).
+    @objc(_webViewDidShowSafeBrowsingWarning:)
+    func webViewDidShowSafeBrowsingWarning(_ webView: WKWebView) {
+        FraudWarning.shown(over: webView) { [weak self] _ in self?.browser?.closeSidePanel(keeping: false) }
+    }
+
     @objc(_webView:renderingProgressDidChange:)
     func webView(_ webView: WKWebView, renderingProgressDidChange events: UInt) {
         if events & PageView.firstFrame != 0 { SidePanelPages.showFirstFrame(webView) }
@@ -804,15 +827,18 @@ private final class SitePanelDelegate: NSObject, ObservableObject, WKNavigationD
     private var crashes = CrashCount()
 
     func webView(_ webView: WKWebView, decidePolicyFor navigationAction: WKNavigationAction,
-                 decisionHandler: @escaping (WKNavigationActionPolicy) -> Void) {
-        if navigationAction.shouldPerformDownload { return decisionHandler(.cancel) }
-        guard navigationAction.targetFrame?.isMainFrame == true else { return decisionHandler(.allow) }
+                 preferences: WKWebpagePreferences,
+                 decisionHandler: @escaping (WKNavigationActionPolicy, WKWebpagePreferences) -> Void) {
+        if navigationAction.shouldPerformDownload { return decisionHandler(.cancel, preferences) }
+        guard navigationAction.targetFrame?.isMainFrame == true else { return decisionHandler(.allow, preferences) }
         let url = navigationAction.request.url
-        guard PanelSites.allowed(url) || url?.scheme?.lowercased() == "about" else { return decisionHandler(.cancel) }
+        guard PanelSites.allowed(url) || url?.scheme?.lowercased() == "about" else { return decisionHandler(.cancel, preferences) }
         // The last moment before the next document: its site's Boost, as a
         // tab's is put in here too (Browser's decidePolicyFor).
         SidePanelPages.dress(webView, for: url)
-        decisionHandler(.allow)
+        // Never a private tab's store, so by the switch alone.
+        PrivacySignal.apply(to: preferences, shy: false)
+        decisionHandler(.allow, preferences)
     }
 
     /// A link to a new window: a tab, after a click in the panel. Never from
@@ -1076,7 +1102,7 @@ struct SidePanelView: View {
             DownloadsPanel(browser: browser, loot: browser.loot, compact: true,
                            close: { browser.closeSidePanel() })
                 .environment(\.asTab, true)
-                .environment(\.asksSitesForIcons, !browser.isPrivate)
+                .asksSitesForIcons(in: browser)
         case nil:
             Color.clear
         }

@@ -145,7 +145,7 @@ final class DNSRetry {
     /// Whether the tab's page is in a window that shows (LoadTurns), and
     /// how a try is made; the tests put their own in.
     var sight: (Tab) -> Bool = { tab in tab.built.map(LoadTurns.inSight) ?? false }
-    var load: (Tab) -> Void = { $0.reload() }
+    var load: (Tab) -> Void = { $0.reload(byHand: false) }
     /// The wait the last failure was given before its next try, nil when
     /// none is to come.
     private(set) var nextWait: TimeInterval?

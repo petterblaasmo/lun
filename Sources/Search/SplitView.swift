@@ -270,7 +270,7 @@ private struct PaneLayers: View {
         }
         // Gone to another page: what the last one asked goes unanswered no
         // longer.
-        .onChange(of: tab.committed) { _, _ in browser.dropQuestions(for: tab.id) }
+        .onChange(of: tab.committed) { _, _ in browser.dropPaneQuestions(for: tab.id) }
         .animation(Motion.settle, value: browser.paneQuestions.map(\.id))
         .overlay {
             // Over the page the link is on, focused or not.

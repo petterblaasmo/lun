@@ -718,6 +718,15 @@ final class History: ObservableObject {
         return findable.withUTF8 { text in words.allSatisfy { Fuzzy.startsWord($0, in: text) } ? 2 : 1 }
     }
 
+    /// Whether you have been to this very host, www. or not.
+    func hasBeen(to host: String) -> Bool { visitedHosts.contains(History.stripped(host)) }
+
+    /// The hosts of the pages visited since then, www. or not.
+    func hosts(since: Date) -> Set<String> {
+        settleLoad()
+        return Set(visits.values.lazy.filter { $0.last >= since }.compactMap { self.pageText[$0.key]?.host }.filter { !$0.isEmpty })
+    }
+
     /// How often each site has been visited, for site search to weigh one
     /// against another (SiteSearch.match): every page on its host and the
     /// host's subdomains, or under its path for one like google.com/maps —

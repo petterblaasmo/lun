@@ -12,6 +12,7 @@ import AppKit
 // runs, and on Refresh in the folder's menu. Each fetch is a plain request
 // on a session of its own that keeps nothing: no cookies sent or taken, no
 // sign-in of any space, no cache, and it gives up past a timeout or 2 MB.
+// It goes the way the folder's space does, through its proxy or Settings'.
 // One that fails keeps the posts the folder had; its heading says so in its
 // tooltip and nothing else.
 //
@@ -57,7 +58,7 @@ enum LiveFolders {
         guard let feed = PinFolders.folders(space).first(where: { $0.id == id })?.feed,
               fetching.insert(id).inserted else { return }
         Task {
-            let result = await Feed.load(feed)
+            let result = await Feed.load(feed, route: SpaceProxy.key(for: space))
             fetching.remove(id)
             // The folder as it is now, renamed or moved meanwhile: only its
             // posts change.
@@ -86,7 +87,7 @@ enum LiveFolders {
                 return
             }
             Task {
-                switch await Feed.load(url) {
+                switch await Feed.load(url, route: SpaceProxy.key(for: browser.spaceID)) {
                 case .success(let read):
                     browser.newLiveFolder(read, in: parent)
                 case .failure(let problem):
@@ -163,40 +164,46 @@ enum Feed {
     }
 
     /// A session of its own that keeps nothing and sends no sign-in.
-    private static let session: URLSession = {
-        let config = URLSessionConfiguration.ephemeral
-        config.httpCookieStorage = nil
-        config.httpShouldSetCookies = false
-        config.httpCookieAcceptPolicy = .never
-        config.urlCredentialStorage = nil
-        config.urlCache = nil
-        config.requestCachePolicy = .reloadIgnoringLocalCacheData
-        config.timeoutIntervalForRequest = 15
-        config.timeoutIntervalForResource = 30
-        config.httpAdditionalHeaders = [
-            "Accept": "application/rss+xml, application/atom+xml, application/xml;q=0.9, text/xml;q=0.9, text/html;q=0.5, */*;q=0.1",
-        ]
-        return URLSession(configuration: config)
-    }()
+    /// Asked for at each fetch rather than held: it is made again when the
+    /// proxy changes. `route`: the folder's space's way out (SpaceProxy). A
+    /// redirect stays on the session, and so on the route.
+    static func session(route: String?) -> URLSession {
+        ProxyNetwork.kept("live-folders", route: route) {
+            let config = URLSessionConfiguration.ephemeral
+            config.httpCookieStorage = nil
+            config.httpShouldSetCookies = false
+            config.httpCookieAcceptPolicy = .never
+            config.urlCredentialStorage = nil
+            config.urlCache = nil
+            config.requestCachePolicy = .reloadIgnoringLocalCacheData
+            config.timeoutIntervalForRequest = 15
+            config.timeoutIntervalForResource = 30
+            config.httpAdditionalHeaders = [
+                "Accept": "application/rss+xml, application/atom+xml, application/xml;q=0.9, text/xml;q=0.9, text/html;q=0.5, */*;q=0.1",
+            ]
+            ProxyNetwork.stamp(config, route: route)
+            return URLSession(configuration: config)
+        }
+    }
 
     /// The feed at `url`, or, for a page, the feed the page points to.
-    static func load(_ url: URL) async -> Result<Read, Problem> {
-        switch await fetch(url) {
+    static func load(_ url: URL, route: String?) async -> Result<Read, Problem> {
+        switch await fetch(url, route: route) {
         case .failure(let problem): return .failure(problem)
         case .success(let data):
             if let read = parse(data, url: url) { return .success(read) }
             guard let found = discover(data, page: url), found != url else { return .failure(.notAFeed) }
-            switch await fetch(found) {
+            switch await fetch(found, route: route) {
             case .failure(let problem): return .failure(problem)
             case .success(let data): return parse(data, url: found).map { .success($0) } ?? .failure(.notAFeed)
             }
         }
     }
 
-    private static func fetch(_ url: URL) async -> Result<Data, Problem> {
+    private static func fetch(_ url: URL, route: String?) async -> Result<Data, Problem> {
         guard let scheme = url.scheme?.lowercased(), scheme == "https" || scheme == "http" else { return .failure(.notAFeed) }
         do {
-            let (bytes, response) = try await session.bytes(from: url)
+            let (bytes, response) = try await session(route: route).bytes(from: url)
             if let http = response as? HTTPURLResponse, !(200..<300).contains(http.statusCode) { return .failure(.network) }
             if response.expectedContentLength > maxBytes { return .failure(.tooBig) }
             var data = Data()
