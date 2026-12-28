@@ -110,10 +110,48 @@ def listed(path: Path) -> set[str]:
     return {line.partition("#")[0].strip() for line in path.read_text().splitlines()} - {""}
 
 
+def stack(report: str, pid: int, most: int = 40) -> list[str]:
+    """Where a process stopped, from the crash report macOS wrote of it: the
+    frames of the thread that crashed. Nothing for a report of another process."""
+    head, _, body = report.partition("\n")
+    try:
+        crash = json.loads(body)
+        if crash["pid"] != pid:
+            return []
+        images, thread = crash["usedImages"], crash["threads"][crash["faultingThread"]]
+    except (ValueError, KeyError, IndexError, TypeError):
+        return []
+    what = crash.get("exception") or {}
+    lines = [f"Crashed: {what.get('type', '?')} {what.get('signal', '')} {what.get('subtype', '')}".rstrip()
+             + f", thread {crash['faultingThread']} {thread.get('queue') or thread.get('name') or ''}".rstrip()]
+    for n, frame in enumerate(thread.get("frames", [])[:most]):
+        at = frame.get("imageIndex", -1)
+        image = images[at].get("name") if 0 <= at < len(images) else None
+        source = f" ({frame['sourceFile']}:{frame.get('sourceLine', '?')})" if frame.get("sourceFile") else ""
+        lines.append(f"  {n:2} {image or '?'}  {frame.get('symbol') or hex(frame.get('imageOffset', 0))}{source}")
+    return lines
+
+
+def crash_stack(pid: int, since: float, within: float = 20) -> list[str]:
+    """The same, once the report is there: macOS writes it some seconds after."""
+    folder = Path.home() / "Library/Logs/DiagnosticReports"
+    end = time.monotonic() + within
+    while True:
+        for path in folder.glob("*.ips"):
+            try:
+                if path.stat().st_mtime >= since and (found := stack(path.read_text(errors="replace"), pid)):
+                    return found
+            except OSError:
+                pass
+        if time.monotonic() > end:
+            return []
+        time.sleep(1)
+
+
 def run(cls: str, bundle: Path) -> dict:
     """Runs one class in a process of its own. What failed, whether it
     crashed, how long it took, and what it printed."""
-    started = time.monotonic()
+    started, clock = time.monotonic(), time.time()
     proc = subprocess.Popen(["xcrun", "xctest", "-XCTest", f"{MODULE}.{cls}", str(bundle)],
                             cwd=ROOT, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True,
                             errors="replace")
@@ -150,6 +188,9 @@ def run(cls: str, bundle: Path) -> dict:
         what = f"timed out after {CLASS_LIMIT} s" if timed_out else f"the test process ended with code {proc.returncode}"
         failures.append({"file": "", "line": "0", "cls": cls, "test": running or "(before its first test)",
                          "message": what, "tail": "".join(lines[-30:])})
+        # Ended by a signal: a crash says nothing of where in its output.
+        if proc.returncode < 0 and not timed_out:
+            lines += [line + "\n" for line in crash_stack(proc.pid, clock)]
     return {"failures": failures, "crashed": crashed, "took": took, "finished": finished, "lines": lines}
 
 

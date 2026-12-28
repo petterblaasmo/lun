@@ -8,7 +8,11 @@
 # Run by hand, never by the app: Lun fetches nothing. The script and the
 # rules are a pair, so both come from the same release. Afterwards run
 # `swift test --filter "SearchTests\.AutoconsentTests"`, which reads the new
-# files, and say the new version in THIRD_PARTY_NOTICES.md.
+# files, and say the new version in THIRD_PARTY_NOTICES.md. A frame of a page
+# gets the script only at the addresses written out in Autoconsent.swift
+# (frameAddresses, and Sourcepoint's in mayHoldABanner): when a release has
+# others, testTheFrameAddressesAreAllTheReleaseHas fails and says what to
+# write there.
 #
 #   scripts/autoconsent.sh            the latest release
 #   scripts/autoconsent.sh 18.14.0    that one

@@ -18,7 +18,8 @@ import WebKit
 //
 // The side panel's opening and closing (chrome.sidePanel.onOpened and
 // onClosed) are told the same way, on a port of their own: they happen in
-// Lun's window, where WebKit has no panel to tell of.
+// Lun's window, where WebKit has no panel to tell of. So are downloads
+// (chrome.downloads.onCreated and onChanged, ExtensionDownloads.swift).
 //
 // The shim says hello on a new port until it is answered, as the socket
 // does (see ExtensionSocket): WebKit drops what a worker posts in a port's
@@ -33,6 +34,7 @@ final class ExtensionEar {
     /// A worker's ear goes when the worker does, which WebKit doesn't always say.
     var worker = false
     weak var groups: GroupWatch?
+    weak var downloads: DownloadWatch?
     let say: ([String: Any]) -> Void
     let hears: () -> Bool
     let close: () -> Void
@@ -113,7 +115,16 @@ final class GroupWatch {
 final class IdleWatch {
     struct Reading {
         var locked: Bool
+        /// Seconds since the last key, click or movement.
         var quiet: TimeInterval
+
+        /// As the Mac is now.
+        static var now: Reading {
+            let session = CGSessionCopyCurrentDictionary() as? [String: Any]
+            let any = CGEventType(rawValue: ~0)
+            return Reading(locked: session?["CGSSessionScreenIsLocked"] as? Bool == true,
+                           quiet: any.map { CGEventSource.secondsSinceLastEventType(.combinedSessionState, eventType: $0) } ?? 0)
+        }
     }
 
     private let read: () -> Reading
@@ -245,11 +256,12 @@ enum ExtensionWatch {
     static let groupsPort = ExtensionShims.application + ".groups"
     static let idlePort = ExtensionShims.application + ".idle"
     static let panelPort = ExtensionShims.application + ".panel"
+    static let downloadsPort = ExtensionShims.application + ".downloads"
 
     static let panel = PanelWatch()
 
     static let idle = IdleWatch(
-        read: { IdleWatch.Reading(locked: screenLocked, quiet: quietSeconds) },
+        read: { .now },
         after: { delay, work in
             let timer = Timer.scheduledTimer(withTimeInterval: delay, repeats: false) { _ in
                 MainActor.assumeIsolated { work() }
@@ -268,19 +280,9 @@ enum ExtensionWatch {
             return { tokens.forEach { center.removeObserver($0) } }
         })
 
-    static var screenLocked: Bool {
-        (CGSessionCopyCurrentDictionary() as? [String: Any])?["CGSSessionScreenIsLocked"] as? Bool == true
-    }
-
-    /// Seconds since the last key, click or movement.
-    static var quietSeconds: TimeInterval {
-        guard let any = CGEventType(rawValue: ~0) else { return 0 }
-        return CGEventSource.secondsSinceLastEventType(.combinedSessionState, eventType: any)
-    }
-
     /// What `chrome.idle.queryState` answers.
     static func idleState(threshold: TimeInterval) -> String {
-        IdleWatch.state(IdleWatch.Reading(locked: screenLocked, quiet: quietSeconds), threshold: threshold)
+        IdleWatch.state(.now, threshold: threshold)
     }
 
     /// Held from a port's opening until either end lets go.
@@ -292,14 +294,16 @@ enum ExtensionWatch {
         ["groups": groups.isListened, "idle": idle.isRunning, "panel": panel.isListened, "ports": open.count]
     }
 
-    /// A port the shim opened to hear of groups, of idleness or of its side
-    /// panel. Only to an extension that asked for the permission, as for the
-    /// calls the shim makes: what it is told here is no more than it could ask.
+    /// A port the shim opened to hear of groups, of idleness, of its side
+    /// panel or of downloads. Only to an extension that asked for the
+    /// permission, as for the calls the shim makes: what it is told here is
+    /// no more than it could ask.
     static func connect(_ port: WKWebExtension.MessagePort, from context: WKWebExtensionContext, owner: Extensions) throws {
         let id = context.uniqueIdentifier
         let forIdle = port.applicationIdentifier == idlePort
         let forPanel = port.applicationIdentifier == panelPort
-        let permission = forIdle ? "idle" : forPanel ? "sidePanel" : "tabGroups"
+        let forDownloads = port.applicationIdentifier == downloadsPort
+        let permission = forIdle ? "idle" : forPanel ? "sidePanel" : forDownloads ? "downloads" : "tabGroups"
         guard ExtensionShims.allowed(id, context: context).contains(permission) else {
             throw ExtensionShims.Unsupported(what: "The extension never asked for \u{201C}\(permission)\u{201D}")
         }
@@ -313,7 +317,7 @@ enum ExtensionWatch {
                 port.disconnectHandler = nil
                 if !port.isDisconnected { port.disconnect() }
             })
-        if !forIdle, !forPanel { ear.groups = owner.groupWatch }
+        if forDownloads { ear.downloads = owner.downloadWatch } else if !forIdle, !forPanel { ear.groups = owner.groupWatch }
         open[ObjectIdentifier(ear)] = ear
         port.messageHandler = { message, _ in
             MainActor.assumeIsolated {
@@ -327,6 +331,9 @@ enum ExtensionWatch {
                     idle.add(ear, threshold: every.isFinite ? max(15, every) : 60)
                 } else if forPanel {
                     panel.add(ear)
+                } else if forDownloads {
+                    let own = (hello["own"] as? [Any] ?? []).compactMap { ($0 as? NSNumber)?.intValue }
+                    ear.downloads?.add(ear, waitingFor: own)
                 } else {
                     ear.groups?.add(ear)
                 }
@@ -342,6 +349,7 @@ enum ExtensionWatch {
     /// are let go together.
     private static func release(_ ear: ExtensionEar) {
         ear.groups?.remove(ear)
+        ear.downloads?.remove(ear)
         idle.remove(ear)
         panel.remove(ear)
         open[ObjectIdentifier(ear)] = nil

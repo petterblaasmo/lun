@@ -54,7 +54,7 @@ struct Report: Equatable {
     func question(sent: @escaping () -> Void = {}) -> Question {
         Question(title, detail: line, confirm: "Send by Email", cancel: "Close",
                  reading: .init(text: text, long: true, copied: sent),
-                 other: .init(title: "Open an Issue on GitHub") { [issue] in
+                 way: .init(title: "Open an Issue on GitHub") { [issue] in
                      Feedback.open(issue)
                      sent()
                  })
@@ -74,7 +74,7 @@ enum Feedback {
                  detail: "Write an email, or open an issue if you have a GitHub account. An issue can be read by everyone. Nothing is sent until you send it.",
                  confirm: "Write an Email",
                  reading: .init(text: address, copy: "Copy Address"),
-                 other: .init(title: "Open an Issue on GitHub") { open(issue(about: Machine.system)) })
+                 way: .init(title: "Open an Issue on GitHub") { open(issue(about: Machine.system)) })
     }
 
     /// The email: room to write in, and under it what is always asked for

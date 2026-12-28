@@ -40,6 +40,10 @@ enum NativePiP {
         unsafeBitCast(preferences.method(for: set), to: Setter.self)(preferences, set, on)
     }
 
+    /// The pages with a video in picture in picture now, as WebKit says
+    /// (Browser), sent there by Lun or by the page's own button.
+    @MainActor static let out = NSHashTable<WKWebView>.weakObjects()
+
     /// Every page there is, after the choice changed.
     @MainActor static func allowEverywhere() {
         for web in Web.pages.allObjects { allow(web.configuration.preferences) }

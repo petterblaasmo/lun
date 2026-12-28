@@ -297,6 +297,38 @@ final class HostPipeTests: XCTestCase {
         pipe.stop()
     }
 
+    // A message to a host may be far longer than one from it: 64 MiB, as in
+    // Chrome, where 1 MB was the most both ways.
+    func testMessageOverAMegabyteReachesTheHost() async throws {
+        let (script, _) = try host("""
+        send({"got": len(read()["blob"])})
+        """)
+        let pipe = pipe(script, exits: Counter())
+        try pipe.start()
+        let blob = String(repeating: "x", count: 3 * HostPipe.frameCap)
+        let reply = try await result(Task { try await pipe.request(["blob": blob]) }).get() as? [String: Any]
+        XCTAssertEqual(reply?["got"] as? Int, blob.count)
+        pipe.stop()
+    }
+
+    // Past that it isn't sent, and says so; the host is still there.
+    func testMessagePastWhatChromeSendsIsRefused() async throws {
+        let (script, pidFile) = try host("""
+        send({"got": read()["n"]})
+        """)
+        let pipe = pipe(script, exits: Counter())
+        try pipe.start()
+        let long = String(repeating: "x", count: HostPipe.sendCap)
+        guard case .failure(let error) = await result(Task { try await pipe.request(["blob": long]) }) else {
+            return XCTFail("a message past the cap was sent")
+        }
+        XCTAssertEqual(error.localizedDescription, "Message exceeded maximum allowed size of 64MiB.")
+        let reply = try await result(Task { try await pipe.request(["n": 1]) }).get() as? [String: Any]
+        XCTAssertEqual(reply?["got"] as? Int, 1, "nothing of the long one reached it")
+        XCTAssertNotNil(pid(pidFile))
+        pipe.stop()
+    }
+
     // (g) a host that exits while a child of its own holds its output open.
     func testHostExitingWithOutputHeldOpenEndsAfterGrace() async throws {
         let childFile = folder.appendingPathComponent("\(UUID().uuidString).pid")
@@ -828,7 +860,7 @@ extension HostPipeTests {
         XCTAssertEqual(echoed.map { $0["n"] }, Array(0..<sizes.count))
         XCTAssertEqual(echoed.map { $0["size"] }, sizes)
         XCTAssertEqual(pipe.held, 0, "messages were kept after they had gone")
-        // One as long as a message may be, asked and answered.
+        // A megabyte, asked and answered.
         let most = HostPipe.frameCap - "{\"n\":1000,\"pad\":\"\"}".count
         let reply = try await result(Task { try await pipe.request(["n": 1000, "pad": String(repeating: "p", count: most)]) }).get() as? [String: Int]
         XCTAssertEqual(reply, ["n": 1000, "size": most])
@@ -859,6 +891,22 @@ extension HostPipeTests {
         XCTAssertThrowsError(try pipe.write(["after": true])) { XCTAssertEqual($0.localizedDescription, "Native host has exited.") }
         gone(pipe, pidFile)
         XCTAssertEqual(exits.count, 1)
+    }
+
+    // One as long as a message may be goes with others waiting before it: the
+    // cap is on what already waits, not on the message that comes.
+    func testTheLongestMessageGoesBehindOthers() throws {
+        let (script, pidFile) = try deaf()
+        let exits = Counter(), messages = Counter()
+        let pipe = pipe(script, exits: exits, messages: messages)
+        try pipe.start()
+        XCTAssertTrue(settle { messages.all.count == 1 })
+        try pipe.write(String(repeating: "x", count: 1_000_000))
+        try pipe.write(String(repeating: "x", count: HostPipe.sendCap - 2))
+        XCTAssertGreaterThan(pipe.held, HostPipe.waitingCap)
+        XCTAssertEqual(exits.count, 0)
+        pipe.stop()
+        gone(pipe, pidFile)
     }
 
     // An extension that hands its app something and lets go of the port at

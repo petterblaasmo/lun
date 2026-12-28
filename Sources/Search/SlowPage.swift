@@ -174,9 +174,12 @@ final class SlowPage {
         if standing, tab.built != nil { say("Stopped measuring, as the page went away", for: 3) }
     }
 
+    /// What its lines are about: each takes the place of the one before it.
+    private static let about = "slow page"
+
     private func say(_ text: String, for time: TimeInterval) {
         line = text
-        if let little = LittleWindow.holding(tab.id) { little.say(text, for: time) } else { browser?.announce(text, for: time) }
+        if let little = LittleWindow.holding(tab.id) { little.say(text, for: time) } else { browser?.announce(text, about: Self.about, stay: time) }
     }
 
     /// Asked for again meanwhile: it is still at it.
@@ -187,7 +190,7 @@ final class SlowPage {
     private func hush() {
         guard let line else { return }
         LittleWindow.holding(tab.id)?.takeBack(line)
-        browser?.takeBack(line)
+        browser?.takeBack(about: Self.about)
         self.line = nil
     }
 

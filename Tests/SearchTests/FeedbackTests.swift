@@ -88,7 +88,7 @@ final class FeedbackTests: XCTestCase {
         let report = Report(title: "A Report", line: "", subject: "S", ask: "What?", facts: "Facts")
         let closed = report.question { sent += 1 }
         closed.pressEscape()
-        closed.answerOther()
+        closed.takeWay()
         XCTAssertEqual(Mail.seen, [], "answered once: closed")
         XCTAssertEqual(sent, 0)
         let copied = report.question { sent += 1 }
@@ -101,13 +101,13 @@ final class FeedbackTests: XCTestCase {
 
     func testTheOtherWayIsNotTheOneWaitedFor() {
         var done: Bool?, other = 0
-        let question = Question("Send Feedback", confirm: "Write an Email", other: .init(title: "Open an Issue on GitHub") { other += 1 })
+        let question = Question("Send Feedback", confirm: "Write an Email", way: .init(title: "Open an Issue on GitHub") { other += 1 })
         let window = NSWindow(contentRect: NSRect(x: -20_000, y: -20_000, width: 640, height: 420), styleMask: [.titled], backing: .buffered, defer: false)
         window.isReleasedWhenClosed = false
         defer { window.close() }
         question.ask(over: window) { done = $0 }
-        question.answerOther()
-        question.answerOther()
+        question.takeWay()
+        question.takeWay()
         XCTAssertEqual(done, false)
         XCTAssertEqual(other, 1)
     }

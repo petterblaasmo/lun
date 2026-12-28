@@ -204,11 +204,17 @@ enum ExtensionNative {
                         guard !port.isDisconnected else { timer.invalidate(); return }
                         port.sendMessage(["__searchNative": "alive"], completionHandler: nil)
                     }
+                    // Some slack lets macOS wake for this and others at once:
+                    // still far inside the two minutes.
+                    beating?.tolerance = 2.5
                 }
                 return
             }
             do { try pipe.write(message) } catch {
                 log.notice("A message to host \(name, privacy: .public) wasn't sent: \(error.localizedDescription, privacy: .public)")
+                // Dropped in silence, it left the extension waiting for an
+                // answer that never came: the connection ends instead.
+                if error is HostPipe.TooLong { port.disconnect(throwing: error); pipe.stop() }
             }
         }
         port.disconnectHandler = { error in
@@ -343,12 +349,22 @@ final class HostPipe: @unchecked Sendable {
     static let exitGrace: TimeInterval = 1.5
     /// How long a host has, once asked to stop, before it is killed, as in Chrome.
     static let killGrace: TimeInterval = 2
-    /// The most a host may send in one message, as in Chrome; a message to it is held to the same.
+    /// The most a host may send in one message, as in Chrome.
     static let frameCap = 1 << 20
-    /// The most that waits in memory for a host that has fallen behind, or
-    /// stopped reading: 64 of the longest messages. A host at work is behind
-    /// by a few at most, and Chrome, which has no limit here, would let one
-    /// that hangs take memory for as long as its extension talks to it.
+    /// The most a host may be sent in one, as in Chrome: far more than it
+    /// may answer with.
+    static let sendCap = 64 << 20
+    /// A message past that, in Chrome's own words.
+    struct TooLong: LocalizedError {
+        var errorDescription: String? { "Message exceeded maximum allowed size of 64MiB." }
+    }
+
+    /// The most that may wait in memory for a host that has fallen behind, or
+    /// stopped reading, before one more message ends the connection. Counted
+    /// before that message, so one as long as `sendCap` still goes. A host at
+    /// work is behind by a few at most, and Chrome, which has no limit here,
+    /// would let one that hangs take memory for as long as its extension
+    /// talks to it.
     static let waitingCap = 64 << 20
     /// The most a pipe holds, so the most that is written at a time.
     private static let pipeful = 1 << 16
@@ -791,7 +807,7 @@ final class HostPipe: @unchecked Sendable {
     /// in its pipe by the time this returns, as in Chrome.
     func write(_ message: Any) throws {
         let json = try JSONSerialization.data(withJSONObject: message, options: [.fragmentsAllowed])
-        guard json.count <= Self.frameCap else { throw ExtensionNative.Refused(why: "Message too long for a native host") }
+        guard json.count <= Self.sendCap else { throw TooLong() }
         var length = UInt32(json.count).littleEndian
         var frame = Data(bytes: &length, count: 4)
         frame.append(json)
@@ -800,7 +816,7 @@ final class HostPipe: @unchecked Sendable {
             writing.unlock()
             throw Self.exited
         }
-        guard kept + frame.count <= Self.waitingCap else {
+        guard kept < Self.waitingCap else {
             refusing = true
             forget()
             writing.unlock()

@@ -256,7 +256,7 @@ enum Mail {
         }
     }
 
-    private static func name(of app: URL) -> String {
+    static func name(of app: URL) -> String {
         FileManager.default.displayName(atPath: app.path).replacingOccurrences(of: ".app", with: "")
     }
 }

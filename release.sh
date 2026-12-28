@@ -155,6 +155,28 @@ export SEARCH_DEVTOOLS_URL="$SEARCH_DOWNLOAD_URL"
 if [ -n "$BETA" ]; then export SEARCH_BETA="$VERSION"; else unset SEARCH_BETA; fi
 # One build number for both, so a release is the same build on either chip.
 export SEARCH_BUILD="$(date +%Y%m%d%H%M)"
+
+# Main's last full test run, before anything is built: the nightly was red
+# four nights running in December 2026, and four releases went out meanwhile.
+# A beta comes from any branch, which main's tests say nothing of.
+if [ "$STEP" = "ship" ] && [ -z "${BETA:-}" ] && ! python3 scripts/ci/nightly.py >&2; then
+  if [ -z "${SEARCH_ALLOW_RED_TESTS:-}" ]; then
+    cat >&2 <<'SAY'
+
+A release is cut from a main whose tests pass. Fix what failed, or, if it is
+fixed already, have every test run again on main (about half an hour):
+
+  gh workflow run ci.yml --ref main
+
+Or release all the same, when you know why it is red and that it isn't Lun:
+
+  SEARCH_ALLOW_RED_TESTS=1 ./release.sh
+SAY
+    exit 1
+  fi
+  echo "release: main's tests are not known to pass; released all the same (SEARCH_ALLOW_RED_TESTS)"
+fi
+
 ./build.sh release "$STEP"
 if [ -n "$INTEL" ]; then SEARCH_ARCH=x86_64 ./build.sh release "$STEP"; fi
 

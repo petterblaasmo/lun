@@ -317,7 +317,9 @@ enum SiteSearch {
     /// Forgotten, all of them: with the history (Browser.clearHistory).
     static func forget() {
         loaded = []
-        try? FileManager.default.removeItem(at: file)
+        // Through Disk: a save of the list still waiting, for room on a full
+        // disk perhaps, doesn't bring it back.
+        Disk.remove(file)
     }
 
     private static func bare(_ host: String) -> String {

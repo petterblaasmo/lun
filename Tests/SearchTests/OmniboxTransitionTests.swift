@@ -10,16 +10,17 @@ final class OmniboxTransitionTests: XCTestCase {
         super.setUp()
     }
 
-    func testFloatingFieldReopensAndDismissesWithAndWithoutSplitView() async throws {
+    /// In the page's pane, and over the whole window as people have it.
+    func testFloatingFieldReopensAndDismissesInThePageAndOverTheWindow() async throws {
         _ = NSApplication.shared
         let browser = Browser(record: WindowRecord())
         browser.welcoming = false
         let prefs = browser.prefs
-        let saved = (prefs.floatingNewTab, prefs.splitView, prefs.defaultSidebar)
+        let saved = (prefs.floatingNewTab, prefs.fieldOnWindow, prefs.defaultSidebar)
         defer {
             browser.closeAll()
             prefs.floatingNewTab = saved.0
-            prefs.splitView = saved.1
+            prefs.fieldOnWindow = saved.1
             prefs.defaultSidebar = saved.2
         }
         prefs.floatingNewTab = true
@@ -30,8 +31,8 @@ final class OmniboxTransitionTests: XCTestCase {
         // The empty fixture has no non-empty WebKit frame to reveal it.
         tab.web.showFirstFrame()
 
-        for splitView in [false, true] {
-            prefs.splitView = splitView
+        for onWindow in [false, true] {
+            prefs.fieldOnWindow = onWindow
             let window = NSWindow(contentRect: NSRect(x: -20_000, y: -20_000, width: 900, height: 600),
                                   styleMask: [.titled, .closable, .resizable, .fullSizeContentView],
                                   backing: .buffered, defer: false)
@@ -64,7 +65,7 @@ final class OmniboxTransitionTests: XCTestCase {
                 let point = tab.web.convert(NSPoint(x: tab.web.bounds.midX, y: tab.web.bounds.midY), to: content.superview)
                 let hit = content.hitTest(point)
                 XCTAssertTrue(hit === tab.web || hit?.isDescendant(of: tab.web) == true,
-                              "The mounted, empty omnibox must not intercept page clicks (split: \(splitView))")
+                              "The mounted, empty omnibox must not intercept page clicks (over the window: \(onWindow))")
             }
         }
     }

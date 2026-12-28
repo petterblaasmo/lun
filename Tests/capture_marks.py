@@ -16,6 +16,7 @@ site: nothing shown, no sound, no question asked.
   ever live (each track's `muted` when given, and every mute and unmute
   event, recorded in the page); a new page starts with nothing paused;
 - the page stops its tracks: the marks go;
+- gone elsewhere while all it had was a question held for a pause: they go;
 - a tab closed while capturing ends it (its marks with it).
 """
 import json
@@ -167,6 +168,20 @@ try:
     t.ok("resumed from its mark: the page has both, live",
          until(lambda: sv.ev(page, "window.got") == "ok") and until(lambda: marks(page) == ("active", "active")),
          (sv.ev(page, "window.got"), marks(page)))
+    sv.sp("close", id=page)
+
+    page = sv.page("left")
+    sv.cmd({"do": "mute", "id": page})
+    asks(page)
+    until(lambda: marks(page) == ("active", "active"))
+    sv.cmd({"do": "pause-capture", "id": page, "device": "microphone", "paused": True})
+    until(lambda: marks(page) == ("active", "muted"))
+    stopall(page)
+    until(lambda: marks(page) == ("none", "none"))
+    sv.ev(page, GET)
+    t.ok("nothing left but a question that waits: marked paused", until(lambda: marks(page) == ("none", "muted")), marks(page))
+    sv.ev(page, f"location.href = '{sv.BASE}/elsewhere'; 1")
+    t.ok("gone to another page: the mark goes", until(lambda: marks(page) == ("none", "none")), marks(page))
     sv.sp("close", id=page)
 
     page = sv.page("reloaded")

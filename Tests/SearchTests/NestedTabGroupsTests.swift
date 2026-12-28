@@ -272,4 +272,27 @@ final class NestedTabGroupsTests: XCTestCase {
             XCTAssertEqual(restored.tabs.map(\.groupID), saved.tabs.map(\.groupID))
         }
     }
+
+    /// One with no tab of its own was left out of the file: gone after a
+    /// relaunch, and the group in it at the top. One left with nothing at all
+    /// still is.
+    func testAGroupHoldingOnlyAGroupIsSavedToo() throws {
+        try withBrowser { browser, tabs in
+            let (outer, inner) = nest(browser, tabs)
+            browser.move(tabs[0], toGroup: nil)
+            browser.move(tabs[1], toGroup: nil)
+            browser.writeSession(now: true)
+            let saved = browser.readRow(browser.spaceID)
+            XCTAssertEqual(saved.groups?.map(\.name), ["Outer", "Inner"])
+            XCTAssertEqual(saved.groups?.last?.parent, outer)
+            var record = browser.record
+            record.rows[browser.spaceID.uuidString] = saved
+            let restored = Browser(record: record)
+            defer { restored.closeAll() }
+            XCTAssertEqual(restored.tabGroups.map(\.id), [outer, inner])
+
+            let loose = tabs.filter { $0.groupID == nil }
+            XCTAssertEqual(browser.session(loose, active: nil, groups: browser.tabGroups).groups, [])
+        }
+    }
 }
