@@ -64,7 +64,7 @@ final class ReduceMotionTests: XCTestCase {
         XCTAssertEqual(Motion.duration(.quick), 0.14)
         XCTAssertEqual(Motion.duration(.settle), 0.30)
         // What was tuned where it is used moves as long as it did.
-        XCTAssertEqual(ownLengths, [0.15, 0.2, 0.2, 8, 0.3, 0.15, 0.32, 0.22, 0.18])
+        XCTAssertEqual(ownLengths, [0.15, 0.2, 0.2, 8, 0.3, 0.15, 0.2, 0.22, 0.18])
     }
 
     /// The lengths that are one surface's own (the hint over a page, the

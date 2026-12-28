@@ -92,13 +92,15 @@ def rows_and_titles(tabs):
     front(tabs[2], tabs[3])
     c = settle(lambda c: tall(c) == 32)
     t.ok("the default: 32 point rows, 13 point titles", (c["row"], c["title"], tall(c)) == (32, 13, 32), c)
-    first = picture("first")
-    keep("default")
-    front(tabs[2], tabs[3])
     for word in ("DEFAULT", "M", "S", "XXXS", "UICTContentSizeCategoryL"):
         size(word)
         c = col()
         t.ok(f"{word}: nothing changes", (c["row"], c["title"], tall(c)) == (32, 13, 32), c)
+    # After those: a picture takes the note of where the row in front is, and
+    # only a row that changes height is sure to give it back.
+    first = picture("first")
+    keep("default")
+    front(tabs[2], tabs[3])
     for word in ("L", "AX5", "UICTContentSizeCategoryXL", "XL"):
         size(word)
         c = settle(lambda c: tall(c) == 40)

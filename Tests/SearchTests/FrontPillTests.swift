@@ -131,14 +131,19 @@ final class FrontPillTests: XCTestCase {
     }
 
     func testARowPickedUpSendsItAway() async throws {
-        let (browser, window, scroll) = try await column()
+        let (browser, window, scroll) = try await column(splits: true)
         browser.select(browser.tabs[0])
         try await settle()
         try await self.scroll(scroll, to: 300)
         try await settle()
         XCTAssertNotNil(FrontPill.drawn)
         let room = scroll.convert(scroll.bounds, to: nil)
-        let start = NSPoint(x: 60, y: room.midY)
+        // A row says where it is drawn with Split View on (MiddleClick.drop).
+        // The one in the middle, by where it is drawn: between two of them
+        // the hand would take nothing.
+        let row = try XCTUnwrap(browser.tabs.compactMap { window.drawnRow($0.id) }
+            .min { abs($0.midY - room.midY) < abs($1.midY - room.midY) })
+        let start = NSPoint(x: 60, y: row.midY)
         try await send(.leftMouseDown, at: start, in: window)
         for step in 1...6 { try await send(.leftMouseDragged, at: NSPoint(x: start.x, y: start.y - CGFloat(step) * 3), in: window) }
         try await settle()
@@ -148,7 +153,7 @@ final class FrontPillTests: XCTestCase {
         try await settle()
     }
 
-    private func column() async throws -> (Browser, NSWindow, NSScrollView) {
+    private func column(splits: Bool = false) async throws -> (Browser, NSWindow, NSScrollView) {
         _ = NSApplication.shared
         activationPolicy = NSApp.activationPolicy()
         NSApp.setActivationPolicy(.prohibited)
@@ -162,7 +167,7 @@ final class FrontPillTests: XCTestCase {
         prefs.defaultSidebar = true
         prefs.addressLine = false
         prefs.usesTabGroups = false
-        prefs.splitView = false
+        prefs.splitView = splits
         prefs.listsPins = false
         prefs.roomyTabs = false
         prefs.bookmarksBar = false
