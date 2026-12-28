@@ -549,7 +549,7 @@ struct PeekPanel: View {
             // Solid underneath, as the page in the window is (see
             // Stage): until the page draws its first frame, the
             // panel was only its border over the page behind.
-            Page(tab: tab)
+            Page(tab: tab, leans: false)
                 .background(Palette.ground)
                 .overlay {
                     if !tab.painted && tab.failure == nil {

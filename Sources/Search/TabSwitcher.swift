@@ -75,6 +75,10 @@ final class TabSwitcher: ObservableObject {
     /// the press, as a tab does (see `press(at:)` and `lift(at:pick:)`).
     @Published private(set) var pressedID: Tab.ID?
 
+    /// The card whose page is on its way to it under a pinch, or from it: its
+    /// place is empty meanwhile (PinchToTabs).
+    @Published var carriedID: Tab.ID?
+
     /// Where the panel and each card are in the window, for the pointer to be
     /// matched against (see `hover(at:)` and Browser.pressTabSwitcher). From
     /// #358, by oddharsh.
@@ -155,7 +159,8 @@ final class TabSwitcher: ObservableObject {
     private var picturing: DispatchWorkItem?
     private var reveal: DispatchWorkItem?
     private var previewRequested = false
-    private var generation = UUID()
+    /// One opening of the panel, until it is put away.
+    private(set) var generation = UUID()
     var active: Bool { home != nil }
 
     /// The latest tab left that is still among `row`, other than `id`: where
@@ -347,6 +352,7 @@ final class TabSwitcher: ObservableObject {
         moonsLead = false
         selectedID = nil
         pressedID = nil
+        carriedID = nil
         visible = false
         overview = false
         panelFrame = .zero
@@ -512,6 +518,11 @@ struct TabSwitcherOverlay: View {
                 }
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
             }
+            // Put away and brought up again in one turn (Show All Tabs with
+            // ⌃Tab's grid up), it would be the same panel to SwiftUI, its
+            // cards where they were: their places, emptied by `cancel`, were
+            // never told again, and no press found a card.
+            .id(switcher.generation)
             .task(id: switcher.selectedID) {
                 try? await Task.sleep(nanoseconds: 120_000_000)
                 guard !Task.isCancelled else { return }
@@ -694,6 +705,7 @@ struct TabSwitcherOverlay: View {
                         .strokeBorder(picked ? Palette.ink : Palette.rule, lineWidth: picked ? 2 : 1)
                         .animation(Motion.quick, value: picked)
                 }
+                .opacity(tab.id == switcher.carriedID ? 0 : 1)
 
                 HStack(spacing: 6) {
                     if prefs.glyph == .icons, !tab.isBlank {

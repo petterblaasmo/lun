@@ -16,10 +16,15 @@ struct SplitStage: View {
     var squareTop = false
     /// The rows above are in the page's colour (PaneStage.joined).
     var joined = false
+    /// A bar lies along the pages' top (StageView.barsAbove).
+    var barsAbove = false
     /// The page lent to WebKit's full screen window, as the window has it:
     /// told with the rest of the chrome, in the same pass (see
     /// ContentView.immersing), never on the stage's own.
     var immersed: Tab.ID? = nil
+    /// Told as a page starts to lean under a swipe and once it is back
+    /// (PaneStage.onLeans), for the ground the window has behind it.
+    var leans: (Bool) -> Void = { _ in }
     @ObservedObject private var drag = TabDrag.shared
     /// Where each page on screen is, as the stage last said.
     @State private var frames: [Tab.ID: CGRect] = [:]
@@ -85,7 +90,9 @@ struct SplitStage: View {
             pairing: browser.applePairing.map { (browser, $0) },
             corner: corner,
             joined: joined,
-            immersed: immersed
+            barsAbove: barsAbove,
+            immersed: immersed,
+            leans: leans
         )
         .overlay(alignment: .topLeading) {
             ZStack(alignment: .topLeading) {

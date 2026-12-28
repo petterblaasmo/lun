@@ -179,6 +179,60 @@ final class EdgeHandleTests: XCTestCase {
         XCTAssertFalse(window.isVisible, "never ordered in")
     }
 
+    /// What the hand is told as it pulls the column's edge: its usual width
+    /// once as it takes hold, from either side, the strip of icons as it
+    /// comes, and that taken back.
+    func testThePulledEdgeTapsWhereItChanges() async throws {
+        let browser = Browser(record: WindowRecord())
+        browser.welcoming = false
+        let prefs = browser.prefs
+        let was = (prefs.defaultSidebar, prefs.sideIcons, prefs.sidePosition, prefs.narrowed, prefs.narrowsToIcons, prefs.sideWidth)
+        defer {
+            (prefs.defaultSidebar, prefs.sideIcons, prefs.sidePosition, prefs.narrowed, prefs.narrowsToIcons, prefs.sideWidth) = was
+            Touch.listener = nil
+            browser.closeAll()
+        }
+        (prefs.defaultSidebar, prefs.sideIcons, prefs.sidePosition, prefs.narrowed, prefs.narrowsToIcons, prefs.sideWidth)
+            = (true, false, .left, false, true, 300)
+        let host = NSHostingView(rootView: SideBar(browser: browser, prefs: prefs).frame(width: 300, height: 360))
+        host.frame = CGRect(x: 0, y: 0, width: 300, height: 360)
+        let window = NSWindow(contentRect: host.frame, styleMask: .borderless, backing: .buffered, defer: false)
+        window.isReleasedWhenClosed = false
+        window.contentView = host
+        windows.append(window)
+        host.layoutSubtreeIfNeeded()
+        try await Task.sleep(for: .milliseconds(200))
+
+        func find(_ view: NSView) -> EdgeHandle.Edge? {
+            (view as? EdgeHandle.Edge) ?? view.subviews.lazy.compactMap(find).first
+        }
+        var taps: [Touch] = []
+        Touch.listener = { taps.append($0) }
+        // The width asked for, and what the hand is told as it gets there.
+        let pull: [(wanted: CGFloat, told: [Touch])] = [
+            (270, []), (254, []), (252, [.notch]), (249, []), (244, []),
+            (242, []), (246, [.notch]), (242, []), (200, []),
+            (Metrics.narrowLine, []), (Metrics.narrowLine - 1, [.latch]), (60, []),
+            (Metrics.narrowLine, [.unlatch]), (Metrics.sideMin, []),
+        ]
+        for step in pull {
+            taps = []
+            try XCTUnwrap(find(host), "the edge, at \(step.wanted)").handle?.pulled(step.wanted - 300)
+            try await Task.sleep(for: .milliseconds(20))
+            XCTAssertEqual(taps, step.told, "at \(step.wanted)")
+        }
+        taps = []
+        try XCTUnwrap(find(host)).handle?.ended()
+        XCTAssertEqual(prefs.sideWidth, Metrics.sideMin)
+
+        // Put back by a double click, or moved by anything but the hand:
+        // nothing is told, though it comes to the same width.
+        try XCTUnwrap(find(host)).handle?.twice()
+        try await Task.sleep(for: .milliseconds(20))
+        XCTAssertEqual(prefs.sideWidth, Metrics.side)
+        XCTAssertEqual(taps, [])
+    }
+
     /// The pointer over the column's edge is no longer pushed and popped by
     /// a SwiftUI hover, which is what lost the arrows mid-pull.
     func testTheColumnDoesNotPushTheCursorItself() throws {

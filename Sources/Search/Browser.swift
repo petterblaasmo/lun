@@ -245,6 +245,8 @@ final class Browser: NSObject, ObservableObject {
     }
 
     let tabSwitcher = TabSwitcher()
+    /// Fingers together on the page, and it goes to its card among them.
+    lazy var pinch = PinchToTabs(browser: self)
 
     /// The tab whose page is currently out in the little window. Nothing
     /// floating means no window: the two are checked against each other rather
@@ -12099,6 +12101,10 @@ extension Browser: WKNavigationDelegate, WKUIDelegate {
         decisionHandler: @escaping (WKNavigationActionPolicy, WKWebpagePreferences) -> Void
     ) {
         decide(webView, action) { [weak self] policy in
+            // Whether a swipe back would stop it (PageView.pendingPage).
+            if policy == .allow, action.targetFrame?.isMainFrame == true {
+                (webView as? PageView)?.startsNewPage = action.navigationType != .backForward && action.navigationType != .reload
+            }
             // To a muted site: silent before its page can begin (MutedSites).
             if policy == .allow, action.targetFrame?.isMainFrame == true {
                 self?.popupTab(for: webView)?.heading(to: action.request.url)
@@ -12441,6 +12447,8 @@ extension Browser: WKNavigationDelegate, WKUIDelegate {
     }
 
     func webView(_ webView: WKWebView, didStartProvisionalNavigation navigation: WKNavigation!) {
+        if let page = webView as? PageView { page.pendingPage = page.startsNewPage ? navigation : nil }
+        (webView as? PageView)?.arrive { $0.started() }
         cancelDisplay(for: webView)
         // What the page behind asked and is still waiting to ask goes with
         // the page: shown later, it would pass for the next page's question.
@@ -13530,6 +13538,7 @@ extension Browser: WKNavigationDelegate, WKUIDelegate {
         didFailProvisionalNavigation navigation: WKNavigation!,
         withError error: Error
     ) {
+        if let page = webView as? PageView, page.pendingPage === navigation { page.pendingPage = nil }
         tab(for: webView)?.extensionReturn.finished(navigation)
         fail(webView, error, provisional: true)
     }
@@ -13574,6 +13583,8 @@ extension Browser: WKNavigationDelegate, WKUIDelegate {
     }
 
     func webView(_ webView: WKWebView, didCommit navigation: WKNavigation!) {
+        if let page = webView as? PageView, page.pendingPage === navigation { page.pendingPage = nil }
+        (webView as? PageView)?.arrive { $0.came() }
         SessionCookies.activity(in: webView.configuration.websiteDataStore)
         pictureEnded(webView)
         // Another page now: what the one before was asked goes with it.
@@ -13668,6 +13679,7 @@ extension Browser: WKNavigationDelegate, WKUIDelegate {
     /// on a view asked to — see `PageView.holdForFirstFrame()`.
     @objc(_webView:renderingProgressDidChange:)
     func webView(_ webView: WKWebView, renderingProgressDidChange events: UInt) {
+        (webView as? PageView)?.arrive { $0.drew(events) }
         guard events & PageView.firstFrame != 0 else { return }
         (webView as? PageView)?.showFirstFrame()
         // Dark pages: a page's first frame is what it looks like. A peek's
@@ -13675,6 +13687,13 @@ extension Browser: WKNavigationDelegate, WKUIDelegate {
         if let tab = popupTab(for: webView) { duskLook(tab) }
         // And what the row above it may take its colour from (PageColour).
         if let tab = tab(for: webView) { tab.tint.changed(tab.built) }
+    }
+
+    /// The page's document is in, DOMContentLoaded (PageArrival). WebKit
+    /// tells a navigation delegate that has this method.
+    @objc(_webView:navigationDidFinishDocumentLoad:)
+    func webView(_ webView: WKWebView, navigationDidFinishDocumentLoad navigation: WKNavigation?) {
+        (webView as? PageView)?.arrive { $0.documentCame() }
     }
 
     func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {

@@ -1009,7 +1009,7 @@ enum Motion {
     }
 
     /// Something meant to be watched arrive, not just to be there: the
-    /// welcome's words under its mark, the column's buttons changing ends.
+    /// column's buttons changing ends.
     static var slow: Animation? {
         reduced ? nil : light ? .easeOut(duration: 0.16) : .easeInOut(duration: 0.45)
     }
@@ -1017,6 +1017,12 @@ enum Motion {
     /// The wordmark being written, l then u then n (LogomarkWritten).
     static var drawn: Animation? {
         reduced ? nil : .easeInOut(duration: 0.9)
+    }
+
+    /// The welcome's words under that mark, coming while it is still being
+    /// written: after it, there was nothing to choose for 1.3 s.
+    static var words: Animation? {
+        reduced ? nil : .easeOut(duration: light ? 0.16 : 0.3).delay(0.35)
     }
 
     /// The space's sign at the column's foot, turning over as a space comes.
@@ -1093,6 +1099,52 @@ enum Motion {
         case .slow: return reduced ? 0 : light ? 0.16 : 0.45
         case .reveal: return 0.12
         }
+    }
+
+    /// What is left of a move once the thing is already put where it goes:
+    /// `left` laid on top of it, running down to nothing in a kind's own
+    /// motion. Core Animation's, on a layer. Several can run on one layer at
+    /// a time and add up, so a move begun in the middle of another goes on
+    /// from where the thing is seen, at the speed it has. nil where it is
+    /// simply there: nothing left, or nothing should move.
+    static func leftover(_ left: CGFloat, of keyPath: String, _ kind: Kind) -> CABasicAnimation? {
+        let length = duration(kind)
+        guard left != 0, length > 0 else { return nil }
+        let move: CABasicAnimation
+        if kind == .settle, !light {
+            let spring = CASpringAnimation(keyPath: keyPath)
+            spring.mass = 1
+            spring.stiffness = pow(2 * .pi / settling.response, 2)
+            spring.damping = 4 * .pi * settling.damping / settling.response
+            spring.duration = spring.settlingDuration
+            move = spring
+        } else {
+            move = CABasicAnimation(keyPath: keyPath)
+            move.duration = length
+            // Short of power, settle and glide are an ease-out (`light`).
+            move.timingFunction = light ? timing(.quick) : timing(kind)
+        }
+        move.fromValue = left
+        move.toValue = 0
+        move.isAdditive = true
+        return move
+    }
+
+    /// settle, worked out a frame at a time: for what fingers can take hold of
+    /// in the middle of it, which SwiftUI's own animation doesn't let go of
+    /// (PinchToTabs). What is left of `way` after `time`, set off at `speed`
+    /// a second; nil once it is there, and never past it.
+    static func left(of way: CGFloat, speed: CGFloat = 0, after time: TimeInterval) -> CGFloat? {
+        let length = duration(.settle)
+        guard way != 0, length > 0 else { return nil }
+        if light {
+            return time < length ? way * (1 - UnitCurve.easeOut.value(at: time / length)) : nil
+        }
+        let spring = Spring(response: settling.response, dampingRatio: settling.damping)
+        // From `way` to nothing is `way` on top of the road from nothing to
+        // its opposite.
+        let left = way + spring.value(target: -way, initialVelocity: speed, time: time)
+        return left * way > 0 && abs(left) > abs(way) * 0.001 ? left : nil
     }
 
     /// The curve AppKit runs a kind on. A spring has no bezier; the one the
@@ -1272,9 +1324,62 @@ enum Motion {
         reduced ? 0 : 0.2
     }
 
-    /// That line fading once the page is in. A fade, so the Mac's Reduce
-    /// Motion keeps it.
+    /// The same line between two steps, going slowly on (LoadingCourse).
+    static var lineCreeps: TimeInterval {
+        reduced ? 0 : 8
+    }
+
+    /// That line fading once the page is there to read. A fade, so the
+    /// Mac's Reduce Motion keeps it.
     static let lineFades: TimeInterval = 0.3
+
+    /// The page zoomed to the column two fingers were tapped twice on, and
+    /// back out again (SmartZoom).
+    static var smartZoom: TimeInterval {
+        reduced ? 0 : light ? 0.16 : 0.24
+    }
+
+    /// That move of a layer, over what it is left at. It starts and ends at
+    /// rest: a page already there is moved, nothing arrives.
+    static func smartZoomed(_ keyPath: String, from: NSValue, to: NSValue) -> CABasicAnimation {
+        let move = CABasicAnimation(keyPath: keyPath)
+        move.fromValue = from
+        move.toValue = to
+        move.duration = smartZoom
+        move.timingFunction = timing(.slow)
+        return move
+    }
+
+    /// The loading line's move through several places, each in its own time
+    /// on an ease-out: one Core Animation move, so no timer and no frame of
+    /// the main thread's. Nil where none of it takes any time.
+    static func through(_ keyPath: String, from start: Double, _ legs: [LoadingCourse.Leg]) -> CAKeyframeAnimation? {
+        let legs = legs.filter { $0.takes > 0 }
+        let whole = legs.reduce(0) { $0 + $1.takes }
+        guard whole > 0 else { return nil }
+        var at = 0.0
+        let move = CAKeyframeAnimation(keyPath: keyPath)
+        move.values = [start] + legs.map(\.to)
+        move.keyTimes = [0] + legs.map { at += $0.takes; return NSNumber(value: at / whole) }
+        move.timingFunctions = legs.map { _ in timing(.quick) }
+        move.duration = whole
+        // Between steps it goes a point or so a frame at 60: a 120 Hz screen
+        // need not run at full pace for it.
+        move.preferredFrameRateRange = CAFrameRateRange(minimum: 30, maximum: 60, preferred: 60)
+        return move
+    }
+
+    /// How far along an ease-out is, `time` of the way through it: Core
+    /// Animation's own curve, for what has to know where a move of it stands
+    /// (LoadingCourse.place).
+    static func eased(_ time: Double) -> Double {
+        var low = 0.0, high = 1.0
+        for _ in 0..<24 {
+            let s = (low + high) / 2
+            if s * s * (1.74 - 0.74 * s) < time { low = s } else { high = s }
+        }
+        return low * low * (3 - 2 * low)
+    }
 
     /// One space's page fading into the next while the rows slide
     /// (PaneStage.show), on timing(.dissolve).
@@ -1424,6 +1529,104 @@ enum Motion {
     /// The same let back out from a side: underdamped (`damping` is the
     /// ratio), a little past its place and back to it.
     static let flingBack: (pull: CGFloat, damping: CGFloat, within: CGFloat) = (16, 0.5, 0.9)
+
+    /// How far the page leans when the fingers have gone `travel` points
+    /// across it, a door on the latch: it gives at once, 8.5 points where
+    /// the swipe is armed, less and less after that, never more than 18.
+    /// Not under Reduce Motion, where the disc alone says it.
+    static func lean(_ travel: CGFloat) -> CGFloat {
+        reduced ? 0 : 18 * (1 - exp(-max(0, travel) / 110))
+    }
+}
+
+/// What the hand is told while it has hold of something: three taps of the
+/// trackpad, for the places it can't see coming. Said here and nowhere
+/// else, as what moves is in Motion: with every view picking a tap of its
+/// own, a split shown felt like a button passed, and a tab carried past
+/// another said nothing. Only for what the hand has just done itself, at the
+/// moment it does it: a key, a menu, an animation or a script moving the
+/// same thing taps nobody.
+@MainActor
+enum Touch {
+    /// A place passed: a tab past another, a space's button, a line of the
+    /// history list, a divider at half, the column at its usual width.
+    case notch
+    /// Letting go now does something: a swipe or a pinch armed, a split
+    /// shown, the column down to icons, the floating video off into the side.
+    case latch
+    /// The same, taken back: letting go does nothing any more.
+    case unlatch
+
+    static func tap(_ touch: Touch) {
+        listener?(touch)
+        guard let wait = pace.wait(for: touch, at: ProcessInfo.processInfo.systemUptime) else {
+            if pace.waiting == nil { later?.cancel() }
+            return
+        }
+        guard wait > 0 else { return give(touch) }
+        let work = DispatchWorkItem {
+            guard let touch = pace.due(at: ProcessInfo.processInfo.systemUptime) else { return }
+            give(touch)
+        }
+        later = work
+        DispatchQueue.main.asyncAfter(deadline: .now() + wait, execute: work)
+    }
+
+    /// Told of every tap asked for, given or not: how a test, which has no
+    /// hand on a trackpad, counts them.
+    static var listener: ((Touch) -> Void)?
+
+    private static var pace = Pace()
+    /// The one waiting out the pace, if one is.
+    private static var later: DispatchWorkItem?
+
+    private static func give(_ touch: Touch) {
+        // A hidden test run carries its own tabs about: the hand on this
+        // Mac's trackpad is somebody else's.
+        guard !(Store.testing && NSApp?.isHidden == true) else { return }
+        NSHapticFeedbackManager.defaultPerformer.perform(touch == .latch ? .levelChange : .alignment, performanceTime: .now)
+    }
+
+    /// At most one tap in `least`, by the clock handed in. Closer than that
+    /// two run together into a buzz, and neither says anything.
+    ///
+    /// Of two that come too close, the latch matters: it is the one you act
+    /// on. So a notch gives way, being a place already behind the hand, with
+    /// the next one to say itself; and a latch waits out the rest of the
+    /// time rather than being lost, or played over the notch. An unlatch
+    /// waits the same, since a latch felt and not taken back would be wrong.
+    /// If the one is taken back by the other while it waits, both are
+    /// dropped: the hand was told nothing, and nothing has changed for it.
+    struct Pace {
+        static let least: TimeInterval = 0.04
+
+        private var last = -TimeInterval.infinity
+        private(set) var waiting: Touch?
+
+        /// How long until `touch` is to be given: 0 for now, nil for never.
+        mutating func wait(for touch: Touch, at now: TimeInterval) -> TimeInterval? {
+            if let waiting {
+                if touch != .notch, touch != waiting { self.waiting = nil }
+                return nil
+            }
+            let left = last + Pace.least - now
+            if left > 0 {
+                guard touch != .notch else { return nil }
+                waiting = touch
+                return left
+            }
+            last = now
+            return 0
+        }
+
+        /// The wait is over: the one that waited, unless it was taken back.
+        mutating func due(at now: TimeInterval) -> Touch? {
+            guard let touch = waiting else { return nil }
+            waiting = nil
+            last = now
+            return touch
+        }
+    }
 }
 
 /// Lun's wordmark: three letters from one round-ended stroke, drawn for Lun
@@ -1790,6 +1993,10 @@ struct CardEdge: ViewModifier {
     /// The window whose page this is, for the deep ground under the rows
     /// above a page that lies on it (DeepUnder). None for other cards.
     var page: Browser? = nil
+    /// Whether the window's page leans, and how far down the view it starts
+    /// (AbovePage). Never, for other cards.
+    var leans: PageLeans = .never
+    var pageTop: CGFloat = 0
 
     // One shape of view, on or off: a page whose view were rebuilt as the
     // card comes and goes (the tabs across the top, a video taking the
@@ -1802,26 +2009,62 @@ struct CardEdge: ViewModifier {
         content
             .clipShape(shape)
             .background {
-                if crisp {
-                    shape.fill(on ? Palette.ground : .clear)
-                } else {
-                    shape
-                        .fill(on ? Palette.ground : .clear)
-                        .shadow(color: .black.opacity(on ? CardEdge.shadow : 0), radius: 6, y: 1)
+                ZStack {
+                    if crisp {
+                        shape.fill(on ? Palette.ground : .clear)
+                    } else {
+                        shape
+                            .fill(on ? Palette.ground : .clear)
+                            .shadow(color: .black.opacity(on ? CardEdge.shadow : 0), radius: 6, y: 1)
+                    }
+                    if on, let page { DeepUnder(browser: page).clipShape(shape) }
                 }
-                if on, let page { DeepUnder(browser: page).clipShape(shape) }
+                .modifier(AbovePage(leans: leans, top: pageTop))
             }
             .overlay {
                 shape
                     .strokeBorder(Palette.cardEdge.opacity(on && corner > 0 ? 1 : 0),
                                   lineWidth: crisp ? 1 / scale : 1)
                     .allowsHitTesting(false)
+                    .modifier(AbovePage(leans: leans, top: pageTop))
             }
     }
 
     /// How dark the shadow is. The edge is Palette.cardEdge, and for the
     /// stage's own cards NS.paneEdge.
     static let shadow: Double = 0.07
+}
+
+/// Whether a page in the window leans under a swipe (StageView.lean): said
+/// as it starts and once it is back, and watched only by what stands behind
+/// it, so that nothing of SwiftUI's is run for a step in between.
+final class PageLeans: ObservableObject {
+    @Published var on = false
+    static let never = PageLeans()
+}
+
+/// The ground and edge of a card with rows of the window's own above the
+/// page in it, while that page leans: those of the rows alone. The page has
+/// its own with it, and left whole, the card's would be a white strip behind
+/// it with a hairline standing where the page was.
+private struct AbovePage: ViewModifier {
+    @ObservedObject var leans: PageLeans
+    let top: CGFloat
+
+    func body(content: Content) -> some View {
+        content.clipShape(Rows(foot: leans.on ? top : nil))
+    }
+
+    /// Down to `foot`, and far past the card every other way.
+    private struct Rows: Shape {
+        let foot: CGFloat?
+
+        func path(in rect: CGRect) -> Path {
+            var all = rect.insetBy(dx: -10_000, dy: -10_000)
+            if let foot { all.size.height = 10_000 + foot }
+            return Path(all)
+        }
+    }
 }
 
 /// The card's outline: round at its corners, or, off, a rectangle reaching

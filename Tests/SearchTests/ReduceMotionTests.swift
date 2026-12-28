@@ -36,11 +36,12 @@ final class ReduceMotionTests: XCTestCase {
         XCTAssertNil(Motion.folding(out: false))
         XCTAssertNil(Motion.slow)
         XCTAssertNil(Motion.drawn)
+        XCTAssertNil(Motion.words)
         XCTAssertNil(Motion.shake)
         XCTAssertNil(Motion.carry)
         XCTAssertEqual(Motion.duration(.glide), 0)
         // The loading line's fade alone keeps its length.
-        XCTAssertEqual(ownLengths, [0, 0, 0, 0.3, 0, 0, 0, 0])
+        XCTAssertEqual(ownLengths, [0, 0, 0, 0, 0.3, 0, 0, 0, 0])
         // Low Power Mode's short ease-out is still a movement.
         Motion.testLowPower = true
         Store.settings.set(true, forKey: Motion.lightKey)
@@ -62,14 +63,14 @@ final class ReduceMotionTests: XCTestCase {
         XCTAssertEqual(Motion.duration(.quick), 0.14)
         XCTAssertEqual(Motion.duration(.settle), 0.30)
         // What was tuned where it is used moves as long as it did.
-        XCTAssertEqual(ownLengths, [0.15, 0.2, 0.2, 0.3, 0.15, 0.32, 0.22, 0.18])
+        XCTAssertEqual(ownLengths, [0.15, 0.2, 0.2, 8, 0.3, 0.15, 0.32, 0.22, 0.18])
     }
 
     /// The lengths that are one surface's own (the hint over a page, the
     /// loading line, a space's page, the Split View, the downloads card's
     /// window, the floating video).
     private var ownLengths: [TimeInterval] {
-        [Motion.hint(shown: true), Motion.hint(shown: false), Motion.lineRuns, Motion.lineFades,
+        [Motion.hint(shown: true), Motion.hint(shown: false), Motion.lineRuns, Motion.lineCreeps, Motion.lineFades,
          Motion.spaceFade, Motion.panes, Motion.resize, Motion.tuck]
     }
 
@@ -80,13 +81,15 @@ final class ReduceMotionTests: XCTestCase {
         XCTAssertTrue(Motion.reduced)
         XCTAssertNil(Motion.glide)
         XCTAssertNil(Motion.slow)
+        XCTAssertNil(Motion.words)
         XCTAssertEqual(Motion.duration(.settle), 0)
         XCTAssertNotNil(Motion.dissolve)
         XCTAssertNotNil(Motion.reveal)
         XCTAssertEqual(Motion.duration(.reveal), 0.12)
         XCTAssertEqual(Motion.duration(.dissolve), 0.2)
-        // The loading line stops running and still fades out.
+        // The loading line stops running and creeping, and still fades out.
         XCTAssertEqual(Motion.lineRuns, 0)
+        XCTAssertEqual(Motion.lineCreeps, 0)
         XCTAssertEqual(Motion.lineFades, 0.3)
         XCTAssertEqual(Motion.hint(shown: true), 0)
         XCTAssertEqual(Motion.tuck, 0)

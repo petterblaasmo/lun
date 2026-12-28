@@ -795,6 +795,22 @@ private struct WashRoomed: ViewModifier {
     }
 }
 
+/// The window's ground in the space's colour behind a page edge to edge,
+/// for as long as that page leans.
+private struct UnderLean: View {
+    @ObservedObject var leans: PageLeans
+    let browser: Browser
+
+    var body: some View {
+        if leans.on {
+            ZStack {
+                Palette.frame
+                SpaceWash(browser)
+            }
+        }
+    }
+}
+
 struct ContentView: View {
     @ObservedObject var browser: Browser
     /// ⌘S holding the stage at one size (Browser.holdPage).
@@ -833,6 +849,8 @@ struct ContentView: View {
     /// this whole body again for the gradients alone (#1636); WashRoomed
     /// hands it to them.
     @State private var windowRoom = WindowRoom()
+    /// Whether a page leans under a swipe. Held, not watched, the same way.
+    @State private var leans = PageLeans()
     /// The column's and the side panel's widths while their edges are held.
     @StateObject private var edges = HeldEdges()
 
@@ -856,6 +874,12 @@ struct ContentView: View {
             // page share that ground, so the space's colour washes all of it
             // alike. Edge to edge the column and the strip bring their own.
             if (cards || topCard) && !browser.glassy { SpaceWash(browser) }
+            // Edge to edge what is behind the page is never seen, but as it
+            // leans under a swipe: then the same ground, not a strip of the
+            // page's white.
+            if !cards, !topCard, !browser.glassy, fullscreenTab == nil {
+                UnderLean(leans: leans, browser: browser).mask { Color.black.padding(pageInsets) }
+            }
 
             // One stage, always. It starts beside the column and under the
             // strip, not behind them — a page sliding beneath floating chrome
@@ -949,7 +973,8 @@ struct ContentView: View {
                 // hold is for.
                 .transaction { if foldHeld { $0.animation = nil } }
                 .modifier(CardEdge(on: topCard || rowsInCard, insets: revealedCard,
-                                   corner: cardCorner, scale: displayScale, page: browser))
+                                   corner: cardCorner, scale: displayScale, page: browser,
+                                   leans: leans, pageTop: pageInsets.top))
                 // The page's own view cut to the card, on the same frames.
                 // With no card too, while the edge of a column on the right
                 // is held on glass: the page stays where it is then (above)
@@ -1081,7 +1106,7 @@ struct ContentView: View {
                 .environment(\.spaceTint, browser.washSpace.tint)
         } else {
             SplitStage(browser: browser, ahead: browser.ahead, corner: cardCorner, squareTop: topCard || rowsInCard,
-                       joined: joined, immersed: fullscreenTab?.id)
+                       joined: joined, barsAbove: barsAbove, immersed: fullscreenTab?.id, leans: { [leans] in leans.on = $0 })
         }
     }
 
@@ -1251,6 +1276,12 @@ struct ContentView: View {
     /// page in the tab's place has none read.
     private var joined: Bool {
         browser.prefs.pageColourAddress && toolbarShown && lab.shownIn != ObjectIdentifier(browser)
+    }
+
+    /// Something of Lun's lies right along the page's top: the card's own
+    /// first rows or, edge to edge, whatever is above the page.
+    private var barsAbove: Bool {
+        topCard || rowsInCard || cardCorner == 0 && chrome.height + revealed > 0
     }
 
     private var toolbarHeight: CGFloat {
@@ -1459,6 +1490,8 @@ struct ContentView: View {
             glass: browser.panelGlass,
             pick: { [browser] id in browser.commitTabSwitch(picking: id) }
         )
+        .modifier(PinchedGrid(pinch: browser.pinch, stage: .init(insets: pageInsets, corner: cardCorner,
+                                                                 squareTop: topCard || rowsInCard)))
     }
 
     /// The window held, dressed and named for the page in front (see
