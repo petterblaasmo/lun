@@ -20,6 +20,12 @@ final class PanelSlideTests: XCTestCase {
         super.setUp()
     }
 
+    override func setUp() async throws {
+        try await super.setUp()
+        // Whatever the Mac running the tests has chosen.
+        Motion.testReduceMotion = false
+    }
+
     override func tearDown() async throws {
         Motion.testReduceMotion = nil
         for window in windows { window.contentView = nil; window.close() }
@@ -51,6 +57,22 @@ final class PanelSlideTests: XCTestCase {
             XCTAssertEqual(browser.foldHold.closing, .downloads, "\(what): still drawn, sliding away")
             try await rested()
             XCTAssertEqual(place(of: web), gone, "\(what), closed")
+            settled(browser, web, what)
+        }
+    }
+
+    /// Under Reduce Motion nothing slides, and the page rests the same.
+    func testUnderReduceMotionThePageHasItsRoomAtOnce() async throws {
+        let (browser, window, web) = try await page()
+        let up = try await still(browser, window, web, up: true)
+        let gone = try await still(browser, window, web, up: false)
+        Motion.testReduceMotion = true
+        for (place, what) in [(up, "open"), (gone, "closed")] {
+            browser.toggleDownloadsPanel()
+            XCTAssertFalse(browser.foldHold.on, what)
+            XCTAssertNil(browser.foldHold.closing, what)
+            try await rested()
+            XCTAssertEqual(self.place(of: web), place, what)
             settled(browser, web, what)
         }
     }
@@ -136,7 +158,7 @@ final class PanelSlideTests: XCTestCase {
         try cut("with a tab") { browser.closeSidePanel(sliding: false) }
         Motion.testReduceMotion = true
         try cut("Reduce Motion") { browser.closeSidePanel() }
-        Motion.testReduceMotion = nil
+        Motion.testReduceMotion = false
         browser.window = nil
         try cut("no window") { browser.closeSidePanel() }
         browser.window = window
@@ -193,7 +215,11 @@ final class PanelSlideTests: XCTestCase {
     }
 
     /// The slide, the hold behind it, and WebKit's last drawing.
-    private func rested() async throws { try await Task.sleep(for: .milliseconds(900)) }
+    /// A busy Mac ends it later.
+    private func rested() async throws {
+        try await Task.sleep(for: .milliseconds(900))
+        for _ in 0..<100 where browsers.contains(where: { $0.foldHold.on }) { try await Task.sleep(for: .milliseconds(100)) }
+    }
 
     private func place(of web: WKWebView) -> CGRect { web.convert(web.bounds, to: nil) }
 

@@ -140,6 +140,8 @@ final class SmallWindowCommandTests: XCTestCase {
         let (row, small, window) = try beside()
         let away = URL(string: "about:blank#away")!
         browser.pin(row[0])
+        // A site: WebKit spells about:blank's # as %23 once it goes there.
+        row[0].home = URL(string: "https://pin.invalid/")!
         row[0].setAddressOptimistically(away)
         defer { browser.unpin(row[0]) }
         LittleWindow.menu("tabs.pinHome", in: browser, key: window)
