@@ -57,6 +57,7 @@ final class ReduceMotionTests: XCTestCase {
         XCTAssertNotNil(Motion.quick)
         XCTAssertNotNil(Motion.folding(out: true))
         XCTAssertNotNil(Motion.dissolve)
+        XCTAssertNotNil(Motion.reveal)
         XCTAssertNotNil(Motion.slow)
         XCTAssertNotNil(Motion.shake)
         XCTAssertEqual(Motion.duration(.reveal), 0.12)

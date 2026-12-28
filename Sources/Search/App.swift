@@ -92,6 +92,7 @@ struct SearchApp: App {
 
     var body: some Scene {
         let _ = Bench.count("app")
+        let _ = front.menusDrawn()
         // Where you left it, at the size you left it. SwiftUI saves a
         // window's frame under its id and puts it back before the window
         // first shows; set by hand once the window was up, it showed at the
@@ -922,7 +923,7 @@ struct ContentView: View {
                 // with its switch on (Settings › Appearance), off by default.
                 .overlay(alignment: .top) {
                     if browser.prefs.showsLoadingLine, fullscreenTab == nil, let tab = browser.active {
-                        TabLoadingLine(tab: tab, tint: browser.washSpace.tint)
+                        TabLoadingLine(tab: tab, nav: tab.nav, tint: browser.washSpace.tint)
                             .padding(.horizontal, cardCorner)
                             // Along what is seen of the page, under the bars
                             // brought down over its top.
@@ -1584,7 +1585,6 @@ struct ContentView: View {
                 }
             }
             .animation(Motion.settle, value: browser.fileImport != nil)
-            .environment(\.tabShortcutNumbers, browser.tabShortcutNumbers)
             // One gradient across the column, the bars and the ground alike.
             .modifier(WashRoomed(room: windowRoom))
             // And as strongly, Subtle, Rich or Vivid, as the space on screen asks.
@@ -1639,7 +1639,7 @@ struct ContentView: View {
             // go on in their place until the app comes back.
             .onReceive(NotificationCenter.default.publisher(for: NSApplication.didResignActiveNotification)) { _ in
                 browser.tabSwitcher.cancel()
-                if browser.commandHeld { browser.commandHeld = false }
+                browser.tabNumbers.hold(false)
                 measureLights()
                 // Not in full screen, a split's half included: there macOS
                 // brings its own buttons down with the title bar, and ours,
@@ -1689,7 +1689,7 @@ struct ContentView: View {
             .onReceive(NotificationCenter.default.publisher(for: NSWindow.didResignKeyNotification)) { note in
                 if let window, (note.object as? NSWindow) === window {
                     browser.tabSwitcher.cancel()
-                    if browser.commandHeld { browser.commandHeld = false }
+                    browser.tabNumbers.hold(false)
                     SecureInput.scheduleRelease()
                 }
             }
@@ -2122,9 +2122,8 @@ struct ContentView: View {
             guard event.type == .keyDown else {
                 // ⌃ with the tab numbers on it (Settings › Spaces & Pins) is
                 // also the switcher's: its cards are up, not the numbers.
-                let held = browser.prefs.showsTabShortcuts && KeyCombo.holdsTabNumbers(event.modifierFlags)
-                    && !(KeyCombo.spacesOnCommand && browser.tabSwitcher.active)
-                if browser.commandHeld != held { browser.commandHeld = held }
+                browser.tabNumbers.hold(browser.prefs.showsTabShortcuts && KeyCombo.holdsTabNumbers(event.modifierFlags)
+                    && !(KeyCombo.spacesOnCommand && browser.tabSwitcher.active))
                 // ⌃ let go of switches to the tab the switcher is on — or
                 // whichever its key is held with (Settings › Shortcuts).
                 // Not Show All Tabs, which is up with no key held.

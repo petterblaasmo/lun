@@ -59,18 +59,94 @@ struct WindowRecord: Codable {
 
 /// The browser whose window is in front, for the menus and everything else
 /// that acts on "the" window. It passes on that browser's changes, so a menu
-/// item's state follows the window you are in.
+/// item's state follows the window you are in, and what the page in front
+/// changes in the menus (PageInMenus). A tab says that itself, not through
+/// its browser, and a page come to an empty tab had Share and Boost grey.
 @MainActor
 final class Front: ObservableObject {
     static let shared = Front()
     @Published private(set) var browser: Browser?
     private var relay: AnyCancellable?
 
+    /// The tab in front, watched, and what the menus were last drawn with
+    /// of its page.
+    private weak var tab: Tab?
+    private var page: AnyCancellable?
+    private var drawn: PageInMenus?
+    private var looking = false
+    private var opening: AnyCancellable?
+
+    init() {
+        // The rest of what greys an item says nothing as it changes: a tab
+        // that may sleep now, a page an agent has changed. It is looked at as
+        // the menu bar is used.
+        opening = NotificationCenter.default.publisher(for: NSMenu.didBeginTrackingNotification).sink { [weak self] note in
+            MainActor.assumeIsolated {
+                guard let menu = note.object as? NSMenu, menu === NSApp.mainMenu else { return }
+                self?.objectWillChange.send()
+            }
+        }
+    }
+
     func set(_ browser: Browser?) {
         guard browser !== self.browser else { return }
         self.browser = browser
-        relay = browser?.objectWillChange.sink { [weak self] _ in self?.objectWillChange.send() }
+        relay = browser?.objectWillChange.sink { [weak self] _ in
+            self?.objectWillChange.send()
+            self?.look()
+        }
+        look()
     }
+
+    /// The menus are being drawn, with the tab in front as it is now.
+    func menusDrawn() {
+        drawn = PageInMenus(browser?.active)
+    }
+
+    /// Once this turn is over, and what was about to change has: whether the
+    /// menus say something else of the tab in front than they were drawn
+    /// with. Most pages change nothing there, and draw nothing.
+    private func look() {
+        guard !looking else { return }
+        looking = true
+        DispatchQueue.main.async { [weak self] in
+            MainActor.assumeIsolated {
+                guard let self else { return }
+                self.looking = false
+                let front = self.browser?.active
+                if front !== self.tab || self.page == nil {
+                    self.tab = front
+                    self.page = front.map { tab in
+                        tab.objectWillChange.merge(with: tab.nav.objectWillChange).sink { [weak self] _ in self?.look() }
+                    }
+                }
+                if PageInMenus(front) != self.drawn { self.objectWillChange.send() }
+            }
+        }
+    }
+}
+
+/// What greys the menus' items about the tab in front, as far as a page
+/// changes it. Not a small window's page: that window takes the keys of the
+/// items about it itself (LittleWindow.commands), and greys them
+/// (LittleWindow.greying).
+private struct PageInMenus: Equatable {
+    var back = false, forward = false, asleep = false
+    /// Lun's own page in it, such as Settings: Find and the developer tools.
+    var own: InternalPage.Kind?
+    /// Its site, as asked for and as it came (Tab.pageAddress): Share, Print,
+    /// Copy Clean Link, Boost, Developer Mode.
+    var asked: String?, came: String?
+
+    @MainActor init(_ tab: Tab?) {
+        guard let tab else { return }
+        (back, forward, asleep) = (tab.canGoBack, tab.canGoForward, tab.asleep)
+        own = tab.page?.kind
+        asked = tab.address.map(Self.site)
+        came = tab.pageAddress.map(Self.site)
+    }
+
+    private static func site(_ url: URL) -> String { "\(url.scheme ?? "")://\(url.host ?? "")" }
 }
 
 extension NSWindow {
@@ -188,7 +264,7 @@ class WindowSlot: NSView {
     fileprivate var move: (() -> Void)?
 
     /// Whether its browser's live view is still to be made, as the slot
-    /// joins its window (`later`, the scene's below macOS 15: see
+    /// joins its window (`later`, the scene's below macOS 26: see
     /// SceneSlot.viewsAtOnce).
     private var viewDue: Bool
 
@@ -270,10 +346,13 @@ final class SceneSlot: WindowSlot {
     /// with no subgraph for the scene's next attribute: "attempting to
     /// create attribute with no subgraph", a trap at launch (#1370, upstream
     /// Search 659f6d0c). There it is made as the slot joins its window.
-    /// SEARCH_SCENE_VIEW_LATE takes that path on a later macOS, for probes.
+    /// macOS 15.0 traps the same way, in the same place (upstream's crash
+    /// reports, 7ae04f94), and which later 15 stopped doing it nobody
+    /// knows: every macOS before 26 takes the path 14 has run since.
+    /// SEARCH_SCENE_VIEW_LATE takes it on 26 and later too, for probes.
     static var viewsAtOnce: Bool {
         if Store.testing, ProcessInfo.processInfo.environment["SEARCH_SCENE_VIEW_LATE"] != nil { return false }
-        if #available(macOS 15, *) { return true }
+        if #available(macOS 26, *) { return true }
         return false
     }
 

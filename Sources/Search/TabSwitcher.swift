@@ -55,17 +55,53 @@ final class TabSwitcher: ObservableObject {
     /// as it was.
     @Published private(set) var moons: [Tab.ID] = []
     static let maxMoons = 9
+    private static let maxCards = 10
     /// Up to three to a column, and the columns even: four moons are two
     /// and two, not three and one.
-    var moonColumns: Int { (moons.count + 2) / 3 }
-    var moonsPerColumn: Int { moonColumns == 0 ? 0 : (moons.count + moonColumns - 1) / moonColumns }
+    private static func columns(_ moons: Int) -> Int { (moons + 2) / 3 }
+    private static func perColumn(_ moons: Int) -> Int {
+        let columns = columns(moons)
+        return columns == 0 ? 0 : (moons + columns - 1) / columns
+    }
     @Published private(set) var selectedID: Tab.ID?
     @Published private(set) var visible = false
     /// Show All Tabs (#513): every open tab of the row, in the row's order,
     /// up with no key held. A click or Return takes a card; Escape, a click
     /// outside or the same key again puts it away. Letting ⌃ go doesn't.
     @Published private(set) var overview = false
-    @Published private var previews: [Tab.ID: (address: URL, image: NSImage)] = [:]
+    fileprivate typealias Pictures = [Tab.ID: (address: URL, image: NSImage)]
+    @Published private var previews: Pictures = [:]
+
+    /// What the overlay draws: the cards as they stand while the switcher is
+    /// up, and as they stood while it fades away. By then the switcher itself
+    /// has let go of them, and takes no key and no click: a gesture begun
+    /// before the last one has faded starts from nothing, as any other.
+    @MainActor
+    struct Board {
+        /// Which gesture's: the panel is a new one for each.
+        let gesture: UUID
+        let home: Tab.ID?
+        let candidates: [Tab.ID]
+        let moons: [Tab.ID]
+        let partners: [Tab.ID: Tab.ID]
+        let selectedID: Tab.ID?
+        fileprivate let previews: Pictures
+
+        var moonColumns: Int { TabSwitcher.columns(moons.count) }
+        var moonsPerColumn: Int { TabSwitcher.perColumn(moons.count) }
+        /// See `TabSwitcher.preview(for:)`.
+        func preview(for tab: Tab) -> NSImage? { TabSwitcher.preview(for: tab, in: previews) }
+    }
+
+    /// The last gesture's cards, until they have faded.
+    @Published private var leaving: Board?
+    var board: Board? {
+        guard visible else { return leaving }
+        return Board(gesture: generation, home: home, candidates: candidates, moons: moons, partners: partners,
+                     selectedID: selectedID, previews: previews)
+    }
+    /// Put away, and still to be seen over the page.
+    var fading: Bool { !visible && leaving != nil }
 
     /// A pair's other page, by its first: the pair is one card, with both
     /// pages pictured side by side (see Browser.switchTabs).
@@ -153,14 +189,27 @@ final class TabSwitcher: ObservableObject {
     /// or the moons first when the gesture started on one.
     private var ring: [Tab.ID] { moonsLead ? moons + candidates : candidates + moons }
 
+    /// How a tab is pictured: its page, but for a test's own.
+    private let picture: @MainActor (Tab, @escaping (NSImage?) -> Void) -> Void
+
+    init(picture: @escaping @MainActor (Tab, @escaping (NSImage?) -> Void) -> Void = { $0.preview(width: 180, $1) }) {
+        self.picture = picture
+    }
+
     private var previewRequests: [Tab.ID: UUID] = [:]
+    /// Held loosely: a picture still to be taken is no reason to keep a
+    /// closed tab. Its page is gone already: closing lets go of that itself.
+    private struct Waiting {
+        weak var tab: Tab?
+    }
     /// Tabs just left, to be pictured once the switching stops (see `left`).
-    private var leftBehind: [Tab.ID: Tab] = [:]
+    private var leftBehind: [Tab.ID: Waiting] = [:]
+    /// The picture being waited for before the next is asked for.
+    private var capturing: UUID?
     private var picturing: DispatchWorkItem?
     private var reveal: DispatchWorkItem?
     private var previewRequested = false
-    /// One opening of the panel, until it is put away.
-    private(set) var generation = UUID()
+    private var generation = UUID()
     var active: Bool { home != nil }
 
     /// The latest tab left that is still among `row`, other than `id`: where
@@ -171,26 +220,61 @@ final class TabSwitcher: ObservableObject {
 
     /// The tab just left goes to the front, with a picture of it as it was.
     /// Tabs that are gone fall out, and only the ten latest keep a picture.
-    func left(_ tab: Tab, alive: Set<Tab.ID>) {
+    /// `current`: the tab arrived at, whose picture is taken fresh as the
+    /// grid opens, so a hop away and straight back asks for none.
+    func left(_ tab: Tab, alive: Set<Tab.ID>, current: Tab.ID? = nil) {
         recentIDs = [tab.id] + recentIDs.filter { $0 != tab.id && alive.contains($0) }
         usedIDs = [tab.id] + usedIDs.filter { $0 != tab.id && alive.contains($0) }
         prune { kept($0) }
-        guard tab.isWeb else { return }
         // Pictured a moment after the switching stops, rather than at it:
         // the page left had to draw itself for the picture in the very frame
         // the page arriving needed for its first, and ⌘1–⌘9 hopped along a
         // row asked for one picture a hop.
-        leftBehind[tab.id] = tab
+        leftBehind = leftBehind.filter { kept($0.key) && $0.key != current }
+        if tab.isWeb, tab.id != current, alive.contains(tab.id) { leftBehind[tab.id] = Waiting(tab: tab) }
         picturing?.cancel()
+        picturing = nil
+        guard !leftBehind.isEmpty else { return }
         let work = DispatchWorkItem { [weak self] in
-            guard let self else { return }
-            let tabs = leftBehind.values
-            leftBehind = [:]
-            picturing = nil
-            for tab in tabs where tab.isWeb { requestPreview(of: tab, gesture: nil) }
+            self?.picturing = nil
+            self?.pictureNext()
         }
         picturing = work
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.4, execute: work)
+    }
+
+    /// The next of the tabs left, latest first, once the last one's picture
+    /// is in: asked for together, every page hopped past drew itself at the
+    /// same time, just as the one stopped at was being read. A hop in
+    /// between starts the wait again, picture on its way or not.
+    private func pictureNext() {
+        guard capturing == nil, picturing == nil, let tab = nextWaiting() else { return }
+        let ticket = UUID()
+        capturing = ticket
+        let advance = { [weak self] in
+            guard let self, capturing == ticket else { return }
+            capturing = nil
+            pictureNext()
+        }
+        requestPreview(of: tab, gesture: nil, done: advance)
+        // A page can stop answering: the next has its turn all the same. An
+        // answer after that still fills its card.
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) { advance() }
+    }
+
+    /// The cards are about to be seen: all still waiting are asked for now,
+    /// together. One by one the last came after the panel, a card at a time.
+    private func pictureRest() {
+        picturing?.cancel()
+        picturing = nil
+        while let tab = nextWaiting() { requestPreview(of: tab, gesture: nil) }
+    }
+
+    private func nextWaiting() -> Tab? {
+        for id in recentIDs.prefix(Self.maxCards) {
+            if let tab = leftBehind.removeValue(forKey: id)?.tab, tab.isWeb { return tab }
+        }
+        return nil
     }
 
     /// The first ⌃Tab of a gesture takes the space's tabs in that order, the
@@ -218,7 +302,7 @@ final class TabSwitcher: ObservableObject {
             guard moons.contains(moon) else { return }
             var seen: Set<Tab.ID> = []
             let latest = ([moon] + recentIDs + moons).filter { moons.contains($0) && seen.insert($0).inserted }
-            begin(home: moon, planet: Array(planet.prefix(10)), moons: latest, moonsLead: true, backwards: backwards)
+            begin(home: moon, planet: Array(planet.prefix(Self.maxCards)), moons: latest, moonsLead: true, backwards: backwards)
             return
         }
         walk(backwards: backwards)
@@ -234,7 +318,7 @@ final class TabSwitcher: ObservableObject {
         var seen: Set<Tab.ID> = []
         return Array(([current].compactMap { $0 } + back + usedIDs + row)
             .filter { valid.contains($0) && seen.insert($0).inserted }
-            .prefix(10))
+            .prefix(Self.maxCards))
     }
 
     /// Show All Tabs: `row`, all of it, on the tab you are on. With ten
@@ -243,7 +327,7 @@ final class TabSwitcher: ObservableObject {
     func showAll(row: [Tab.ID], current: Tab.ID) {
         cancel()
         guard row.contains(current) else { return }
-        if let picturing { picturing.perform(); picturing.cancel() }
+        pictureRest()
         candidates = row
         home = current
         selectedID = current
@@ -259,7 +343,7 @@ final class TabSwitcher: ObservableObject {
     private func begin(home: Tab.ID, planet: [Tab.ID], moons: [Tab.ID], moonsLead: Bool, backwards: Bool) {
         // The tab just left, still waiting for its picture: taken now, for
         // the card it is about to have.
-        if let picturing { picturing.perform(); picturing.cancel() }
+        pictureRest()
         candidates = planet
         self.moons = Array(moons.prefix(Self.maxMoons))
         self.moonsLead = moonsLead
@@ -296,7 +380,7 @@ final class TabSwitcher: ObservableObject {
         case .right: self.selectedID = ring[(index + 1) % ring.count]
         case .up, .down:
             if let moon = moons.firstIndex(of: selectedID) {
-                let per = moonsPerColumn
+                let per = Self.perColumn(moons.count)
                 let next = direction == .up ? moon - 1 : moon + 1
                 // Within its own column.
                 guard moons.indices.contains(next), next / per == moon / per else { return }
@@ -341,8 +425,14 @@ final class TabSwitcher: ObservableObject {
         return valid
     }
 
+    /// Everything let go of at once, whatever was picked: only what is drawn
+    /// stays a moment, fading over the page gone to (see `board`).
     func cancel() {
         guard active || reveal != nil || visible else { return }
+        // Under a pinch the panel has faded with the fingers already
+        // (PinchToTabs), and is drawn whole again as the page lands: fading
+        // from there, it flashed.
+        if visible, carriedID == nil { fade() }
         reveal?.cancel()
         reveal = nil
         generation = UUID()
@@ -364,15 +454,39 @@ final class TabSwitcher: ObservableObject {
         previewRequested = false
     }
 
+    private func fade() {
+        let length = Motion.duration(.reveal)
+        leaving = board
+        let gesture = generation
+        DispatchQueue.main.asyncAfter(deadline: .now() + length) { [weak self] in
+            // Unless another gesture has faded away since.
+            guard let self, leaving?.gesture == gesture else { return }
+            leaving = nil
+        }
+    }
+
     /// Whether a tab's picture is kept between gestures: one of the ten tabs
     /// left last. Pictures are only ever kept in memory, never on disk.
     private func kept(_ id: Tab.ID) -> Bool {
-        recentIDs.prefix(10).contains(id)
+        recentIDs.prefix(Self.maxCards).contains(id)
+    }
+
+    /// A tab closed: its picture goes now, one waiting to be taken or on its
+    /// way too. Closed behind the page, it stayed until the next tab left.
+    func forget(_ id: Tab.ID) {
+        leftBehind[id] = nil
+        previewRequests[id] = nil
+        if previews[id] != nil { previews[id] = nil }
     }
 
     /// Turned off: nothing kept, not the order and not the pictures.
     func reset() {
         cancel()
+        leaving = nil
+        picturing?.cancel()
+        picturing = nil
+        capturing = nil
+        leftBehind = [:]
         recentIDs = []
         usedIDs = []
         previewRequests = [:]
@@ -387,6 +501,10 @@ final class TabSwitcher: ObservableObject {
     }
 
     func preview(for id: Tab.ID, address: URL?) -> NSImage? {
+        Self.preview(for: id, address: address, in: previews)
+    }
+
+    private static func preview(for id: Tab.ID, address: URL?, in previews: Pictures) -> NSImage? {
         guard let cached = previews[id], cached.address == address else { return nil }
         return cached.image
     }
@@ -394,9 +512,11 @@ final class TabSwitcher: ObservableObject {
     /// A tab's picture, unless it holds no page and kept no picture to wake
     /// with: a pin put down (or a tab brought back) draws its mark, not the
     /// page it showed before (#1050).
-    func preview(for tab: Tab) -> NSImage? {
+    func preview(for tab: Tab) -> NSImage? { Self.preview(for: tab, in: previews) }
+
+    private static func preview(for tab: Tab, in previews: Pictures) -> NSImage? {
         guard !tab.asleep || tab.hasKeptPicture else { return nil }
-        return preview(for: tab.id, address: tab.address)
+        return preview(for: tab.id, address: tab.address, in: previews)
     }
 
     func cachePreview(_ image: NSImage, for id: Tab.ID, address: URL) {
@@ -423,12 +543,14 @@ final class TabSwitcher: ObservableObject {
         }
     }
 
-    private func requestPreview(of tab: Tab, gesture: UUID?) {
-        guard let address = tab.address else { return }
+    /// `done`: answered, with a picture or without.
+    private func requestPreview(of tab: Tab, gesture: UUID?, done: @escaping () -> Void = {}) {
+        guard let address = tab.address else { return done() }
         let id = tab.id
         let request = UUID()
         previewRequests[id] = request
-        tab.preview(width: 180) { [weak self, weak tab] image in
+        picture(tab) { [weak self, weak tab] image in
+            defer { done() }
             guard let self, self.previewRequests[id] == request else { return }
             self.previewRequests[id] = nil
             guard let tab, let image, tab.address == address,
@@ -444,6 +566,7 @@ final class TabSwitcher: ObservableObject {
         reveal = nil
         let seconds = Set(candidates.compactMap { partners[$0] })
         previews = previews.filter { key, _ in ring.contains(key) || seconds.contains(key) }
+        leaving = nil
         visible = true
     }
 }
@@ -486,10 +609,11 @@ struct TabSwitcherOverlay: View {
     }
 
     var body: some View {
-        if switcher.visible, host == nil || switcher.home == host {
+        if let board = switcher.board, host == nil || board.home == host {
+            let fading = switcher.fading
             GeometryReader { geometry in
-                let columns = min(5, switcher.candidates.count)
-                let moonColumns = switcher.moonColumns
+                let columns = min(5, board.candidates.count)
+                let moonColumns = board.moonColumns
                 // The moons' panel, its gap to the grid and its own padding,
                 // come out of the room the grid's cards had.
                 let moonRoom: CGFloat = moonColumns == 0 ? 0 : 14 + 24 + CGFloat(moonColumns - 1) * 6
@@ -498,13 +622,12 @@ struct TabSwitcherOverlay: View {
                 let previewHeight = (width - 16) * 0.62
                 let cardHeight = previewHeight + 39
                 ZStack {
-                    Palette.ground.opacity(0.74)
-                        .ignoresSafeArea()
+                    Cover(fading: fading)
                         .onTapGesture { switcher.cancel() }
 
                     HStack(alignment: .center, spacing: 14) {
-                        grid(width: width, previewHeight: previewHeight, cardHeight: cardHeight)
-                        if moonColumns > 0 { moons(width: width * Self.moonScale, columns: moonColumns) }
+                        grid(board, width: width, previewHeight: previewHeight, cardHeight: cardHeight)
+                        if moonColumns > 0 { moons(board, width: width * Self.moonScale) }
                     }
                     // Clear of the window's edges when Show All Tabs fills it.
                     .padding(.vertical, 24)
@@ -515,35 +638,56 @@ struct TabSwitcherOverlay: View {
                     .onContinuousHover(coordinateSpace: .global) { phase in
                         if case .active(let point) = phase { switcher.hover(at: point) }
                     }
+                    .task(id: board.selectedID) {
+                        try? await Task.sleep(nanoseconds: 120_000_000)
+                        guard !Task.isCancelled else { return }
+                        switcher.capturePreviews(of: tab, current: current)
+                    }
+                    // Another gesture's panel is another panel: raised again
+                    // while the last one fades, nothing of it slides over
+                    // from there, and its cards say where they are anew.
+                    .id(board.gesture)
+                    // There at once and whole, and only its going is a fade.
+                    .opacity(fading ? 0 : 1)
+                    .animation(fading ? Motion.reveal : nil, value: fading)
                 }
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
             }
-            // Put away and brought up again in one turn (Show All Tabs with
-            // ⌃Tab's grid up), it would be the same panel to SwiftUI, its
-            // cards where they were: their places, emptied by `cancel`, were
-            // never told again, and no press found a card.
-            .id(switcher.generation)
-            .task(id: switcher.selectedID) {
-                try? await Task.sleep(nanoseconds: 120_000_000)
-                guard !Task.isCancelled else { return }
-                switcher.capturePreviews(of: tab, current: current)
-            }
+            // The page under it is the one gone to, and is used at once.
+            .allowsHitTesting(!fading)
+            .accessibilityHidden(fading)
+        }
+    }
+
+    /// The page out of the way behind the panel, as behind ⌘T's field
+    /// (Omnibox), and faded as it is: in while the panel is already there,
+    /// and out with it over the page gone to.
+    private struct Cover: View {
+        let fading: Bool
+        @State private var over = false
+
+        var body: some View {
+            Palette.ground.opacity(0.74)
+                .ignoresSafeArea()
+                .opacity(over && !fading ? 1 : 0)
+                .animation(Motion.reveal, value: fading)
+                .onAppear { withAnimation(Motion.reveal) { over = true } }
         }
     }
 
     /// The planet: the tabs, five to a row. Show All Tabs can hold more
     /// rows than the window: then they scroll, keeping the card picked in
     /// sight.
-    private func grid(width: CGFloat, previewHeight: CGFloat, cardHeight: CGFloat) -> some View {
+    private func grid(_ board: TabSwitcher.Board, width: CGFloat, previewHeight: CGFloat, cardHeight: CGFloat) -> some View {
         ViewThatFits(in: .vertical) {
-            cards(width: width, previewHeight: previewHeight, cardHeight: cardHeight)
+            cards(board, width: width, previewHeight: previewHeight, cardHeight: cardHeight)
             ScrollViewReader { scroller in
                 ScrollView(.vertical) {
-                    cards(width: width, previewHeight: previewHeight, cardHeight: cardHeight)
+                    cards(board, width: width, previewHeight: previewHeight, cardHeight: cardHeight)
                 }
                 .scrollIndicators(.never)
-                .onAppear { scroller.scrollTo(switcher.selectedID, anchor: .center) }
-                .onChange(of: switcher.selectedID) { _, id in
+                .onAppear { scroller.scrollTo(board.selectedID, anchor: .center) }
+                .onChange(of: board.selectedID) { _, id in
                     withAnimation(Motion.glide) { scroller.scrollTo(id) }
                 }
             }
@@ -558,10 +702,10 @@ struct TabSwitcherOverlay: View {
         }
     }
 
-    private func cards(width: CGFloat, previewHeight: CGFloat, cardHeight: CGFloat) -> some View {
+    private func cards(_ board: TabSwitcher.Board, width: CGFloat, previewHeight: CGFloat, cardHeight: CGFloat) -> some View {
         ZStack(alignment: .topLeading) {
-            if let selected = switcher.selectedID,
-               let index = switcher.candidates.firstIndex(of: selected) {
+            if let selected = board.selectedID,
+               let index = board.candidates.firstIndex(of: selected) {
                 RoundedRectangle(cornerRadius: 10, style: .continuous)
                     .fill(Palette.fill)
                     .frame(width: width, height: cardHeight)
@@ -571,29 +715,29 @@ struct TabSwitcherOverlay: View {
                         x: CGFloat(index % 5) * (width + 8),
                         y: CGFloat(index / 5) * (cardHeight + 8)
                     )
-                    .animation(Motion.glide, value: switcher.selectedID)
+                    .animation(Motion.glide, value: board.selectedID)
             }
 
             VStack(alignment: .leading, spacing: 8) {
-                ForEach(0..<((switcher.candidates.count + 4) / 5), id: \.self) { row in
+                ForEach(0..<((board.candidates.count + 4) / 5), id: \.self) { row in
                     HStack(spacing: 8) {
-                        ForEach(Array(switcher.candidates.dropFirst(row * 5).prefix(5)), id: \.self) { id in
+                        ForEach(Array(board.candidates.dropFirst(row * 5).prefix(5)), id: \.self) { id in
                             if let tab = tab(id) {
-                                card(tab, width: width, previewHeight: previewHeight, height: cardHeight)
+                                card(tab, on: board, width: width, previewHeight: previewHeight, height: cardHeight)
                                     .id(id)
                             }
                         }
                     }
                 }
-                if prefs.switcherKeys { legend }
+                if prefs.switcherKeys { legend(board) }
             }
         }
     }
 
     /// The letters that act on the card picked while ⌃ is held (see
     /// TabSwitcher.Action), under the grid; Open in Search only on a moon.
-    private var legend: some View {
-        let moon = switcher.selectedID.map(switcher.moons.contains) == true
+    private func legend(_ board: TabSwitcher.Board) -> some View {
+        let moon = board.selectedID.map(board.moons.contains) == true
         let keys = [("W", "Close"), ("R", "Reload"), ("M", "Mute")] + (moon ? [("O", "Open in Lun")] : [])
         return HStack(spacing: 14) {
             ForEach(keys, id: \.0) { key, name in
@@ -610,15 +754,15 @@ struct TabSwitcherOverlay: View {
     /// The moons: the small windows, in a panel of their own beside the
     /// grid, in even columns, their cards smaller than a tab's and sized by
     /// their pages. `width` is a column's, the biggest a moon can be.
-    private func moons(width: CGFloat, columns: Int) -> some View {
-        let per = switcher.moonsPerColumn
+    private func moons(_ board: TabSwitcher.Board, width: CGFloat) -> some View {
+        let per = board.moonsPerColumn
         return HStack(alignment: .center, spacing: 6) {
-            ForEach(0..<columns, id: \.self) { column in
+            ForEach(0..<board.moonColumns, id: \.self) { column in
                 VStack(spacing: 6) {
-                    ForEach(Array(switcher.moons.dropFirst(column * per).prefix(per)), id: \.self) { id in
+                    ForEach(Array(board.moons.dropFirst(column * per).prefix(per)), id: \.self) { id in
                         if let tab = tab(id) {
                             let size = width * Self.moonSize(screens: tab.screens)
-                            moon(tab, width: size, previewHeight: (size - 12) * 0.62)
+                            moon(tab, on: board, width: size, previewHeight: (size - 12) * 0.62)
                         }
                     }
                 }
@@ -660,10 +804,10 @@ struct TabSwitcherOverlay: View {
         }
     }
 
-    private func picture(_ tab: Tab, width: CGFloat, height: CGFloat, mark: CGFloat = 26) -> some View {
+    private func picture(_ tab: Tab, on board: TabSwitcher.Board, width: CGFloat, height: CGFloat, mark: CGFloat = 26) -> some View {
         ZStack {
             Palette.hover
-            if let preview = switcher.preview(for: tab) {
+            if let preview = board.preview(for: tab) {
                 Image(nsImage: preview)
                     .resizable()
                     .scaledToFill()
@@ -684,23 +828,23 @@ struct TabSwitcherOverlay: View {
             .accessibilityLabel("Muted")
     }
 
-    private func card(_ tab: Tab, width: CGFloat, previewHeight: CGFloat, height: CGFloat) -> some View {
-        let partner: Tab? = switcher.partners[tab.id].flatMap(self.tab)
+    private func card(_ tab: Tab, on board: TabSwitcher.Board, width: CGFloat, previewHeight: CGFloat, height: CGFloat) -> some View {
+        let partner: Tab? = board.partners[tab.id].flatMap(self.tab)
         let caption: String = partner.map { tab.label + " · " + $0.label } ?? tab.label
         let side: CGFloat = partner == nil ? width - 16 : (width - 18) / 2
         return Button { pick(tab.id) } label: {
             VStack(spacing: 7) {
                 // A pair: its two pages side by side, as on screen.
                 HStack(spacing: 2) {
-                    picture(tab, width: side, height: previewHeight)
+                    picture(tab, on: board, width: side, height: previewHeight)
                     if let partner {
-                        picture(partner, width: side, height: previewHeight)
+                        picture(partner, on: board, width: side, height: previewHeight)
                     }
                 }
                 .frame(width: width - 16, height: previewHeight)
                 .clipShape(RoundedRectangle(cornerRadius: 6, style: .continuous))
                 .overlay {
-                    let picked = tab.id == switcher.selectedID
+                    let picked = tab.id == board.selectedID
                     RoundedRectangle(cornerRadius: 6, style: .continuous)
                         .strokeBorder(picked ? Palette.ink : Palette.rule, lineWidth: picked ? 2 : 1)
                         .animation(Motion.quick, value: picked)
@@ -728,19 +872,19 @@ struct TabSwitcherOverlay: View {
             Color.clear.preference(key: CardFrames.self, value: [tab.id: box.frame(in: .global)])
         })
         .accessibilityLabel("Switch to \(tab.label)")
-        .accessibilityValue(tab.id == switcher.selectedID ? "Selected" : "")
+        .accessibilityValue(tab.id == board.selectedID ? "Selected" : "")
     }
 
     /// A small window's card: its page under a thin line, as the window
     /// itself has one, and its title, which tells one thread of a site from
     /// the next where the site alone wouldn't.
-    private func moon(_ tab: Tab, width: CGFloat, previewHeight: CGFloat) -> some View {
-        let selected = tab.id == switcher.selectedID
+    private func moon(_ tab: Tab, on board: TabSwitcher.Board, width: CGFloat, previewHeight: CGFloat) -> some View {
+        let selected = tab.id == board.selectedID
         return Button { pick(tab.id) } label: {
             VStack(spacing: 5) {
                 VStack(spacing: 0) {
                     Palette.hairline.frame(height: 5)
-                    picture(tab, width: width - 12, height: previewHeight - 5, mark: 18)
+                    picture(tab, on: board, width: width - 12, height: previewHeight - 5, mark: 18)
                 }
                 .frame(width: width - 12, height: previewHeight)
                 .clipShape(RoundedRectangle(cornerRadius: 4, style: .continuous))

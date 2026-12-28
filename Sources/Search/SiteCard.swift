@@ -338,6 +338,9 @@ struct SiteCard: View {
     let browser: Browser
     @ObservedObject var prefs: Preferences
     @ObservedObject var tab: Tab
+    /// Not read: the certificate and what came unsecured are the page's
+    /// view's, which are all there once it has loaded.
+    @ObservedObject var nav: Navigation
     let close: () -> Void
 
     /// One step in: the connection, said in full.
@@ -354,6 +357,7 @@ struct SiteCard: View {
         self.browser = browser
         self.prefs = browser.prefs
         self.tab = tab
+        nav = tab.nav
         self.close = close
         _deeper = State(initialValue: deeper)
     }

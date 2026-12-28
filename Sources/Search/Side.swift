@@ -38,7 +38,6 @@ struct SideBar: View {
     /// The greys for that ground, handed down to every row, pin and door.
     private var greys: Greys { onFrame ? .frame : .white }
 
-    @Namespace private var pill
     /// The live tab's glass, when it is glass (LiquidTab.swift).
     @StateObject private var lens = LensPanes()
 
@@ -57,8 +56,6 @@ struct SideBar: View {
     /// A pin, picked up out of the grid — a separate state from the loose
     /// rows above, since the two gestures never happen at once but move on
     /// two different axes.
-    /// The neighbouring spaces' own grey, apart from this one's.
-    @Namespace private var before
 
 
     /// A tab carried over the pins, or a pin over the tabs, and where it
@@ -683,15 +680,16 @@ struct SideBar: View {
         // the row the slower. Inside them, so it has the last word; and
         // over the rows' own, so a row given another space's tab (see
         // Browser.rowKey) takes it at once, rather than fading its title
-        // over and gliding the ground of the tab in front across from the
-        // row that had it.
+        // over and the ground of the tab in front out.
         .transaction(value: browser.spaceID) {
             $0.animation = nil
             $0.disablesAnimations = true
         }
         .animation(Motion.quick, value: landing)
         .animation(Motion.quick, value: browser.players.map(\.id))
-        .animation(Motion.glide, value: browser.activeID)
+        // A pick moves nothing but the rows a folded group or folder shows it
+        // in: its ground is there at once (LiveTurn).
+        .animation(Motion.glide, value: browser.rowsTurned)
         .animation(Motion.glide, value: browser.editingTab)
         .animation(Motion.settle, value: browser.tabs.map(\.id))
         .animation(Motion.settle, value: browser.pinnedCount)
@@ -778,10 +776,10 @@ struct SideBar: View {
             // again at each, and the rows lagged the fingers.
             // The card for a new space moves itself: there is none in the map.
             if browser.makingSpace {
-                page(spaceAt, pill: pill)
+                page(spaceAt)
                     .modifier(SwipeShift(offset: browser.spaceSwipeOffset, across: true))
             } else {
-                page(spaceAt, pill: pill)
+                page(spaceAt)
                     .modifier(SwipeHides(side: browser.swipeSide))
                     .modifier(LibraryHides(slide: browser.librarySlide, shows: !icons))
             }
@@ -893,8 +891,8 @@ struct SideBar: View {
 
     /// A space's rows in the map (pages), as the swipe draws them: this
     /// space's as they are, scrolled as the column is, another's as it was
-    /// left, another profile's as `owner`, its window, has them. Its tab in
-    /// front's ground glides nowhere (LiveMatch).
+    /// left, another profile's as `owner`, its window, has them. No glass
+    /// lies under its tab in front (LiveTurn).
     private func mapPage(_ space: UUID, row other: Parked? = nil, owner: Browser? = nil) -> some View {
         let _ = Bench.count("map")
         let here = other == nil && space == browser.spaceID
@@ -907,7 +905,7 @@ struct SideBar: View {
         // Another profile's with its own bookmarks over them, none for one
         // with no window yet.
         let marks = other == nil ? browser.bookmarks : owner?.bookmarks
-        return preview(row, space: space, pill: before, scrolled: scrolled, marks: marks)
+        return preview(row, space: space, scrolled: scrolled, marks: marks)
             .padding(.horizontal, inset)
             .frame(width: width, alignment: .topLeading)
             .environment(\.inSpaceMap, true)
@@ -916,7 +914,7 @@ struct SideBar: View {
     /// One space's page: the rows on screen, another space's rows as they
     /// were left, or past the last the card for a new one.
     @ViewBuilder
-    private func page(_ index: Int, pill: Namespace.ID) -> some View {
+    private func page(_ index: Int) -> some View {
         Group {
             if index == browser.spaces.count {
                 // Icons only, the column is too narrow for the card: it
@@ -1100,7 +1098,7 @@ struct SideBar: View {
                 .animation(Motion.settle, value: crossing)
             } else {
                 preview(browser.parked[browser.spaces[index].id] ?? Parked(tabs: [], active: nil),
-                        space: browser.spaces[index].id, pill: pill, marks: browser.bookmarks)
+                        space: browser.spaces[index].id, marks: browser.bookmarks)
             }
         }
         .padding(.horizontal, inset)
@@ -1140,7 +1138,7 @@ struct SideBar: View {
     /// What the column last measured, for the bench (`columnscroll`). Test runs only.
     @MainActor static var measured: [String: CGFloat] = [:]
     /// The tab in front's row as last drawn, in the window. Test runs only.
-    @MainActor static var liveRows: [UUID: CGRect] = [:]
+    @MainActor static let liveRows = LivePlaces()
     /// The New tab row as last drawn, in the window. Test runs only.
     @MainActor static var newTabRow: CGRect?
     /// What the scrolled rows last drew of their plan (loose). Test runs only.
@@ -1166,7 +1164,7 @@ struct SideBar: View {
     /// two read as one column while they pass — and nothing to press until
     /// it is the one on screen.
     /// `marks`: the bookmarks over the rows, nil for none.
-    private func preview(_ row: Parked, space: UUID, pill: Namespace.ID, scrolled at: CGFloat? = nil,
+    private func preview(_ row: Parked, space: UUID, scrolled at: CGFloat? = nil,
                          marks: Bookmarks?) -> some View {
         let pins = row.tabs.filter { $0.pin != nil && !($0.listed && layout.showsPinRows) }
         let listed = layout.showsPinRows ? row.tabs.filter { $0.pin != nil && $0.listed } : []
@@ -1189,7 +1187,7 @@ struct SideBar: View {
                     PinGrid(cells: cells) {
                         ForEach(Array(pins.enumerated()), id: \.element.id) { index, tab in
                             PinSquare(browser: browser, prefs: prefs, tab: tab, live: tab.id == row.active,
-                                      pill: pill, width: cells[index].width, height: cells[index].height,
+                                      width: cells[index].width, height: cells[index].height,
                                       tile: layout.showsFavoriteTiles)
                         }
                     }
@@ -1215,7 +1213,7 @@ struct SideBar: View {
                 let _ = { browser.mapScrolled[space] = centred }()
                 VStack(alignment: .leading, spacing: 0) {
                     ForEach(shown) { line in
-                        previewLine(line, row: row, pill: pill)
+                        previewLine(line, row: row)
                             .padding(.bottom, line.after)
                     }
                 }
@@ -1327,7 +1325,7 @@ struct SideBar: View {
     }
 
     @ViewBuilder
-    private func previewLine(_ line: PreviewLine, row: Parked, pill: Namespace.ID) -> some View {
+    private func previewLine(_ line: PreviewLine, row: Parked) -> some View {
         switch line.kind {
         case .pin(.folder(let folder, let depth)):
             PinFolderHeading(browser: browser, prefs: prefs, folder: folder, depth: depth, compact: icons, interactive: false)
@@ -1336,10 +1334,10 @@ struct SideBar: View {
         case .pin(.pin(let tab, let depth)):
             if icons {
                 IconTile(browser: browser, prefs: prefs, tab: tab, live: tab.id == row.active,
-                         pill: pill, close: {}, interactive: false)
+                         close: {}, interactive: false)
             } else {
                 SideRow(browser: browser, prefs: prefs, tab: tab, live: tab.id == row.active,
-                        pill: pill, close: {}, interactive: false)
+                        close: {}, interactive: false)
                     .padding(.leading, Metrics.nestInset(depth))
             }
         case .heading(let group):
@@ -1353,7 +1351,7 @@ struct SideBar: View {
             // and none of them was dimmed: the space's own groups decided
             // that, and another space's tab is in none of them (idea 955).
             rowItem(tab, tabs: row.tabs, splits: row.splits, activeID: row.active,
-                    interactive: false, pill: pill, close: {}, grouped: group != nil)
+                    interactive: false, close: {}, grouped: group != nil)
                 .padding(.leading, group != nil && !icons ? 14 : 0)
                 .padding(.trailing, group.map(groupRowInset) ?? 0)
                 .padding(.leading, icons ? 0 : group.map { Metrics.nestInset(GroupTree.depth(of: $0.id, in: row.groups ?? [])) } ?? 0)
@@ -1453,7 +1451,6 @@ struct SideBar: View {
         splits: [TabSplit],
         activeID: Tab.ID?,
         interactive: Bool,
-        pill: Namespace.ID,
         close: @escaping () -> Void,
         grouped: Bool? = nil
     ) -> some View {
@@ -1463,21 +1460,21 @@ struct SideBar: View {
             if let pair, pages.count >= 2 {
                 IconPair(browser: browser, prefs: prefs, pages: pages,
                          live: activeID.map { pair.contains($0) } ?? false,
-                         focusedID: activeID, interactive: interactive, pill: pill)
+                         focusedID: activeID, interactive: interactive)
             } else {
                 IconTile(browser: browser, prefs: prefs, tab: tab, live: tab.id == activeID,
-                         pill: pill, close: close, interactive: interactive)
+                         close: close, interactive: interactive)
             }
         } else if let pair, pages.count >= 2 {
             SplitTabItem(browser: browser, prefs: prefs, pages: pages,
                          width: nil, height: rowHeight,
                          live: activeID.map { pair.contains($0) } ?? false,
                          focusedID: activeID,
-                         interactive: interactive, pill: pill)
+                         interactive: interactive)
                 .frame(maxWidth: .infinity)
         } else {
             SideRow(browser: browser, prefs: prefs, tab: tab,
-                    live: tab.id == activeID, pill: pill, close: close,
+                    live: tab.id == activeID, close: close,
                     interactive: interactive, grouped: grouped)
         }
     }
@@ -1586,7 +1583,6 @@ struct SideBar: View {
                     prefs: prefs,
                     tab: tab,
                     live: tab.id == browser.markedID,
-                    pill: pill,
                     width: cells[index].width,
                     height: cells[index].height,
                     tile: layout.showsFavoriteTiles
@@ -1712,7 +1708,7 @@ struct SideBar: View {
                 case .pin(let tab, let depth):
                     // A split pinned whole as a split, as among the tabs.
                     rowItem(tab, tabs: browser.tabs, splits: browser.splits, activeID: browser.markedID,
-                            interactive: true, pill: pill, close: { browser.close(tab) })
+                            interactive: true, close: { browser.close(tab) })
                         .padding(.leading, icons ? 0 : Metrics.nestInset(depth))
                     // Drawn at the hand from the top of its place (Carried
                     // reads where that is), taking no room there while its
@@ -1980,7 +1976,7 @@ struct SideBar: View {
                     RowGhost(tab: carried, height: ghostHeight(carried), size: prefs.sideTitle)
                 }
                 rowItem(tab, tabs: browser.tabs, splits: browser.splits, activeID: browser.markedID,
-                        interactive: true, pill: pill, close: { browser.close(tab) })
+                        interactive: true, close: { browser.close(tab) })
                     .frame(height: ghost != nil && carriedAt == index ? 0 : nil, alignment: .top)
                     .onGeometryChange(for: CGRect?.self, of: { Store.testing ? $0.frame(in: .named("listed")) : nil }) {
                         if let rect = $0 { SideBar.drawnPinFrames[tab.id] = rect }
@@ -2566,7 +2562,7 @@ struct SideBar: View {
         // pins is.
         let ghosted = crossing?.tab == tab.id && amongRows
         return rowItem(tab, tabs: browser.tabs, splits: browser.splits,
-                       activeID: browser.markedID, interactive: true, pill: pill,
+                       activeID: browser.markedID, interactive: true,
                        close: { browser.closeTab(tab) })
             // Another tab held lying across this one: the split
             // letting go would make.
@@ -2696,7 +2692,7 @@ struct SideBar: View {
                 if place == index, let carried { memberGhost(carried, inset: inset) }
                 Drawn(pass: unit.pass, id: tab.id) {
                 rowItem(tab, tabs: browser.tabs, splits: browser.splits,
-                        activeID: browser.markedID, interactive: true, pill: pill,
+                        activeID: browser.markedID, interactive: true,
                         close: { browser.closeTab(tab) })
                     .padding(.leading, icons ? 0 : 14)
                     .padding(.trailing, inset)
@@ -3382,53 +3378,86 @@ struct RowsBand: Shape {
     }
 }
 
-/// The ground of the tab in front, matched from row to row as another tab
-/// is picked so that it glides there — within a space only. Matched across
-/// a change of space, the ground of the last space's tab in front was
-/// carried over to the new one's, out of step with the rows sliding in,
-/// whose places another space's tabs had just been given (Browser.rowKey).
-enum LivePill {
-    @MainActor static func id(_ browser: Browser) -> String { "live-\(browser.spaceID.uuidString)" }
-}
-
-/// The ground's glide from row to row (LivePill), off where nothing glides:
-/// in the map of every space's rows drawn beside the column (inSpaceMap),
-/// many at once, each with a tab in front, whose grounds would otherwise be
-/// matched with each other and with the column's.
-struct LiveMatch: ViewModifier {
+/// The ground of the tab in front, as another is picked: the tab picked has
+/// its ground in the first frame, and the last one's fades where it was.
+/// Nothing crosses the tabs between. It used to glide from the one to the
+/// other for a third of a second, on every ⌘1–9 and ⌃Tab, and what the eye
+/// followed was the grey rather than the tab (#774).
+///
+/// The fade is Motion.quick, given by whoever draws the ground
+/// (`.animation(_:value:)` on `live`), so another space's rows, which come
+/// in with no animation at all, take theirs at once.
+struct LiveTurn: ViewModifier {
     @Environment(\.inSpaceMap) private var inMap
     @Environment(\.liquidTabs) private var liquid
-    let id: String
-    let space: Namespace.ID
     /// The live tab, for the pane of Liquid Glass laid under it instead
     /// (LiquidTab.swift): its ground says where it is. Nil where the grey
     /// stays, as on a pinned square.
-    let tab: AnyHashable?
-
-    init(id: String, in space: Namespace.ID, tab: AnyHashable? = nil) {
-        self.id = id
-        self.space = space
-        self.tab = tab
-    }
+    var tab: AnyHashable? = nil
 
     func body(content: Content) -> some View {
-        if inMap {
-            content
-        } else if liquid, let tab {
-            // Not matched: the glass doesn't cross the rows, so what is
-            // left of the ground, its reading fill, doesn't either.
-            content
-                .anchorPreference(key: LiveLensKey.self, value: .bounds) { [LiveLensMark(tab: tab, anchor: $0)] }
-        } else {
-            content.matchedGeometryEffect(id: id, in: space)
-        }
+        content
+            .anchorPreference(key: LiveLensKey.self, value: .bounds) { anchor in
+                // Not from the map of every space's rows, which has a tab in
+                // front for each.
+                guard liquid, !inMap, let tab else { return [] }
+                return [LiveLensMark(tab: tab, anchor: anchor)]
+            }
+            // The glass comes in and goes its own way (LensPanes), and what
+            // is left of the ground, its reading fill, with it.
+            .transition(liquid && tab != nil ? .opacity : .ground)
+    }
+}
+
+/// Where the tabs in front are drawn, for the bench and the tests: by tab,
+/// from the view that came last. A tab drawn anew, as it is pinned, comes
+/// before its old view goes, and the old one took the new one's place out of
+/// the list with it. Test runs only.
+@MainActor
+final class LivePlaces {
+    private var owner: [UUID: UUID] = [:]
+    private var frames: [UUID: CGRect] = [:]
+
+    subscript(tab: UUID) -> CGRect? { owner[tab].flatMap { frames[$0] } }
+
+    func appeared(_ tab: UUID, view: UUID) { owner[tab] = view }
+
+    func seen(_ tab: UUID, view: UUID, frame: CGRect) {
+        // Measured before it said it appeared: it is the one.
+        if owner[tab] == nil { owner[tab] = view }
+        frames[view] = frame
+    }
+
+    /// Its frame is kept: a view only put away for a moment comes back
+    /// where it was, and isn't measured again.
+    func gone(_ tab: UUID, view: UUID) {
+        if owner[tab] == view { owner[tab] = nil }
+    }
+}
+
+/// Behind a live ground: where it is, kept in `places`.
+struct LivePlace: View {
+    let tab: UUID
+    let places: LivePlaces
+    @State private var me = UUID()
+
+    var body: some View {
+        Color.clear
+            .onAppear { places.appeared(tab, view: me) }
+            .onGeometryChange(for: CGRect.self, of: { $0.frame(in: .global) }) { places.seen(tab, view: me, frame: $0) }
+            .onDisappear { places.gone(tab, view: me) }
+            // Another space's tab come into this place (Browser.rowKey).
+            .onChange(of: tab) { was, now in
+                places.gone(was, view: me)
+                places.appeared(now, view: me)
+            }
     }
 }
 
 extension EnvironmentValues {
     /// Drawn in the map of every space's rows beside the column
     /// (SideBar.pages), out of sight until a space comes in: not the
-    /// column's own rows, for what glides and what the bench counts.
+    /// column's own rows, for what the glass lies under and the bench counts.
     @Entry var inSpaceMap = false
 }
 
@@ -3438,15 +3467,14 @@ extension EnvironmentValues {
 /// With Favorites on, a larger tile of the same greys (Metrics.favoriteTile).
 private struct PinSquare: View, Equatable {
     @Environment(\.greys) private var greys
-    @Environment(\.tabShortcutNumbers) private var shortcutNumbers
     /// Drawn in the map of every space's rows, not the column (see SideRow's
     /// editing): its letter is never changed there.
     @Environment(\.inSpaceMap) private var inMap
     let browser: Browser
     @ObservedObject var prefs: Preferences
     @ObservedObject var tab: Tab
+    @ObservedObject var nav: Navigation
     let live: Bool
-    let pill: Namespace.ID
     var width: CGFloat = 32
     var height: CGFloat = 32
     /// One of Favorites' tiles (Preferences.showsFavoriteTiles): its icon
@@ -3460,13 +3488,13 @@ private struct PinSquare: View, Equatable {
     /// The peek opened from it, while it is up.
     private let peek: Tab?
 
-    init(browser: Browser, prefs: Preferences, tab: Tab, live: Bool, pill: Namespace.ID,
+    init(browser: Browser, prefs: Preferences, tab: Tab, live: Bool,
          width: CGFloat = 32, height: CGFloat = 32, tile: Bool = false) {
         self.browser = browser
         self.prefs = prefs
         self.tab = tab
+        nav = tab.nav
         self.live = live
-        self.pill = pill
         self.width = width
         self.height = height
         self.tile = tile
@@ -3478,7 +3506,7 @@ private struct PinSquare: View, Equatable {
 
     static func == (a: PinSquare, b: PinSquare) -> Bool {
         a.browser === b.browser && a.prefs === b.prefs && a.tab === b.tab && a.live == b.live
-            && a.pill == b.pill && a.width == b.width && a.height == b.height && a.tile == b.tile
+            && a.width == b.width && a.height == b.height && a.tile == b.tile
             && a.lettering == b.lettering && a.selected == b.selected
             && a.pickedAmongOthers == b.pickedAmongOthers && a.peek === b.peek
     }
@@ -3522,9 +3550,7 @@ private struct PinSquare: View, Equatable {
         Group {
             if lettering, !inMap {
                 PinField(browser: browser, tab: tab)
-            } else if let number = shortcutNumbers[tab.id] {
-                TabShortcutNumber(number: number)
-            } else if tab.loading {
+            } else if nav.loading {
                 // Its page on the way, as a row's ring says.
                 Ring(size: glyph * 11 / 16)
             } else if prefs.glyph == .icons, let icon = tab.icon {
@@ -3535,11 +3561,12 @@ private struct PinSquare: View, Equatable {
                     .foregroundStyle(pinLetter)
             }
         }
+        .modifier(NumberInPlace(numbers: browser.tabNumbers, id: tab.id, on: !lettering || inMap))
         .frame(width: glyph, height: glyph)
         // What its page counts as waiting, as a row's title would have said
         // it: from the icon, not the square (UnreadBadge).
-        .unreadBadge(prefs.showsPinCounts && peek == nil && !lettering && shortcutNumbers[tab.id] == nil ? tab.unread : nil,
-                     icon: glyph, ring: squareGround)
+        .unreadBadge(prefs.showsPinCounts && peek == nil && !lettering ? tab.unread : nil,
+                     icon: glyph, ring: squareGround, under: browser.tabNumbers, of: tab.id)
         .frame(width: width, height: height)
         .background {
             Group {
@@ -3555,11 +3582,12 @@ private struct PinSquare: View, Equatable {
                             PinRim(icon: prefs.glyph == .icons ? tab.icon : nil, radius: corner)
                         }
                     }
-                    .modifier(LiveMatch(id: LivePill.id(browser), in: pill))
+                    .modifier(LiveTurn())
                 } else {
                     RoundedRectangle(cornerRadius: corner, style: .continuous)
                         .fill(selected ? greys.wash :
                               hovering ? greys.tileHover : greys.tile)
+                        .transition(.resting)
                 }
             }
             .animation(Motion.quick, value: live)
@@ -3650,14 +3678,13 @@ enum PutAwayDim {
 private struct SideRow: View, Equatable {
     @Environment(\.liquidTabs) private var liquid
     @Environment(\.greys) private var greys
-    @Environment(\.tabShortcutNumbers) private var shortcutNumbers
     let browser: Browser
     /// Where this window has its tabs (#502).
     private var layout: TabLayout { browser.layout }
     @ObservedObject var prefs: Preferences
     @ObservedObject var tab: Tab
+    @ObservedObject var nav: Navigation
     let live: Bool
-    let pill: Namespace.ID
     let close: () -> Void
     var interactive = true
     /// Its address being typed in the row.
@@ -3677,13 +3704,13 @@ private struct SideRow: View, Equatable {
     /// Pinned with its pair: put down, it has no cross to be taken away by (RowEnd).
     private let paired: Bool
 
-    init(browser: Browser, prefs: Preferences, tab: Tab, live: Bool, pill: Namespace.ID,
+    init(browser: Browser, prefs: Preferences, tab: Tab, live: Bool,
          close: @escaping () -> Void, interactive: Bool = true, grouped: Bool? = nil) {
         self.browser = browser
         self.prefs = prefs
         self.tab = tab
+        nav = tab.nav
         self.live = live
-        self.pill = pill
         self.close = close
         self.interactive = interactive
         // Only the column's own row: the map of every space's rows (SideBar.pages)
@@ -3704,7 +3731,7 @@ private struct SideRow: View, Equatable {
     /// The close action is left out: it closes the same tab every time.
     static func == (a: SideRow, b: SideRow) -> Bool {
         a.browser === b.browser && a.prefs === b.prefs && a.tab === b.tab && a.live == b.live
-            && a.pill == b.pill && a.interactive == b.interactive && a.editing == b.editing
+            && a.interactive == b.interactive && a.editing == b.editing
             && a.selected == b.selected && a.pickedAmongOthers == b.pickedAmongOthers
             && a.peek === b.peek && a.refusals == b.refusals && a.putsAway == b.putsAway
             && a.grouped == b.grouped && a.paired == b.paired
@@ -3720,10 +3747,10 @@ private struct SideRow: View, Equatable {
     /// The ring or the speaker, which stay for as long as the page loads or
     /// plays (or is muted) and so keep a place of their own at the end of the
     /// row. The cross is only there under the pointer, and takes none.
-    private var status: Bool { !editing && (tab.loading || speaker) }
+    private var status: Bool { !editing && (nav.loading || speaker) }
     /// The speaker, which can be pressed, and so steps in beside the cross
     /// under the pointer rather than hiding beneath it as the ring does.
-    private var speaker: Bool { !tab.loading && (tab.noisy || tab.muted) }
+    private var speaker: Bool { !nav.loading && (tab.noisy || tab.muted) }
     /// A row with a peek opened from it: the peek's icon at its end, as on a
     /// square's corner. Said on every tab's, not a pin's alone: it is how a
     /// peek left behind another tab is found again.
@@ -3851,14 +3878,13 @@ private struct SideRow: View, Equatable {
                     .opacity(hovering && !status ? 0 : 1)
             }
 
-            if interactive, !editing, let number = shortcutNumbers[tab.id] {
-                TabShortcutNumber(number: number)
-                    .padding(.trailing, status ? 0 : 28)
+            if interactive, !editing {
+                TabNumber(numbers: browser.tabNumbers, id: tab.id, trailing: status ? 0 : 28)
             }
 
             if status {
                 ZStack {
-                    if tab.loading {
+                    if nav.loading {
                         Ring().transition(.opacity)
                     } else {
                         Speaker(tab: tab).transition(.opacity)
@@ -3921,7 +3947,7 @@ private struct SideRow: View, Equatable {
     /// Its ground and how it changes: the column's and the map's alike.
     private func appearance(_ content: some View) -> some View {
         content
-        .animation(Motion.quick, value: tab.loading)
+        .animation(Motion.quick, value: nav.loading)
         .animation(Motion.quick, value: speaker)
         .animation(Motion.quick, value: tab.blockedPopups.isEmpty)
         .animation(Motion.quick, value: tab.translation == nil)
@@ -4001,18 +4027,18 @@ private struct SideRow: View, Equatable {
             // it, it hid a ground with nothing in it from every test.
             .background {
                 if Store.testing && interactive {
-                    Color.clear
-                        .onGeometryChange(for: CGRect.self, of: { $0.frame(in: .global) }) { SideBar.liveRows[tab.id] = $0 }
-                        .onDisappear { SideBar.liveRows[tab.id] = nil }
+                    LivePlace(tab: tab.id, places: SideBar.liveRows)
                 }
             }
-            .modifier(LiveMatch(id: LivePill.id(browser), in: pill, tab: tab.id))
+            .modifier(LiveTurn(tab: tab.id))
         } else if selected {
             RoundedRectangle(cornerRadius: 10, style: .continuous)
                 .fill(greys.wash)
+                .transition(.resting)
         } else if hovering {
             RoundedRectangle(cornerRadius: 10, style: .continuous)
                 .fill(greys.hover)
+                .transition(.resting)
         }
     }
 
