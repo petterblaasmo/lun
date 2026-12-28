@@ -930,11 +930,6 @@ struct SettingsPanel: View {
                 set: { on in withAnimation(Motion.glide) { prefs.compactStrip = on } }
             ))
         case "tabs.liquid": Switch(on: $prefs.liquidTabs)
-        case "sidebar.roomy":
-            Switch(on: Binding(
-                get: { prefs.roomyTabs },
-                set: { on in withAnimation(Motion.glide) { prefs.roomyTabs = on } }
-            ))
         case "sidebar.player": Switch(on: $prefs.showsPlayer)
         case "sidebar.newTabRow": Switch(on: $prefs.showsNewTabRow)
         case "sidebar.foldButton": Switch(on: $prefs.foldButton)
@@ -983,6 +978,7 @@ struct SettingsPanel: View {
         case "motion.instant": Switch(on: $prefs.instantMotion)
         case "motion.downloads": Switch(on: $prefs.animatesDownloads)
         case "note.split": Always()
+        case "note.textSize": Pill("Open System Settings…") { MacTextSize.openSettings() }
         default: EmptyView()
         }
     }

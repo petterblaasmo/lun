@@ -300,9 +300,6 @@ enum SettingsIndex {
               title: "Liquid Glass tab", detail: "The tab you're on under a pane of Liquid Glass that settles into place",
               more: "Pinned tabs and split pages keep their grey. Under Reduce Motion it is simply there.",
               keys: ["tabs.liquid"], words: ["liquid glass", "liquid", "glass", "active tab", "selected tab", "animation"]),
-        .init(id: "sidebar.roomy", group: "window", icon: "textformat.size.larger",
-              title: "Roomier tabs", detail: "Taller rows and larger titles in the column",
-              keys: ["sidebar.roomy"], words: ["bigger", "larger", "text size", "accessibility"], parent: "tabs.layout"),
         // A row of its own would be one past the rows Settings has room for:
         // only the find field shows it, with its switch.
         .init(id: "window.menuBarOver", group: "window", icon: "menubar.rectangle",
@@ -950,6 +947,13 @@ enum SettingsIndex {
         .init(id: "note.split", group: "window", icon: "rectangle.split.2x1",
               title: "Split View", detail: "Always there: ⌥-click a tab, drag a tab onto a page, or press ⌥⌘N",
               keys: ["splitView"], words: ["split", "side by side"], kind: .note, findOnly: true),
+        // Where Roomier tabs was: the Mac's own setting does it now
+        // (MacTextSize), and the row's button opens it.
+        .init(id: "note.textSize", group: "tablook", icon: "textformat.size.larger",
+              title: "Text size of your tabs", detail: "Down the side they grow with the Mac's text size, in Accessibility › Display",
+              more: "Taller rows and larger titles while the Mac's text size is 14 points or more, and back again with it. Tabs across the top keep their size.",
+              words: ["larger text", "larger", "bigger", "small text", "font", "font size", "roomier tabs", "taller rows", "hard to read"],
+              kind: .note, findOnly: true),
         .init(id: "note.groups", group: "newtabs", icon: "folder",
               title: "Tab groups", detail: "Always there: right-click a tab › Move to Group › New Group",
               keys: ["tabs.groups"], words: ["groups", "folders"], kind: .note, findOnly: true),
@@ -1091,7 +1095,7 @@ enum SettingsIndex {
         // Shown while on whatever the look, so it can always be turned off.
         case "pages.dusk": return prefs.look != .light || prefs.darkensPages
         case "inspector.dark": return prefs.look != .dark
-        case "sidebar.roomy", "sidebar.player", "sidebar.doorsUp", "sidebar.foldButton", "sidebar.narrowIcons",
+        case "sidebar.player", "sidebar.doorsUp", "sidebar.foldButton", "sidebar.narrowIcons",
              "pins.colour": return prefs.sidebar && !prefs.sideIcons
         case "sidebar.hides", "sidebar.slides", "pins.list", "sidebar.newTabRow": return prefs.sidebar
         case "layout.cardsFullScreen": return prefs.sidebar && prefs.cards
@@ -1132,7 +1136,7 @@ enum SettingsIndex {
         case "pages.dusk": return "Only while Lun isn't set to Light"
         case "inspector.dark": return "Only while Lun isn't set to Dark"
         case "toolbar.left", "tabs.compact", "address.width": return "Only with the tabs across the top"
-        case "sidebar.roomy", "sidebar.doorsUp", "sidebar.foldButton", "sidebar.narrowIcons": return "Only with titles in the column"
+        case "sidebar.doorsUp", "sidebar.foldButton", "sidebar.narrowIcons": return "Only with titles in the column"
         case "tabs.liquid": return LiquidTab.available ? "Only with titles in the column, or the tabs across the top" : "Liquid Glass needs macOS 26"
         case "window.glass.style": return GlassStyle.liquidAvailable ? "Only with Glass on" : "Liquid Glass needs macOS 26"
         case "window.glass.clear", "window.glass.grain": return "With spaces on, under This space's colour"

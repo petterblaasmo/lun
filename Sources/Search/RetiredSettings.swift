@@ -30,10 +30,6 @@ enum RetiredSettings {
         "fullscreen.escapeTwice", "fullscreen.keepsWindow", "pages.120", "spaces.buttons", "pins.keep",
         "pins.commandNewTab", "field.hidesPage", "newtab.recent", "passkeys", "privacy.clickIDs", "privacy.gpc",
         "keys.backspaceBack", "swipe.history", "updates.notice",
-        // One height for a tab's row, 32 points with 13 point titles, as it
-        // was unless asked for: the taller one was taste, with no clear
-        // winner, and text too small to read is the Mac's to make larger.
-        "sidebar.roomy",
         // Said twice: the Mac's own setting, or another row, decides.
         "scrollbars.fade", "tabs.highContrast", "motion.instant", "pins.linksNewTab", "launcher.little",
         // Drawn inside another row now (Show the bookmarks bar, Bring
@@ -190,7 +186,9 @@ enum RetiredSettings {
         // attempt over HTTPS ran out (info.cern.ch stayed blank through a
         // reload). WebKit still upgrades the hosts it knows have HTTPS.
         "privacy.httpsFirst",
-        // Roomier tabs: the one height (see `rows`).
+        // Roomier tabs: no switch, and no row to bring back. The rows are
+        // taller while the Mac's own text size is larger than its default
+        // (MacTextSize), whatever was chosen here before.
         "sidebar.roomy",
         // General (see `rows`).
         "quit.confirm", "downloads.screenshots", "start.fresh", "sync.folder",

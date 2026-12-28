@@ -154,12 +154,13 @@ final class RetiredSettingsTests: XCTestCase {
         XCTAssertEqual(store.object(forKey: RetiredSettings.aside("sites.styles")) as? Bool, false)
     }
 
-    /// Roomier tabs is retired at off: no row, nothing found, a stored "on"
-    /// put aside, and a tab's row the one height. The code behind it stays.
-    func testRoomierTabsIsRetiredAtTheOneHeight() throws {
+    /// Roomier tabs has no switch: the Mac's text size decides (see
+    /// MacTextSizeTests). Its row is gone, a stored "on" is put aside, and at
+    /// the default size a tab's row is the height it always was.
+    func testRoomierTabsIsTheMacsTextSizeNow() throws {
         XCTAssertNil(SettingsIndex.item("sidebar.roomy"))
-        XCTAssertTrue(SettingsIndex.find("roomier tabs").allSatisfy { $0.id != "sidebar.roomy" })
         XCTAssertFalse(RetiredSettings.fixed.contains { $0.key == "sidebar.roomy" })
+        XCTAssertTrue(RetiredSettings.keys.contains("sidebar.roomy"))
 
         let name = "roomy-\(UUID().uuidString)"
         let store = try XCTUnwrap(UserDefaults(suiteName: name))
@@ -170,9 +171,9 @@ final class RetiredSettingsTests: XCTestCase {
         XCTAssertEqual(store.object(forKey: RetiredSettings.aside("sidebar.roomy")) as? Bool, true)
 
         let prefs = Preferences()
-        let was = (prefs.roomyTabs, prefs.defaultSidebar, prefs.sideIcons)
-        defer { (prefs.roomyTabs, prefs.defaultSidebar, prefs.sideIcons) = was }
-        (prefs.roomyTabs, prefs.defaultSidebar, prefs.sideIcons) = (false, true, false)
+        let was = (prefs.defaultSidebar, prefs.sideIcons)
+        defer { (prefs.defaultSidebar, prefs.sideIcons) = was }
+        (prefs.defaultSidebar, prefs.sideIcons) = (true, false)
         XCTAssertEqual(prefs.defaultLayout.sideRow, 32)
         XCTAssertEqual(prefs.sideTitle, 13)
     }
