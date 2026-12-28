@@ -36,7 +36,9 @@ enum Store {
         return URL(fileURLWithPath: path, isDirectory: true)
     }()
 
-    nonisolated(unsafe) private(set) static var folder = testRoot
+    /// YEAR_STORE names the one a parent uses (Year.swift).
+    nonisolated(unsafe) private(set) static var folder = ProcessInfo.processInfo.environment["YEAR_STORE"]
+        .map { testRoot.appendingPathComponent($0, isDirectory: true) } ?? testRoot
 
     static func use(_ name: String) {
         folder = testRoot.appendingPathComponent(name, isDirectory: true)
