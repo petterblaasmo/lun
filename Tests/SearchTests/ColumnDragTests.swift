@@ -45,7 +45,7 @@ final class ColumnDragTests: XCTestCase {
         try await settle()
         let start = prefs.sideWidth
         XCTAssertEqual(try XCTUnwrap(pageFrame(in: window)).minX, start, accuracy: 1, "The page starts where the column ends")
-        count(browser)
+        try await count(browser)
 
         let y = window.frame.height / 2
         let grab = NSPoint(x: start - 3, y: y)
@@ -80,7 +80,7 @@ final class ColumnDragTests: XCTestCase {
                                     onDrag: { live.append($0) })
         let window = makeWindow(root: panel, width: Metrics.cardGap + start, height: 500)
         try await settle()
-        count(browser)
+        try await count(browser)
 
         // The handle is the card's gap, on the panel's left: pulled left, the
         // panel is wider.
@@ -324,14 +324,19 @@ final class ColumnDragTests: XCTestCase {
         return browser
     }
 
-    private func count(_ browser: Browser) {
-        published = 0
-        heard = 0
-        written = 0
+    /// From here on, once the window has nothing left to say of its own: a
+    /// busy Mac is still opening it after `settle`.
+    private func count(_ browser: Browser) async throws {
         browser.prefs.objectWillChange.sink { [weak self] in self?.published += 1 }.store(in: &bag)
         browser.objectWillChange.sink { [weak self] in self?.heard += 1 }.store(in: &bag)
         NotificationCenter.default.publisher(for: UserDefaults.didChangeNotification)
             .sink { [weak self] _ in self?.written += 1 }.store(in: &bag)
+        for _ in 0..<25 {
+            (published, heard, written) = (0, 0, 0)
+            try await settle()
+            if published == 0, heard == 0 { break }
+        }
+        (published, heard, written) = (0, 0, 0)
     }
 
     private func makeWindow<V: View>(root: V, width: CGFloat, height: CGFloat) -> NSWindow {
