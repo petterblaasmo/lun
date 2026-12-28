@@ -3539,11 +3539,7 @@ private struct PinSquare: View, Equatable {
         .modifier(OptionClick { if !lettering { browser.optionClick(tab) } })
         // Put down, like ⌘W: close() is what knows a pin isn't removed.
         .overlay { MiddleClick(tap: true) { browser.close(tab) } }
-        .onHover { on in
-            hovering = on
-            // A glance at its page, when it is asked for (PinPreview.swift).
-            PinPreview.hover(on, tab: tab, in: browser)
-        }
+        .onHover { on in hovering = on }
         // Its answer to the pointer, for the bench (film's "hover"), as a
         // row's is: a hidden probe has no pointer.
         .onAppear { Bench.rowAppeared(tab.id, hover: { hovering = $0 }) }
@@ -3552,8 +3548,9 @@ private struct PinSquare: View, Equatable {
         // Another space's page draws its squares too: only this space's say
         // where they are.
         .modifier(SiteCardPanel.Square(id: tab.id, on: browser.tabs.contains { $0 === tab }))
-        // The glance says its name, and more.
-        .help(prefs.pinPreviews ? "" : tab.label)
+        // Its name, which a square has no room for. A card with a picture of
+        // the page covered the page for a tab only passed over.
+        .help(tab.label)
         .animation(nil, value: hovering)
         .transition(.row(from: .center))
     }
@@ -3885,7 +3882,6 @@ private struct SideRow: View, Equatable {
         // let go on it.
         .overlay { MiddleClick(tap: true, drop: prefs.splitView ? (browser, tab) : nil, act: close) }
         .onHover(perform: hover)
-        .modifier(PinPreview.Row(id: tab.id, on: hovering))
         .onAppear { Bench.rowAppeared(tab.id, hover: hover) }
         .onDisappear { Bench.rowDisappeared(tab.id) }
         // Another space's tab come into this row (Browser.rowKey).
@@ -3907,8 +3903,6 @@ private struct SideRow: View, Equatable {
 
     private func hover(_ over: Bool) {
         hovering = over
-        // A glance at its page, as a pin's square gives (PinPreview.swift).
-        PinPreview.hover(over, tab: tab, in: browser)
     }
 
     @ViewBuilder
