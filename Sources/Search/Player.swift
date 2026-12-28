@@ -202,7 +202,7 @@ struct PlayerRow: View {
                     .transition(.opacity)
             }
             if hovering {
-                ForEach(PlayerRow.steps(track.now.takes, paused: tab.stilled, in: layout.columnWidth - 2 * Metrics.sideInset), id: \.self) { step in
+                ForEach(PlayerRow.steps(track.now.takes, in: layout.columnWidth - 2 * Metrics.sideInset), id: \.self) { step in
                     PlayerButton(symbol: step.symbol, help: step.label) { track.press(step) }
                         .transition(.opacity)
                 }
@@ -260,11 +260,13 @@ struct PlayerRow: View {
 
     /// The buttons there is room for in a row this wide, of those the page
     /// takes, with some of the title still there to read: in a narrow column
-    /// Previous goes first, then Next.
-    static func steps(_ takes: Set<Playing.Step>, paused: Bool, in width: CGFloat) -> [Playing.Step] {
-        // The icon, the ends and the gaps, and the pause; each button more
-        // is 15 wide and a gap.
-        let title = width - 73 - (paused ? 23 : 0)
+    /// Previous goes first, then Next. The same playing and paused, with room
+    /// for the cross either way: it came where Next had been, under a pointer
+    /// on its way there.
+    static func steps(_ takes: Set<Playing.Step>, in width: CGFloat) -> [Playing.Step] {
+        // The icon, the ends and the gaps, the pause and the cross; each
+        // button more is 15 wide and a gap.
+        let title = width - 73 - 23
         let most = max(0, Int((title - 40) / 23))
         let wanted = [Playing.Step.nexttrack, .previoustrack].filter(takes.contains).prefix(most)
         return Playing.Step.allCases.filter(wanted.contains)

@@ -360,9 +360,10 @@ extension View {
     /// `tab`'s speaker in the corner of its square or tile. Goes on after the
     /// square's own gestures, as the tile's cross does: under them a press on
     /// the speaker was the square's as well, and took you to the page.
-    func cornerSpeaker(_ tab: Tab, shown: Bool = true) -> some View {
+    /// `lift`: how far up the square's own corner is, in a taller view.
+    func cornerSpeaker(_ tab: Tab, shown: Bool = true, lift: CGFloat = 0) -> some View {
         let shown = shown && CornerSpeaker.shows(for: tab)
-        return overlay(alignment: .bottomTrailing) { if shown { CornerSpeaker(tab: tab) } }
+        return overlay(alignment: .bottomTrailing) { if shown { CornerSpeaker(tab: tab).padding(.bottom, lift) } }
             .animation(Motion.quick, value: shown)
     }
 }
