@@ -32,7 +32,7 @@ enum PDFUnclip {
         || (el.parentNode instanceof ShadowRoot ? el.parentNode.host : null);
     // The boxes in sight, found from points spread over the window, so that
     // one behind a dialog, or in a view that is hidden, is not among them.
-    const boxes = new Map(), seen = new Set(), steps = 8;
+    const boxes = new Map(), seen = new Set(), short = new Set(), steps = 8;
     for (let row = 0; row < steps; row++) for (let column = 0; column < steps; column++) {
         const x = innerWidth * (column + 0.5) / steps, y = innerHeight * (row + 0.5) / steps;
         let el = document.elementFromPoint(x, y);
@@ -44,9 +44,12 @@ enum PDFUnclip {
         for (; el && el !== root && el !== document.body && !seen.has(el); el = above(el)) {
             seen.add(el);
             const over = el.scrollHeight - el.clientHeight;
-            if (over <= 2 || el.clientHeight < innerHeight / 4 || el.clientWidth < innerWidth / 5) continue;
+            if (over <= 2) continue;
+            const y = getComputedStyle(el).overflowY;
+            if (y !== 'visible') short.add(el);
+            if (el.clientHeight < innerHeight / 4 || el.clientWidth < innerWidth / 5) continue;
             if (el instanceof HTMLTextAreaElement || el instanceof HTMLSelectElement) continue;
-            if (/auto|scroll|overlay/.test(getComputedStyle(el).overflowY)) boxes.set(el, over);
+            if (/auto|scroll|overlay/.test(y)) boxes.set(el, over);
         }
     }
     let main = null;
@@ -57,18 +60,26 @@ enum PDFUnclip {
     if (!main || root.scrollHeight - innerHeight > Math.min(innerHeight / 4, boxes.get(main))) return false;
 
     const kept = window.__lunPDFKept = new Map();
+    const keep = (el) => {
+        kept.set(el, { style: el.getAttribute('style'), top: el.scrollTop, left: el.scrollLeft });
+        return (name, value) => el.style.setProperty(name, value, 'important');
+    };
+    // A height from edge to edge, as this element's own style counts it.
+    const counted = (el, high) => {
+        const look = getComputedStyle(el), n = (name) => parseFloat(look[name]) || 0;
+        return look.boxSizing === 'border-box' ? high
+            : high - n('paddingTop') - n('paddingBottom') - n('borderTopWidth') - n('borderBottomWidth');
+    };
     const letOut = (box) => {
         // As long as all it holds: its own height would leave out what is
         // laid over it by hand (position: absolute), as long lists often are.
-        const look = getComputedStyle(box), n = (name) => parseFloat(look[name]) || 0;
-        const whole = box.scrollHeight + (look.boxSizing === 'border-box'
-            ? box.offsetHeight - box.clientHeight : -n('paddingTop') - n('paddingBottom'));
+        const whole = counted(box, box.scrollHeight + box.offsetHeight - box.clientHeight);
         for (let el = box; el; el = above(el)) {
             if (kept.has(el)) break;
-            const position = getComputedStyle(el).position;
-            kept.set(el, { style: el.getAttribute('style'), top: el.scrollTop, left: el.scrollLeft });
-            const set = (name, value) => el.style.setProperty(name, value, 'important');
+            const { position, display, overflowY } = getComputedStyle(el), set = keep(el);
             set('transition', 'none');
+            // What clips also keeps its first and last margins inside.
+            if (display === 'block' && overflowY !== 'visible') set('display', 'flow-root');
             set('overflow', 'visible');
             set('height', 'auto');
             set('max-height', 'none');
@@ -81,8 +92,15 @@ enum PDFUnclip {
         box.style.setProperty('flex-shrink', '0', 'important');
     };
     const longest = main.scrollHeight;
+    const foot = main.getBoundingClientRect().top + main.offsetHeight - main.clientHeight + longest;
+    // The rest, a list of nine hundred mails say, go no further down than the
+    // main one does: with the height round them gone they would stretch it.
+    const rest = [...short].map((el) => [el, Math.max(el.offsetHeight, foot - el.getBoundingClientRect().top)]);
     letOut(main);
     for (const el of boxes.keys()) if (el !== main && el.scrollHeight <= longest) letOut(el);
+    for (const [el, high] of rest) if (!kept.has(el)) keep(el)('max-height', counted(el, high) + 'px');
+    // createPDF goes by the length from the last time the page was laid out.
+    void root.scrollHeight;
     return true;
     """
 
@@ -92,7 +110,10 @@ enum PDFUnclip {
     delete window.__lunPDFKept;
     if (!kept) return 0;
     for (const [el, was] of kept) {
-        if (was.style === null) el.removeAttribute('style'); else el.setAttribute('style', was.style);
+        // Read first: WebKit writes the attribute only when asked for it, and
+        // one it hasn't written is emptied by removeAttribute, not removed.
+        if (was.style === null) { el.getAttribute('style'); el.removeAttribute('style'); }
+        else el.setAttribute('style', was.style);
     }
     for (const [el, was] of kept) {
         if (el.scrollTop !== was.top || el.scrollLeft !== was.left) el.scrollTo({ top: was.top, left: was.left, behavior: 'instant' });

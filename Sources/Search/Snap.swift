@@ -507,6 +507,8 @@ enum SnapGeometry {
         target = null;
         listen(false);
         document.documentElement.style.cursor = '';
+        // Nor an empty style attribute left on a page that had none.
+        if (!document.documentElement.getAttribute('style')) document.documentElement.removeAttribute('style');
         if (host && host.parentNode) host.parentNode.removeChild(host);
         host = null;
       }

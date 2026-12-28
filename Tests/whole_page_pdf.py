@@ -93,6 +93,8 @@ def red(p): return p[0] > 170 and p[1] < 70 and p[2] < 70
 STATE = ("(function(){var r=document.querySelector('x-app');r=r?r.shadowRoot:document;var m=r.getElementById('main');"
          "return JSON.stringify([m.scrollTop,window.scrollY,m.getAttribute('style'),document.body.getAttribute('style'),"
          "document.documentElement.getAttribute('style'),m.clientHeight])})()")
+# As long as the box says it is, with what the page has above it (nothing here).
+LONG = ("(function(){var r=document.querySelector('x-app');return (r?r.shadowRoot:document).getElementById('main').scrollHeight})()")
 
 try:
     sv.setup(); sv.launch()
@@ -101,6 +103,7 @@ try:
         tab = sv.page(name)
         sv.ev(tab, "(function(){var r=document.querySelector('x-app');(r?r.shadowRoot:document).getElementById('main').scrollTo(0,300);return 1})()")
         before = sv.ev(tab, STATE)
+        long = float(sv.ev(tab, LONG))
         file = out / f"{name}.pdf"
         made = sv.cmd({"do": "pdf", "path": str(file)})
         boxes = [float(n) for n in re.findall(rb"/MediaBox\s*\[\s*0 0 [\d.]+ ([\d.]+)", file.read_bytes())] if file.exists() else []
@@ -114,6 +117,8 @@ try:
             t.ok("short: no longer than the window", high <= float(window) + 2, (high, window))
             continue
         t.ok(f"{name}: longer than the window", high > float(window) * 2, (high, window))
+        if name != "page":
+            t.ok(f"{name}: as long as its box is, and no longer", abs(high - long) <= 2, (high, long))
         t.ok(f"{name}: its last block is at its end", red(pixel(out / f"{name}.png", 40, 60)), pixel(out / f"{name}.png", 40, 60))
         t.ok(f"{name}: the page is as it was after the picture", before == sv.ev(tab, STATE), before)
         if name == "page":
