@@ -129,7 +129,7 @@ def main():
         peval(f"location.href = '{sv.BASE}/panel'; 1")
         wait(lambda: panel()["content"]["line"].startswith("127.0.0.1"))
         w, h = window()
-        f = st["frame"]
+        f = panel()["frame"]  # once it has slid in
         t.ok("beside the page on the far side, as wide as a panel", f and f[2] == WIDTH and f[0] + f[2] == w - GAP, (f, w))
 
         # The cookie is the tabs' cookie.
