@@ -7625,6 +7625,8 @@ final class Bench {
                         "window": [Double(size.width), Double(size.height)]])
             }
 
+        case "meetings": NextMeeting.shared.bench(request, tab: find(request, in: browser), in: browser, answer: answer)
+
         case "welcome":
             // The welcome as VoiceOver meets it: every element's role, label
             // and value, in order, and with "press" one of its buttons

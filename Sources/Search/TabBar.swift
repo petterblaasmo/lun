@@ -1198,8 +1198,8 @@ private struct TabPill: View, Equatable {
                 .frame(width: 16, height: 16)
                 // What its page counts as waiting (UnreadBadge): a pin shows
                 // no title to say it in.
-                .unreadBadge(prefs.showsPinCounts && !lettering && shortcutNumbers[tab.id] == nil ? tab.unread : nil, icon: 16,
-                             ring: live ? greys.pinLive : selected ? greys.wash : hovering ? greys.tileHover : greys.tile)
+                .pinBadge(prefs.showsPinCounts ? tab.unread : nil, of: tab, shown: !lettering && shortcutNumbers[tab.id] == nil, icon: 16,
+                          ring: live ? greys.pinLive : selected ? greys.wash : hovering ? greys.tileHover : greys.tile)
                 .padding(.horizontal, 7)
                 .padding(.vertical, 6)
                 .frame(width: span)
@@ -1261,7 +1261,7 @@ private struct TabPill: View, Equatable {
         .overlay { MiddleClick(tap: true, act: close) }
         .onHover { hovering = $0 }
         .contextMenu { TabMenu(browser: browser, tab: tab, close: close) }
-        .help(pinned || compact ? tab.label : "")
+        .pinHelp(pinned || compact ? tab.label : "", of: tab)
         .animation(nil, value: hovering)
         .animation(Motion.glide, value: editing)
         .animation(Motion.glide, value: tab.pin)
@@ -2352,6 +2352,7 @@ struct TabMenu: View {
             Text(PinPreviewCard.heading(tab))
             Divider()
         }
+        JoinMeeting(browser: browser, tab: tab)
         groupMenu
         if tab.pin == nil {
             // A page in Split View pins the whole split, kept together, as
@@ -2433,6 +2434,7 @@ struct TabMenu: View {
                     }
                 }
             }
+            ShowNextMeeting(tab: tab)
             Button("Unpin") { browser.unpin(tab) }
             // Away for good in one go, where Unpin, finding the row and its
             // × took three (#834); ⇧⌘T brings it back as a tab. A pinned

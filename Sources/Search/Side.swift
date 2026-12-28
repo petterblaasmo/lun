@@ -3357,8 +3357,8 @@ private struct PinSquare: View, Equatable {
         .frame(width: glyph, height: glyph)
         // What its page counts as waiting, as a row's title would have said
         // it: from the icon, not the square (UnreadBadge).
-        .unreadBadge(prefs.showsPinCounts && peek == nil && !lettering && shortcutNumbers[tab.id] == nil ? tab.unread : nil,
-                     icon: glyph, ring: squareGround)
+        .pinBadge(prefs.showsPinCounts ? tab.unread : nil, of: tab, shown: peek == nil && !lettering && shortcutNumbers[tab.id] == nil,
+                  icon: glyph, ring: squareGround)
         .frame(width: width, height: height)
         .background {
             Group {
@@ -3440,7 +3440,7 @@ private struct PinSquare: View, Equatable {
         // where they are.
         .modifier(SiteCardPanel.Square(id: tab.id, on: !inMap && browser.tabs.contains { $0 === tab }))
         // The glance says its name, and more.
-        .help(prefs.pinPreviews ? "" : tab.label)
+        .pinHelp(prefs.pinPreviews ? "" : tab.label, of: tab)
         .animation(nil, value: hovering)
         .transition(.row(from: .center))
     }
@@ -3637,6 +3637,8 @@ private struct SideRow: View, Equatable {
                 browser.clearTabSelection()
                 browser.select(tab)
             })
+
+            if interactive, !editing, NextMeeting.calendar(tab) { MeetingWord(tab: tab, last: !status && !peeking) }
 
             if peeking, let page = peek {
                 // Under the pointer the cross takes its place, unless the
