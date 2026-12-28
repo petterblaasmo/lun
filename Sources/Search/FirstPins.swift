@@ -271,7 +271,28 @@ final class FirstPins: ObservableObject {
     /// A site Lun knows by name, else its address: never a page's title,
     /// which in a mailbox is whose it is.
     static func name(_ host: String) -> String {
-        History.known.first { $0.0 == host }?.1 ?? host
+        History.known.first { $0.0 == host }?.1 ?? parts[host] ?? host
+    }
+
+    /// Parts of a bigger site that go by a name of their own, and are pinned
+    /// for it: two of them by their address were "google" and "google".
+    private static let parts = [
+        "docs.google.com": "Google Docs", "meet.google.com": "Google Meet", "chat.google.com": "Google Chat",
+        "teams.microsoft.com": "Microsoft Teams", "portal.azure.com": "Azure Portal", "dev.azure.com": "Azure DevOps",
+    ]
+
+    /// One line's worth under a tile: "Calendar" of Google Calendar, whose
+    /// icon says the rest. An address is its site without the ending, as it
+    /// is said aloud, or where it begins when another of `sites` is of the
+    /// same one. The tooltip has all of it.
+    static func short(_ site: FirstPin, among sites: [FirstPin]) -> String {
+        guard site.name == site.host else {
+            for house in ["Google ", "Microsoft ", "Azure "] where site.name.hasPrefix(house) { return String(site.name.dropFirst(house.count)) }
+            return site.name
+        }
+        let of = Vault.registrable(site.host)
+        let alone = !sites.contains { $0.host != site.host && $0.name == $0.host && Vault.registrable($0.host) == of }
+        return (alone ? of : site.host).split(separator: ".").first.map(String.init) ?? site.host
     }
 
     private nonisolated static func bare(_ url: URL) -> String? {
@@ -301,7 +322,8 @@ struct FirstPinsRow: View {
                         .accessibilityAddTraits(.isHeader)
                     HStack(alignment: .top, spacing: 4) {
                         ForEach(first.sites) { site in
-                            Tile(site: site, prefs: browser.prefs, on: first.chosen.contains(site.host)) { first.turn(site) }
+                            Tile(site: site, short: FirstPins.short(site, among: first.sites), prefs: browser.prefs,
+                                 on: first.chosen.contains(site.host)) { first.turn(site) }
                                 // Eight side by side in the page's column;
                                 // fewer, with more room for their names.
                                 .frame(width: first.sites.count > 6 ? 53 : 72)
@@ -318,6 +340,7 @@ struct FirstPinsRow: View {
 
     private struct Tile: View {
         let site: FirstPin
+        let short: String
         let prefs: Preferences
         let on: Bool
         let turn: () -> Void
@@ -327,15 +350,6 @@ struct FirstPinsRow: View {
         private var icon: NSImage? { prefs.glyph == .icons ? Favicons.shared.cached(for: site.url) : nil }
         /// What its pin wears until it has an icon (Browser.takeArc).
         private var letter: String { site.host.first.map { String($0).uppercased() } ?? "•" }
-        /// One line's worth: "Calendar" of Google Calendar, whose icon says
-        /// the rest; an address is its site without the ending, as it is
-        /// said aloud. The tooltip has all of it.
-        private var short: String {
-            guard site.name == site.host else {
-                return site.name.hasPrefix("Google ") ? String(site.name.dropFirst(7)) : site.name
-            }
-            return Vault.registrable(site.host).split(separator: ".").first.map(String.init) ?? site.host
-        }
 
         var body: some View {
             let shape = RoundedRectangle(cornerRadius: Radius.card, style: .continuous)

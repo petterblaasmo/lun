@@ -74,6 +74,16 @@ final class FirstPinsTests: XCTestCase {
         XCTAssertEqual(document.first?.url.absoluteString, "https://docs.google.com/", "a document isn't the site")
     }
 
+    func testNoTwoAreSaidTheSameWay() {
+        let sites = ["docs.google.com", "meet.google.com", "calendar.google.com", "teams.microsoft.com", "portal.azure.com", "dev.azure.com",
+                     "wiki.fjord.example", "mail.fjord.example"].map {
+            FirstPin(host: $0, url: URL(string: "https://\($0)/")!, name: FirstPins.name($0), days: 9, visits: 20)
+        }
+        XCTAssertEqual(sites.map { FirstPins.short($0, among: sites) },
+                       ["Docs", "Meet", "Calendar", "Teams", "Portal", "DevOps", "wiki", "mail"])
+        XCTAssertEqual(FirstPins.short(sites[6], among: [sites[0], sites[6]]), "fjord", "alone, by its site")
+    }
+
     func testNoAccountGoesIntoAPin() {
         XCTAssertEqual(picked(visits("https://ada:word@wiki.example/", days: 20)).first?.url.absoluteString, "https://wiki.example/")
     }
