@@ -521,8 +521,10 @@ final class PageRideRestTests: XCTestCase {
         withTransaction(plain) { browser.folded = folded }
         // A column that has just changed side is built anew: on GitHub's
         // Macs the page was looked at before the window had come to it.
+        // Every column here is 200 points or more, and a card's margins 16.
         await eventually(folded ? "the page to have the whole window" : "the column to take its room") {
-            (place(of: web).width < (window.contentView?.bounds.width ?? 0)) != folded
+            let taken = (window.contentView?.bounds.width ?? 0) - place(of: web).width
+            return folded ? taken < 100 : taken > 100
         }
         try await rested()
         window.contentView?.layoutSubtreeIfNeeded()
