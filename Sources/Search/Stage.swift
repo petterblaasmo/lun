@@ -1044,6 +1044,9 @@ final class StageView: NSView {
     func letGo(_ page: NSView) {
         guard parting === page else { return }
         parting = nil
+        // On a call with nothing to float it stays, as any call does here:
+        // taken out, a call site's picture froze for the others (`calls`).
+        if page.superview === self, page !== wanted, Self.onCall(page) { return hold(page) }
         if page.superview === self, page !== wanted {
             // The keys first, or WebKit keeps the password lock (#693).
             SecureInput.resign(page)
