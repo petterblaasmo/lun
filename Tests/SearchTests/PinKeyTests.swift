@@ -45,14 +45,15 @@ final class PinKeyTests: XCTestCase {
     func testBackToPinnedPageTakesAPinHome() throws {
         for rows in [true, false] {
             try withBrowser(rows: rows) { browser, tab in
-                let away = URL(string: "about:blank#away")!
+                // Sites: WebKit spells about:blank's # as %23 once it goes there.
+                let away = URL(string: "https://pin.invalid/away#part")!
                 tab.setAddressOptimistically(away)
                 press("tabs.pinHome", browser)
                 XCTAssertEqual(tab.address, away, "a tab that is no pin has no page to go back to")
 
                 browser.pin(tab, listed: rows)
                 let home = try XCTUnwrap(tab.home)
-                tab.setAddressOptimistically(URL(string: "about:blank#further")!)
+                tab.setAddressOptimistically(URL(string: "https://pin.invalid/further")!)
                 press("tabs.pinHome", browser)
                 XCTAssertEqual(tab.address, home, rows ? "a row" : "a square")
 
