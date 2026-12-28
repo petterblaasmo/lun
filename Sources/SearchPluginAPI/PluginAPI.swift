@@ -58,6 +58,9 @@ public protocol SearchDevToolsHost: NSObjectProtocol {
     @objc optional var reducesMotion: Bool { get }
     /// Nothing fades either: Reduce animations in the host's Settings.
     @objc optional var stillsMotion: Bool { get }
+    /// Springs are a short ease-out: the Mac is in Low Power Mode, or too
+    /// hot to keep its pace.
+    @objc optional var lightensMotion: Bool { get }
 }
 
 /// A package, as Search sees it. Every call is on the main thread.

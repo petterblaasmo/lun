@@ -231,20 +231,33 @@ final class PaneStage: NSView {
     private var findWidth: CGFloat?
 
     /// The controls belong to the stage so they stay above WebKit, below
-    /// window panels, and follow every layout of the focused page.
+    /// window panels, and follow every layout of the focused page. Kept
+    /// until the bar has faded; ⌘F before then has the same one turn round.
     func showFind(_ browser: Browser?) {
         guard let browser else {
-            findBar?.removeFromSuperview()
-            findBar = nil
-            findWidth = nil
+            findBar?.go(to: Motion.barOut, on: .quick) { [weak self] in
+                self?.findBar?.removeFromSuperview()
+                self?.findBar = nil
+                self?.findWidth = nil
+            }
             return
         }
-        if findBar == nil {
-            let bar = FindHost(rootView: FindBar(browser: browser))
+        let bar: FindHost
+        if let findBar {
+            bar = findBar
+        } else {
+            bar = FindHost(rootView: FindBar(browser: browser))
             bar.rootView.onPillFrame = { [weak bar] in bar?.pillFrame = $0 }
             findBar = bar
             addSubview(bar, positioned: .above, relativeTo: nil)
         }
+        // Closed and opened again, the words are new ones (FindState).
+        if bar.rootView.seeking !== browser.seeking {
+            var view = FindBar(browser: browser, availableWidth: findWidth)
+            view.onPillFrame = bar.rootView.onPillFrame
+            bar.rootView = view
+        }
+        bar.come(from: Motion.barIn, on: .settle)
         needsLayout = true
     }
 
@@ -257,9 +270,11 @@ final class PaneStage: NSView {
     /// above the pages for the reason the accounts are.
     func showPairing(_ pairing: (browser: Browser, pairing: Browser.ApplePairing)?) {
         guard let pairing else {
-            pairingCard?.removeFromSuperview()
-            pairingCard = nil
-            pairingFor = nil
+            pairingCard?.go(to: Motion.hung, on: .reveal) { [weak self] in
+                self?.pairingCard?.removeFromSuperview()
+                self?.pairingCard = nil
+                self?.pairingFor = nil
+            }
             return
         }
         let view = ApplePairingCard(browser: pairing.browser, apple: pairing.browser.applePasswords, pairing: pairing.pairing)
@@ -273,6 +288,7 @@ final class PaneStage: NSView {
         host.rootView = FromTopLeft(content: view)
         host.spot = pairing.pairing.spot
         pairingFor = pairing.pairing.tab
+        host.come(from: Motion.hung, on: .quick)
         needsLayout = true
     }
 
@@ -281,9 +297,11 @@ final class PaneStage: NSView {
     /// seen, though the list was up and a click on the box did nothing.
     func showAccounts(_ accounts: (browser: Browser, asked: Browser.Suggesting)?) {
         guard let accounts else {
-            accountList?.removeFromSuperview()
-            accountList = nil
-            accountsFor = nil
+            accountList?.go(to: Motion.hung, on: .reveal) { [weak self] in
+                self?.accountList?.removeFromSuperview()
+                self?.accountList = nil
+                self?.accountsFor = nil
+            }
             return
         }
         var view = AccountList(browser: accounts.browser, asked: accounts.asked)
@@ -298,6 +316,7 @@ final class PaneStage: NSView {
         host.spot = accounts.asked.spot
         host.rootView = FromTopLeft(content: view)
         accountsFor = accounts.asked.tab
+        host.come(from: Motion.hung, on: .quick)
         needsLayout = true
     }
     fileprivate var slots: [StageView] = []
@@ -1331,7 +1350,7 @@ extension PaneStage {
 /// The find bar's box over the page's corner is wider and taller than its
 /// pill; a press where the pill isn't goes to the page under it, rather than
 /// to the box, which would have kept the click or carried the window off.
-private final class FindHost: NSHostingView<FindBar> {
+private final class FindHost: SlidingHost<FindBar> {
     var pillFrame = CGRect.zero
 
     override func hitTest(_ point: NSPoint) -> NSView? {
@@ -1366,7 +1385,7 @@ struct FromTopLeft<Content: View>: View {
 /// weren't there — the sign-in box itself above all.
 /// The code card's host: as large as the page, but only the card takes a
 /// click; the rest of the page is the page's.
-final class PairingHost: NSHostingView<FromTopLeft<ApplePairingCard>> {
+final class PairingHost: SlidingHost<FromTopLeft<ApplePairingCard>> {
     /// The sign-in box, from the page's top-left (Browser.ApplePairing.spot).
     var spot = CGRect.zero
 
@@ -1379,7 +1398,7 @@ final class PairingHost: NSHostingView<FromTopLeft<ApplePairingCard>> {
     }
 }
 
-final class AccountHost: NSHostingView<FromTopLeft<AccountList>> {
+final class AccountHost: SlidingHost<FromTopLeft<AccountList>> {
     /// The sign-in box, from the page's top-left (Browser.Suggesting.spot).
     var spot = CGRect.zero
     /// Where the card is drawn, from the host's top-left (AccountList.onFrame).
@@ -1482,7 +1501,7 @@ extension PaneStage {
     /// top-left: for the bench, which asks whether the card hangs under the
     /// box it was drawn for.
     static func accountCard() -> (card: CGRect, host: CGRect)? {
-        guard let host = AccountHost.shown, let window = host.window, !host.isHidden else { return nil }
+        guard let host = AccountHost.shown, !host.leaving, let window = host.window, !host.isHidden else { return nil }
         func top(_ r: CGRect) -> CGRect {
             let w = host.convert(r, to: nil)
             return CGRect(x: w.minX, y: window.frame.height - w.maxY, width: w.width, height: w.height)

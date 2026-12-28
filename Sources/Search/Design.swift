@@ -824,12 +824,17 @@ enum Motion {
     }
 
     static var glide: Animation? {
-        reduced ? nil : light ? .easeOut(duration: 0.16) : .spring(response: 0.34, dampingFraction: 0.82)
+        reduced ? nil : light ? .easeOut(duration: 0.16) : .spring(response: gliding.response, dampingFraction: gliding.damping)
     }
 
     static var settle: Animation? {
-        reduced ? nil : light ? .easeOut(duration: 0.16) : .spring(response: 0.30, dampingFraction: 0.86)
+        reduced ? nil : light ? .easeOut(duration: 0.16) : .spring(response: settling.response, dampingFraction: settling.damping)
     }
+
+    /// Their springs' numbers, for SwiftUI above and for Core Animation
+    /// below (`animation`), so the two move alike.
+    static let gliding: (response: Double, damping: Double) = (0.34, 0.82)
+    static let settling: (response: Double, damping: Double) = (0.30, 0.86)
 
     static var quick: Animation? {
         reduced ? nil : .easeOut(duration: 0.14)
@@ -1081,14 +1086,47 @@ enum Motion {
             eased.duration = slide
             return eased
         }
-        let fold = fold(out: out)
+        return spring(fold(out: out), keyPath: keyPath)
+    }
+
+    /// A kind in Core Animation's terms, for a view of AppKit's whose layer
+    /// is moved by itself (SlidingHost): SwiftUI's own spring for settle and
+    /// glide rather than the bezier `timing` stands in with, and the short
+    /// ease-out they become when the Mac is short of power. Nil when nothing
+    /// should move; a fade's kind (reveal, dissolve) is there under the Mac's
+    /// Reduce Motion, and whoever asks for it moves nothing else on it.
+    static func animation(_ kind: Kind, keyPath: String) -> CABasicAnimation? {
+        let length = duration(kind)
+        guard length > 0 else { return nil }
+        if !light {
+            if kind == .settle { return spring(settling, keyPath: keyPath) }
+            if kind == .glide { return spring(gliding, keyPath: keyPath) }
+        }
+        let eased = CABasicAnimation(keyPath: keyPath)
+        eased.timingFunction = light ? CAMediaTimingFunction(name: .easeOut) : timing(kind)
+        eased.duration = length
+        return eased
+    }
+
+    /// SwiftUI's spring of these numbers as Core Animation takes one.
+    private static func spring(_ numbers: (response: Double, damping: Double), keyPath: String) -> CASpringAnimation {
         let spring = CASpringAnimation(keyPath: keyPath)
         spring.mass = 1
-        spring.stiffness = pow(2 * .pi / fold.response, 2)
-        spring.damping = 4 * .pi * fold.damping / fold.response
+        spring.stiffness = pow(2 * .pi / numbers.response, 2)
+        spring.damping = 4 * .pi * numbers.damping / numbers.response
         spring.duration = spring.settlingDuration
         return spring
     }
+
+    /// How far above its place the find bar starts as it comes in at the
+    /// page's top, and how far up it gets as it goes: less, since it is on
+    /// its way and faded by then.
+    static let barIn: CGFloat = -12
+    static let barOut: CGFloat = -8
+
+    /// The same both ways for what hangs from a box in the page (the
+    /// accounts, Apple Passwords' code card): out from under it, a little.
+    static let hung: CGFloat = -4
 
     // MARK: lengths that are one surface's own
     //

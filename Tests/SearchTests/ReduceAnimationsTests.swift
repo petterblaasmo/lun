@@ -166,10 +166,70 @@ final class ReduceAnimationsTests: XCTestCase {
         XCTAssertEqual(eased.duration, 0.22)
     }
 
+    /// A view of AppKit's that slides (SlidingHost) does so on SwiftUI's
+    /// own springs, on their short ease-out when the Mac is short of power,
+    /// and not at all where they don't.
+    func testAKindInCoreAnimationsTerms() throws {
+        let path = "transform.translation.y"
+        for (kind, numbers) in [(Motion.Kind.settle, Motion.settling), (.glide, Motion.gliding)] {
+            let spring = try XCTUnwrap(Motion.animation(kind, keyPath: path) as? CASpringAnimation)
+            XCTAssertEqual(spring.keyPath, path)
+            XCTAssertEqual(spring.stiffness, pow(2 * .pi / numbers.response, 2), accuracy: 0.001)
+            XCTAssertEqual(spring.damping, 4 * .pi * numbers.damping / numbers.response, accuracy: 0.001)
+        }
+        XCTAssertEqual(Motion.animation(.quick, keyPath: path)?.duration, 0.14)
+        XCTAssertEqual(Motion.animation(.reveal, keyPath: "opacity")?.duration, 0.12)
+
+        Store.settings.set(true, forKey: Motion.lightKey)
+        defer { Store.settings.removeObject(forKey: Motion.lightKey) }
+        Motion.testLowPower = true
+        for kind in [Motion.Kind.settle, .glide] {
+            let eased = try XCTUnwrap(Motion.animation(kind, keyPath: path))
+            XCTAssertFalse(eased is CASpringAnimation)
+            XCTAssertEqual(eased.duration, 0.16)
+        }
+
+        Motion.testReduceMotion = true
+        XCTAssertNil(Motion.animation(.settle, keyPath: path))
+        XCTAssertNil(Motion.animation(.quick, keyPath: path))
+        XCTAssertNotNil(Motion.animation(.reveal, keyPath: "opacity"), "a fade is kept")
+        Motion.instant = true
+        XCTAssertNil(Motion.animation(.reveal, keyPath: "opacity"))
+    }
+
+    /// The developer tools can't reach Motion, so they write its numbers
+    /// again (their Shims.swift): the mark in their settings and the one in
+    /// Lun's move alike, and go over to the same short ease-out when the Mac
+    /// is short of power. Theirs bounced past its place and took half a
+    /// second to rest.
+    func testTheDeveloperToolsMoveOnTheSameNumbers() throws {
+        let shims = try String(contentsOf: URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
+            .deletingLastPathComponent().appendingPathComponent("Sources/DevToolsFull/Shims.swift"), encoding: .utf8)
+        func numbers(_ name: String, _ pattern: String) throws -> [Double] {
+            let line = try XCTUnwrap(shims.components(separatedBy: "\n").first { $0.contains("static var \(name): Animation?") }, name)
+            let found = try XCTUnwrap(try NSRegularExpression(pattern: pattern).firstMatch(in: line, range: NSRange(line.startIndex..., in: line)), line)
+            return (1..<found.numberOfRanges).compactMap { Range(found.range(at: $0), in: line).flatMap { Double(line[$0]) } }
+        }
+        Store.settings.set(true, forKey: Motion.lightKey)
+        defer { Store.settings.removeObject(forKey: Motion.lightKey) }
+        Motion.testLowPower = true
+        let short = Motion.duration(.settle)
+        let spring = #"^\s*static var \w+: Animation\? \{ reduced \? nil : light \? \.easeOut\(duration: ([\d.]+)\) : \.spring\(response: ([\d.]+), dampingFraction: ([\d.]+)\) \}"#
+        XCTAssertEqual(try numbers("rail", spring), [short, Motion.gliding.response, Motion.gliding.damping])
+        XCTAssertEqual(try numbers("sheet", spring), [short, Motion.settling.response, Motion.settling.damping])
+        let eased = #"\{ reduced \? nil : \.easeOut\(duration: ([\d.]+)\) \}"#
+        for name in ["quick", "shift"] { XCTAssertEqual(try numbers(name, eased), [Motion.duration(.quick)], name) }
+    }
+
     /// A developer tools package is told the two switches, so its panels
-    /// hold still when the rest of the window does.
+    /// hold still when the rest of the window does, and that the Mac is
+    /// short of power, so they go over to its short fades with it.
     func testADeveloperToolsPackageIsToldTheSame() {
         let host = DevToolsHostBridge(id: "motion")
+        Store.settings.set(true, forKey: Motion.lightKey)
+        defer { Store.settings.removeObject(forKey: Motion.lightKey) }
+        Motion.testLowPower = true
+        XCTAssertTrue(host.lightensMotion)
         XCTAssertFalse(host.reducesMotion)
         XCTAssertFalse(host.stillsMotion)
         Motion.testReduceMotion = true

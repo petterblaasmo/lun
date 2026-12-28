@@ -209,6 +209,8 @@ final class LinkChooserPanel: ObservableObject {
         return LauncherPanel(size: view.fittingSize, content: view)
     }
 
+    /// At once, though it fades in: as the Launcher's, it has the keys until
+    /// it is off the screen, and a fade would have had what is typed next.
     private func putAway() {
         panel?.orderOut(nil)
         watching.forEach(NSEvent.removeMonitor)
