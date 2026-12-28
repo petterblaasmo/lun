@@ -809,27 +809,6 @@ final class IconColumnTests: XCTestCase {
     }
 }
 
-/// How long the pointer stays on a tile, in place of the half second its
-/// cross waits (IconTile.dwell): over when the test says so, and never
-/// before. The tests of the cross itself wait out the real one.
-@MainActor
-private final class HandDwell {
-    /// How many times a tile has begun to wait.
-    private(set) var begun = 0
-    private var waiting: [CheckedContinuation<Void, Never>] = []
-
-    func stays() async {
-        begun += 1
-        await withCheckedContinuation { waiting.append($0) }
-    }
-
-    func passes() {
-        let over = waiting
-        waiting = []
-        over.forEach { $0.resume() }
-    }
-}
-
 /// The column with the shortcut numbers handed down, as ContentView does.
 private struct Numbered: View {
     @ObservedObject var browser: Browser
@@ -855,5 +834,26 @@ private struct OneTile: View {
     var body: some View {
         IconTile(browser: browser, prefs: browser.prefs, tab: shown.tab, live: false, pill: pill, close: {})
             .padding(10)
+    }
+}
+
+/// How long the pointer stays on a tile, in place of the half second its
+/// cross waits (IconTile.dwell): over when the test says so, and never
+/// before. The tests of the cross itself wait out the real one.
+@MainActor
+private final class HandDwell {
+    /// How many times a tile has begun to wait.
+    private(set) var begun = 0
+    private var waiting: [CheckedContinuation<Void, Never>] = []
+
+    func stays() async {
+        begun += 1
+        await withCheckedContinuation { waiting.append($0) }
+    }
+
+    func passes() {
+        let over = waiting
+        waiting = []
+        over.forEach { $0.resume() }
     }
 }
