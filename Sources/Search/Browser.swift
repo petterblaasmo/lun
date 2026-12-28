@@ -7370,7 +7370,7 @@ final class Browser: NSObject, ObservableObject {
         }
 
         // A panel of its own goes with it, kept behind or up (idea 643).
-        if case .page(_, _, let bound?) = sidePanel, bound == tab.id { closeSidePanel() }
+        if case .page(_, _, let bound?) = sidePanel, bound == tab.id { closeSidePanel(sliding: false) }
         else { SidePanelPages.shared.unbind(tab.id, in: self) }
 
         if tabs.count == 1 {
@@ -11194,7 +11194,15 @@ final class Browser: NSObject, ObservableObject {
         // Anywhere a tab lands is worth remembering for next launch.
         tab.$address
             .dropFirst()
-            .sink { [weak self] _ in self?.rememberSession() }
+            .sink { [weak self, weak tab] going in
+                guard let self else { return }
+                rememberSession()
+                // Said before it is there. A pin leaving its page, or home
+                // again: Tabs › Back to Pinned Page is greyed or not by it,
+                // and the menus only hear the browser.
+                if let tab, tab.pin != nil, let home = tab.home,
+                   PinDouble.wandered(tab) == Browser.samePage(home, going) { objectWillChange.send() }
+            }
             .store(in: &listeners)
 
         tab.$sound.map(\.byHand).removeDuplicates()

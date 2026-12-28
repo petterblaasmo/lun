@@ -36,6 +36,8 @@ enum FoldFrames {
         let rest = request["rest"] as? Double ?? 0.35
         let steps = request["steps"] as? [String] ?? ["fold"]
         guard stage(window) else { answer(["error": "the window would have shown"]); return }
+        // The Mac's Reduce Motion as this run should see it, as "layershot" has it.
+        if request.keys.contains("reduceMotion") { Motion.testReduceMotion = request["reduceMotion"] as? Bool }
         // Half a second for WebKit and the column to draw where they now are.
         later(0.5) {
             var presses: [[String: Any]] = []
@@ -48,7 +50,8 @@ enum FoldFrames {
                     return
                 }
                 once(browser, window, span: span, track: request["track"] as? Bool == true,
-                     peek: !steps.isEmpty && steps[n % steps.count] == "peek") { found in
+                     step: steps.isEmpty ? "fold" : steps[n % steps.count],
+                     site: (request["site"] as? String).flatMap(URL.init(string:))) { found in
                     presses.append(found)
                     later(rest) { press(n + 1) }
                 }
@@ -78,13 +81,18 @@ enum FoldFrames {
         }
         window.alphaValue = 1
         staged = window
+        draws(window)
+        return true
+    }
+
+    /// The pages in a staged window told they aren't covered.
+    private static func draws(_ window: NSWindow) {
         let occlusion = NSSelectorFromString("_setWindowOcclusionDetectionEnabled:")
         typealias Setter = @convention(c) (AnyObject, Selector, Bool) -> Void
         func pages(_ view: NSView) -> [WKWebView] { ((view as? WKWebView).map { [$0] } ?? []) + view.subviews.flatMap(pages) }
         for web in window.contentView.map(pages) ?? [] where web.responds(to: occlusion) {
             unsafeBitCast(web.method(for: occlusion), to: Setter.self)(web, occlusion, false)
         }
-        return true
     }
 
     /// AppKit keeps a titled window's title bar on some screen as it is
@@ -159,9 +167,32 @@ enum FoldFrames {
         }
     }
 
-    /// One ⌘S, or with `peek` the folded column out or back in, timed for
-    /// `span` seconds.
-    private static func once(_ browser: Browser, _ window: NSWindow, span: Double, track: Bool = false, peek: Bool = false,
+    /// One press, as `step` says (see above). Also "panel", the side panel
+    /// opened on "site", or closed, and "tab", the next tab in front; joined
+    /// by a +, the second comes a tenth of a second into the first.
+    static func act(_ step: String, site: URL?, in browser: Browser) {
+        switch step {
+        case "peek": browser.peekColumn()
+        case "panel":
+            if browser.sidePanelShown { browser.closeSidePanel() } else if let site { browser.showSiteInPanel(site) } else { browser.toggleDownloadsPanel() }
+            // Its page is made as it opens, after the window was staged.
+            if let window = browser.window, window === staged { later(0.02) { draws(window) } }
+        case "tab":
+            guard let here = browser.tabs.firstIndex(where: { $0.id == browser.activeID }) else { return }
+            browser.select(browser.tabs[(here + 1) % browser.tabs.count])
+        default: browser.toggleFold()
+        }
+    }
+
+    /// Where the side panel's page is drawn, in the window's own terms and
+    /// cut by nothing, and the size it is laid out at.
+    private static func panel(_ browser: Browser, _ top: CALayer) -> (at: CGRect, size: CGSize)? {
+        guard let web = SidePanelPages.shared.seenWeb(in: browser), web.window != nil, let layer = web.layer else { return nil }
+        return (layer.convert(layer.bounds, to: top), web.frame.size)
+    }
+
+    /// One press, timed for `span` seconds.
+    private static func once(_ browser: Browser, _ window: NSWindow, span: Double, track: Bool = false, step: String, site: URL?,
                              _ done: @escaping @MainActor ([String: Any]) -> Void) {
         guard let root = window.contentView?.superview else { done([:]); return }
         func catches(in view: NSView) -> [NSView] {
@@ -170,7 +201,10 @@ enum FoldFrames {
         // One row's catcher stands for the column: it moves with it.
         weak var marker = catches(in: root).first
         let ticker = Ticker()
+        let steps = step.split(separator: "+").map(String.init)
         ticker.column = {
+            // What moves is the panel then, not the column.
+            if steps.first == "panel" { return root.layer.flatMap { panel(browser, $0) }.map { Double($0.at.minX) } ?? .nan }
             if marker?.window == nil { marker = catches(in: root).first }
             guard let marker else { return .nan }
             return Double(marker.convert(marker.bounds, to: nil).minX)
@@ -213,7 +247,9 @@ enum FoldFrames {
         ticker.started = started
         if track { ticker.track = { geometry(browser, window) } }
         let cpu0 = cpu()
-        if peek { browser.peekColumn() } else { browser.toggleFold() }
+        for (index, one) in steps.enumerated() {
+            if index == 0 { act(one, site: site, in: browser) } else { later(Double(index) * 0.1) { act(one, site: site, in: browser) } }
+        }
         var middle: [String: Any] = [:]
         later(0.1) { middle = census(window) }
         later(span) {
@@ -325,6 +361,19 @@ enum FoldFrames {
                     out["old"] = across(old) + [Double((old.presentation() ?? old).opacity)]
                 }
             }
+        }
+        // Each page on the stage as its card cuts it, from the left, and the
+        // side panel's own page beside them.
+        func slots(in view: NSView) -> [NSView] {
+            (view is StageView && !view.isHiddenOrHasHiddenAncestor ? [view] : []) + view.subviews.flatMap(slots)
+        }
+        out["slots"] = slots(in: root).compactMap { slot -> [Double]? in
+            guard let layer = slot.layer else { return nil }
+            return flip(layer.convert(layer.mask?.frame ?? layer.bounds, to: top))
+        }.sorted { $0[0] < $1[0] }
+        if let panel = panel(browser, top) {
+            out["panel"] = flip(panel.at)
+            out["panelSize"] = [Double(panel.size.width), Double(panel.size.height)]
         }
         func catches(in view: NSView) -> [NSView] {
             (String(describing: type(of: view)) == "Catch" ? [view] : []) + view.subviews.flatMap(catches)

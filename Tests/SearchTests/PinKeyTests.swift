@@ -40,6 +40,33 @@ final class PinKeyTests: XCTestCase {
         }
     }
 
+    /// Back to Pinned Page (#1790): a pin that wandered goes home, square
+    /// or row; one at its page stays, its letter let be; no other tab moves.
+    func testBackToPinnedPageTakesAPinHome() throws {
+        for rows in [true, false] {
+            try withBrowser(rows: rows) { browser, tab in
+                let away = URL(string: "about:blank#away")!
+                tab.setAddressOptimistically(away)
+                press("tabs.pinHome", browser)
+                XCTAssertEqual(tab.address, away, "a tab that is no pin has no page to go back to")
+
+                browser.pin(tab, listed: rows)
+                let home = try XCTUnwrap(tab.home)
+                tab.setAddressOptimistically(URL(string: "about:blank#further")!)
+                press("tabs.pinHome", browser)
+                XCTAssertEqual(tab.address, home, rows ? "a row" : "a square")
+
+                press("tabs.pinHome", browser)
+                XCTAssertEqual(tab.address, home)
+                XCTAssertNil(browser.editingPin, "at home, the letter isn't changed as a double-click's is")
+            }
+        }
+    }
+
+    func testBackToPinnedPageHasNoKeyUntilYouGiveItOne() throws {
+        XCTAssertNil(try XCTUnwrap(Command.named("tabs.pinHome")).defaultKey)
+    }
+
     /// As a key of your own runs it, through its command.
     private func press(_ id: String, _ browser: Browser) {
         guard let command = Command.named(id) else { return XCTFail("no \(id) command") }

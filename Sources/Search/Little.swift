@@ -628,7 +628,7 @@ final class LittleWindow: NSObject, NSWindowDelegate {
         "view.reload", "view.reloadOrigin", "view.clearSiteData", "view.reader", "view.dusk",
         "view.zoomIn", "view.zoomOut", "view.actualSize",
         "tabs.back", "tabs.forward", "tabs.next", "tabs.previous",
-        "tabs.duplicate", "tabs.copyAddress", "tabs.copyMarkdown", "tabs.copyPage", "tabs.pasteAndGo", "tabs.mute",
+        "tabs.pinHome", "tabs.duplicate", "tabs.copyAddress", "tabs.copyMarkdown", "tabs.copyPage", "tabs.pasteAndGo", "tabs.mute",
         "bookmarks.add",
     ]
 
@@ -636,7 +636,7 @@ final class LittleWindow: NSObject, NSWindowDelegate {
     /// window: an editor's own ⌘F or ⌘D still works in a small window.
     static let afterPage: Set = [
         "edit.copyCleanLink", "edit.find", "edit.findNext", "edit.findPrevious", "view.reader", "view.dusk",
-        "tabs.duplicate", "tabs.pasteAndGo", "tabs.mute", "bookmarks.add",
+        "tabs.pinHome", "tabs.duplicate", "tabs.pasteAndGo", "tabs.mute", "bookmarks.add",
     ]
 
     /// The one of `commands` a key press is, if it is one's.
@@ -647,9 +647,9 @@ final class LittleWindow: NSObject, NSWindowDelegate {
 
     /// One of `commands` on this window and its page. False for any other.
     ///
-    /// Find, Find Next and Previous, and Duplicate Tab do nothing: a small
-    /// window has no find bar and no row, and the tab behind isn't what
-    /// was asked about.
+    /// Find, Find Next and Previous, Back to Pinned Page and Duplicate Tab do
+    /// nothing: a small window has no find bar, no pin and no row, and the
+    /// tab behind isn't what was asked about.
     @discardableResult
     func run(_ id: String) -> Bool {
         let owner = browser ?? Browsers.acting
@@ -661,7 +661,7 @@ final class LittleWindow: NSObject, NSWindowDelegate {
         case "file.savePage": owner.savePage(in: window)
         case "file.exportPDF": owner.exportPDF(in: window)
         case "edit.copyCleanLink": owner.copyCleanLink(of: tab)
-        case "edit.find", "edit.findNext", "edit.findPrevious", "tabs.duplicate": break
+        case "edit.find", "edit.findNext", "edit.findPrevious", "tabs.pinHome", "tabs.duplicate": break
         case "view.reload": tab.reload(fromOrigin: false)
         case "view.reloadOrigin": tab.reload(fromOrigin: true)
         case "view.clearSiteData": if Browser.hasSiteData(tab.pageAddress) { owner.clearSiteData(of: tab) }
