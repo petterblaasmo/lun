@@ -199,23 +199,33 @@ enum WatchPicker {
         browser.pointsAtNotes()
         // The keyboard to the page, for ↑, ↓, Return and Escape.
         if let window = web.window, window.firstResponder !== web { window.makeFirstResponder(web) }
-        Task { await pick(in: browser, tab: tab, web: web, fresh: clicked == nil ? 0 : AgentPicks.fresh) }
+        turn += 1
+        pointing = web
+        let mine = turn
+        Task { await pick(mine, in: browser, tab: tab, web: web, fresh: clicked == nil ? 0 : AgentPicks.fresh) }
     }
 
-    private static func pick(in browser: Browser, tab: Tab, web: WKWebView, fresh: TimeInterval) async {
+    /// Counts the pickers started, and the page the last one is on: one
+    /// started while another is up takes its place, and only it acts on the
+    /// click.
+    private static var turn = 0
+    private static weak var pointing: WKWebView?
+
+    private static func pick(_ mine: Int, in browser: Browser, tab: Tab, web: WKWebView, fresh: TimeInterval) async {
         let accent = "rgb(\(SnapGeometry.accent))"
         guard await run(web, PageScripts.call(AgentPicks.picker, [words, fresh * 1000, accent])) as? String == "picking" else { return }
         let ends = Date().addingTimeInterval(180)
         while Date() < ends {
             try? await Task.sleep(for: .milliseconds(150))
             // Another tab in front, or another page: the pointing is over.
-            guard browser.visibleTabIDs.contains(tab.id) else { break }
+            guard mine == turn, browser.visibleTabIDs.contains(tab.id) else { break }
             switch await run(web, "window.__lunPickerState || ''") as? String ?? "" {
             case "picking": continue
             case "picked": return await picked(in: browser, tab: tab, web: web)
             default: return
             }
         }
+        if mine != turn, pointing === web { return }
         await run(web, "window.__lunPicker && window.__lunPicker.stop('timeout'); true")
     }
 
