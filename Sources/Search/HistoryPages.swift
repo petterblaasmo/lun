@@ -55,28 +55,43 @@ private extension String {
 extension History {
     /// The pages `query` holds that come after `last`, at most `limit`.
     func page(_ query: HistoryQuery, after last: Trace? = nil, limit: Int = 400) async -> HistoryPage {
-        var found = everything(matching: query.words.joined(separator: " ")).filter(query.holds)
-        if let last, let at = found.firstIndex(where: { $0.key == last.key }) { found.removeFirst(at + 1) }
-        return HistoryPage(traces: Array(found.prefix(limit)), more: found.count > limit)
+        await ready()
+        return await long.ask(HistoryPage()) { pages in
+            let found = try pages.pages(query, after: last.map { ($0.key, $0.last) }, limit: limit)
+            return HistoryPage(traces: found.pages.compactMap(Trace.init), more: found.more)
+        }
     }
 
     /// How many pages each query holds.
     func counts(_ queries: [HistoryQuery]) async -> [Int] {
-        queries.map { query in everything(matching: query.words.joined(separator: " ")).filter(query.holds).count }
+        await ready()
+        return await long.ask(queries.map { _ in 0 }) { try $0.counts(queries) }
     }
 
     /// The sites visited most among the pages `query` holds.
     func mostVisited(_ query: HistoryQuery, limit: Int = 6) async -> [VisitedSite] {
-        var visits: [String: Int] = [:]
-        for trace in everything(matching: query.words.joined(separator: " ")) where query.holds(trace) {
-            if let site = HistoryQuery.site(of: trace.url) { visits[site, default: 0] += trace.count }
-        }
-        return visits.sorted { $0.value == $1.value ? $0.key < $1.key : $0.value > $1.value }
-            .prefix(limit).map { VisitedSite(host: $0.key, visits: $0.value) }
+        await ready()
+        return await long.ask([]) { try $0.mostVisited(query, limit: limit) }
     }
 
-    /// Everything from one site gone.
-    func forget(site: String) {
-        forget(keys: Set(everything().filter { HistoryQuery.site(of: $0.url) == site }.map(\.key)))
+    /// One page, by its address.
+    func page(at url: URL) async -> Trace? {
+        await ready()
+        let key = History.identity(for: url)
+        return await long.ask(nil) { try $0.page(key).flatMap(Trace.init) }
+    }
+
+    /// Every page of the year, newest first, for a file of them: as they are
+    /// kept, since making a line to show of each takes ten times as long.
+    func every() async -> [LongHistory.Page] {
+        await ready()
+        return await long.ask([]) { try $0.pages(HistoryQuery()).pages }
+    }
+}
+
+private extension History.Trace {
+    init?(_ page: LongHistory.Page) {
+        guard let url = URL(string: page.url) else { return nil }
+        self.init(key: page.key, address: Address.editable(History.shown(url)), title: page.title, url: url, last: page.last, count: page.count)
     }
 }

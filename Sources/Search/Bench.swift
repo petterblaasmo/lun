@@ -3804,8 +3804,10 @@ final class Bench {
                 }
                 return
             }
-            out["said"] = browser.exportHistory(browser.profileID, to: file)
-            answer(out)
+            Task {
+                out["said"] = await browser.exportHistory(browser.profileID, to: file)
+                answer(out)
+            }
 
         case "appicon":
             // The icon in the Dock (AppIcons.swift, Tests/app_icon.py): what

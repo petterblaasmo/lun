@@ -1,6 +1,7 @@
 Address.swift
 History.swift
 HistoryPages.swift
+LongHistory.swift
 Fuzzy.swift
 AtRest.swift
 Registrable.swift

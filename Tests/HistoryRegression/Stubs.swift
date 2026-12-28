@@ -87,3 +87,21 @@ final class Extensions {
     static let front = Extensions()
     let newTabPage: URL? = nil
 }
+
+/// Backups.swift keeps the dated copy of history.json. Here only where and how.
+struct Backups: Sendable {
+    static let own = Backups()
+    var folder: URL { Store.folder.appendingPathComponent("Backups", isDirectory: true) }
+
+    func keepOnce(_ name: String) {
+        let day = folder.appendingPathComponent("2026-12-28", isDirectory: true)
+        try? FileManager.default.createDirectory(at: day, withIntermediateDirectories: true)
+        try? FileManager.default.copyItem(at: Store.file(name), to: day.appendingPathComponent(name))
+    }
+
+    func dropDays(of name: String) {
+        for day in (try? FileManager.default.contentsOfDirectory(at: folder, includingPropertiesForKeys: nil)) ?? [] {
+            try? FileManager.default.removeItem(at: day.appendingPathComponent(name))
+        }
+    }
+}
