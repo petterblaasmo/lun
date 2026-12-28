@@ -14,9 +14,13 @@ import SwiftUI
 ///
 /// The pair reads as one thing: a faint ground of its own under both halves
 /// and an outline round them, with a fine line between the halves while
-/// neither is lit. Two lit halves — the live one and the one under the
-/// pointer — meet square where they touch, so the two greys join with no
-/// notch between their corners.
+/// neither is lit. In the column that ground stays grey while the pair is on
+/// screen, and the page the keys go to is the card any tab you're on is: as
+/// a faint grey on a card under both, it was the darker of the two and
+/// hardly told apart. Across the top the whole pair is the card. Two lit
+/// halves there, the live one and the one under the pointer, meet square
+/// where they touch, so the two greys join with no notch between their
+/// corners.
 struct SplitTabItem: View {
     @ObservedObject var browser: Browser
     @ObservedObject var prefs: Preferences
@@ -31,6 +35,9 @@ struct SplitTabItem: View {
     var focusedID: Tab.ID? = nil
     let interactive: Bool
 
+    /// The split's own name (TabSplit.name): one line, whatever its pages.
+    var name: String? = nil
+
     @Environment(\.greys) private var greys
     /// The page under the pointer. Not private: a test starts it on a half.
     @State var hovered: Tab.ID? = nil
@@ -38,8 +45,11 @@ struct SplitTabItem: View {
     @ObservedObject private var separation = PairSeparation.shared
 
     private var stacked: Bool { width == nil }
+    /// The whole pair a card, as the tab you're on is: across the top, and
+    /// on one line under its name.
+    private var raised: Bool { live && (!stacked || name != nil) }
     /// Its outline and the lines between its pages, for the ground they lie on.
-    private var hairline: Color { live ? greys.hairlineOnRaised : greys.hairlineOnTile }
+    private var hairline: Color { raised ? greys.hairlineOnRaised : greys.hairlineOnTile }
     /// Across the top, the outline is as tall as a tab's pill (28 points)
     /// rather than the strip, so a pair stands as high as the tabs beside it.
     private var inset: CGFloat { stacked ? 0 : max(0, (height - SplitTabHalf.pillHeight) / 2) }
@@ -47,7 +57,13 @@ struct SplitTabItem: View {
 
     var body: some View {
         Group {
-            if stacked {
+            if let name {
+                SplitNameRow(browser: browser, prefs: prefs, name: name, pages: pages, focused: focused,
+                             stacked: stacked, height: height, interactive: interactive,
+                             leaving: pages.contains { $0.id == separation.leaving } ? separation.leaving : nil,
+                             hovered: $hovered)
+                    .frame(width: width)
+            } else if stacked {
                 VStack(spacing: 0) {
                     ForEach(pages.indices, id: \.self) { index in
                         half(at: index)
@@ -88,7 +104,7 @@ struct SplitTabItem: View {
         }
         .background {
             Group {
-                if live {
+                if raised {
                     LiveGround().modifier(LiveTurn())
                 } else {
                     RoundedRectangle(cornerRadius: 10, style: .continuous).fill(greys.tile)
@@ -101,14 +117,14 @@ struct SplitTabItem: View {
         }
         .overlay {
             RoundedRectangle(cornerRadius: 10, style: .continuous)
-                .strokeBorder(hairline, lineWidth: live && greys.lifts ? 0 : 1)
+                .strokeBorder(hairline, lineWidth: raised && greys.lifts ? 0 : 1)
                 .padding(.vertical, inset)
                 .allowsHitTesting(false)
                 .animation(Motion.quick, value: live)
         }
         .contentShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
         .accessibilityElement(children: .contain)
-        .accessibilityLabel("Split tabs")
+        .accessibilityLabel(name ?? "Split tabs")
         .animation(Motion.quick, value: hovered)
     }
 
@@ -130,8 +146,8 @@ struct SplitTabItem: View {
             stacked: stacked,
             first: index == 0,
             last: index == pages.count - 1,
-            joinedBefore: index > 0 && lit(pages[index - 1]),
-            joinedAfter: index < pages.count - 1 && lit(pages[index + 1]),
+            joinedBefore: !stacked && index > 0 && lit(pages[index - 1]),
+            joinedAfter: !stacked && index < pages.count - 1 && lit(pages[index + 1]),
             height: height,
             titleRoom: width.map { ($0 - (count - 1)) / count - SplitTabHalf.fixed },
             interactive: interactive,
@@ -149,7 +165,7 @@ struct SplitTabItem: View {
     }
 }
 
-private struct SplitTabHalf: View {
+struct SplitTabHalf: View {
     /// A half's grey across the top: a tab's pill, 15 points of mark and 6
     /// above and below.
     static let pillHeight: CGFloat = 28
@@ -267,32 +283,35 @@ private struct SplitTabHalf: View {
         }
     }
 
-    /// The grey's shape: round, but square on the side it shares with the
-    /// other half while that one is lit too.
+    /// The grey's shape: round, but across the top square on the side it
+    /// shares with the other half while that one is lit too.
     private var shape: UnevenRoundedRectangle {
         let round: CGFloat = 10
         // Square where it meets a lit neighbour; round at the ends and
         // beside one that isn't.
         let before: CGFloat = !first && joinedBefore ? 0 : round
         let after: CGFloat = !last && joinedAfter ? 0 : round
-        let radii: RectangleCornerRadii = stacked
-            ? .init(topLeading: before, bottomLeading: after, bottomTrailing: after, topTrailing: before)
-            : .init(topLeading: before, bottomLeading: before, bottomTrailing: after, topTrailing: after)
-        return UnevenRoundedRectangle(cornerRadii: radii, style: .continuous)
+        return UnevenRoundedRectangle(cornerRadii: .init(topLeading: before, bottomLeading: before,
+                                                         bottomTrailing: after, topTrailing: after),
+                                      style: .continuous)
     }
 
     @ViewBuilder
     private var ground: some View {
         if focused {
             ZStack(alignment: .leading) {
-                Rectangle().fill(greys.washOnTile)
-                if prefs.showsReading, !narrow {
-                    GeometryReader { geo in
-                        ReadingFill(meter: tab.meter, width: geo.size.width)
+                // Outside the clip, or the card would lose its shadow.
+                if stacked { LiveGround() }
+                ZStack(alignment: .leading) {
+                    if !stacked { Rectangle().fill(greys.washOnTile) }
+                    if prefs.showsReading, !narrow {
+                        GeometryReader { geo in
+                            ReadingFill(meter: tab.meter, width: geo.size.width)
+                        }
                     }
                 }
+                .clipShape(shape)
             }
-            .clipShape(shape)
             .modifier(LiveTurn())
         } else if browser.selectedTabIDs.contains(tab.id) {
             shape.fill(greys.washOnTile).transition(.resting)
@@ -328,7 +347,7 @@ private struct SplitTabHalf: View {
                 }
                 else if interactive && hovering && browser.editingTab == nil {
                     closeButton
-                        .help(first ? "Close the left page" : last ? "Close the right page" : "Close this page")
+                        .help(closing)
                         .transition(.opacity)
                 }
             }
@@ -369,7 +388,7 @@ private struct SplitTabHalf: View {
                     TitleAtRest(label: title, rest: rest, shown: atRest, hovering: hovering,
                                 size: stacked ? prefs.sideTitle : 12,
                                 colour: focused ? Palette.ink : hovering ? Palette.ink : greys.muted,
-                                roomy: stacked, record: stacked ? nil : tab.id)
+                                roomy: stacked, live: stacked && focused, record: stacked ? nil : tab.id)
                 }
             }
         }
@@ -383,6 +402,17 @@ private struct SplitTabHalf: View {
         } else if nav.loading && !(stacked && hovering) {
             Ring(size: 10)
                 .padding(.trailing, 3)
+        }
+    }
+
+    /// Which page the cross at the end of this half closes.
+    private var closing: String {
+        guard first || last else { return "Close this page" }
+        let edge = browser.split(for: tab)?.axis.edges[first ? 0 : 1] ?? (first ? .left : .right)
+        return switch edge {
+        case .left, .right: "Close the \(edge.rawValue) page"
+        case .top: "Close the upper page"
+        case .bottom: "Close the lower page"
         }
     }
 

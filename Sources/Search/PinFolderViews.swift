@@ -94,7 +94,7 @@ struct PinFolderHeading: View {
             // A look inside, folded, when it is asked for (FolderPeek.swift).
             if measured { FolderPeek.hover(on, folder: folder.id, view: spot.view, in: browser) }
         }
-        .animation(Motion.quick, value: hovering)
+        .hoverGround(hovering)
         // Only while it can open: off, the heading is what it always was.
         .background { if measured { FolderPeek.Holder(spot: spot) } }
         .onDisappear { if measured { FolderPeek.gone(folder.id, from: browser) } }

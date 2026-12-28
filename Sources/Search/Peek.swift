@@ -418,6 +418,7 @@ extension Browser {
             if grown, let window { PaneStage.stages.object(forKey: window)?.arrived = page.id }
             pair(page, with: from, onLeft: false)
         } else {
+            landed(page, front: true)
             select(page)
         }
     }
@@ -447,7 +448,8 @@ struct PeekLayer: View {
                 // until then, the whole window lit up at once at the end.
                 if browser.peekInFront {
                     PeekDimming(corner: corner, squareTop: squareTop, gap: gap, panel: panel, farLeft: farLeft,
-                                across: geo.size.width, shares: browser.activeSplit?.sizes ?? [])
+                                across: geo.size.width, down: geo.size.height,
+                                shares: browser.activeSplit?.sizes ?? [], axis: browser.activeSplit?.axis ?? .horizontal)
                         .contentShape(Rectangle())
                         .onTapGesture { browser.closePeek() }
                         .opacity(browser.peekGrowth == nil ? 1 : 0)
@@ -487,8 +489,11 @@ struct PeekDimming: View {
     let farLeft: Bool
     /// All the room there is, `gap` and `panel` with it.
     let across: CGFloat
+    var down: CGFloat = 0
     /// Each page's share in Split View, empty with one page.
     let shares: [Double]
+    /// The way the pages of a split lie.
+    var axis = TabSplit.Axis.horizontal
 
     private var spacing: CGFloat { gap > 0 ? gap : 1 }
 
@@ -503,9 +508,20 @@ struct PeekDimming: View {
     }
 
     @ViewBuilder private var pages: some View {
-        if corner > 0, let widths = PaneStage.cards(shares, across: across - gap - (panel > 0 ? panel + spacing : 0)) {
-            HStack(spacing: PaneStage.gutter) {
-                ForEach(widths.indices, id: \.self) { card.frame(width: widths[$0]) }
+        let stage = CGSize(width: across - gap - (panel > 0 ? panel + spacing : 0), height: down - gap)
+        if corner > 0, let lengths = PaneStage.cards(shares, lying: axis, in: stage) {
+            if axis == .horizontal {
+                HStack(spacing: PaneStage.gutter) {
+                    ForEach(lengths.indices, id: \.self) { card.frame(width: lengths[$0]) }
+                }
+            } else {
+                // Only the one on top meets the rows above the pages.
+                VStack(spacing: PaneStage.gutter) {
+                    ForEach(lengths.indices, id: \.self) { index in
+                        Metrics.cardOutline(corner, squareTop: squareTop && index == 0).fill(Palette.scrimDeep)
+                            .frame(height: lengths[index])
+                    }
+                }
             }
         } else {
             card
@@ -543,8 +559,10 @@ struct PeekPanel: View {
         let rest = Self.rest(in: room.size)
         let frame = growth.map { Self.place($0, in: room) } ?? rest
         // Grown, it wears the page's corners and its edge and has come
-        // down onto the window, so nothing changes when it is the tab.
-        let shape = growth == nil ? Metrics.cardOutline(Self.corner) : Metrics.cardOutline(corner, squareTop: squareTop)
+        // down onto the window, so nothing changes when it is the tab. The
+        // lower page of a split is round at its top (PaneStage.squareTops).
+        let shape = growth == nil ? Metrics.cardOutline(Self.corner)
+            : Metrics.cardOutline(corner, squareTop: squareTop && frame.minY < 1)
         ZStack(alignment: .topLeading) {
             // Solid underneath, as the page in the window is (see
             // Stage): until the page draws its first frame, the

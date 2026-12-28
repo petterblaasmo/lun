@@ -186,6 +186,26 @@
     ]
   },
   {
+    "name": "A split given a name here, a pin of it renamed there: both",
+    "base": [
+      { "id": "A0000000-0000-0000-0000-000000000000", "letter": "A", "home": "https://atlas.example/", "title": "Atlas", "pair": "50000000-0000-0000-0000-000000000000" },
+      { "id": "B0000000-0000-0000-0000-000000000000", "letter": "B", "home": "https://bistro.example/", "title": "Bistro", "pair": "50000000-0000-0000-0000-000000000000" }
+    ],
+    "ours": [
+      { "id": "A0000000-0000-0000-0000-000000000000", "letter": "A", "home": "https://atlas.example/", "title": "Atlas", "pair": "50000000-0000-0000-0000-000000000000", "pairName": "Evening" },
+      { "id": "B0000000-0000-0000-0000-000000000000", "letter": "B", "home": "https://bistro.example/", "title": "Bistro", "pair": "50000000-0000-0000-0000-000000000000", "pairName": "Evening" }
+    ],
+    "theirs": [
+      { "id": "A0000000-0000-0000-0000-000000000000", "letter": "A", "home": "https://atlas.example/", "title": "Atlas", "name": "Maps", "pair": "50000000-0000-0000-0000-000000000000" },
+      { "id": "B0000000-0000-0000-0000-000000000000", "letter": "B", "home": "https://bistro.example/", "title": "Bistro", "pair": "50000000-0000-0000-0000-000000000000" }
+    ],
+    "theirsNewer": true,
+    "merged": [
+      { "id": "A0000000-0000-0000-0000-000000000000", "letter": "A", "home": "https://atlas.example/", "title": "Atlas", "name": "Maps", "pair": "50000000-0000-0000-0000-000000000000", "pairName": "Evening" },
+      { "id": "B0000000-0000-0000-0000-000000000000", "letter": "B", "home": "https://bistro.example/", "title": "Bistro", "pair": "50000000-0000-0000-0000-000000000000", "pairName": "Evening" }
+    ]
+  },
+  {
     "name": "A split under another id here is no change: unpinned there, it goes",
     "base": [
       { "id": "A0000000-0000-0000-0000-000000000000", "letter": "A", "home": "https://atlas.example/", "title": "Atlas", "listed": true, "pair": "D1000000-0000-0000-0000-000000000000" },

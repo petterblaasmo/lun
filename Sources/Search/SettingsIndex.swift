@@ -821,9 +821,9 @@ enum SettingsIndex {
               more: "Off, ⌥-click follows the link as a click does. In Safari it downloads the link instead.",
               keys: ["links.optionSplit"], words: ["option click", "alt click", "split", "side by side", "link", "open beside"]),
         .init(id: "split.controls", group: "mouse", icon: "rectangle.split.2x1",
-              title: "Controls over a page in Split View", detail: "Under the pointer: move it left or right, take it out of the split, or close it",
+              title: "Controls over a page in Split View", detail: "Under the pointer: move it along, take it out of the split, or close it",
               more: "The same as the divider's right-click menu and the Tabs menu, closer to hand.",
-              keys: ["split.controls"], words: ["split", "side by side", "move page", "swap", "close page", "separate", "buttons", "controls"]),
+              keys: ["split.controls"], words: ["split", "side by side", "one above the other", "move page", "swap", "close page", "separate", "buttons", "controls"]),
         .init(id: "keys.backspaceBack", group: "mouse", icon: "delete.left",
               title: "Backspace goes back", detail: "⌫ goes back a page and ⇧⌫ forward, as older browsers did",
               more: "Only when you aren't typing in a field or editable text, and with no other key held. Off, as in Safari: ⌘[ goes back.",
@@ -917,8 +917,8 @@ enum SettingsIndex {
               title: "Show inline predictions", detail: "The grey rest of a word as you type; in Edit › Spelling and Grammar",
               keys: ["inlinePredictions"], words: ["inline", "predictions", "predictive text", "suggestions", "completion", "autocomplete", "autocorrect", "spelling"], findOnly: true),
         .init(id: "note.split", group: "window", icon: "rectangle.split.2x1",
-              title: "Split View", detail: "Always there: ⌥-click a tab, drag a tab onto a page, or press ⌥⌘N",
-              keys: ["splitView"], words: ["split", "side by side"], kind: .note, findOnly: true),
+              title: "Split View", detail: "Always there: ⌥-click a tab, drag a tab onto a page's edge, or press ⌥⌘N",
+              keys: ["splitView"], words: ["split", "side by side", "one above the other", "top and bottom", "vertical", "horizontal", "rotate"], kind: .note, findOnly: true),
         // Where Roomier tabs was: the Mac's own setting does it now
         // (MacTextSize), and the row's button opens it.
         .init(id: "note.textSize", group: "tablook", icon: "textformat.size.larger",

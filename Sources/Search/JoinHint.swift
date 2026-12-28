@@ -3,7 +3,8 @@ import SwiftUI
 /// Over a tab in the column while another is held lying across it (see
 /// Carried.across, TabJoin): the split letting go would make, said on the
 /// row itself. The row wears the ring a picked tab wears, on the grey a
-/// pressed control has, with the mark of two pages side by side at its end;
+/// pressed control has, with the mark of two pages side by side at its end
+/// (one above the other, on a split that lies so);
 /// the tab carried goes faint over it (Carried), so both are read at once.
 /// A split's item wears it whole: the carried tab would join it. A tile of
 /// the icon column has no room for the mark beside its own.
@@ -25,7 +26,7 @@ struct JoinHint: View {
                 shape.fill(Palette.fill)
                 shape.strokeBorder(Palette.ring, lineWidth: 1)
                 if marked {
-                    Image(systemName: "rectangle.split.2x1")
+                    Image(systemName: (browser.split(for: tab)?.axis ?? .horizontal).symbol)
                         .font(.system(size: 12, weight: .medium))
                         .foregroundStyle(Palette.ink)
                         .frame(width: 24, height: 20)

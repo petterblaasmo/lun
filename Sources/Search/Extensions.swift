@@ -4046,8 +4046,9 @@ private struct ExtensionButtons: View {
                     .background(RoundedRectangle(cornerRadius: corner, style: .continuous).fill(ground))
                     .contentShape(RoundedRectangle(cornerRadius: corner, style: .continuous))
             }
-            .buttonStyle(.plain)
-            .hovers($hovering)
+            .buttonStyle(Gives(to: plated ? 0.94 : 0.88))
+            .onHover { hovering = $0 }
+            .hoverGround(hovering)
             .help(button.label)
         }
     }

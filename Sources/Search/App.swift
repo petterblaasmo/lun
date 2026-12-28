@@ -442,14 +442,18 @@ struct SearchApp: App {
                                 .shortcut("tabs.addPane")
                                 .disabled(!browser.canAddPane)
                         }
-                        Button("Focus Left Page") { browser.focusPane(onLeft: true) }
-                            .shortcut("tabs.focusLeftPane")
+                        let lying = browser.activeSplit?.axis == .vertical
+                        Button(lying ? "Focus Upper Page" : "Focus Left Page") { browser.focusPane(onLeft: true) }
+                            .shortcut(lying ? "tabs.focusUpperPane" : "tabs.focusLeftPane")
                             .disabled(browser.activeSplit == nil)
-                        Button("Focus Right Page") { browser.focusPane(onLeft: false) }
-                            .shortcut("tabs.focusRightPane")
+                        Button(lying ? "Focus Lower Page" : "Focus Right Page") { browser.focusPane(onLeft: false) }
+                            .shortcut(lying ? "tabs.focusLowerPane" : "tabs.focusRightPane")
                             .disabled(browser.activeSplit == nil)
                         Button("Swap Pages") { browser.swapSplit() }
                             .shortcut("tabs.swapSplit")
+                            .disabled(browser.activeSplit == nil)
+                        Button("Rotate Split") { browser.rotateSplit() }
+                            .shortcut("tabs.rotateSplit")
                             .disabled(browser.activeSplit == nil)
                         if browser.activeSplit == nil || browser.pickedSplit != nil {
                             Button("Separate Split Tabs") {
@@ -2647,6 +2651,12 @@ struct ContentView: View {
             let store = ShortcutStore.shared
             if combo == store.key(for: "tabs.focusLeftPane") { browser.focusPane(onLeft: true); return true }
             if combo == store.key(for: "tabs.focusRightPane") { browser.focusPane(onLeft: false); return true }
+            // Up and down where they lie so; else the page's own keys. A key
+            // you gave another command before these were there stays with it.
+            if browser.activeSplit?.axis == .vertical, store.customCommand(on: combo).map({ Command.split.contains($0.id) }) ?? true {
+                if combo == store.key(for: "tabs.focusUpperPane") { browser.focusPane(onLeft: true); return true }
+                if combo == store.key(for: "tabs.focusLowerPane") { browser.focusPane(onLeft: false); return true }
+            }
             if combo == store.key(for: "tabs.focusOtherPane") { browser.focusOtherPane(); return true }
         }
 
