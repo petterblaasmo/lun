@@ -256,7 +256,7 @@ final class NextMeetingTests: XCTestCase {
 
     func testAnotherWeekSaysNothingOfToday() {
         let old = [meeting("Sync", "10:00", "11:00")]
-        XCTAssertEqual(merged(old, reading(["10am to 11am, Later, January 5, 2027"], days: ["29733"])), ["Sync 28/12 10:00 28/12 11:00"])
+        XCTAssertEqual(merged(old, reading(["10am to 11am, Later, January 5, 2027"], days: ["29221"])), ["Sync 28/12 10:00 28/12 11:00"])
         XCTAssertEqual(merged(old, reading(["10am to 11am, Before, December 27, 2026", "10am to 11am, After, December 29, 2026"], days: [])), [],
                        "days on both sides of it, and it empty between them")
     }
