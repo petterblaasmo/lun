@@ -145,7 +145,8 @@ extension HistoryListing {
 
     /// What a hand does to a row, by its place down the list: "tick" and
     /// "click", with "held" ("cmd", "shift"), and "menu", whose titles come
-    /// back, or with "pick" the one of that title chosen. Then what the page
+    /// back, or with "pick" the one of that title chosen; "all" is Edit ›
+    /// Select All, sent to what has the window's keys. Then what the page
     /// shows. The keys go through `press`, as the keyboard's do.
     func benched(_ request: [String: Any]) -> [String: Any] {
         func row(_ name: String) -> History.Trace? {
@@ -158,6 +159,9 @@ extension HistoryListing {
             if held.contains("cmd") { flags.insert(.command) }
             if held.contains("shift") { flags.insert(.shift) }
             click(trace, HistoryClick(flags))
+        }
+        if request["all"] as? Bool == true {
+            keys?.window?.firstResponder?.tryToPerform(#selector(NSResponder.selectAll(_:)), with: nil)
         }
         var menu: [String] = []
         if let trace = row("menu") {

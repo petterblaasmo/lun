@@ -160,8 +160,9 @@ def main():
         t.ok("Delete removes them", p["listed"] == len(PAGES) - 2 and names[5] not in titles(p), titles(p))
         kept = sv.cmd({"do": "history"})["history"]
         t.ok("…from the history too", not any("maps/north" in u or "bibliotek" in u for u in kept), kept)
-        p = press(0, "cmd")
-        t.ok("⌘A takes all that is listed", len(p["chosen"]) == p["listed"], p["chosen"])
+        # The menu's own message: a hidden app has no key window for ⌘A to reach.
+        p = rows(all=True)
+        t.ok("Select All takes all that is listed", len(p["chosen"]) == p["listed"], p["chosen"])
         press(ESCAPE)
 
         # One site.
