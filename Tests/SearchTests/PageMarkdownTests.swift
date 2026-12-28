@@ -48,6 +48,9 @@ final class PageMarkdownTests: XCTestCase {
         XCTAssertEqual(PageMarkdown.said([page("A", nil, "One.", .picked)]), "Selection copied as Markdown")
         XCTAssertEqual(PageMarkdown.said([page("A", nil, "One.", cut: true)]), "Start of the page copied as Markdown")
         XCTAssertEqual(PageMarkdown.said([bare]), "Title and link copied: no text to read here")
+        var asleep = bare
+        asleep.asleep = true
+        XCTAssertEqual(PageMarkdown.said([asleep]), "Title and link copied: the tab is asleep")
         XCTAssertEqual(PageMarkdown.said([read, read]), "2 pages copied as Markdown")
         XCTAssertEqual(PageMarkdown.said([read, bare, read]), "2 pages copied, 1 as a link only")
         XCTAssertEqual(PageMarkdown.said([read, bare, bare]), "1 page copied, 2 as a link only")

@@ -32,6 +32,7 @@ enum PageMarkdown {
         var cut = false
         /// From a private tab, kept or asleep.
         var shy = false
+        var asleep = false
     }
 
     // MARK: - Written
@@ -59,7 +60,7 @@ enum PageMarkdown {
             switch pages.first?.kind {
             case .picked: return "Selection copied as Markdown"
             case .page: return pages[0].cut ? "Start of the page copied as Markdown" : "Page copied as Markdown"
-            case nil: return "Title and link copied: no text to read here"
+            case nil: return "Title and link copied: " + (pages.first?.asleep == true ? "the tab is asleep" : "no text to read here")
             }
         }
         if read.isEmpty { return "\(pages.count) titles and links copied" }
@@ -137,7 +138,7 @@ enum PageMarkdown {
     /// isn't woken for this), didn't load, or has nothing to read. `picked`:
     /// the words picked on it come instead of all of it.
     static func read(_ tab: Tab, picked: Bool, most: Int = PageMarkdown.most) async -> Page {
-        var page = Page(title: tab.page?.title ?? tab.label, address: tab.address, shy: tab.shy)
+        var page = Page(title: tab.page?.title ?? tab.label, address: tab.address, shy: tab.shy, asleep: tab.asleep)
         guard !tab.asleep, tab.failure == nil, let web = tab.built else { return page }
         if tab.showsPDF {
             guard Browser.missing(ofPDFIn: tab) == nil,
@@ -151,6 +152,9 @@ enum PageMarkdown {
         if let title = found["title"] as? String, !title.isEmpty { page.title = title }
         guard let text = found["text"] as? String, !text.isEmpty else { return page }
         page.text = text
+        // A tab on its way somewhere else already has that address, and this
+        // is still the page before.
+        if let here = (found["address"] as? String).flatMap(URL.init(string:)) { page.address = here }
         page.cut = found["cut"] as? Bool ?? false
         page.kind = found["picked"] as? Bool == true ? .picked : .page
         return page
@@ -209,7 +213,7 @@ enum PageMarkdown {
     }
     """#
 
-    /// Answers {title, text, picked, cut}. `picked`: the words picked come
+    /// Answers {title, address, text, picked, cut}. `picked`: the words picked come
     /// first; `most`: where to stop. It works for a few milliseconds at a
     /// time, so the page stays quick under the hand however long it is.
     static let script = Reader.pick + escaping + #"""
@@ -642,7 +646,7 @@ enum PageMarkdown {
         if (!roots[i]) continue;
         around = usual + (roots[i] === article ? ', form' : roots[i] === document.body ? ', body > header' : '');
         // Nothing but what stands around: that, then.
-        if (i === 4) around = '[aria-hidden="true"]';
+        if (i === 4) around = '.office-from';
         headed = false;
         title = named(roots[i]);
         var out = [];
@@ -659,6 +663,7 @@ enum PageMarkdown {
       var step = going.next();
       if (step.done) {
         var made = step.value;
+        made.address = location.href;
         if (made.text.length > most * 1.2) { made.text = made.text.slice(0, most); made.cut = true; }
         return made;
       }
