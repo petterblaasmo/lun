@@ -126,7 +126,7 @@ struct Backups: Sendable {
             if Self.copy(live, to: day.appendingPathComponent(name)) { return begun }
         }
         if old > 1024, size * 4 < old {
-            Self.copy(live, to: shrunk.appendingPathComponent("\(Self.stem(name)).\(Self.stamp(now)).json"))
+            Self.copy(live, to: shrunk.appendingPathComponent("\(Self.stem(name)).\(Self.millis(now)).json"))
             for extra in stamped(shrunk).dropFirst(Self.most) { Self.remove(extra.url) }
         }
         return false
@@ -199,7 +199,7 @@ struct Backups: Sendable {
         Self.lock.lock()
         defer { Self.lock.unlock() }
         try? FileManager.default.createDirectory(at: into, withIntermediateDirectories: true)
-        let file = into.appendingPathComponent("\(space.space.id.uuidString).\(Self.stamp(now)).json")
+        let file = into.appendingPathComponent("\(space.space.id.uuidString).\(Self.millis(now)).json")
         guard (try? data.write(to: file, options: .atomic)) != nil else { return false }
         letGo(now: now)
         return true
@@ -469,7 +469,7 @@ struct Backups: Sendable {
     private static func stem(_ name: String) -> String { String(name.dropLast(5)) }
 
     /// Milliseconds: two copies of one file in a second each keep a name.
-    private static func stamp(_ date: Date) -> String { String(Int((date.timeIntervalSince1970 * 1000).rounded())) }
+    private static func millis(_ date: Date) -> String { String(Int((date.timeIntervalSince1970 * 1000).rounded())) }
 
     /// A day folder's name: 2026-12-27.
     static func day(_ date: Date, calendar: Calendar = Calendar(identifier: .gregorian)) -> String {
