@@ -14,18 +14,18 @@ final class PeekSkeletonTests: XCTestCase {
         }
     }
 
-    private var motion: (reduced: Bool?, instant: Bool) = (nil, false)
+    private var reduced: Bool?
 
     /// With motion, whatever the Mac has: GitHub's have Reduce Motion on, and
     /// there the light was never set going (Motion.loop), in either test.
     override func setUp() async throws {
         try await super.setUp()
-        motion = (Motion.testReduceMotion, Motion.instant)
-        (Motion.testReduceMotion, Motion.instant) = (false, false)
+        reduced = Motion.testReduceMotion
+        Motion.testReduceMotion = false
     }
 
     override func tearDown() async throws {
-        (Motion.testReduceMotion, Motion.instant) = motion
+        Motion.testReduceMotion = reduced
         try await super.tearDown()
     }
 
