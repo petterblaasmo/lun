@@ -1,0 +1,477 @@
+# What Lun has done about each of upstream Search's issues and pull requests,
+# where its history can't say (scripts/upstream_changelog.py, UPSTREAM.md).
+# One a line: Search's number (or "idea" and its number), a word, and a note
+# after a #.
+#
+#   ported   Lun has Search's code for it
+#   own      Lun has its own way of doing it
+#   moot     Lun doesn't have the thing it is about
+#   no       Lun chose not to
+#
+# A commit that says "From upstream Search <sha> (#N)" needs no line here. A
+# line here wins over the history: change the word when Lun changes its mind.
+#
+# The lines below come from the copies of Search's issues Lun kept until
+# December 2026, by how each was closed: by a pull request that says it is
+# Search's code (ported) or doesn't (own), or by hand with the reason
+# written on it. The note is Lun's copy, and what closed it. A copy closed
+# without a reason, or only because Search had closed its own, has no line.
+
+1556 own  # Lun #428
+1557 own  # Lun #541
+1558 own  # Lun #542
+1559 own  # Lun #543
+1560 own  # Lun #429
+1561 ported  # Lun #430, #817
+1564 own  # Lun #431
+1566 own  # Lun #433
+1567 own  # Lun #434
+1568 own  # Lun #546
+1569 own  # Lun #435
+1570 own  # Lun #437
+1572 own  # Lun #438, #963
+1573 own  # Lun #439
+1575 own  # Lun #440
+1578 own  # Lun #442
+1582 own  # Lun #446
+1586 own  # Lun #448
+1587 own  # Lun #449, #981
+1588 own  # Lun #450
+1589 own  # Lun #451
+1591 ported  # Lun #453, #911
+1593 no  # Lun #454
+1594 own  # Lun #455, #950
+1596 own  # Lun #456
+1597 no  # Lun #457
+1598 own  # Lun #458
+1602 own  # Lun #460
+1603 own  # Lun #461, #957
+1604 own  # Lun #462
+1605 ported  # Lun #463, #951
+1609 own  # Lun #465
+1610 own  # Lun #466
+1611 own  # Lun #467
+1617 own  # Lun #561
+1620 own  # Lun #564
+1623 own  # Lun #471, #933
+1624 own  # Lun #566
+1625 own  # Lun #472
+1628 no  # Lun #474
+1629 own  # Lun #475, #967
+1631 own  # Lun #477
+1634 no  # Lun #480
+1636 own  # Lun #482, #758
+1637 own  # Lun #568
+1643 ported  # Lun #574, #905
+1647 moot  # Lun #483
+1648 no  # Lun #484
+1649 moot  # Lun #485
+1651 own  # Lun #487, #760
+1653 own  # Lun #488, #955
+1658 own  # Lun #493, #932
+1659 own  # Lun #494, #931
+1660 own  # Lun #495, #927
+1662 own  # Lun #496, #814
+1665 own  # Lun #498, #948
+1667 ported  # Lun #500, #791
+1669 own  # Lun #582
+1671 ported  # Lun #583, #904
+1673 own  # Lun #502, #982
+1674 ported  # Lun #503, as #463
+1675 no  # Lun #504
+1676 ported  # Lun #585, as #500
+1677 ported  # Lun #586, #908
+1680 ported  # Lun #589, #906
+1681 own  # Lun #505
+1683 ported  # Lun #590, #903
+1685 ported  # Lun #507, #793
+1688 own  # Lun #508, #947
+1690 ported  # Lun #509, #792
+1692 ported  # Lun #510, #787
+1693 own  # Lun #511
+1694 own  # Lun #512, #954
+1695 ported  # Lun #596, as #509
+1697 own  # Lun #513, #966
+1698 ported  # Lun #598, #813
+1699 own  # Lun #514
+1700 ported  # Lun #515, #930
+1701 own  # Lun #516, as #700
+1706 own  # Lun #519
+1707 own  # Lun #520, #928
+1709 no  # Lun #522
+1710 own  # Lun #523, #964
+1711 own  # Lun #524, #910
+1717 own  # Lun #528
+1720 own  # Lun #530, #956
+1724 no  # Lun #531
+1727 own  # Lun #228, #263
+1728 own  # Lun #229, #268
+1729 no  # Lun #230
+1730 no  # Lun #231
+1731 own  # Lun #232, #257
+1735 own  # Lun #234, #275
+1736 ported  # Lun #235, #256
+1737 no  # Lun #236
+1740 no  # Lun #237
+1742 own  # Lun 0.1.1
+1743 no  # Lun #238
+1745 own  # Lun #240, #272
+1752 own  # Lun #243, #274
+1755 own  # Lun #244, #265
+1756 no  # Lun #245
+1757 own  # Lun #246, #266
+1758 own  # Lun #247, #260
+1760 own  # Lun #282, #291
+1761 no  # Lun #283
+1764 ported  # Lun #284, #290
+1766 no  # Lun #285
+1767 own  # Lun #286, #289
+1769 own  # Lun #288, #292
+1770 own  # Lun #301, #330
+1771 own  # Lun #302, #328
+1773 own  # Lun #303
+1776 own  # Lun #304, d7b54997
+1780 ported  # Lun #307, #323
+1783 own  # Lun #308, #334
+1784 own  # Lun #309, #329
+1785 ported  # Lun #310, #322
+1786 ported  # Lun #311, #325
+1790 own  # Lun #312, #335
+1792 ported  # Lun #314, #327
+1794 own  # Lun #316, #333
+1801 own  # Lun #533, #937
+1803 own  # Lun #340, #366
+1807 moot  # Lun #534
+1810 moot  # Lun #535
+1811 no  # Lun #536
+1813 moot  # Lun #537
+1816 own  # Lun #539, #944
+1825 ported  # Lun #540, #788
+1828 own  # Lun #650, #969
+1832 own  # Lun #348, #370
+1833 own  # Lun #349, #372
+1834 own  # Lun #350, #371
+1835 own  # Lun #351, #361
+1836 own  # Lun #352, #373
+1839 own  # Lun #354, #368
+1840 own  # Lun #355, #369
+1841 own  # Lun #356, #362
+1843 own  # Lun #357, #365
+1845 own  # Lun #358, #363
+1846 own  # Lun #359, #367
+1850 own  # Lun #660, #960
+1854 ported  # Lun #374, #381
+1855 moot  # Lun #664
+1856 own  # Lun #665, #968
+1862 own  # Lun #375, #382
+1864 own  # Lun #377
+1865 own  # Lun #378
+1867 own  # Lun #380, #383
+1872 ported  # Lun #675, #909
+1873 ported  # Lun #676, #783
+1874 own  # Lun #677
+1878 own  # Lun #681
+1880 own  # Lun #683, #942
+1881 own  # Lun #684, #940
+1882 moot  # Lun #685
+1887 no  # Lun #391
+1888 ported  # Lun #392, #400
+1889 no  # Lun #393
+1890 no  # Lun #394
+1894 own  # Lun #396, #403
+1897 own  # Lun #397, #402
+1900 ported  # Lun #399, #401
+1901 moot  # Lun #706
+1902 own  # Lun #707, #949
+1903 own  # Lun #708, #929
+1904 ported  # Lun #709, #790
+1905 own  # Lun #691, #759
+1906 ported  # Lun #710, #789
+1907 own  # Lun #692
+1910 own  # Lun #713, #943
+1911 ported  # Lun #693, #756
+1912 own  # Lun #714, #939
+1914 ported  # Lun #716, #786
+1918 no  # Lun #694
+1919 ported  # Lun #695, #958
+1920 ported  # Lun #696, #961
+1921 no  # Lun #697
+1922 own  # Lun #720
+1924 own  # Lun #722, #941
+1925 own  # Lun #723
+1926 no  # Lun #724
+1930 ported  # Lun #728, #785
+1932 ported  # Lun #730, as #693
+1937 own  # Lun #734
+1942 own  # Lun #740
+1943 no  # Lun #741
+1944 own  # Lun #742
+1946 own  # Lun #744, #942
+1948 own  # Lun #746
+1951 moot  # Lun #749
+1953 own  # Lun #700
+1954 ported  # Lun #701, #907
+1968 own  # Lun #774
+1988 moot  # Lun #811
+1991 own  # Lun #824
+1993 ported  # Lun #826, #1109
+1997 moot  # Lun #830
+2006 ported  # Lun #839, #1062
+2011 ported  # Lun #844, as #826
+2015 own  # Lun #848, #1142
+2020 no  # Lun #862
+2021 no  # Lun #863
+2025 own  # Lun #867, #1146
+2030 ported  # Lun #872, #1118
+2032 no  # Lun #874
+2033 no  # Lun #875
+2035 own  # Lun #877
+2054 own  # Lun #899
+2056 own  # Lun #901, #1153
+2058 no  # Lun #914
+2059 no  # Lun #915
+2064 own  # Lun #920
+2088 ported  # Lun #997, #1112
+2090 own  # Lun #999, #1117
+2091 ported  # Lun #1000, #1121
+2094 moot  # Lun #1003
+2110 ported  # Lun #1032, #1063
+2113 ported  # Lun #1040, #1143
+2115 own  # Lun #1043
+2127 no  # Lun #1057
+2128 no  # Lun #1058
+2129 own  # Lun #1059
+2132 own  # Lun #1085
+2135 moot  # Lun #1093
+2136 own  # Lun #1094, #1136
+2138 moot  # Lun #1096
+2143 no  # Lun #1101
+2144 own  # Lun #1102
+2145 no  # Lun #1103
+2147 ported  # Lun #1105, #1145
+2149 ported  # Lun #1124, as #1125
+2150 ported  # Lun #1125, #1157
+2155 no  # Lun #1130
+2156 no  # Lun #1131
+2159 own  # Lun #1140, #1159
+2163 no  # Lun #1149
+2164 no  # Lun #1151
+2165 own  # Lun #1152, #1158
+2166 moot  # Lun #1155
+2168 moot  # Lun #1160
+2169 ported  # Lun #1161, #1251
+2170 moot  # Lun #1162
+2171 no  # Lun #1163
+2172 no  # Lun #1164
+2175 moot  # Lun #1177
+2176 no  # Lun #1178
+2177 own  # Lun #1179
+2179 own  # Lun #1181, e71b7f6e
+2181 moot  # Lun #1183
+2183 no  # Lun #1189
+2184 own  # Lun #1190, #1331
+2185 own  # Lun #1191
+2187 own  # Lun #1193, #1507
+2188 own  # Lun #1194
+2193 own  # Lun #1216
+2195 own  # Lun #1218, #1495
+2196 ported  # Lun #1219, #1329
+2197 own  # Lun #1220, #1252
+2198 own  # Lun #1221, #1256
+2199 own  # Lun #1222
+2202 moot  # Lun #1225
+2203 moot  # Lun #1226
+2204 own  # Lun #1227
+2205 own  # Lun #1228
+2208 moot  # Lun #1231
+2213 own  # Lun #1236, #1498
+2214 own  # Lun #1237
+2215 own  # Lun #1238, #1351
+2216 no  # Lun #1239
+2220 own  # Lun #1243
+2221 own  # Lun #1244, #1494
+2222 own  # Lun #1245, #1253
+2223 own  # Lun #1246, #1282
+2224 ported  # Lun #1260, #1297
+2225 own  # Lun #1261
+2228 own  # Lun #1264
+2229 own  # Lun #1265
+2231 no  # Lun #1267
+2233 own  # Lun #1271
+2236 no  # Lun #1274
+2237 own  # Lun #1275
+2238 own  # Lun #1276
+2239 no  # Lun #1277
+2240 no  # Lun #1278
+2241 own  # Lun #1279
+2251 moot  # Lun #1284
+2252 own  # Lun #1285
+2254 own  # Lun #1286, a276387a
+2255 own  # Lun #1287
+2263 no  # Lun #1299
+2266 own  # Lun #1300
+2267 own  # Lun #1301, #1330
+2269 own  # Lun #1302, #1350
+2271 no  # Lun #1303
+2273 no  # Lun #1304
+2274 moot  # Lun #1305
+2282 own  # Lun #1313, #1328
+2285 no  # Lun #1314
+2287 own  # Lun #1315, #1353
+2289 own  # Lun #1316, #1326
+2291 no  # Lun #1317
+2293 ported  # Lun #1318, #1346
+2294 no  # Lun #1319
+2295 no  # Lun #1320
+2296 no  # Lun #1321
+2299 own  # Lun #1324, #1365
+2300 ported  # Lun #1333, #1373
+2305 own  # Lun #1344, #1352
+2306 own  # Lun #1354, #1377
+2309 own  # Lun #1356
+2310 no  # Lun #1357
+2311 own  # Lun #1358, #1376
+2312 no  # Lun #1359
+2314 no  # Lun #1360
+2316 own  # Lun #1361, #1456
+2317 no  # Lun #1362
+2319 no  # Lun #1363
+2320 own  # Lun #1364, #1496
+2322 ported  # Lun #1367, #1371
+2323 own  # Lun #1368, #1374
+2327 moot  # Lun #1379
+2330 own  # Lun #1380, #1415
+2332 no  # Lun #1382
+2334 own  # Lun #1384, #1587
+2337 own  # Lun #1386, #1402
+2339 moot  # Lun #1387
+2344 own  # Lun #1407, #1504
+2345 moot  # Lun #1408
+2346 moot  # Lun #1409
+2347 moot  # Lun #1410
+2355 own  # Lun #1411, #1419
+2364 own  # Lun #1435, #1452
+2365 moot  # Lun #1436
+2367 own  # Lun #1438, #1454
+2368 own  # Lun #1439, #1451
+2369 own  # Lun #1440, #1455
+2370 own  # Lun #1441
+2375 moot  # Lun #1444
+2376 moot  # Lun #1448
+2378 own  # Lun #1450, #1461
+2379 own  # Lun #1469, #1500
+2380 no  # Lun #1470
+2381 own  # Lun #1471, #1506
+2382 no  # Lun #1472
+2385 own  # Lun #1474, #1503
+2391 own  # Lun #1475, #1499
+2392 moot  # Lun #1476
+2393 moot  # Lun #1477
+2394 moot  # Lun #1478
+2395 own  # Lun #1479, #1505
+2396 own  # Lun #1480, #1502
+2398 no  # Lun #1486
+2400 own  # Lun #1487, #1594
+2403 own  # Lun #1489, #1501
+2407 no  # Lun #1490
+2412 own  # Lun #1491, #1497
+2413 moot  # Lun #1492
+2417 no  # Lun #1510
+2419 own  # Lun #1512, #1576
+2420 no  # Lun #1513
+2421 own  # Lun #1514
+2422 moot  # Lun #1515
+2424 own  # Lun #1516
+2428 own  # Lun #1517
+2429 moot  # Lun #1522
+2432 no  # Lun #1523
+2433 moot  # Lun #1524
+2442 own  # Lun #1526
+2444 own  # Lun #1527, #1578
+2446 moot  # Lun #1528
+2447 own  # Lun #1529, #1585
+2448 moot  # Lun #1530
+2451 no  # Lun #1532
+2454 moot  # Lun #1533
+2457 own  # Lun #1534
+2459 moot  # Lun #1535
+2460 no  # Lun #1536
+2462 moot  # Lun #1537
+2463 own  # Lun #1539, #1586
+2467 no  # Lun #1542
+2470 own  # Lun #1548, #1577
+2474 no  # Lun #1549
+2475 no  # Lun #1550
+2477 own  # Lun #1551
+2478 moot  # Lun #1552
+2479 moot  # Lun #1553
+2491 no  # Lun #1601
+2502 own  # Lun #1604, #1630
+2517 own  # Lun #1606, #1627
+2527 moot  # Lun #1607
+2535 own  # Lun #1608, #1629
+2537 no  # Lun #1609
+2539 no  # Lun #1610
+2541 own  # Lun #1611, #1632
+2543 no  # Lun #1613
+2545 no  # Lun #1614
+2548 own  # Lun #1616, #1628
+2552 moot  # Lun #1617
+2553 no  # Lun #1618
+2559 own  # Lun #1621
+2569 no  # Lun #1623
+2571 no  # Lun #1624
+2573 moot  # Lun #1625
+2576 own  # Lun #1635, #1676
+2577 own  # Lun #1636, #1674
+2578 no  # Lun #1637
+2582 own  # Lun #1639, #1670
+2584 ported  # Lun #1640, #1663
+2592 own  # Lun #1641, #1667
+2604 no  # Lun #1642
+2606 own  # Lun #1643, #1665
+2607 own  # Lun #1645, #1662
+2609 moot  # Lun #1646
+2612 own  # Lun #1648, #1668
+2614 own  # Lun #1649, #1669
+2615 no  # Lun #1650
+2619 own  # Lun #1654, #1675
+2621 own  # Lun #1656, #1666
+2624 own  # Lun #1658, #1673
+2625 own  # Lun #1659, #1671
+2627 no  # Lun #1660
+2650 own  # Lun #1678, #1707
+2651 no  # Lun #1679
+2654 own  # Lun #1681, #1708
+2656 moot  # Lun #1682
+2660 own  # Lun #1686, #1707
+2663 own  # Lun #1687, #1708
+2664 own  # Lun #1688, #1707
+2666 moot  # Lun #1689
+2668 no  # Lun #1690
+2680 no  # Lun #1693
+2681 no  # Lun #1694
+2685 own  # Lun #1701, #1735
+2692 own  # Lun #1702, #1735
+2701 own  # Lun #1705
+2702 own  # Lun #1706, #1735
+2708 own  # Lun #1710, #1735
+2718 own  # Lun #1713, #1724
+2720 own  # Lun #1716, #1721
+2722 own  # Lun #1717
+2727 moot  # Lun #1729
+2729 own  # Lun #1730
+2730 own  # Lun #1731, #1783
+2742 own  # Lun #1737
+2744 own  # Lun #1738
+2745 moot  # Lun #1739
+2747 own  # Lun #1740, #1776
+2753 own  # Lun #1742, #1783
+2755 own  # Lun #1743, #1760
+2758 own  # Lun #1744, #1776
+2764 own  # Lun #1746, #1776
+2765 own  # Lun #1747
+2767 own  # Lun #1749, #1764
+2769 own  # Lun #1750, #1764
+2770 own  # Lun #1751
+2772 moot  # Lun #1753

@@ -10,14 +10,14 @@ import Foundation
 // asked for are fixed on instead (`fixed`): each was a better browser than
 // the one without it, and none was worth a switch.
 //
-// Retired, not deleted: the code behind each switch, its property on
-// Preferences and its tests are left as they were, so what comes from
-// upstream still fits. Lun's difference is this one file, and the few
-// lines that read it (SettingsIndex.offered, Preferences.init). Where the
-// code has gone since, so has its line here: a choice someone had stored
-// lies where it was, and nothing reads it (SavedFilesTests).
-// A switch brought back (`returned`, 27 Nov 2026) gets its row again and
-// the choice that was put aside.
+// A switch is retired here, in one place, and the few lines that read this
+// file (SettingsIndex.offered, Preferences.init) do the rest. One brought
+// back (`returned`, 27 Nov 2026) gets its row again and the choice that was
+// put aside: that is what the code still behind a retired switch is for.
+// Not for upstream Search's sake: nothing is merged from there
+// (UPSTREAM.md). Where the code has gone since, so has its line here: a
+// choice someone had stored lies where it was, and nothing reads it
+// (SavedFilesTests).
 
 enum RetiredSettings {
     /// Rows of SettingsIndex that are no longer drawn or found.

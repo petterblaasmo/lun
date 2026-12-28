@@ -152,6 +152,8 @@ final class Links: NSObject, NSApplicationDelegate {
         // And the bookmarks or downloads list saved a moment ago, still on
         // their way to the disk.
         Disk.drain()
+        // A quit is no launch that died, however soon it came (LaunchMark.swift).
+        Launch.arrived(now: true)
         // And a change iCloud hasn't been offered yet (see ICloudSync.flush).
         ICloudSync.shared.flush()
         // No picture of a page is left behind: a sleeping tab's was for
@@ -165,7 +167,8 @@ final class Links: NSObject, NSApplicationDelegate {
     /// The nearest thing to a crash reporter a browser with no server can
     /// have: nothing is sent anywhere, but a beta with no record of what
     /// went wrong is a beta nobody can fix. One line, appended, so it
-    /// survives the crash that is about to end the process.
+    /// survives the crash that is about to end the process. The next launch
+    /// offers it with macOS's own report (CrashReport.swift).
     static func watchForTrouble() {
         NSSetUncaughtExceptionHandler { exception in
             let line = "\(Date()) — \(exception.name.rawValue): \(exception.reason ?? "?")\n"
@@ -246,6 +249,8 @@ final class Links: NSObject, NSApplicationDelegate {
                 Browsers.putAway()
                 Links.launched = true
                 LinkChooserPanel.shared.launched()
+                // This launch got here, and what the last ones came to (LaunchMark.swift).
+                Launch.finished()
                 // Web addresses after --profile: in that profile's window,
                 // the one this launch opened (LaunchProfile.swift).
                 if let profile = LaunchProfile.profileID {
@@ -860,22 +865,17 @@ final class Links: NSObject, NSApplicationDelegate {
         }
     }
 
-    /// ⌘⇧F, the Help menu, and the About page all come here: a draft issue
-    /// on GitHub that already knows what build this is. The person still
-    /// reads it and presses the button themselves — nothing here sends
-    /// anything.
+    /// The Help menu and Settings › About both come here: an email or an
+    /// issue on GitHub, each a draft that already knows what build this is
+    /// (Report.swift). The person still reads it and sends it themselves;
+    /// nothing here sends anything.
     static func writeFeedback() {
-        var text = URLComponents()
-        text.scheme = "https"
-        text.host = "github.com"
-        text.path = "/petterblaasmo/lun/issues/new"
-        text.queryItems = [
-            URLQueryItem(name: "body", value: "\n\n—\nLun \(Updater.version), build \(Updater.build), macOS \(ProcessInfo.processInfo.operatingSystemVersionString)"),
-        ]
-        guard let url = text.url else { return }
         MainActor.assumeIsolated {
-            if Store.testing { Mail.seen.append("feedback: " + url.absoluteString) }
-            stage.forward(land(url))
+            Feedback.question().ask(over: Feedback.asking) { email in
+                guard email else { return }
+                Feedback.write(Feedback.email(version: Updater.version, build: Updater.build, system: Machine.system,
+                                              chip: Machine.chip, extensions: Machine.extensions))
+            }
         }
     }
 

@@ -101,7 +101,7 @@ On screen there are the tabs and the page, and nothing else. Lun runs on WebKit,
 
 Both are in the [newest release](https://github.com/petterblaasmo/lun/releases/latest); About This Mac, in the Apple menu, says which Mac yours is. Open the disk image and drag Lun to Applications. It is signed and notarised, and keeps itself up to date from there, with the build for your Mac.
 
-The Intel build is new, and so far it has only been run on an Apple silicon Mac, translated by Rosetta. If you have an Intel Mac, [say what you find](https://github.com/petterblaasmo/lun/issues/new/choose).
+The Intel build comes with each minor version (0.7, 0.8), and in between when someone needs one, so it can be a few versions behind. So far it has only been run on an Apple silicon Mac, translated by Rosetta. If you have an Intel Mac, [say so](https://github.com/petterblaasmo/lun/issues/new/choose).
 
 Or with [Homebrew](https://github.com/petterblaasmo/homebrew-tap), which picks the build for your Mac:
 

@@ -4,9 +4,10 @@ import WebKit
 //
 // Mermaid (github.com/mermaid-js/mermaid, MIT) is in the app as published on
 // npm (Mermaid/ in the repository, scripts/mermaid.sh), so nothing is fetched
-// while Lun runs. It is big, a few megabytes of script, so it is read and run
-// only for a reading page that has a mermaid block, in a world of its own:
-// the page's scripts never see it, and it never sees Lun's.
+// while Lun runs. It is big, 5.5 MB of script, so the app carries it packed
+// (1.2 MB, build.sh), and it is unpacked and run only for a reading page that
+// has a mermaid block, in a world of its own: the page's scripts never see
+// it, and it never sees Lun's.
 //
 // Mermaid runs at its strict level: the labels go through its own sanitizer,
 // and a diagram's links and click handlers are dropped. A block it can't
@@ -15,24 +16,36 @@ import WebKit
 enum Diagrams {
     @MainActor static let world = WKContentWorld.world(name: "Lun Diagrams")
 
-    /// The vendored file: in the app, where build.sh puts it. A debug build
-    /// run out of the build folder (swift test) has no bundle around it and
-    /// reads the checkout's own.
-    static let folder: URL? = {
+    /// As build.sh packs it into the app, and as it is in the repository.
+    nonisolated static let packedName = "mermaid.js.lzma"
+    nonisolated static let plainName = "mermaid.js"
+
+    /// Where the vendored file is: in the app, where build.sh puts it. A
+    /// debug build run out of the build folder (swift test) has no bundle
+    /// around it and reads the checkout's own.
+    nonisolated static let folder: URL? = {
         var places = [Bundle.main.resourceURL?.appendingPathComponent("Mermaid")]
         #if DEBUG
         places.append(URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
             .deletingLastPathComponent().appendingPathComponent("Mermaid"))
         #endif
-        return places.compactMap { $0 }.first {
-            FileManager.default.fileExists(atPath: $0.appendingPathComponent("mermaid.js").path)
+        return places.compactMap { $0 }.first { place in
+            [packedName, plainName].contains {
+                FileManager.default.fileExists(atPath: place.appendingPathComponent($0).path)
+            }
         }
     }()
 
-    /// Mermaid's script, read the first time a page needs it; nil in a copy
-    /// of Lun without Mermaid/, whose blocks then stay code.
-    @MainActor static let library: String? = folder.flatMap {
-        try? String(contentsOf: $0.appendingPathComponent("mermaid.js"), encoding: .utf8)
+    /// Mermaid's script; nil in a copy of Lun without Mermaid/, whose blocks
+    /// then stay code. Read each time a page needs it and never kept: held
+    /// on to, one diagram cost 5.5 MB until Lun quit. Unpacking takes about
+    /// 45 ms (M-series), so it is asked for off the main thread.
+    nonisolated static func library(in folder: URL? = Diagrams.folder) -> String? {
+        guard let folder else { return nil }
+        if let packed = try? Data(contentsOf: folder.appendingPathComponent(packedName)) {
+            return (try? (packed as NSData).decompressed(using: .lzma)).flatMap { String(data: $0 as Data, encoding: .utf8) }
+        }
+        return try? String(contentsOf: folder.appendingPathComponent(plainName), encoding: .utf8)
     }
 
     /// Whether Markdown.page's HTML has a block to draw.
@@ -42,7 +55,7 @@ enum Diagrams {
     /// drawn. The library is run as a script, not a function body: its
     /// top-level `var` has to land on the world's global object.
     @MainActor static func draw(in web: WKWebView, _ done: @escaping (Int) -> Void = { _ in }) {
-        guard let library else { return done(0) }
+        guard folder != nil else { return done(0) }
         web.callAsyncJavaScript("return typeof mermaid !== 'undefined';", arguments: [:], in: nil, in: world) { [weak web] loaded in
             guard let web else { return done(0) }
             let render = {
@@ -51,7 +64,13 @@ enum Diagrams {
                 }
             }
             if (try? loaded.get()) as? Bool == true { return render() }
-            web.evaluateJavaScript(library + "\n;0", in: nil, in: world) { _ in render() }
+            Task { [weak web] in
+                let script = await Task.detached(priority: .userInitiated) { library().map { $0 + "\n;0" } }.value
+                // Let go of while the page was closed, or a file that
+                // wouldn't unpack: nothing drawn, the blocks stay code.
+                guard let web, let script else { return done(0) }
+                web.evaluateJavaScript(script, in: nil, in: world) { _ in render() }
+            }
         }
     }
 

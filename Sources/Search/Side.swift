@@ -23,6 +23,9 @@ struct SideBar: View {
     @ObservedObject private var agents = AgentControl.shared
     @ObservedObject private var agentsDone = AgentDone.shared
     @ObservedObject private var updater = Updater.shared
+    @ObservedObject private var launches = LaunchNotice.shared
+    /// Its card's height, as its words come over as many lines as they need.
+    @State private var launchHeight: CGFloat = 0
     @ObservedObject private var week = DefaultForAWeek.shared
     @Environment(\.colorScheme) private var colourScheme
     /// On the window's ground, beside the page's card (see CardEdge): the
@@ -499,7 +502,8 @@ struct SideBar: View {
             .padding(.bottom, CGFloat(browser.players.count) * (rowHeight + SideBar.playerGap)
                      + (agentHere && !icons ? agentCards : 0)
                      + (agentDoneHere ? AgentDoneStatus.height(in: browser, row: rowHeight) + SideBar.playerGap : 0)
-                     + noticeRoom)
+                     + noticeRoom
+                     + launchRoom)
 
             VStack(spacing: 0) {
                 Spacer()
@@ -523,6 +527,15 @@ struct SideBar: View {
                 ForEach(browser.players, id: \.id) { tab in
                     PlayerRow(browser: browser, prefs: prefs, tab: tab)
                         .padding(.horizontal, Metrics.sideInset)
+                        .padding(.bottom, SideBar.playerGap)
+                        .transition(.opacity)
+                }
+                // How the last launches went, if there is anything to say of
+                // it (LaunchNotice). As tall as its words make it.
+                if launches.shown != nil {
+                    LaunchNoticeRow(prefs: prefs, icons: icons)
+                        .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { launchHeight = $0 }
+                        .padding(.horizontal, icons ? 0 : Metrics.sideInset)
                         .padding(.bottom, SideBar.playerGap)
                         .transition(.opacity)
                 }
@@ -565,6 +578,7 @@ struct SideBar: View {
             .animation(Motion.settle, value: agentHere)
             .animation(Motion.settle, value: agentDoneHere)
             .animation(Motion.settle, value: updateHere)
+            .animation(Motion.settle, value: launches.shown)
             .animation(Motion.settle, value: weekHere)
         }
         .onChange(of: width) { _, _ in settleDoors() }
@@ -3004,6 +3018,8 @@ struct SideBar: View {
     /// An agent's card is showing in this window (AgentControl): for as
     /// long as it is connected, quiet while it is idle.
     private var agentHere: Bool { !agents.shown(in: browser).isEmpty }
+    /// What the line about the last launches takes (LaunchNotice).
+    private var launchRoom: CGFloat { launches.shown == nil ? 0 : launchHeight + SideBar.playerGap }
     /// An agent done here (AgentDoneStatus).
     private var agentDoneHere: Bool { !icons && AgentDoneStatus.shown(in: browser) }
 

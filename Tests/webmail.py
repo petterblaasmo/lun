@@ -43,6 +43,12 @@ PAGE = f"{sv.BASE}/mail"
 def tabs(): return sv.cmd({"do": "tabs"})["tabs"]
 def mail(**f): return sv.cmd({"do": "mail", **f})
 def windows(**f): return sv.cmd({"do": "windows", **f})
+def sheet(**f): return sv.cmd({"do": "sheet", **f})
+def feedback(answer):
+    """Send Feedback pressed, and one of its two ways taken: the card as it was, and what was opened."""
+    mail(action="feedback"); time.sleep(0.6)
+    card = sheet(answer=answer); time.sleep(1)
+    return card, mail()["seen"]
 def webmail(name): subprocess.run(["defaults", "write", sv.SUITE, "mail.webmail", "-string", name])
 
 
@@ -100,11 +106,21 @@ try:
     t.ok("and it is the compose page", mail()["seen"][-1].startswith("page: "), mail()["seen"])
     t.ok("no blank tab left", all(x["url"] for x in now), [(x["url"][:40], x["shy"]) for x in now])
 
-    # Send Feedback: a draft issue, the version in its body.
-    mail(action="feedback"); time.sleep(1)
-    seen = mail()["seen"]
+    # Send Feedback asks which way first; an email goes to the webmail
+    # chosen, with the version under the room to write in.
+    card, seen = feedback("confirm")
+    t.ok("Send Feedback offers an email first, and an issue", card["confirm"] == "Write an Email" and card["other"] == "Open an Issue on GitHub", card)
+    q = parse_qs(urlsplit(seen[-1].split(": ", 1)[1]).query) if seen[-1].startswith("page: https://mail.google.com/") else {}
+    t.ok("the email is Gmail's compose page, to Lun, with the version in it",
+         q.get("to") == ["hello@lunbrowser.com"] and "\nLun " in q.get("body", [""])[0], seen[-1])
+    t.ok("answered, the card is gone", sheet() == {"up": False}, sheet())
+    count = len(mail()["seen"])
+    card, seen = feedback("cancel")
+    t.ok("Cancel opens nothing", len(seen) == count, seen)
+    # Its other way: a draft issue, the version in its body.
+    card, seen = feedback("other")
     q = parse_qs(urlsplit(seen[-1].split(": ", 1)[1]).query) if seen[-1].startswith("feedback: ") else {}
-    t.ok("Send Feedback opens a draft issue", seen[-1].startswith("feedback: https://github.com/petterblaasmo/lun/issues/new?")
+    t.ok("the other way opens a draft issue", seen[-1].startswith("feedback: https://github.com/petterblaasmo/lun/issues/new?")
          and "Lun " in q.get("body", [""])[0], seen[-1])
     sv.quit()
 
@@ -129,8 +145,11 @@ try:
     sv.cmd({"do": "tap", "id": page["id"], "selector": "#m"}); time.sleep(1)
     t.ok("None: a click in a page is handed off as before", sv.cmd({"do": "probe"})["handedOff"][-1:] == ["mailto: asked"],
          sv.cmd({"do": "probe"})["handedOff"])
-    mail(action="feedback")
-    t.ok("None: Send Feedback opens the draft issue too", mail()["seen"][-1].startswith("feedback: https://github.com/"), mail()["seen"])
+    _, seen = feedback("confirm")
+    t.ok("None: Send Feedback's email goes to the Mac's own app", seen[-2].startswith("draft: mailto:hello@lunbrowser.com?subject=")
+         and seen[-1].startswith("system: ") and seen[-1] != "system: Lun", seen)
+    _, seen = feedback("other")
+    t.ok("None: the draft issue opens too", seen[-1].startswith("feedback: https://github.com/"), seen)
 finally:
     t.done(); sv.finish(); unregister()
 sys.exit(1 if t.failed else 0)
