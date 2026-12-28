@@ -14,9 +14,13 @@ import SwiftUI
 ///
 /// The pair reads as one thing: a faint ground of its own under both halves
 /// and an outline round them, with a fine line between the halves while
-/// neither is lit. Two lit halves — the live one and the one under the
-/// pointer — meet square where they touch, so the two greys join with no
-/// notch between their corners.
+/// neither is lit. In the column that ground stays grey while the pair is on
+/// screen, and the page the keys go to is the card any tab you're on is: as
+/// a faint grey on a card under both, it was the darker of the two and
+/// hardly told apart. Across the top the whole pair is the card. Two lit
+/// halves there, the live one and the one under the pointer, meet square
+/// where they touch, so the two greys join with no notch between their
+/// corners.
 struct SplitTabItem: View {
     @ObservedObject var browser: Browser
     @ObservedObject var prefs: Preferences
@@ -39,8 +43,10 @@ struct SplitTabItem: View {
     @ObservedObject private var separation = PairSeparation.shared
 
     private var stacked: Bool { width == nil }
+    /// The whole pair a card, as the tab you're on is: across the top.
+    private var raised: Bool { live && !stacked }
     /// Its outline and the lines between its pages, for the ground they lie on.
-    private var hairline: Color { live ? greys.hairlineOnRaised : greys.hairlineOnTile }
+    private var hairline: Color { raised ? greys.hairlineOnRaised : greys.hairlineOnTile }
     /// Across the top, the outline is as tall as a tab's pill (28 points)
     /// rather than the strip, so a pair stands as high as the tabs beside it.
     private var inset: CGFloat { stacked ? 0 : max(0, (height - SplitTabHalf.pillHeight) / 2) }
@@ -89,7 +95,7 @@ struct SplitTabItem: View {
         }
         .background {
             Group {
-                if live {
+                if raised {
                     LiveGround()
                 } else {
                     RoundedRectangle(cornerRadius: 10, style: .continuous).fill(greys.tile)
@@ -100,7 +106,7 @@ struct SplitTabItem: View {
         }
         .overlay {
             RoundedRectangle(cornerRadius: 10, style: .continuous)
-                .strokeBorder(hairline, lineWidth: live && greys.lifts ? 0 : 1)
+                .strokeBorder(hairline, lineWidth: raised && greys.lifts ? 0 : 1)
                 .padding(.vertical, inset)
                 .allowsHitTesting(false)
         }
@@ -128,8 +134,8 @@ struct SplitTabItem: View {
             stacked: stacked,
             first: index == 0,
             last: index == pages.count - 1,
-            joinedBefore: index > 0 && lit(pages[index - 1]),
-            joinedAfter: index < pages.count - 1 && lit(pages[index + 1]),
+            joinedBefore: !stacked && index > 0 && lit(pages[index - 1]),
+            joinedAfter: !stacked && index < pages.count - 1 && lit(pages[index + 1]),
             height: height,
             titleRoom: width.map { ($0 - (count - 1)) / count - SplitTabHalf.fixed },
             interactive: interactive,
@@ -267,32 +273,35 @@ struct SplitTabHalf: View {
         }
     }
 
-    /// The grey's shape: round, but square on the side it shares with the
-    /// other half while that one is lit too.
+    /// The grey's shape: round, but across the top square on the side it
+    /// shares with the other half while that one is lit too.
     private var shape: UnevenRoundedRectangle {
         let round: CGFloat = 10
         // Square where it meets a lit neighbour; round at the ends and
         // beside one that isn't.
         let before: CGFloat = !first && joinedBefore ? 0 : round
         let after: CGFloat = !last && joinedAfter ? 0 : round
-        let radii: RectangleCornerRadii = stacked
-            ? .init(topLeading: before, bottomLeading: after, bottomTrailing: after, topTrailing: before)
-            : .init(topLeading: before, bottomLeading: before, bottomTrailing: after, topTrailing: after)
-        return UnevenRoundedRectangle(cornerRadii: radii, style: .continuous)
+        return UnevenRoundedRectangle(cornerRadii: .init(topLeading: before, bottomLeading: before,
+                                                         bottomTrailing: after, topTrailing: after),
+                                      style: .continuous)
     }
 
     @ViewBuilder
     private var ground: some View {
         if focused {
             ZStack(alignment: .leading) {
-                Rectangle().fill(greys.washOnTile)
-                if prefs.showsReading, !narrow {
-                    GeometryReader { geo in
-                        ReadingFill(meter: tab.meter, width: geo.size.width)
+                // Outside the clip, or the card would lose its shadow.
+                if stacked { LiveGround() }
+                ZStack(alignment: .leading) {
+                    if !stacked { Rectangle().fill(greys.washOnTile) }
+                    if prefs.showsReading, !narrow {
+                        GeometryReader { geo in
+                            ReadingFill(meter: tab.meter, width: geo.size.width)
+                        }
                     }
                 }
+                .clipShape(shape)
             }
-            .clipShape(shape)
             .matchedGeometryEffect(id: "live", in: pill)
         } else if browser.selectedTabIDs.contains(tab.id) {
             shape.fill(greys.washOnTile)
@@ -361,7 +370,7 @@ struct SplitTabHalf: View {
                     TitleAtRest(label: title, rest: rest, shown: atRest, hovering: hovering,
                                 size: stacked ? prefs.sideTitle : 12,
                                 colour: focused ? Palette.ink : hovering ? Palette.ink : greys.muted,
-                                roomy: stacked, dim: dim, record: stacked ? nil : tab.id)
+                                roomy: stacked, dim: dim, live: stacked && focused, record: stacked ? nil : tab.id)
                 }
             }
         }
