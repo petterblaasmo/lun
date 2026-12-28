@@ -34,6 +34,9 @@
     ./bench extensions                 installed extensions, loaded or not, with their warnings
     ./bench little URL|keep|close      a small window for a link (made unseen), kept into the row, or closed
     ./bench site PATH [security]       the site card for the tab on screen, drawn to a PNG
+    ./bench reader [toggle | ground light|paper|dark|system | face serif|sans | size N | shot PATH]
+                                       test run: reading mode on the tab on screen, what every article wears,
+                                       and the choices in its corner drawn to a PNG → what is worn now
     ./bench ext-add ID|LINK [--yes]    install from the Chrome Web Store (--yes only in a --test run)
     ./bench ext-folder PATH [--yes]    install an unpacked extension
     ./bench ext-press ID               press its button
@@ -358,6 +361,12 @@ def main(argv):
         if not 1 <= len(args) <= 2: sys.exit("usage: bench site PATH [security]")
         request["path"] = os.path.abspath(args[0])
         if len(args) == 2: request["security"] = args[1] == "security"
+    elif verb == "reader":
+        if args == ["toggle"]: request["toggle"] = True
+        elif len(args) == 2 and args[0] in ("ground", "face"): request[args[0]] = args[1]
+        elif len(args) == 2 and args[0] == "size": request["size"] = int(args[1])
+        elif len(args) == 2 and args[0] == "shot": request["path"] = os.path.abspath(args[1])
+        elif args: sys.exit("usage: bench reader [toggle | ground NAME | face NAME | size N | shot PATH]")
     elif verb == "column":
         if not 1 <= len(args) <= 2: sys.exit("usage: bench column PATH [HEIGHT]")
         request["path"] = os.path.abspath(args[0])

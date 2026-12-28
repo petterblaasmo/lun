@@ -7005,6 +7005,38 @@ final class Bench {
                 window.contentView = nil
             }
 
+        case "reader":
+            // Reading mode on the tab on screen: "toggle", as its row in the
+            // site card does; what every article wears, as the choices in
+            // its corner set it ("ground", "face", "size"); and those
+            // choices drawn off screen to "path", since a hidden window
+            // never puts a real popover up. Test runs only.
+            guard Store.testing else { answer(["error": "reader only works on a --test run"]); return }
+            if let ground = (request["ground"] as? String).flatMap(Reader.Ground.init) { Store.settings.set(ground.rawValue, forKey: Reader.lookKey) }
+            if let face = (request["face"] as? String).flatMap(Reader.Face.init) { Store.settings.set(face.rawValue, forKey: Reader.faceKey) }
+            if let size = request["size"] as? Int { Store.settings.set(Reader.step(size), forKey: Reader.sizeKey) }
+            if request["toggle"] as? Bool == true { browser.toggleReader() }
+            let worn: [String: Any] = Reader.worn.merging(["reader": browser.active?.reader ?? false,
+                                                           "row": browser.active.map { SiteCard.reads($0) ? SiteCard.reading($0) : "" } ?? "",
+                                                           "said": browser.announcement ?? ""]) { own, _ in own }
+            guard let path = request["path"] as? String else { answer(worn); return }
+            let host = NSHostingView(rootView: ReaderChoices())
+            host.frame = NSRect(origin: .zero, size: host.fittingSize)
+            let window = NSWindow(contentRect: host.frame, styleMask: .borderless, backing: .buffered, defer: false)
+            window.isReleasedWhenClosed = false
+            window.appearance = NSApp.effectiveAppearance
+            window.contentView = host
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) {
+                host.layoutSubtreeIfNeeded()
+                guard let picture = host.bitmapImageRepForCachingDisplay(in: host.bounds) else { answer(["error": "nothing drawn"]); return }
+                host.cacheDisplay(in: host.bounds, to: picture)
+                do {
+                    try picture.representation(using: .png, properties: [:])?.write(to: URL(fileURLWithPath: path))
+                    answer(worn.merging(["saved": path]) { own, _ in own })
+                } catch { answer(["error": error.localizedDescription]) }
+                window.contentView = nil
+            }
+
         case "picked":
             // Tabs picked in the column moved together (MovePicked.swift,
             // idea 1092): into a pin folder or a group by the tab menu
