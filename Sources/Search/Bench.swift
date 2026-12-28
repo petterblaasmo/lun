@@ -4968,7 +4968,9 @@ final class Bench {
             func report() {
                 var out: [String: Any] = ["measured": SideBar.measured.mapValues(Double.init),
                                           "height": Double(window.frame.height), "scrolls": false,
-                                          "lines": KeepLine.drawn]
+                                          "lines": KeepLine.drawn,
+                                          // A tab's row and its title, as large as they are now.
+                                          "row": Double(browser.layout.sideRow), "title": Double(browser.prefs.sideTitle)]
                 out["all"] = scrolls(in: frame).map { view in
                     let rect = view.convert(view.bounds, to: nil)
                     return [Double(rect.minX), Double(rect.minY), Double(rect.width), Double(rect.height)]
@@ -6190,7 +6192,7 @@ final class Bench {
             // what they would draw now). "frames" pictures "every" seconds
             // apart; after the first, "action": "space" (⌃N to "index"),
             // "swipe" (two fingers, "dx"), "pinfolder" (a folder's menu fold,
-            // "name"); "at" names a later frame to act after. "stage": the window first staged
+            // "name"), "textSize" (the Mac's, "size"); "at" names a later frame to act after. "stage": the window first staged
             // off every screen (FoldFrames.stage), so it is drawn and its
             // glides run at the display's pace. Test runs, hidden, only.
             guard Store.testing, NSApp.isHidden else { answer(["error": "layershot is for hidden test runs"]); return }
@@ -6347,6 +6349,11 @@ final class Bench {
                         }
                     case "peek": browser.peek(true)
                     case "unpeek": browser.peek(false)
+                    case "textSize":
+                        // The Mac's text size ("size", as `ui` takes it)
+                        // changed with the column on screen, gliding.
+                        MacTextSize.testSize = (request["size"] as? String).flatMap(MacTextSize.init(word:))
+                        browser.prefs.takeTextSize(Motion.glide)
                     case "space":
                         // Slid in through the map, as on screen.
                         SpaceSwipe.glidesHidden = true
@@ -7220,8 +7227,11 @@ final class Bench {
             case "drawn":
                 // The column drawn off screen, as `column` draws it, and the
                 // lines it drew read back: kind, depth, title, folded.
-                // "roomy": Settings › Appearance › Roomier tabs first.
-                if let roomy = request["roomy"] as? Bool { browser.prefs.roomyTabs = roomy }
+                // "roomy": the Mac's text size larger first, or the default.
+                if let roomy = request["roomy"] as? Bool {
+                    MacTextSize.testSize = roomy ? .xLarge : nil
+                    browser.prefs.takeTextSize()
+                }
                 let width = Double(browser.layout.columnWidth)
                 let host = NSHostingView(rootView: SideBar(browser: browser, prefs: browser.prefs).frame(width: width, height: 800))
                 host.frame = NSRect(x: 0, y: 0, width: width, height: 800)
@@ -7745,6 +7755,16 @@ final class Bench {
             // Hide Elements, on or off, as ⇧⌘H turns it (Browser.toggleHiding).
             if let on = request["hiding"] as? Bool, on != browser.veiling { browser.toggleHiding() }
             if let look = (request["look"] as? String).flatMap(Look.init) { browser.prefs.look = look }
+            // The Mac's text size as Lun is to see it (MacTextSize): any of
+            // macOS's words for one, or "" for the default again. Test runs
+            // only, and only in Lun: the Mac's own setting is never touched.
+            if let word = request["textSize"] as? String {
+                guard Store.testing else { answer(["error": "textSize only works on a --test run"]); return }
+                let size = MacTextSize(word: word)
+                guard size != nil || word.isEmpty else { answer(["error": "no text size “\(word)”"]); return }
+                MacTextSize.testSize = size
+                browser.prefs.takeTextSize()
+            }
             if let side = request["side"] as? String {
                 guard let position = SidebarPosition(rawValue: side) else {
                     answer(["error": "side needs left or right"])
