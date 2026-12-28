@@ -124,6 +124,7 @@ final class IncreaseContrastTests: XCTestCase {
         ("selectionInTab", Palette.NS.selectionInTab, (0.09, 0.11), (0.93, 0.11)),
         ("edgeLift", NSColor(Palette.edgeLift), (0, 0.05), (1, 0.08)),
         ("edgeFloat", NSColor(Palette.edgeFloat), (0, 0.08), (1, 0.10)),
+        ("edgeMore", NSColor(Palette.edgeMore), (0, 0), (1, 0)),
         ("cardEdge", NSColor(Palette.cardEdge), (0, 0.06776), (1, 0.06776)),
         ("paneEdge", Palette.NS.paneEdge, (0, 0.08), (1, 0.08)),
 
@@ -250,7 +251,8 @@ final class IncreaseContrastTests: XCTestCase {
                         for (name, line) in [("rule", Palette.rule), ("hairline", Palette.hairline), ("faint", Palette.faint), ("track", Palette.track),
                                              ("ring", Palette.ring), ("drop", Palette.drop), ("bracket", Palette.bracket), ("waiting", Palette.waiting),
                                              ("place", Palette.place), ("placeRest", Palette.placeRest),
-                                             ("edgeLift", Palette.edgeLift), ("edgeFloat", Palette.edgeFloat), ("cardEdge", Palette.cardEdge)] {
+                                             ("edgeLift", Palette.edgeLift), ("edgeFloat", Palette.edgeFloat), ("edgeMore", Palette.edgeMore),
+                                             ("cardEdge", Palette.cardEdge)] {
                             XCTAssertGreaterThanOrEqual(try drawn(line, dark: dark).contrast(on: ground), 3, "\(name) on \(what), dark \(dark)")
                         }
                     }

@@ -18,7 +18,9 @@ section of Settings. Each three times: off, on, and off again. Checked:
   where they were under 2:1;
 - on, words a step back (the titles of tabs at rest, the line under a
   setting's name) stand off their ground at least a quarter more;
-- on, a switch turned off is 3:1 against its row, and its knob against it.
+- on, a switch turned off is 3:1 against its row, and its knob against it;
+- on, a line runs round Settings' page, as round a web page, and round the
+  tab in front where the column has no grey to lift it from.
 
 With SHOTS_DIR the pictures are kept there.
 """
@@ -172,6 +174,24 @@ def beside(box, scale):
     return int(box[0] - 160 * scale), int(box[0] - 40 * scale)
 
 
+def front(name):
+    """How tall the edge at the left of the tab in front is, in points, in
+    the column on its own, which is white: off, then on."""
+    tall = []
+    for on in (False, True):
+        contrast(on)
+        path = OUT / f"{name}-{'on' if on else 'off'}.png"
+        sv.cmd({"do": "column", "path": str(path), "height": 600})
+        image = Image.open(path).convert("RGB")
+        scale = image.height / 600
+        l = luminance(np.asarray(image, dtype=np.int16))
+        # From 4 to 12 points in: a row starts at 8, its icon at 15 or more.
+        part = l[:, int(4 * scale):int(12 * scale)]
+        tall.append(int((ratio(part, l[2, 2]).max(axis=1) >= 2.9).sum() / scale))
+    contrast(False)
+    return tall
+
+
 def main():
     try:
         sv.setup(sidebar=True); sv.launch()
@@ -186,6 +206,8 @@ def main():
             # The titles alone, between a row's icon and its cross.
             quieter(f"column-{look}", off, on, int(44 * scale), int((pane["x"] - 44) * scale),
                     int(60 * scale), int((pane["y"] + pane["height"] - 60) * scale), scale, 2)
+            tall = front(f"front-{look}")
+            t.ok(f"column-{look}: on white, the tab in front has an edge of its own only then", tall[0] == 0 and 24 <= tall[1] <= 34, tall)
 
         sv.cmd({"do": "ui", "look": "light", "settings": True}); time.sleep(1)
         id, box, seen = find_switch()
@@ -210,6 +232,14 @@ def main():
                 y, edge = lines[0] + round(scale) + 2, mid
                 while edge > 0 and abs(off[y, edge] - off[y, mid]).max() <= 2: edge -= 1
                 quieter(f"settings-{look}", off, on, int(edge + 42 * scale), x1, int(40 * scale), off.shape[0] - int(20 * scale), scale, 2)
+
+            # The page's left edge, over the window's grey beside it, half
+            # way down; and its top edge, half way across.
+            x, y = round(pane["x"] * scale), round(pane["y"] * scale)
+            down, across = y + round(pane["height"] * scale / 2), x + round(pane["width"] * scale / 2)
+            edge = [round(float(ratio(now[down, x - 2:x + 3], now[down, x - 6]).max()), 2),
+                    round(float(ratio(now[y - 2:y + 3, across], now[y - 6, across]).max()), 2)]
+            t.ok(f"settings-{look}: a line runs round the page, 3:1", min(edge) >= 2.9, edge)
 
             y, wide = (top + bottom) // 2, right - left
             knob, track, row = int(left + wide * 0.28), int(left + wide * 0.75), int(left - 6 * scale)
