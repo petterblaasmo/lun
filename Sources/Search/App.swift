@@ -68,6 +68,15 @@ struct SearchApp: App {
         return defaults
     }()
 
+    /// How long the pointer rests before a name comes up, in milliseconds:
+    /// AppKit's own is a second and a half, long for a pinned square or a
+    /// column of icons, where the name is all there is to read. After the
+    /// first, AppKit says the next at once, as it did. SwiftUI's `.help`
+    /// reads the same key. It is AppKit's own and undocumented: should a
+    /// later macOS drop it, names take the longer wait again, no more. One
+    /// set on the Mac by hand still wins.
+    static let nameDelay = ["NSInitialToolTipDelay": 500]
+
     init() {
         // The folder this launch keeps its files in, first: one named with
         // --user-data-dir that can't be used stops the launch here, before
@@ -77,6 +86,8 @@ struct SearchApp: App {
         // the command line is this launch's alone (LaunchProfile.swift).
         LaunchProfile.configure(arguments: CommandLine.arguments)
         UserDefaults.standard.register(defaults: Self.fieldDefaults)
+        // Before the first name is put on a view: AppKit reads it once.
+        UserDefaults.standard.register(defaults: Self.nameDelay)
         // Settings › General › Start with a fresh window: the files are cut
         // down before any window reads its row from them.
         // Not for a launch about to stop over its arguments.
