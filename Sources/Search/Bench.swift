@@ -837,6 +837,27 @@ final class Bench {
             case "asksite":
                 AgentAsk.shared.set(request["on"] as? Bool ?? true, for: (request["site"] as? String ?? "").lowercased())
                 if let after = request["patience"] as? Double { AgentAsk.shared.patienceForTest = after }
+            // An agent's plan for your tabs (AgentArrange), on its card in
+            // this window: "press" its "yes" or "no", or "undo" on the line
+            // that says it is done; how long a call waits; what is there.
+            case "arrange":
+                if let after = request["patience"] as? Double { AgentArrange.shared.patienceForTest = after }
+                switch request["press"] as? String {
+                case "undo": browser.undoAnnounced()
+                case let press?:
+                    guard let question = AgentArrange.shared.pending(in: browser) else { answer(["error": "no plan is up"]); return }
+                    if press == "yes" { AgentArrange.shared.allow(question) } else { AgentArrange.shared.deny(question) }
+                case nil: break
+                }
+                answer(["groups": browser.tabGroups.map { ["name": $0.name, "colour": $0.colour ?? 0, "collapsed": $0.collapsed] as [String: Any] },
+                        "row": browser.tabs.map { tab in
+                            ["id": Bench.short(tab), "url": tab.address?.absoluteString ?? "", "name": tab.name ?? "", "pinned": tab.pin != nil,
+                             "group": browser.group(of: tab).flatMap { id in browser.tabGroups.first { $0.id == id }?.name } ?? ""] as [String: Any]
+                        },
+                        "archived": browser.archive.tabs.map(\.url.absoluteString), "front": browser.active.map { Bench.short($0) } ?? "",
+                        "canUndo": browser.canUndoPlan, "undoDrawn": browser.announcesPlan,
+                        "announced": browser.announcement ?? "", "arrange": AgentArrange.shared.state])
+                return
             // "touch": a scroll or key of yours in a tab, by "id", with
             // "scrolled", as a mark held over it would be left behind.
             case "touch":
@@ -1059,6 +1080,7 @@ final class Bench {
             out["notes"] = AgentNotes.shared.state
             out["before"] = BeforeAfter.shared.state
             out["profiles"] = AgentProfiles.shared.profiles.map(\.name)
+            out["processes"] = AgentHardening.state
             // The stage watching an agent's page in your window (AgentLab).
             out["stage"] = ["open": AgentLab.shared.isOpen, "watching": AgentLab.shared.hosted.map { Bench.short($0) } ?? "",
                             "free": AgentLab.shared.model?.free ?? false, "you": AgentLab.shared.model?.you != nil]
