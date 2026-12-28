@@ -55,6 +55,53 @@ final class SpaceDotsDrawnTests: XCTestCase {
         XCTAssertEqual(shares(nil, 0, chosen: c, .moving), [0, 0, 1], "and on its way out")
     }
 
+    /// A coloured space's icon at rest has its own hue, and reads at 3:1 or
+    /// better on the white and beside the card, bare or washed by any other
+    /// space at Vivid, in the light and the dark. No colour stays none.
+    func testAnIconAtRestKeepsItsHueAndReads() throws {
+        XCTAssertNil(Space(id: UUID(), name: "Plain", colour: 0).resting)
+
+        typealias RGB = (Double, Double, Double)
+        func luminance(_ c: RGB) -> Double {
+            func lin(_ v: Double) -> Double { v <= 0.04045 ? v / 12.92 : pow((v + 0.055) / 1.055, 2.4) }
+            return 0.2126 * lin(c.0) + 0.7152 * lin(c.1) + 0.0722 * lin(c.2)
+        }
+        func over(_ ground: RGB, _ c: RGB, _ alpha: Double) -> RGB {
+            (ground.0 * (1 - alpha) + c.0 * alpha, ground.1 * (1 - alpha) + c.1 * alpha, ground.2 * (1 - alpha) + c.2 * alpha)
+        }
+        func ratio(_ a: RGB, _ b: RGB) -> Double {
+            let (x, y) = (luminance(a), luminance(b))
+            return (max(x, y) + 0.05) / (min(x, y) + 0.05)
+        }
+        func parts(_ colour: Color) throws -> (RGB, Double) {
+            let c = try XCTUnwrap(NSColor(colour).usingColorSpace(.sRGB))
+            return ((c.redComponent, c.greenComponent, c.blueComponent), c.alphaComponent)
+        }
+        let plain = try Spaces.colours.dropFirst().map { colour -> OKLab in
+            let (c, _) = try parts(colour)
+            return OKLab(r: c.0, g: c.1, b: c.2)
+        }
+        for lab in plain + SpaceGradient.swatches.compactMap({ OKLab(hex: $0.hex) }) {
+            for dark in [false, true] {
+                let (ink, alpha) = try parts(Spaces.resting(lab, dark: dark))
+                let drawn = OKLab(r: ink.0, g: ink.1, b: ink.2)
+                if lab.chroma > 0.03 {
+                    let turn = (drawn.a * lab.a + drawn.b * lab.b) / (drawn.chroma * lab.chroma)
+                    XCTAssertGreaterThan(turn, 0.99, "\(lab.hex) keeps its hue")
+                }
+                for grey in dark ? [0.075, 0.11] : [0.955, 1.0] {
+                    let bare: RGB = (grey, grey, grey)
+                    let washed = plain.map { other in
+                        over(bare, SpaceStrength.vivid.tone(other, dark: dark).srgb, SpaceStrength.vivid.opacity(dark: dark))
+                    }
+                    for ground in [bare] + washed {
+                        XCTAssertGreaterThanOrEqual(ratio(over(ground, ink, alpha), ground), 3, "\(lab.hex) on \(ground)")
+                    }
+                }
+            }
+        }
+    }
+
     private func draw(_ view: some View, dark: Bool, size: NSSize) async throws -> NSBitmapImageRep {
         let host = NSHostingView(rootView: view)
         let window = NSWindow(contentRect: NSRect(origin: NSPoint(x: -20_000, y: -20_000), size: size),
