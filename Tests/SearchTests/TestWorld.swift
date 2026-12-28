@@ -54,6 +54,9 @@ enum TestWorld {
             // none — so saving writes the windows open and nothing more.
             try? FileManager.default.removeItem(at: Store.file("windows.json"))
             Browsers.restoreOnce()
+            // Someone who knows what ⌘S does: its line, said once ever, would
+            // be up in whichever test folds first (FoldToldTests).
+            Store.settings.set(true, forKey: Browser.foldTold)
             KeptSettings.take()
             spacesAtStart = Spaces.read()
             settleShield()

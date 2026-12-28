@@ -425,7 +425,7 @@ extension Browser {
     /// A tab closed in another window, before it goes here: what hangs on
     /// it here goes first, as when it is closed here.
     private func letGoOfTwin(_ tab: Tab) {
-        if peekFrom == tab.id { closePeek() }
+        closePeek(of: tab)
         if editingTab == tab.id { cancelTabEdit() }
         if floating == tab.id { land(covering: false) }
         heldDialogs.removeValue(forKey: tab.id)?.forEach { $0.dismiss() }

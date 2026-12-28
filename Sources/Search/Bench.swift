@@ -1993,6 +1993,11 @@ final class Bench {
             // The column folded away, out for a look, and the lights with it (see Fold.swift).
             out["peek"] = hidden(browser.peekTab) ? "" : browser.peekTab?.address?.absoluteString ?? ""
             out["peekFrom"] = browser.peekFrom?.uuidString ?? ""
+            // The peeks waiting on other tabs than the one it was opened
+            // from, by the tab each belongs to (see Peek.swift).
+            out["parkedPeeks"] = browser.parkedPeeks.map { from, peek in
+                ["from": from.uuidString, "url": peek.page.address?.absoluteString ?? "", "asleep": peek.page.asleep] as [String: Any]
+            }
             // Over the page now, or hidden while its tab is not (see peekInFront).
             out["peekShown"] = browser.peekInFront
             // The size the peek's page is drawn at (see Tab.applyRememberedZoom).
@@ -2322,6 +2327,10 @@ final class Bench {
         case "foldframes":
             guard Store.testing else { answer(["error": "foldframes is for test runs"]); return }
             FoldFrames.run(browser, request, answer)
+
+        case "slideframes":
+            guard Store.testing else { answer(["error": "slideframes is for test runs"]); return }
+            SlideFrames.run(browser, request, answer)
 
         case "foldtime":
             // ⌘S, timed: each pass of the main run loop for the next 0.7 s,
@@ -4708,8 +4717,10 @@ final class Bench {
 
         case "peek":
             // A link's page in the peek panel over the tab in front, as a
-            // shift-click on it would open it (see Peek.swift); "close" puts
-            // it away. Only on a SEARCH_PROBE run.
+            // shift-click on it would open it (see Peek.swift), with "at"
+            // [x, y] a click there in the window, from the top left (a hidden
+            // run's clicks never pass the window's own watch, PeekOrigin);
+            // "close" puts it away. Only on a SEARCH_PROBE run.
             guard Store.testing else { answer(["error": "peek only works on a --test run"]); return }
             if request["url"] as? String == "close" {
                 browser.closePeek()
@@ -4739,6 +4750,16 @@ final class Bench {
                 picture(of: page, to: path, appearance: "light") { answer(["saved": path]) }
                 return
             }
+            // "focus": the peek's page has the keys, as a click on it leaves
+            // them (PageView.handedAsClick).
+            if request["focus"] as? Bool == true {
+                guard let page = browser.peekTab?.built else { answer(["error": "no peek"]); return }
+                PageView.handedAsClick = true
+                page.window?.makeFirstResponder(page)
+                PageView.handedAsClick = false
+                answer(["keys": page.window?.firstResponder === page])
+                return
+            }
             // "js": run in the peek's page, in front or hidden.
             if let js = request["js"] as? String {
                 guard let page = browser.peekTab?.built else { answer(["error": "no peek"]); return }
@@ -4752,6 +4773,9 @@ final class Bench {
             }
             guard let tab = browser.active, let text = request["url"] as? String, let url = URL(string: text)
             else { answer(["error": "peek needs a tab in front and an address"]); return }
+            if let at = request["at"] as? [Double], at.count == 2 {
+                browser.lastPress = (CGPoint(x: at[0], y: at[1]), CACurrentMediaTime())
+            }
             browser.peek(url, from: tab)
             answer(["peek": url.absoluteString])
 
@@ -6793,7 +6817,7 @@ final class Bench {
                 owner.openInLittleWindow(tab)
             default:
                 guard let text = request["what"] as? String, let url = URL(string: text) else { answer(["error": "little needs a url, keep or close"]); return }
-                LittleWindow.show(url, for: browser, front: false)
+                LittleWindow.show(url, for: browser, front: false, over: StayBehind.over)
             }
             // Its own switcher (⌃Tab in a small window): the moons by
             // address, the planet's tabs as the bench names them.
@@ -6824,6 +6848,10 @@ final class Bench {
                 "openInChoices": LittleWindow.all.map { $0.openIn.choices.map(\.id.uuidString) },
                 // What ⇧⌘O's menu of spaces last listed, the ticked one marked.
                 "spacesMenu": LittleWindow.spacesForTest?.items.map { ($0.state == .on ? "✓ " : "") + $0.title } ?? [],
+                // Which are over another app, as panels, and what the screen
+                // would have been asked for since launch (StayBehind.did).
+                "behind": LittleWindow.all.map(\.staysBehind),
+                "did": StayBehind.did,
                 "said": LittleWindow.all.last?.said ?? "",
                 "zoom": LittleWindow.all.last?.tab.built.map { Double($0.pageZoom) } ?? 0,
                 "failures": LittleWindow.all.map { $0.tab.failure ?? "" },

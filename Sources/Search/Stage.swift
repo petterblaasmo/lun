@@ -41,7 +41,7 @@ struct Page: View {
             // the stage was never told to take it back when it landed, and
             // the tab stayed empty. Nothing, then the page, is a change.
             if holdsPage {
-                WebStage(page: !tab.isWeb || tab.asleep || tab.floating ? nil : tab.web, corner: corner)
+                WebStage(page: !tab.isWeb || tab.asleep || tab.floating || tab.closed ? nil : tab.web, corner: corner)
             }
 
             if let page = tab.page, let browser {
@@ -1156,7 +1156,18 @@ final class StageView: NSView {
         guard wanted != nil else { return super.keyDown(with: event) }
     }
 
+    /// The page here is about to be another stage's, and this one is on its
+    /// way out: it doesn't put that right at its next layout, nor when
+    /// SwiftUI feeds it the page again on the way. Either took the page back
+    /// and out of the window with it, and left a blank tab (Browser.landPeek).
+    func handOver(_ page: NSView) {
+        gone = page
+        if wanted === page { wanted = nil }
+    }
+    private weak var gone: NSView?
+
     func show(_ page: NSView?) {
+        let page = page != nil && page === gone ? nil : page
         if let page, page === parting {
             parting = nil
             page.alphaValue = 1

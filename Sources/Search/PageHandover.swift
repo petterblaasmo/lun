@@ -71,7 +71,7 @@ extension Browser {
     /// another window would break.
     func keeps(_ tab: Tab) -> Bool {
         if tab.bench || tab.shy || tab.agent || tab.agentWorking || tab.immersed || tab.floating { return true }
-        if floating == tab.id || pictured == tab.id || peekFrom == tab.id || editingTab == tab.id { return true }
+        if floating == tab.id || pictured == tab.id || peek(of: tab) != nil || editingTab == tab.id { return true }
         if let web = tab.built, web.fullscreenState != .notInFullscreen || Self.inspecting(web) { return true }
         if DevToolsPackages.busy(tab) { return true }
         if heldDialogs[tab.id]?.isEmpty == false || paneQuestions.contains(where: { $0.tab == tab.id })

@@ -122,6 +122,8 @@ final class Browser: NSObject, ObservableObject {
             // the one come back to loses it (see MeetPiP.swift).
             MeetPiP.switched(from: oldValue.flatMap { id in tabs.first { $0.id == id } },
                              to: activeID.flatMap { id in tabs.first { $0.id == id } })
+            // A tab with a peek waiting on it comes back with it.
+            if let activeID { switchPeeks(to: activeID) }
             followPeek()
             // A tab picked, from the column or from the keys, puts away the
             // column its key brought out (peekColumn); the pointer's own
@@ -147,7 +149,7 @@ final class Browser: NSObject, ObservableObject {
             clearTabSelection()
             // What was found belongs to the page just left; the words typed
             // go on to be looked for on this one.
-            invalidateFindPage(retryOnActiveTab: true)
+            followFind()
             guard let old = oldValue else { return }
             linkStatus.dismiss()
             let left = tabs.first { $0.id == old }
@@ -826,7 +828,8 @@ final class Browser: NSObject, ObservableObject {
     /// What is looked for and what the page answered, kept apart in
     /// `seeking` for the find bar alone to watch: published here, every
     /// letter typed into Find drew the whole window again, every row and pin.
-    let seeking = FindState()
+    /// A new one each time Find is closed (resetFindState).
+    private(set) var seeking = FindState()
     // The same words written back (the field does, as it appears) aren't
     // a Next: Return and the buttons ask for that themselves.
     var needle: String {
@@ -834,7 +837,7 @@ final class Browser: NSObject, ObservableObject {
         set {
             let old = seeking.needle
             seeking.needle = newValue
-            if !resettingFind, old != newValue { look(forward: true) }
+            if old != newValue { look(forward: true) }
         }
     }
     var matchCase: Bool {
@@ -842,7 +845,7 @@ final class Browser: NSObject, ObservableObject {
         set {
             let old = seeking.matchCase
             seeking.matchCase = newValue
-            if !resettingFind, old != newValue { look(forward: true) }
+            if old != newValue { look(forward: true) }
         }
     }
     var wholeWords: Bool {
@@ -850,7 +853,7 @@ final class Browser: NSObject, ObservableObject {
         set {
             let old = seeking.wholeWords
             seeking.wholeWords = newValue
-            if !resettingFind, old != newValue { look(forward: true) }
+            if old != newValue { look(forward: true) }
         }
     }
     /// Set when the page doesn't hold what was asked for.
@@ -887,33 +890,22 @@ final class Browser: NSObject, ObservableObject {
     /// A new search not yet asked, and Next / Previous presses not yet sent.
     private var findFresh = false
     private var findSteps = 0
-    private var resettingFind = false
     private weak var findWeb: WKWebView?
 
     /// A question to the page not answered yet, or one waiting to be asked.
     var findBusy: Bool { findAsking != nil || findFresh || findSteps != 0 }
 
-    var findStatus: String? {
-        guard !needle.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
-              let result = findResult else { return nil }
-        guard result.available else { return "Search unavailable" }
-        if result.nativeFallback {
-            if wholeWords && !result.wholeWordsAvailable { return "Whole words unavailable" }
-            return result.found ? "Match found" : "No matches"
-        }
-        guard let index = result.index, let count = result.count, count > 0 else { return "No matches" }
-        return "\(index) of \(count)\(result.more ? "+" : "")"
-    }
+    var findStatus: String? { seeking.status }
 
     /// ⌘F on the Settings tab: its Find a setting field takes the keys.
     @Published var settingsFind = 0
 
     func openFind() {
-        if active?.page?.kind == .settings {
+        if tabInFront?.page?.kind == .settings {
             settingsFind += 1
             return
         }
-        guard active?.isWeb == true else { return }
+        guard tabInFront?.isWeb == true else { return }
         finding = true
         findFocus += 1
     }
@@ -924,14 +916,15 @@ final class Browser: NSObject, ObservableObject {
         resetFindState()
         // The keyboard back to the page, as in Safari. Left with the window,
         // the Mac's keyboard navigation handed it to the first button next.
-        if let web = active?.built, let window = web.window,
+        if let web = tabInFront?.built, let window = web.window,
            window.firstResponder === window || window.firstResponder is NSText {
             window.makeFirstResponder(web)
         }
     }
 
     func look(forward: Bool) {
-        guard let tab = active else {
+        // The page being read: a peek, while it is over the tab's.
+        guard let tab = tabInFront else {
             missed = false
             findResult = nil
             return
@@ -975,7 +968,7 @@ final class Browser: NSObject, ObservableObject {
         findSteps = 0
         Task { [weak self, weak web] in
             guard let self else { return }
-            guard let web, self.activeID == spec.tab, self.active?.built === web else {
+            guard let web, self.tabInFront?.id == spec.tab, self.tabInFront?.built === web else {
                 if self.findAsking == asking { self.findAsking = nil }
                 return
             }
@@ -991,7 +984,7 @@ final class Browser: NSObject, ObservableObject {
             guard self.findAsking == asking else { return }
             self.findAsking = nil
             if !result.stale, self.findGeneration == generation, self.findSpec == spec,
-               self.activeID == spec.tab, self.active?.built === web {
+               self.tabInFront?.id == spec.tab, self.tabInFront?.built === web {
                 self.findResult = result
                 self.missed = result.available && !result.found
                     && (!result.nativeFallback || !spec.wholeWords || result.wholeWordsAvailable)
@@ -1018,14 +1011,9 @@ final class Browser: NSObject, ObservableObject {
     private func resetFindState() {
         let web = findWeb
         forgetFind()
-        resettingFind = true
+        // The bar keeps the words it has while it fades (PaneStage).
+        seeking = FindState(focus: seeking.focus)
         finding = false
-        needle = ""
-        matchCase = false
-        wholeWords = false
-        resettingFind = false
-        findResult = nil
-        missed = false
         if let web { clearFind(on: web) }
     }
 
@@ -1039,8 +1027,19 @@ final class Browser: NSObject, ObservableObject {
         if let web { clearFind(on: web) }
         guard retryOnActiveTab, finding,
               !needle.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
-              let tab = active, !tab.loading, tab.isWeb else { return }
+              let tab = tabInFront, !tab.loading, tab.isWeb else { return }
         look(forward: true)
+    }
+
+    /// Another page came in front, a peek over it or away from it: an open
+    /// find bar goes with it, and what was found is the page's just left. A
+    /// peek kept is the same page as before, with its count and its match.
+    /// `another`: over a peek it is another bar than over the tab's page, and
+    /// takes the keys if this one has them.
+    func followFind(another: Bool = false) {
+        if another, finding { seeking.takesKeys = seeking.hasKeys }
+        guard finding || findSpec != nil, findSpec?.tab != tabInFront?.id else { return }
+        invalidateFindPage(retryOnActiveTab: true)
     }
 
     /// ⌘⇧M. Whatever is making noise in this tab stops making noise.
@@ -1177,7 +1176,7 @@ final class Browser: NSObject, ObservableObject {
     /// way waits, and only the last such move is sent after it, so a page
     /// that is slow to restyle is never sent a queue of colours.
     private func preview(_ tint: Tint?, on host: String) {
-        for tab in tabs + parkedTabs + [peekTab].compactMap({ $0 }) where SiteStyles.host(of: tab.pageAddress) == host {
+        for tab in tabs + parkedTabs + allPeekPages where SiteStyles.host(of: tab.pageAddress) == host {
             guard let web = tab.built else { continue }
             let config = BoostColours.config(tint)
             if previewing.contains(ObjectIdentifier(web)) {
@@ -1266,12 +1265,12 @@ final class Browser: NSObject, ObservableObject {
             list.removeLast()
             passingVeils[tab.id] = list
             tab.applyVeils(curtain.css(on: hereHost) + passingCSS(tab.id))
-            announce("It's back")
+            announce("It's back", about: "hiding")
             return
         }
         guard let host = hereHost, let back = curtain.undo(on: host) else { return }
         redress()
-        announce("\(back.label) is back")
+        announce("\(back.label) is back", about: "hiding")
     }
 
     /// The pointer resting on a row in the list brings that one thing back,
@@ -1295,7 +1294,7 @@ final class Browser: NSObject, ObservableObject {
         guard let host = hereHost else { return }
         curtain.restoreAll(on: host)
         redress()
-        announce("Everything is back")
+        announce("Everything is back", about: "hiding")
     }
 
     /// Both the page in front of you and the one that loads next time.
@@ -1320,7 +1319,7 @@ final class Browser: NSObject, ObservableObject {
             tab.applyVeils(css + passing)
         }
         for browser in Browsers.all {
-            for tab in browser.tabs + browser.parkedTabs + [browser.peekTab].compactMap({ $0 }) { dress(tab) }
+            for tab in browser.tabs + browser.parkedTabs + browser.allPeekPages { dress(tab) }
         }
         for little in LittleWindow.all { dress(little.tab) }
     }
@@ -2910,7 +2909,7 @@ final class Browser: NSObject, ObservableObject {
         guard value == false, kind.media else { return }
 
         let browsers = Browsers.all + (Browsers.all.contains { $0 === self } ? [] : [self])
-        let tabs = browsers.flatMap { $0.tabs + $0.parkedTabs + [$0.peekTab].compactMap { $0 } }
+        let tabs = browsers.flatMap { $0.tabs + $0.parkedTabs + $0.allPeekPages }
             + LittleWindow.all.map(\.tab)
         var visited: Set<ObjectIdentifier> = []
         for tab in tabs where !tab.shy {
@@ -3706,19 +3705,22 @@ final class Browser: NSObject, ObservableObject {
     // MARK: - saying so
 
     /// A line that rises from the bottom, says one thing, and leaves.
-    @Published private(set) var announcement: String?
+    @Published private(set) var said: SaidLines.Line?
+    /// That one and the ones waiting for it (SaidLines.swift).
+    private var lines = SaidLines()
+    var announcement: String? { said?.text }
     /// The file a "Saved …" line is about: clicked, the line shows it in
     /// the Finder, and it stays long enough to be clicked.
-    @Published private(set) var announcedFile: URL?
+    var announcedFile: URL? { said?.file }
     /// The tab an "Opened in a new tab" line is about: clicked, the line
     /// goes to it, as Arc's does, and it stays long enough to be clicked.
-    @Published private(set) var announcedTab: Tab.ID?
+    var announcedTab: Tab.ID? { said?.tab }
     /// The window a "Pop-up blocked" line is about, and the tab that asked:
     /// clicked, the line opens it as the tab's sign would (PopUnders.swift).
-    @Published private(set) var announcedPopup: (tab: Tab.ID, popup: BlockedPopup)?
+    var announcedPopup: (tab: Tab.ID, popup: BlockedPopup)? { said?.popup }
     /// The plan of a coding agent's a line says was carried out: Undo on the
     /// line takes it back (PlanUndo).
-    @Published private(set) var announcedPlan: UUID?
+    var announcedPlan: UUID? { said?.plan }
     /// "Always open notion.so in Work?", after a tab was moved there (see
     /// SpaceRoutes.offer).
     @Published var ruleOffer: RuleOffer?
@@ -3726,7 +3728,8 @@ final class Browser: NSObject, ObservableObject {
     let fetches = Shared.fetches
     /// Where and when the pointer last went down in this window, in the
     /// top-left points SwiftUI's frames are in (ContentView.watchKeys): where
-    /// a download's flight sets off from (DownloadFlight.swift).
+    /// a download's flight sets off from (DownloadFlight.swift), and a peek
+    /// comes out of (PeekOrigin).
     var lastPress: (at: CGPoint, time: CFTimeInterval)?
     /// A new download's file on its way to the downloads button.
     @Published var flight: DownloadTrip?
@@ -3810,52 +3813,68 @@ final class Browser: NSObject, ObservableObject {
 
     /// `announce`, where the page is: a small window's says it at its own
     /// foot, since this window is behind it or on no screen.
-    private func say(_ text: String, of tab: Tab?) {
-        if let little = tab.flatMap({ LittleWindow.holding($0.id) }) { little.say(text) } else { announce(text) }
+    private func say(_ text: String, of tab: Tab?, about: String? = nil) {
+        if let little = tab.flatMap({ LittleWindow.holding($0.id) }) { little.say(text) } else { announce(text, about: about) }
     }
 
+    /// Up at once, or after the line that is up has been read (SaidLines).
+    /// `about`: what it says something of, for a line that says how a thing
+    /// stands now to take the place of the one that said how it stood.
+    /// `undo`: something ⌘Z brings back whole, said with its key while the
+    /// key does that. `stay`: longer than it would be, for a line to be read
+    /// rather than glanced at.
     func announce(_ text: String, file: URL? = nil, tab: Tab.ID? = nil,
-                  popup: (tab: Tab.ID, popup: BlockedPopup)? = nil, plan: UUID? = nil, stay longer: TimeInterval? = nil) {
-        announcement = text
-        announcedPlan = plan
-        announcedFile = file
-        announcedTab = tab
-        announcedPopup = popup
-        hush?.cancel()
-        let work = DispatchWorkItem { [weak self] in self?.unsay() }
-        hush = work
-        // A line that can be clicked stays long enough to reach: a file's
-        // longest, as its name is read first.
+                  popup: (tab: Tab.ID, popup: BlockedPopup)? = nil, plan: UUID? = nil,
+                  about: String? = nil, undo: Bool = false, stay: TimeInterval? = nil) {
+        let undo = undo && prefs.undoReopensTab && canUndoClose
+        // A line that can be clicked, or names a key to press, stays long
+        // enough to reach: a file's longest, as its name is read first.
         // Longer still for one that undoes what you just said yes to: the row
         // it changed is looked over first.
-        let stay: TimeInterval = longer ?? (plan != nil ? 8 : file != nil ? 4 : tab != nil || popup != nil ? 3 : 1.7)
-        DispatchQueue.main.asyncAfter(deadline: .now() + stay, execute: work)
+        let stay = stay ?? (plan != nil ? 8 : file != nil ? 4 : tab != nil || popup != nil || undo ? 3 : 1.7)
+        let line = SaidLines.Line(text: undo ? SaidLines.naming(Browser.undoKey, after: text) : text,
+                                  about: undo ? Browser.undoing : about,
+                                  file: file, tab: tab, popup: popup, plan: plan, stay: stay)
+        tell { $0.say(line, at: $1) }
     }
 
-    private func unsay() {
-        announcement = nil
-        announcedFile = nil
-        announcedTab = nil
-        announcedPopup = nil
-        announcedPlan = nil
+    /// A change to the lines, and the clock set for the next one.
+    private func tell(_ change: (inout SaidLines, TimeInterval) -> Void) {
+        change(&lines, CACurrentMediaTime())
+        // One that only joins the wait draws nothing again.
+        if said?.id != lines.up?.id { said = lines.up }
+        hush?.cancel()
+        hush = nil
+        guard let next = lines.next else { return }
+        let work = DispatchWorkItem { [weak self] in self?.tell { $0.turn(at: $1) } }
+        hush = work
+        DispatchQueue.main.asyncAfter(deadline: .now() + max(0, next - CACurrentMediaTime()), execute: work)
     }
 
     /// Undo on the line that says a plan was carried out: what ⌘Z does.
     func undoAnnounced() {
         guard announcesPlan else { return }
-        hush?.cancel()
-        unsay()
+        letGoSaid()
         undoPlan()
     }
 
     /// Whether that line has an Undo.
     var announcesPlan: Bool { announcedPlan != nil && announcedPlan == lastPlan?.id && canUndoPlan }
 
-    /// A line no longer true, taken down if it is still up.
+    /// A line no longer true, taken down if it is still up or waiting.
     func takeBack(_ text: String) {
-        guard announcement == text else { return }
-        hush?.cancel()
-        unsay()
+        tell { $0.takeBack(at: $1) { $0.text == text } }
+    }
+
+    /// The same for whatever was last said of something (`about`).
+    func takeBack(about: String) {
+        tell { $0.takeBack(at: $1) { $0.about == about } }
+    }
+
+    /// The line up now has been clicked, its job done.
+    private func letGoSaid() {
+        guard let id = said?.id else { return }
+        tell { $0.takeBack(at: $1) { $0.id == id } }
     }
 
     /// The "Opened in a new tab" line, clicked: the tab it is about, in
@@ -3863,8 +3882,7 @@ final class Browser: NSObject, ObservableObject {
     /// another window since is left alone.
     func goToAnnounced() {
         guard let id = announcedTab, let tab = tabs.first(where: { $0.id == id }) else { return }
-        hush?.cancel()
-        unsay()
+        letGoSaid()
         select(tab)
     }
 
@@ -3874,8 +3892,7 @@ final class Browser: NSObject, ObservableObject {
     func openAnnouncedPopup() {
         guard let announced = announcedPopup, let tab = tabs.first(where: { $0.id == announced.tab }),
               tab.blockedPopups.contains(where: { $0.id == announced.popup.id }) else { return }
-        hush?.cancel()
-        unsay()
+        letGoSaid()
         openBlocked(announced.popup, from: tab)
     }
 
@@ -3903,7 +3920,14 @@ final class Browser: NSObject, ObservableObject {
         /// has settled.
         var scene: [Tab.ID]?
     }
-    static var lastClose: LastClose?
+    static var lastClose: LastClose? {
+        // Undone, or something else done since: a line that offers ⌘Z for
+        // it is no longer true.
+        didSet {
+            guard let was = oldValue, was.ghost != lastClose?.ghost else { return }
+            was.browser?.takeBack(about: undoing)
+        }
+    }
     /// The coding agent's plan carried out last in this window (PlanUndo),
     /// and whether nothing has been pressed or clicked since.
     var lastPlan: PlanUndo?
@@ -4160,14 +4184,24 @@ final class Browser: NSObject, ObservableObject {
     var afterSpaceCreated: ((Space) -> Void)?
     /// A link's page, peeked at over this one (see Peek.swift).
     @Published var peekTab: Tab?
+    /// Where the peek was asked for, which it comes out of and goes back to.
+    var peekOrigin = PeekOrigin()
     /// How far two fingers spreading on the peek are towards opening it as a
     /// tab, 0 to 1 (see PageView.magnify): the panel grows with it.
     @Published var peekPinch: CGFloat = 0
-    /// The peek grown to the page's whole size, on its way to being the tab.
-    @Published var peekFill = false
-    /// The tab the peek was opened from: a pin wears the peek's icon while
+    /// The peek kept and on its way to being the tab: the place it grows to
+    /// (see keepPeek). None while it is only looked at.
+    @Published var peekGrowth: PeekGrowth?
+    /// The tab the peek was opened from, which wears the peek's icon while
     /// it is up (see PeekBadge).
     @Published var peekFrom: UUID?
+    /// The peeks waiting on tabs of their own while another tab's is the one
+    /// above, by the tab each was opened from (see Browser.switchPeeks).
+    /// Never the tab in `peekFrom`.
+    @Published var parkedPeeks: [Tab.ID: ParkedPeek] = [:]
+    /// The peek last seen in front: once it isn't, it counts as left from
+    /// then, as a tab does, for the sleep timer (see followPeek).
+    var peekSeen: Tab.ID?
     /// Which way the last change of space went: 1 to the next, -1 back.
     /// Read by the space's icon as the space changes (SpaceDot), which draws
     /// it again then anyway. Published, it drew the whole window again as a
@@ -4373,6 +4407,8 @@ final class Browser: NSObject, ObservableObject {
         if !folded, !websitePopup, !privately {
             folded = (record ?? Browsers.read().first)?.folded == true
         }
+        // Lived with already: nobody to tell what ⌘S does (sayFolded).
+        if folded { Store.settings.set(true, forKey: Browser.foldTold) }
 
         // The History menu lists the last few places: a change to those is
         // passed on to the menu, from the history of whichever space is on
@@ -4738,13 +4774,15 @@ final class Browser: NSObject, ObservableObject {
             }
             .store(in: &bag)
         // Peek stays with its tab turned off: a peek hidden behind another
-        // tab goes at once, as that tab would have put it away. Left, it
-        // would come back over whatever tab is in front.
+        // tab goes at once, as that tab would have put it away, and so do
+        // those waiting on tabs of their own. Left, one would come back over
+        // whatever tab is in front.
         prefs.$peekStays
             .dropFirst()
             .sink { [weak self] on in
-                guard let self, !on, let from = peekFrom, !visibleTabIDs.contains(from) else { return }
-                closePeek()
+                guard let self, !on else { return }
+                closeParkedPeeks()
+                if let from = peekFrom, !visibleTabIDs.contains(from) { closePeek() }
             }
             .store(in: &bag)
         // What is on screen, read once the setting has changed: a peek
@@ -4788,7 +4826,7 @@ final class Browser: NSObject, ObservableObject {
                 // The website in the side panel too, which is no tab (#1686).
                 let panel = SidePanelPages.shared.sites(in: self).map { $0.configuration.userContentController }
                 Shield.shared.apply(to: tabs.compactMap { $0.built?.configuration.userContentController } + panel)
-                announce(on ? "Ads and trackers blocked" : "Blocking off — reload to see the difference")
+                announce(on ? "Ads and trackers blocked" : "Blocking off — reload to see the difference", about: "shield")
             }
             .store(in: &bag)
 
@@ -4814,7 +4852,7 @@ final class Browser: NSObject, ObservableObject {
             .sink { [weak self] on in
                 guard let self else { return }
                 if on { Bench.shared.start(for: self) } else { Bench.shared.stop() }
-                announce(on ? "Scripts can drive Lun — see ./bench" : "The bench is closed")
+                announce(on ? "Scripts can drive Lun — see ./bench" : "The bench is closed", about: "bench")
             }
             .store(in: &bag)
 
@@ -4967,7 +5005,7 @@ final class Browser: NSObject, ObservableObject {
                 for tab in tabs {
                     tab.arm(hiding: curtain.css(on: curtain.host(of: tab.address)))
                 }
-                announce(on ? "Passkeys offered again — reload the page" : "Sites will ask for a password instead")
+                announce(on ? "Passkeys offered again — reload the page" : "Sites will ask for a password instead", about: "passkeys")
             }
             .store(in: &bag)
 
@@ -4991,7 +5029,7 @@ final class Browser: NSObject, ObservableObject {
         prefs.$autocorrect
             .dropFirst()
             .sink { [weak self] on in
-                self?.announce(on ? "Autocorrect on" : "Autocorrect off")
+                self?.announce(on ? "Autocorrect on" : "Autocorrect off", about: "autocorrect")
             }
             .store(in: &bag)
     }
@@ -5826,7 +5864,7 @@ final class Browser: NSObject, ObservableObject {
         dropQuestions()
         if floating != nil { land(covering: false) }
         if pictured != nil { unpicture() }
-        if peekTab != nil { closePeek() }
+        closeAllPeeks()
         closeSidePanel(keeping: false)
         SidePanelPages.shared.forget(in: self)
         for tab in tabs + parkedTabs { tab.close() }
@@ -6423,8 +6461,10 @@ final class Browser: NSObject, ObservableObject {
     func closeSplit() {
         guard let pair = activeSplit else { return }
         let members = pair.tabs.compactMap { id in tabs.first { $0.id == id } }
-        closingTogether(.tabs) { _ in
-            for tab in members { close(tab) }
+        sayingHowMany("closed", of: members) {
+            closingTogether(.tabs) { _ in
+                for tab in members { close(tab) }
+            }
         }
     }
 
@@ -7012,7 +7052,7 @@ final class Browser: NSObject, ObservableObject {
     func putAway(_ tab: Tab) {
         guard tabs.contains(where: { $0.id == tab.id }) else { return }
         // Its page goes, and its peek, hidden or not, with it.
-        if peekFrom == tab.id { closePeek() }
+        closePeek(of: tab)
         leaveSplit(tab, inRow: true)
         heldDialogs.removeValue(forKey: tab.id)?.forEach { $0.dismiss() }
         dropQuestions(for: tab.id)
@@ -7099,7 +7139,7 @@ final class Browser: NSObject, ObservableObject {
     func close(_ tab: Tab, goingBack: Bool = false) {
         guard let index = tabs.firstIndex(where: { $0.id == tab.id }) else { return }
         // Its peek, hidden or not, goes with it.
-        if peekFrom == tab.id { closePeek() }
+        closePeek(of: tab)
         let pair = split(for: tab)
         let partner = pair.flatMap { pair in tabs.first { $0.id == pair.partner(of: tab.id) } }
         // A pin pinned with its pair stays in it (see pin): the pair is
@@ -7358,12 +7398,15 @@ final class Browser: NSObject, ObservableObject {
         guard let first = keep.first else { return }
         let kept = Set(keep.flatMap { split(for: $0)?.tabs ?? [$0.id] })
         let front = keep.first { $0.id == activeID } ?? first
-        closingTogether(.tabs) { _ in
-            // In here, so the tab you were on, if it goes, comes back in front.
-            select(front)
-            // The list is read once: closing walks the row and can add to
-            // it. From the bottom, as Close Tabs Below, for the way back.
-            for tab in tabs.filter({ !kept.contains($0.id) }).reversed() { close(tab) }
+        let going = tabs.filter { !kept.contains($0.id) }
+        sayingHowMany("closed", of: going) {
+            closingTogether(.tabs) { _ in
+                // In here, so the tab you were on, if it goes, comes back in front.
+                select(front)
+                // The list is read once: closing walks the row and can add to
+                // it. From the bottom, as Close Tabs Below, for the way back.
+                for tab in going.reversed() { close(tab) }
+            }
         }
         select(front)
     }
@@ -7380,13 +7423,15 @@ final class Browser: NSObject, ObservableObject {
     func closeTabsBelow(_ tab: Tab) {
         let going = tabsBelow(tab)
         guard !going.isEmpty else { return }
-        closingTogether(.tabs) { _ in
-            // Move off a page being closed before walking the row, so its
-            // neighbours do not wake only to be closed in turn.
-            if going.contains(where: { $0.id == activeID }) { select(tab) }
-            // Undo inserts in reverse closing order. Closing from the bottom
-            // brings them back in order even if tabs above have since gone.
-            for page in going.reversed() { close(page) }
+        sayingHowMany("closed", of: going) {
+            closingTogether(.tabs) { _ in
+                // Move off a page being closed before walking the row, so its
+                // neighbours do not wake only to be closed in turn.
+                if going.contains(where: { $0.id == activeID }) { select(tab) }
+                // Undo inserts in reverse closing order. Closing from the bottom
+                // brings them back in order even if tabs above have since gone.
+                for page in going.reversed() { close(page) }
+            }
         }
     }
 
@@ -7399,9 +7444,11 @@ final class Browser: NSObject, ObservableObject {
         let going = pickedTabs, onScreen = visibleTabIDs
         guard !going.isEmpty else { return }
         clearTabSelection()
-        closingTogether(.tabs) { _ in
-            for tab in going where !onScreen.contains(tab.id) { closeTab(tab) }
-            for tab in going where onScreen.contains(tab.id) { closeTab(tab) }
+        sayingHowMany("closed", of: going) {
+            closingTogether(.tabs) { _ in
+                for tab in going where !onScreen.contains(tab.id) { closeTab(tab) }
+                for tab in going where onScreen.contains(tab.id) { closeTab(tab) }
+            }
         }
     }
 
@@ -7420,7 +7467,9 @@ final class Browser: NSObject, ObservableObject {
         let kept = visibleTabIDs.union(selectedTabIDs)
         let behind = loose.filter { !kept.contains($0.id) }
         let going = prefs.clearKeepsFront && !behind.isEmpty ? behind : loose
-        closingTogether { batch in clear(going, batch: batch) }
+        sayingHowMany("cleared", of: going) {
+            closingTogether { batch in clear(going, batch: batch) }
+        }
     }
 
     /// The window brought back by the Dock icon, ⌘N or a link after the
@@ -7436,8 +7485,10 @@ final class Browser: NSObject, ObservableObject {
 
     /// Tabs closed as one act: remembered together, so
     /// that one ⇧⌘T brings every one of them back (see reopen(batch:)), and
-    /// the one you were on, if it went too, in front.
-    func closingTogether(_ kind: CloseKind = .clear, _ close: (UUID) -> Void) {
+    /// the one you were on, if it went too, in front. Answers with what they
+    /// are remembered under.
+    @discardableResult
+    func closingTogether(_ kind: CloseKind = .clear, _ close: (UUID) -> Void) -> UUID {
         let batch = UUID(), was = activeID
         batching = (batch, kind)
         defer {
@@ -7445,6 +7496,7 @@ final class Browser: NSObject, ObservableObject {
             if let at = ghosts.lastIndex(where: { $0.batch == batch && $0.was == was }) { ghosts[at].front = true }
         }
         close(batch)
+        return batch
     }
 
     private func clear(_ going: [Tab], batch: UUID) {
@@ -7593,6 +7645,8 @@ final class Browser: NSObject, ObservableObject {
 
     /// One tab or bulk close, from the History menu.
     func reopen(_ ghost: Ghost) {
+        // The last thing done is this now, whatever brought it here.
+        Browser.lastClose = nil
         if let batch = ghost.batch {
             reopen(batch: batch)
             return
@@ -7991,7 +8045,7 @@ final class Browser: NSObject, ObservableObject {
         else { return false }
         if let web = tab.built { cancelDisplay(for: web) }
         // Its peek, hidden or not, doesn't follow it to another space.
-        if peekFrom == tab.id { closePeek() }
+        closePeek(of: tab)
         let partner = split(for: tab).flatMap { pair in tabs.first { $0.id == pair.partner(of: tab.id) } }
         leaveSplit(tab)
 
@@ -8255,7 +8309,7 @@ final class Browser: NSObject, ObservableObject {
     private func detach(_ tab: Tab) {
         guard let index = tabs.firstIndex(where: { $0.id == tab.id }) else { return }
         // Its peek, hidden or not, doesn't follow it to another window.
-        if peekFrom == tab.id { closePeek() }
+        closePeek(of: tab)
         if let web = tab.built { cancelDisplay(for: web) }
         let partner = split(for: tab).flatMap { pair in tabs.first { $0.id == pair.partner(of: tab.id) } }
         leaveSplit(tab)
@@ -8372,9 +8426,12 @@ final class Browser: NSObject, ObservableObject {
         }
         let closing = Set(inside)
         let going = tabs.filter { $0.groupID.map(closing.contains) == true }
-        closingTogether(.group) { _ in
-            for tab in going where !visibleTabIDs.contains(tab.id) { close(tab) }
-            for tab in going where visibleTabIDs.contains(tab.id) { close(tab) }
+        let name = closedGroups[id]?.group.name ?? ""
+        sayingHowMany("closed", of: going, group: name.isEmpty ? "Group" : name) {
+            closingTogether(.group) { _ in
+                for tab in going where !visibleTabIDs.contains(tab.id) { close(tab) }
+                for tab in going where visibleTabIDs.contains(tab.id) { close(tab) }
+            }
         }
         // The groups go with their last tabs; any left go here, the
         // innermost first, and the group that held it if it is now empty.
@@ -9621,7 +9678,7 @@ final class Browser: NSObject, ObservableObject {
     func exportPDF(in key: NSWindow? = NSApp.keyWindow) {
         let tab = filed(in: key)
         // Said before a name is asked for.
-        if let missing = tab.flatMap(Browser.missing(ofPDFIn:)) { return announce(missing) }
+        if let missing = tab.flatMap(Browser.missing(ofPDFIn:)) { return announce(missing, about: "page file") }
         askWhereToSave(tab, as: .pdf, ending: "pdf") { [weak self] tab, file in
             self?.exportPDF(tab, to: file)
         }
@@ -9699,7 +9756,7 @@ final class Browser: NSObject, ObservableObject {
     /// One without all its bytes is said so, and no file is made.
     private func exportShownPDF(_ tab: Tab, to file: URL, finished: ((Bool) -> Void)?) {
         if let missing = Browser.missing(ofPDFIn: tab) {
-            announce(missing)
+            announce(missing, about: "page file")
             finished?(false)
             return
         }
@@ -9743,7 +9800,7 @@ final class Browser: NSObject, ObservableObject {
     private func keep(_ result: Result<Data, Error>, at file: URL, failed: String, marked: Bool = false,
                       from page: URL? = nil, finished: ((Bool) -> Void)?) {
         guard case .success(let data) = result else {
-            announce(failed)
+            announce(failed, about: "page file")
             finished?(false)
             return
         }
@@ -9751,7 +9808,7 @@ final class Browser: NSObject, ObservableObject {
             let wrote = (try? data.write(to: file, options: .atomic)) != nil
             if wrote, marked { Browser.markDownloaded(file, from: page) }
             DispatchQueue.main.async {
-                if wrote { self?.announce("Saved \(file.lastPathComponent)", file: file) } else { self?.announce(failed) }
+                self?.announce(wrote ? "Saved \(file.lastPathComponent)" : failed, file: wrote ? file : nil, about: "page file")
                 finished?(wrote)
             }
         }
@@ -10670,10 +10727,10 @@ final class Browser: NSObject, ObservableObject {
                 tab.applyVeils(curtain.css(on: host) + passingCSS(tab.id))
                 tab.stillShows(veil.target) { [weak self, weak tab] shows in
                     guard let self, let tab else { return }
-                    guard shows else { return announce("Hidden on this page — ⌘Z puts it back") }
+                    guard shows else { return announce("Hidden on this page — ⌘Z puts it back", about: "hiding") }
                     passingVeils[tab.id]?.removeAll { $0.selector == selector }
                     tab.applyVeils(curtain.css(on: host) + passingCSS(tab.id))
-                    announce(Self.keptOnScreen)
+                    announce(Self.keptOnScreen, about: "hiding")
                 }
                 return
             }
@@ -10685,12 +10742,12 @@ final class Browser: NSObject, ObservableObject {
             // neither kept nor listed.
             tab.stillShows(veil.target) { [weak self, weak tab] shows in
                 guard let self, let tab else { return }
-                guard shows else { return announce("Hidden — ⌘Z puts it back") }
+                guard shows else { return announce("Hidden — ⌘Z puts it back", about: "hiding") }
                 if let veil = curtain.veils(on: host).first(where: { $0.selector == selector }) {
                     curtain.restore(veil, on: host)
                 }
                 reveil(host)
-                announce(Self.keptOnScreen)
+                announce(Self.keptOnScreen, about: "hiding")
             }
         }
         tab.onShape = { [weak self] tab, veil in
@@ -10701,11 +10758,11 @@ final class Browser: NSObject, ObservableObject {
                 guard let list = Curtain.reshaped(veil, in: passingVeils[tab.id] ?? []) else { return }
                 passingVeils[tab.id] = list
                 tab.applyVeils(curtain.css(on: host) + passingCSS(tab.id))
-                return announce(done + " on this page only. ⌘Z puts it back")
+                return announce(done + " on this page only. ⌘Z puts it back", about: "hiding")
             }
             curtain.shape(veil, on: host)
             reveil(host)
-            announce(done + ", kept for this site. ⌘Z puts it back")
+            announce(done + ", kept for this site. ⌘Z puts it back", about: "hiding")
         }
         tab.onPickEnd = { [weak self] tab in
             guard let self, picking === tab else { return }
@@ -10777,7 +10834,7 @@ final class Browser: NSObject, ObservableObject {
             self?.cardSent(from: tab, site: host, fields)
         }
         tab.onPickTrouble = { [weak self] _, reason in
-            self?.announce("Couldn't hide that — \(reason)")
+            self?.announce("Couldn't hide that — \(reason)", about: "hiding")
         }
 
         tab.onScrollBy = { [weak self] tab, dy in self?.scrollTogether(from: tab, by: dy) }
@@ -10789,7 +10846,7 @@ final class Browser: NSObject, ObservableObject {
             let percent = Int((value * 100).rounded())
             guard percent != zoomShown else { return }
             zoomShown = percent
-            announce("\(percent)%")
+            announce("\(percent)%", about: "zoom")
         }
         listen(to: tab)
     }
@@ -11833,7 +11890,7 @@ final class Browser: NSObject, ObservableObject {
     /// key turns the Boost's Dark on and off, whatever look Lun has.
     private func darkenByBoost(_ tab: Tab?) {
         guard let host = BoostDoor.host(for: tab) else { return }
-        say(SiteStyles.shared.toggleDark(on: host) ? "\(host) dark" : "\(host) as it is", of: tab)
+        say(SiteStyles.shared.toggleDark(on: host) ? "\(host) dark" : "\(host) as it is", of: tab, about: "dark")
     }
 
     func dusk(_ on: Bool, _ tab: Tab) {
@@ -11850,7 +11907,8 @@ final class Browser: NSObject, ObservableObject {
     func pauseDusk() {
         guard prefs.darkensPages else { return }
         Dusk.shared.pause(!Dusk.shared.paused)
-        announce(Dusk.shared.paused ? "Pages as their sites made them, until ⌥⇧⌘D" : "Light pages darkened again")
+        announce(Dusk.shared.paused ? "Pages as their sites made them, until ⌥⇧⌘D" : "Light pages darkened again",
+                 about: "dark")
     }
 
     /// The darkening as it now stands, into every tab's next page and the
@@ -12152,10 +12210,10 @@ extension Browser: WKNavigationDelegate, WKUIDelegate {
         // The chosen modified click: a peek at the link, over this
         // page (see Peek.swift). Only from a tab in the row — within a peek,
         // a link just goes.
-        if prefs.peeksLinks, action.navigationType == .linkActivated,
+        if action.navigationType == .linkActivated,
            ["http", "https"].contains(scheme),
            action.modifierFlags.intersection([.shift, .command, .option, .control]) == prefs.peekClick.flags,
-           let from = tab(for: webView), !peekInFront {
+           let from = peekOpener(for: webView) {
             decisionHandler(.cancel)
             DispatchQueue.main.async { [weak self] in self?.peek(url, from: from) }
             return
@@ -12300,7 +12358,7 @@ extension Browser: WKNavigationDelegate, WKUIDelegate {
         cancelDisplay(for: webView)
         // What the page behind asked and is still waiting to ask goes with
         // the page: shown later, it would pass for the next page's question.
-        if let tab = anyTab(for: webView) ?? (peekTab?.built === webView ? peekTab : nil),
+        if let tab = anyTab(for: webView) ?? peekPage(of: webView),
            let held = heldDialogs.removeValue(forKey: tab.id) {
             held.forEach { $0.dismiss() }
         }
@@ -12595,8 +12653,9 @@ extension Browser: WKNavigationDelegate, WKUIDelegate {
            let little = LittleWindow.holding(opener.id) {
             prepare(tab)
             if let url = action.request.url { tab.setAddressOptimistically(url) }
-            // With the opener's sign-ins, so kept in the opener's space.
-            LittleWindow.show(tab, for: self, space: little.chosenSpace)
+            // With the opener's sign-ins, so kept in the opener's space, and
+            // over the app the opener is over.
+            LittleWindow.show(tab, for: self, space: little.chosenSpace, over: little.over)
             return tab.web
         }
         if prefs.popupWindows, windowFeatures.width != nil || windowFeatures.height != nil {
@@ -12609,7 +12668,11 @@ extension Browser: WKNavigationDelegate, WKUIDelegate {
             let screen = (webView.window?.screen ?? NSScreen.main)?.visibleFrame
             let frame = screen.map { Browsers.popupFrame(width: windowFeatures.width?.doubleValue,
                                                         height: windowFeatures.height?.doubleValue, on: $0) }
+            // Asked for in a small window over another app ("Sign in with…"):
+            // a window of the browser's, so Lun comes forward with it.
+            let little = LittleWindow.holding(opener.id).flatMap { $0.needsFront ? $0 : nil }
             Browsers.open(popup, frame: frame)
+            little?.takeFront(for: popup.window)
             return tab.web
         }
         // The link menu's Open Link in New Tab: behind this tab, where a
@@ -12807,6 +12870,17 @@ extension Browser: WKNavigationDelegate, WKUIDelegate {
     private func refuseAgentDownload(_ download: WKDownload) {
         AgentControl.log.notice("a download in an agent's tab was refused")
         download.cancel { _ in }
+    }
+
+    /// WebKit's right-click menu about to come up, and what is under the
+    /// pointer, asked of a delegate that answers this name, outside the
+    /// public framework. The menu is given back as it came; the page keeps
+    /// the link's address, which nothing says once the menu is its own to
+    /// fill (PageView.willOpenMenu): Peek at Link needs it.
+    @objc(_webView:contextMenu:forElement:)
+    func webView(_ webView: WKWebView, contextMenu menu: NSMenu, forElement element: NSObject) -> NSMenu {
+        (webView as? PageView)?.menuLink = PageView.link(of: element)
+        return menu
     }
 
     /// Download Linked File in the right-click menu. WebKit starts the
@@ -13083,7 +13157,7 @@ extension Browser: WKNavigationDelegate, WKUIDelegate {
             decide = decisionHandler
             // A peek's own page, which isn't in the row: its question goes
             // when it does, or when it is hidden (see followPeek).
-            decideTab = ownTab(for: webView) ?? (peekTab?.built === webView ? peekTab : nil)
+            decideTab = ownTab(for: webView) ?? peekPage(of: webView)
             askedAbout = shy ? "" : key
             askedRevision = shy ? nil : revision
             asking = CaptureAsk(host: host, wants: wants)
@@ -13168,7 +13242,7 @@ extension Browser: WKNavigationDelegate, WKUIDelegate {
     func askedToShareScreen(_ webView: WKWebView, origin: WKSecurityOrigin, frame: WKFrameInfo,
                             systemAudio: Bool, decisionHandler: @escaping (Int) -> Void) {
         if tab(for: webView)?.agent == true { return decisionHandler(0) }
-        let peek = peekTab.flatMap { $0.built === webView ? $0 : nil }
+        let peek = peekPage(of: webView)
         let little = littleTab(for: webView)
         guard decideDisplay == nil, decide == nil,
               let tab = (tabs + parkedTabs).first(where: { $0.built === webView }) ?? peek ?? little
@@ -13297,7 +13371,7 @@ extension Browser: WKNavigationDelegate, WKUIDelegate {
                                completionHandler: @escaping (Bool) -> Void) {
         // A page of this window's own (a tab, in this space or another, or
         // its peek), or a small window's, asked over that window.
-        func owner() -> Tab? { anyTab(for: webView) ?? (peekTab?.built === webView ? peekTab : nil) ?? littleTab(for: webView) }
+        func owner() -> Tab? { anyTab(for: webView) ?? peekPage(of: webView) ?? littleTab(for: webView) }
         guard let asker = owner(), !asker.agent else { return completionHandler(false) }
         guard !domain.isEmpty, !current.isEmpty, domain != current else { return completionHandler(false) }
         ask(from: webView, show: { [weak self, weak webView] in
@@ -13428,11 +13502,13 @@ extension Browser: WKNavigationDelegate, WKUIDelegate {
             // A peek or a small window opens at the size the site has, or
             // the one in Settings, as a tab does: neither is in the row,
             // and both opened at 100% (#691).
-            if let page = peekTab?.built === webView ? peekTab : littleTab(for: webView) {
+            if let page = peekPage(of: webView) ?? littleTab(for: webView) {
                 // Passkeys check the committed page, including here where
                 // the tab has no row yet (#1263).
                 page.didCommit()
                 page.applyRememberedZoom()
+                // A link followed in a peek, under an open find bar.
+                if page.id == tabInFront?.id { invalidateFindPage(retryOnActiveTab: false) }
             }
             return
         }
@@ -13444,10 +13520,8 @@ extension Browser: WKNavigationDelegate, WKUIDelegate {
         // A page that went somewhere else starts a new run of links.
         if linkRun?.opener == tab.id { linkRun = nil }
         tab.extensionReturn.finished(navigation)
-        if tab.id == activeID {
-            invalidateFindPage(retryOnActiveTab: false)
-            linkStatus.dismiss()
-        }
+        if tab.id == tabInFront?.id { invalidateFindPage(retryOnActiveTab: false) }
+        if tab.id == activeID { linkStatus.dismiss() }
         tab.failure = nil
         tab.typing = false
         // Whatever you last set this site to, before it draws a single frame
@@ -13512,7 +13586,18 @@ extension Browser: WKNavigationDelegate, WKUIDelegate {
         // Dark pages again once it has all come in, for a page that drew its
         // look late, or never had a first frame to say so. A peek and a
         // small window stop here: the rest is for a tab in the row.
-        if let tab = popupTab(for: webView) { duskLook(tab) }
+        if let tab = popupTab(for: webView) {
+            duskLook(tab)
+            // Its tab wears the peek's icon (PeekBadge), of a site never
+            // been to as well.
+            if peekPage(of: webView) != nil { Favicons.shared.fetch(for: tab) }
+            // The find bar still open over a page that has just come in: look
+            // for the same words on it.
+            if tab.id == tabInFront?.id, finding, findSpec == nil,
+               !needle.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                look(forward: true)
+            }
+        }
         guard let tab = anyTab(for: webView), let url = tab.address else { return }
         // Again, for a page whose top came in late.
         tab.tint.changed(tab.built)
@@ -13520,12 +13605,6 @@ extension Browser: WKNavigationDelegate, WKUIDelegate {
         if ownBoxWatch == tab.id { watchOwnBox(tab) }
         let typed = typedTo.removeValue(forKey: tab.id)
         tab.uncover()
-        // The find bar still open over a page that has just come in: look
-        // for the same words on it.
-        if tab.id == activeID, finding, findSpec == nil,
-           !needle.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-            look(forward: true)
-        }
         tellStore(tab)
         // A page that arrived after a password went out: did the sign-in take?
         tab.settleSignIn()
@@ -13741,7 +13820,7 @@ extension Browser: WKNavigationDelegate, WKUIDelegate {
     func popupTab(for webView: WKWebView) -> Tab? {
         guard webView.navigationDelegate === self else { return nil }
         return anyTab(for: webView)
-            ?? (peekTab?.built === webView ? peekTab : nil)
+            ?? peekPage(of: webView)
             ?? littleTab(for: webView)
     }
 
@@ -13750,7 +13829,7 @@ extension Browser: WKNavigationDelegate, WKUIDelegate {
     /// row. Only the small windows this browser looks after, so that two
     /// windows don't both dress one.
     var dressed: [Tab] {
-        tabs + parkedTabs + [peekTab].compactMap { $0 } + LittleWindow.all.map(\.tab).filter { $0.delegate === self }
+        tabs + parkedTabs + allPeekPages + LittleWindow.all.map(\.tab).filter { $0.delegate === self }
     }
 
     /// The tab a page belongs to, in the space on screen or another: a page
@@ -13833,7 +13912,7 @@ extension Browser: WKDownloadDelegate {
         if chosen == nil { fetches.entry(for: download)?.inDefaultFolder = !prefs.asksWhereToSave && !askedInstead }
         if held { entry?.answered = Date() }
         completionHandler(file)
-        announce("Downloading \(file.lastPathComponent)")
+        announce("Downloading \(file.lastPathComponent)", about: Browser.fetching(file))
     }
 
     /// The name an extension asked for is kept under the address it asked
@@ -13869,7 +13948,7 @@ extension Browser: WKDownloadDelegate {
         let named = listed && entry?.addressForgotten != true
         Browser.markDownloaded(file, from: named ? source : nil, on: named ? entry?.page : nil)
         guard listed else {
-            announce("Saved \(file.lastPathComponent)")
+            announce("Saved \(file.lastPathComponent)", about: Browser.fetching(file))
             return
         }
         if #available(macOS 15.4, *), let asked = source,
@@ -14062,10 +14141,14 @@ extension Browser: WKDownloadDelegate {
     /// Where Spotlight and Get Info read a file's "Where from".
     nonisolated static let whereFrom = "com.apple.metadata:kMDItemWhereFroms"
 
+    /// What a download's lines are about: "Saved report.pdf" in the place
+    /// of its own "Downloading …", another file's after it.
+    private nonisolated static func fetching(_ file: URL) -> String { "download " + file.lastPathComponent }
+
     private func saved(_ file: URL, from source: URL?, keepsAddress: Bool = true, number: Int? = nil) {
         loot.add(Keep(name: file.lastPathComponent, from: source?.host() ?? "", path: file.path, date: Date(),
                       address: keepsAddress ? Keep.address(of: source) : nil, number: number))
-        announce("Saved \(file.lastPathComponent)", file: file)
+        announce("Saved \(file.lastPathComponent)", file: file, about: Browser.fetching(file))
     }
 
     func download(
@@ -14102,7 +14185,7 @@ extension Browser: WKDownloadDelegate {
             DispatchQueue.main.async { [weak self] in self?.moveAfterRefusal(entry) }
             return
         }
-        if ended.announceFailure { announce("Download failed") }
+        if ended.announceFailure { announce("Download failed", about: entry?.destination.map(Browser.fetching)) }
     }
 
     /// A download whose server hung up while you were choosing where to save
