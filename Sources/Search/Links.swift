@@ -74,6 +74,9 @@ final class Links: NSObject, NSApplicationDelegate {
     /// Whether a download is coming in, the one time Quit asks first.
     @MainActor static var downloading: () -> Bool = { Shared.fetches.downloading }
 
+    /// What can't be saved, and so goes with a quit: Quit says so too.
+    @MainActor static var unsaved: () -> Disk.Trouble? = { Disk.unsaved() }
+
     /// The user's Quit command (⌘Q or Quit Lun) always asks, so a stray ⌘Q
     /// beside ⌘W doesn't close the browser: Lun decides, where a switch
     /// asked every time or never (RetiredSettings). Updater and system
@@ -82,12 +85,14 @@ final class Links: NSObject, NSApplicationDelegate {
         guard !askingToQuit else { return false }
         askingToQuit = true
         defer { askingToQuit = false }
-        guard downloading() else {
+        let losses = [unsaved()?.loss, downloading() ? "A download is still coming in. Quitting stops it." : nil].compactMap { $0 }
+        guard !losses.isEmpty else {
             return Question("Quit Lun?", detail: "Your windows and tabs open again next time.",
                             confirm: "Quit").run()
         }
-        // Return and Escape both keep Lun open: only a click on Quit stops the download.
-        return Question("Quit Lun?", detail: "A download is still coming in. Quitting stops it.",
+        // Return and Escape both keep Lun open: only a click on Quit stops
+        // the download, or lets go of what isn't saved.
+        return Question("Quit Lun?", detail: losses.joined(separator: " "),
                         confirm: "Quit", destructive: true, returnCancels: true).run()
     }
 

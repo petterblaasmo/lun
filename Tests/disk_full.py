@@ -7,7 +7,9 @@ The world's folder is a small APFS disk image of its own, not shown in the
 Finder: filled up, a tab opened after that isn't saved, yesterday's session
 file stays whole with nothing half-written beside it, and the line comes at
 the foot of the window once a second try has failed; with room again the
-tabs are saved and the line goes, with nobody doing anything. With a folder
+tabs are saved and the line goes, with nobody doing anything. While it is
+full Quit says what it would lose, and a space deleted stays, since the copy
+it would be brought back from can't be written. With a folder
 named, the window is pictured there in both looks: room-*.png before, and
 disk-full-*.png with the line up.
 """
@@ -17,6 +19,7 @@ import os
 import subprocess
 import sys
 import tempfile
+import threading
 import time
 from pathlib import Path
 
@@ -56,6 +59,31 @@ def fill():
                 if e.errno != errno.ENOSPC: raise
 
 
+def full():
+    """Full and kept so: what Lun frees is filled again at once."""
+    stop = threading.Event()
+
+    def keep():
+        while not stop.is_set():
+            try: fill()
+            except OSError: pass
+            time.sleep(0.05)
+    fill()
+    filling = threading.Thread(target=keep, daemon=True)
+    filling.start()
+    time.sleep(1)
+
+    def free():
+        stop.set()
+        filling.join()
+        os.remove(FILLER)
+    return free
+
+
+def loses(): return sv.cmd({"do": "probe", "quit": True})["quitLoses"]
+def spaces(**request): return [s["name"] for s in sv.cmd({"do": "space", "window": 1, **request})["spaces"]]
+
+
 def urls():
     try: return [t["url"] for t in sv.session()["tabs"]]
     except (OSError, ValueError) as e: return repr(e)
@@ -83,7 +111,7 @@ def picture(name):
 
 t = sv.T()
 try:
-    sv.setup()
+    sv.setup(spaces=True, sidebar=True)
     attach()
     sv.launch()
     sv.page("before")
@@ -100,12 +128,25 @@ try:
     t.ok("and says why", line() == "Lun can't save: the disk is full", line())
     t.ok("the old session is there, whole", open(f"{sv.SUPPORT}/session.json", "rb").read() == kept)
     t.ok("nothing half-written beside it", leftovers() == [], leftovers())
+    t.ok("Quit says what it would lose", "disk is full" in loses() and "tabs" in loses(), loses())
     picture("disk-full")
 
     os.remove(FILLER)
     t.ok("with room, saved with nobody doing anything", until(lambda: f"{sv.BASE}/after" in urls(), 60), urls())
     t.ok("and the line has gone", until(lambda: line() == "", 5), line())
     t.ok("nothing half-written beside it now either", leftovers() == [], leftovers())
+    t.ok("Quit has nothing to say", loses() == "", loses())
+
+    spaces(action="new", name="Work"); time.sleep(0.6)
+    sv.page("kept")
+    free = full()
+    spaces(action="delete"); time.sleep(1)
+    t.ok("a space whose copy can't be written isn't deleted", "Work" in spaces(), spaces())
+    free()
+    t.ok("saved again with room", until(lambda: loses() == "", 60), loses())
+    spaces(action="delete"); time.sleep(1)
+    t.ok("with room it is", "Work" not in spaces(), spaces())
+    t.ok("and is kept", len(os.listdir(f"{sv.SUPPORT}/Backups/deleted")) == 1)
 finally:
     sv.quit()
     time.sleep(0.5)

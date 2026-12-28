@@ -365,9 +365,9 @@ final class Updater: ObservableObject {
 
     /// Quit, and come back as the new one (Relaunch). Quitting goes through
     /// NSApp so everything that is written on the way out is written, the
-    /// same as ⌘Q. Asked about first when it would stop a download or close
-    /// private tabs (RestartQuestion.swift); the shell that opens Lun again
-    /// is started only once the answer is yes.
+    /// same as ⌘Q. Asked about first when something would go with it, a
+    /// download or private tabs (RestartQuestion.swift); the shell that opens
+    /// Lun again is started only once the answer is yes.
     func relaunch() {
         guard !askingToRestart else { return }
         let loss = RestartLoss.now
@@ -379,7 +379,10 @@ final class Updater: ObservableObject {
         // Asked again while waiting: this answer is the one that counts.
         whenDone = nil
         guard yes else { return }
-        guard loss.download, !question.tookOther, Links.downloading() else { return restarts() }
+        guard loss.download, !question.tookOther else { return restarts() }
+        // In while the question was up. Return said to wait, though, not to
+        // let go of what isn't saved: that is asked about by itself.
+        guard Links.downloading() else { return loss.unsaved == nil ? restarts() : relaunch() }
         say?("Lun restarts when the download is done")
         whenDone = RestartWhenDone(Shared.fetches, told: loss) { [weak self] restarts in
             self?.whenDone = nil

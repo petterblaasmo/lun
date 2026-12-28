@@ -424,6 +424,60 @@ final class BringBackSpaceTests: XCTestCase {
         XCTAssertEqual(Backups.own.deletedSpaces(), [])
     }
 
+    /// With no room for the copy it is brought back from, a space stays, and
+    /// all that is in it.
+    func testASpaceThatCantBeKeptIsNotDeleted() throws {
+        let (first, other) = fill(work)
+        let before = (first.spaces, sites(first), Pins.defs(work.id).map(\.id), PinFolders.folders(work.id).map(\.id))
+        try files.createDirectory(at: Backups.own.folder, withIntermediateDirectories: true)
+        for name in ["deleted", "removed"] {
+            // A file where the folder should be: nothing can be made in it.
+            try? files.removeItem(at: Backups.own.folder.appendingPathComponent(name))
+            try Data().write(to: Backups.own.folder.appendingPathComponent(name))
+        }
+        defer { for name in ["deleted", "removed"] { try? files.removeItem(at: Backups.own.folder.appendingPathComponent(name)) } }
+        first.deleteSpace(work.id)
+        XCTAssertEqual(first.announcement?.contains("wasn't deleted"), true)
+        XCTAssertEqual(first.spaceID, work.id)
+        XCTAssertEqual(first.spaces, before.0)
+        XCTAssertEqual(other.spaces, before.0)
+        XCTAssertEqual(sites(first), before.1)
+        XCTAssertEqual(Pins.defs(work.id).map(\.id), before.2)
+        XCTAssertEqual(PinFolders.folders(work.id).map(\.id), before.3)
+        XCTAssertTrue(Spaces.read().contains { $0.id == work.id })
+    }
+
+    /// One deleted on another Mac goes with no room for its copy too, which
+    /// is written once there is some.
+    func testTheCopyOfASpaceAnotherMacDeletedWaitsForRoom() throws {
+        try deletedElsewhereWithNoRoom { _ in }
+        let kept = try XCTUnwrap(Backups.own.deletedSpaces().first)
+        XCTAssertEqual(kept.name, "Work")
+        XCTAssertTrue(kept.bySync)
+        XCTAssertTrue(sites(try XCTUnwrap(DeletedSpace.read(kept.file)).row).contains("one"))
+        XCTAssertNil(Disk.unsaved())
+    }
+
+    func testACopyThatWaitsForRoomGoesWithTheHistory() throws {
+        try deletedElsewhereWithNoRoom { $0.clearHistory() }
+        XCTAssertEqual(Backups.own.deletedSpaces(), [])
+    }
+
+    private func deletedElsewhereWithNoRoom(_ meanwhile: (Browser) -> Void) throws {
+        let (first, _) = fill(work)
+        let removed = Backups.own.folder.appendingPathComponent("removed")
+        try files.createDirectory(at: Backups.own.folder, withIntermediateDirectories: true)
+        try? files.removeItem(at: removed)
+        try Data().write(to: removed)
+        first.deleteSpace(work.id, bySync: true)
+        XCTAssertFalse(first.spaces.contains { $0.id == work.id })
+        Disk.drain()
+        XCTAssertEqual(Backups.own.deletedSpaces(), [])
+        meanwhile(first)
+        try files.removeItem(at: removed)
+        Disk.drain()
+    }
+
     /// Another profile's isn't this window's to bring back, and with Spaces
     /// off there is nowhere to see it.
     func testItIsOnlyBroughtBackWhereItBelongs() throws {
@@ -504,11 +558,13 @@ final class BringBackSpaceTests: XCTestCase {
         XCTAssertEqual(Backups.own.deletedSpaces().map(\.profile), [profile])
     }
 
-    func testSigningOutOfEverythingTakesThem() {
+    /// The question says that cookies go, and nothing of these.
+    func testSigningOutOfEverythingLeavesThem() {
         let browser = open(Browser(record: nil))
         XCTAssertTrue(Backups.own.keep(deletedSpace(), bySync: false))
+        XCTAssertTrue(Backups.own.keep(deletedSpace(), bySync: true))
         browser.clearSites()
-        XCTAssertEqual(Backups.own.deletedSpaces(), [])
+        XCTAssertEqual(Set(Backups.own.deletedSpaces().map(\.bySync)), [false, true])
     }
 
     // MARK: - what is said
