@@ -10,6 +10,7 @@ final class RestartQuestionTests: XCTestCase {
     private var restarted = 0
     private var restarts: (@MainActor () -> Void)!
     private var privateTabsOpen: (() -> Bool)!
+    private var stoppedHalfway: (() -> Bool)!
 
     override class func setUp() {
         TestWorld.enter()
@@ -21,15 +22,20 @@ final class RestartQuestionTests: XCTestCase {
         restarted = 0
         restarts = Updater.shared.restarts
         privateTabsOpen = Browsers.privateTabsOpen
+        stoppedHalfway = RestartLoss.stoppedHalfway
         Updater.shared.restarts = { [unowned self] in restarted += 1 }
         Links.downloading = { false }
+        Links.unsaved = { nil }
         Browsers.privateTabsOpen = { false }
+        RestartLoss.stoppedHalfway = { false }
     }
 
     override func tearDown() async throws {
         Updater.shared.restarts = restarts
         Links.downloading = { Shared.fetches.downloading }
+        Links.unsaved = { Disk.unsaved() }
         Browsers.privateTabsOpen = privateTabsOpen
+        RestartLoss.stoppedHalfway = stoppedHalfway
     }
 
     func testNothingToLoseRestartsAtOnce() {
@@ -88,6 +94,52 @@ final class RestartQuestionTests: XCTestCase {
         XCTAssertTrue(both.detail.contains("private"))
         XCTAssertEqual(both.question().other, "Restart Now")
         XCTAssertTrue(RestartLoss().isNone)
+    }
+
+    /// A paused one can't be gone on with by the next Lun.
+    func testADownloadStoppedHalfwayIsAskedAbout() {
+        RestartLoss.stoppedHalfway = { true }
+        relaunch { question in
+            XCTAssertNil(question.other, "nothing comes in to wait for")
+            XCTAssertEqual(question.detail, "A download that stopped halfway can't go on after a restart.")
+            question.pressReturn()
+        }
+        XCTAssertEqual(restarted, 0)
+        relaunch { $0.answer(true) }
+        XCTAssertEqual(restarted, 1)
+    }
+
+    /// Tabs that can't be saved don't open again.
+    func testWhatCantBeSavedIsAskedAbout() {
+        Links.unsaved = { .full }
+        relaunch { question in
+            XCTAssertEqual(question.detail?.contains("The disk is full"), true)
+            XCTAssertTrue(question.destructive)
+            question.pressReturn()
+        }
+        XCTAssertEqual(restarted, 0)
+        Browsers.privateTabsOpen = { true }
+        relaunch { question in
+            XCTAssertEqual(question.detail?.contains("Your other windows"), false)
+            question.pressEscape()
+        }
+
+        // The download in while asked, and Return pressed for it: asked
+        // again about what isn't saved.
+        Links.downloading = { true }
+        relaunch { question in
+            Links.downloading = { false }
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) {
+                let next = (NSApp.modalWindow as? QuestionSheet)?.question
+                XCTAssertNil(next?.other)
+                XCTAssertEqual(next?.detail?.contains("The disk is full"), true)
+                next?.pressReturn()
+            }
+            question.pressReturn()
+        }
+        XCTAssertEqual(restarted, 0)
+        relaunch { $0.answer(true) }
+        XCTAssertEqual(restarted, 1)
     }
 
     /// Restart, with the question answered as `answering` does.

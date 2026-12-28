@@ -36,6 +36,15 @@ extension Disk.Trouble {
         case .other: "Lun can't save its tabs and history"
         }
     }
+
+    /// What goes with it, for the question before a quit.
+    var loss: String {
+        let lost = "couldn't save your latest tabs and changes. They're lost if it closes now."
+        return switch self {
+        case .full: "The disk is full, so Lun \(lost) Make some room, and they're saved by themselves."
+        case .other: "Lun \(lost)"
+        }
+    }
 }
 
 struct SavingLine: View {

@@ -542,6 +542,8 @@ enum Disk {
         let behind: Bool
         let encode: @Sendable () -> Data?
         let put: @Sendable () -> Void
+        /// Said of one that only waits for another, too, whose own is there.
+        var why = Trouble.other
     }
     /// The newest write of each file that failed, until it lands or is
     /// overtaken.
@@ -704,6 +706,8 @@ enum Disk {
         if retries.failures.isEmpty || (now && owed[file]?.turn != write.turn) {
             NSLog("Lun: couldn't save %@: %@ (%d)", file.lastPathComponent, String(cString: strerror(code)), code)
         }
+        var write = write
+        write.why = Trouble(code)
         owed[file] = write
         // Another write of a file that is waiting for its next try already:
         // that try is this one's now, no sooner and no later.
@@ -797,6 +801,21 @@ enum Disk {
         let left = owed.values.sorted { $0.turn < $1.turn }
         lock.unlock()
         for write in left { (write.brisk ? brisk : queue).sync { write.put() } }
+    }
+
+    /// Why some of it can't be saved, tried once more first: asked before Lun
+    /// quits, which ends the tries (Links.shouldQuit). Nil at once with
+    /// nothing that failed, which is nearly always.
+    static func unsaved() -> Trouble? {
+        func waiting() -> [Trouble] {
+            lock.lock()
+            defer { lock.unlock() }
+            return owed.values.map(\.why)
+        }
+        guard !waiting().isEmpty else { return nil }
+        drain()
+        let left = waiting()
+        return left.contains(.full) ? .full : left.first
     }
 
     /// The rows of tabs and the windows asked for so far, written: for the

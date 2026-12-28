@@ -19,10 +19,12 @@ import Foundation
 ///
 /// They hold the addresses of tabs, so they go with what they record: when
 /// history is cleared (`wipe`), when you sign out of everything
-/// (`signedOut`), and when a profile is deleted (`forget`).
-/// With no history kept (Preferences.keepsHistory) there is only the latest
-/// of a file with tabs in it, which holds what is open: a tab closed since
-/// would be in the day's.
+/// (`signedOut`, all but the deleted spaces), and when a profile is deleted
+/// (`forget`).
+/// With no history kept (Preferences.keepsHistory) none are made of a file
+/// with tabs in it but the latest, which holds what is open: a tab closed
+/// since would be in the day's. Those made before stay until history is
+/// cleared or their days are up, as Settings says of what is kept already.
 /// Neither sync ever reads the folder: Sync.swift writes files of its own in
 /// the folder chosen, ICloudSync sends records. Time Machine keeps it, as it
 /// keeps the files themselves.
@@ -103,6 +105,12 @@ struct Backups: Sendable {
 
     /// `file` was replaced by `size` bytes (Disk.write).
     static func wrote(_ file: URL, _ size: Int) {
+        lock.lock()
+        let waited = owing[file] != nil && exists(file)
+        if waited { owing[file] = nil }
+        lock.unlock()
+        // A deleted space's, there at last.
+        if waited { return tell() }
         keeping(file)?.wrote(file.lastPathComponent, size)
     }
 
@@ -187,20 +195,36 @@ struct Backups: Sendable {
     static let keptChanged = Notification.Name("SearchDeletedSpacesChanged")
     private static func tell() { NotificationCenter.default.post(name: keptChanged, object: nil) }
 
+    /// The deleted spaces whose file there was no room for, by that file:
+    /// whose each was, and when it went. The lock's, as the copies are.
+    nonisolated(unsafe) private static var owing: [URL: (profile: UUID, at: Date)] = [:]
+
     /// A space about to be deleted, in a file of its own: on disk once this
-    /// returns true, before anything of it is torn down.
+    /// returns true, before anything of it is torn down. One deleted on
+    /// another Mac goes here whatever this returns, so not written now it is
+    /// written once there is room, as any other save (Disk).
     @discardableResult
     func keep(_ space: DeletedSpace, bySync: Bool, now: Date = Date()) -> Bool {
         guard let data = try? JSONEncoder().encode(space) else { return false }
         let into = bySync ? removed : deleted
-        defer { Self.tell() }
-        Self.lock.lock()
-        defer { Self.lock.unlock() }
-        try? FileManager.default.createDirectory(at: into, withIntermediateDirectories: true)
         let file = into.appendingPathComponent("\(space.space.id.uuidString).\(Self.stamp(now)).json")
-        guard (try? data.write(to: file, options: .atomic)) != nil else { return false }
-        letGo(now: now)
-        return true
+        Self.lock.lock()
+        try? FileManager.default.createDirectory(at: into, withIntermediateDirectories: true)
+        let kept = (try? data.write(to: file, options: .atomic)) != nil
+        if kept { letGo(now: now) } else if bySync { Self.owing[file] = (space.space.profileID, now) }
+        Self.lock.unlock()
+        if kept { Self.tell() } else if bySync { Disk.write(file) { data } }
+        return kept
+    }
+
+    /// Those waiting for room that `those` are, written no more. With the
+    /// lock let go of: Disk has one of its own.
+    private static func disown(_ those: ((profile: UUID, at: Date)) -> Bool) {
+        lock.lock()
+        let going = owing.filter { those($0.value) }.map(\.key)
+        for file in going { owing[file] = nil }
+        lock.unlock()
+        for file in going { Disk.remove(file, now: true) }
     }
 
     /// The spaces that can be brought back, the last deleted first. One
@@ -274,16 +298,17 @@ struct Backups: Sendable {
         }
     }
 
-    /// Signed out of everything in `profile`: every copy, as an address can
-    /// sign in too, and the spaces that profile deleted.
-    @MainActor static func signedOut(of profile: UUID) {
+    /// Signed out of everything: every copy, as an address can sign in too.
+    /// Not the deleted spaces: those were promised for a week, and have the
+    /// addresses of their tabs as the windows still have theirs.
+    @MainActor static func signedOut() {
         settle()
         own.wipe()
-        own.wipeDeleted(of: profile)
     }
 
     /// The spaces a profile deleted from `since` on.
     func wipeDeleted(of profile: UUID, since: Date = .distantPast) {
+        Self.disown { $0.profile == profile && $0.at >= since }
         Self.lock.lock()
         for kept in everyKept() where kept.at >= since {
             // One that can't be looked into may be that profile's, and goes.
@@ -333,6 +358,7 @@ struct Backups: Sendable {
             .compactMap { try? JSONDecoder().decode([Space].self, from: $0) }.joined()
         let theirs = known.filter { space in space.profile.map { ids.contains($0) } ?? false }.map(\.id)
         let all = Set(ids + theirs).map(\.uuidString)
+        Self.disown { ids.contains($0.profile) }
         let spaces = everyKept().map(\.url)
         func names(_ url: URL) -> Bool {
             let name = url.lastPathComponent
