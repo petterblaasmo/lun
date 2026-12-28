@@ -2547,7 +2547,7 @@ final class Browser: NSObject, ObservableObject {
                 cleared.leave()
             }
         }
-        Backups.signedOut(of: profileID)
+        Backups.signedOut()
         cleared.notify(queue: .main, execute: done)
         announce("Signed out of everything")
     }
