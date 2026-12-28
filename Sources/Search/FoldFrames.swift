@@ -6,9 +6,7 @@ import WebKit
 /// each slide timed frame by frame (Bench "foldframes", idea 847). "steps"
 /// says what each press is, in turn: "fold", ⌘S, or "peek", the folded
 /// column brought out for a look or put back, by View › Peek at Sidebar,
-/// which the real pointer somewhere else doesn't put away; "panel", the side
-/// panel opened on "site", or closed; "tab", the next tab in front. Joined by
-/// a +, the second comes a tenth of a second into the first.
+/// which the real pointer somewhere else doesn't put away.
 ///
 /// A hidden probe draws nothing, so its browser window is first staged far
 /// off every screen and ordered in there, kept out of the app's hiding, with
@@ -37,9 +35,9 @@ enum FoldFrames {
         let rest = request["rest"] as? Double ?? 0.35
         let steps = request["steps"] as? [String] ?? ["fold"]
         if let slides = request["slides"] as? Bool { browser.prefs.slidesColumn = slides }
+        guard stage(window) else { answer(["error": "the window would have shown"]); return }
         // The Mac's Reduce Motion as this run should see it, as "layershot" has it.
         if request.keys.contains("reduceMotion") { Motion.testReduceMotion = request["reduceMotion"] as? Bool }
-        guard stage(window) else { answer(["error": "the window would have shown"]); return }
         // Half a second for WebKit and the column to draw where they now are.
         later(0.5) {
             var presses: [[String: Any]] = []
@@ -169,7 +167,9 @@ enum FoldFrames {
         }
     }
 
-    /// One press, as `step` says (see above).
+    /// One press, as `step` says (see above). Also "panel", the side panel
+    /// opened on "site", or closed, and "tab", the next tab in front; joined
+    /// by a +, the second comes a tenth of a second into the first.
     static func act(_ step: String, site: URL?, in browser: Browser) {
         switch step {
         case "peek": browser.peekColumn()
