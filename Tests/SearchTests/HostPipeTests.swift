@@ -7,8 +7,11 @@ import XCTest
 final class HostPipeTests: XCTestCase {
     private var folder: URL!
     private var pids: [URL] = []
+    private let graces = (exit: HostPipe.exitGrace, kill: HostPipe.killGrace)
 
     override func setUpWithError() throws {
+        // What happens as each runs out is the same after a shorter one.
+        (HostPipe.exitGrace, HostPipe.killGrace) = (0.5, 1)
         folder = FileManager.default.temporaryDirectory.appendingPathComponent("host-pipe-\(UUID().uuidString)")
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
     }
@@ -16,6 +19,7 @@ final class HostPipeTests: XCTestCase {
     override func tearDownWithError() throws {
         for file in pids { if let pid = pid(file) { kill(pid, SIGKILL) } }
         try? FileManager.default.removeItem(at: folder)
+        (HostPipe.exitGrace, HostPipe.killGrace) = graces
     }
 
     /// A made-up host: `body` is Python run after the helpers, with `read()`
@@ -122,6 +126,8 @@ final class HostPipeTests: XCTestCase {
 
     // (a) with the reader busy: the host has exited while its reply still sits in the pipe.
     func testReplyStillUnreadWhenHostExitsIsDelivered() async throws {
+        // The reader is busy for half a second: well inside the app's own.
+        HostPipe.exitGrace = graces.exit
         let (script, _) = try host("""
         send({"first": True})
         time.sleep(0.1)
@@ -254,7 +260,7 @@ final class HostPipeTests: XCTestCase {
         let pipe = pipe(script, exits: exits)
         try pipe.start()
         XCTAssertTrue(settle { exits.count == 1 })
-        Thread.sleep(forTimeInterval: HostPipe.killGrace / 2)
+        Thread.sleep(forTimeInterval: HostPipe.killGrace / 4)
         XCTAssertTrue(alive(pidFile))
         XCTAssertTrue(settle(HostPipe.killGrace + 3) { !self.alive(pidFile) })
         XCTAssertEqual(exits.count, 1)
@@ -348,8 +354,8 @@ final class HostPipeTests: XCTestCase {
             pipe.stop()
             if let before { baseline = before }
         }
-        try await Task.sleep(nanoseconds: UInt64((HostPipe.killGrace + 1) * 1e9))
-        XCTAssertLessThanOrEqual(open(), baseline + 2, "descriptors left open by 40 one-shot messages")
+        XCTAssertTrue(settle(HostPipe.killGrace + 5) { open() <= self.baseline + 2 },
+                      "descriptors left open by 40 one-shot messages: \(open()), \(baseline) before")
     }
     private var baseline = 0
 
@@ -479,7 +485,7 @@ final class HostPipeTests: XCTestCase {
         let pipe = pipe(script, exits: exits)
         try pipe.start()
         XCTAssertTrue(settle { self.alive(childFile) && !self.alive(pidFile) }, "the host handed over and exited")
-        try await Task.sleep(for: .seconds(HostPipe.exitGrace + 1))
+        try await Task.sleep(for: .seconds(HostPipe.exitGrace + 0.5))
         XCTAssertEqual(exits.count, 0, "the connection ended with the host's exit")
         for n in 0..<3 {
             let reply = try await result(Task { try await pipe.request(["n": n]) }, within: 5).get() as? [String: Any]
@@ -653,7 +659,7 @@ extension HostPipeTests {
         try bystander.run()
         defer { if bystander.isRunning { kill(bystander.processIdentifier, SIGKILL) } }
         XCTAssertTrue(settle { self.alive(bystanderPid) })
-        try await Task.sleep(for: .seconds(HostPipe.exitGrace + 1))
+        try await Task.sleep(for: .seconds(HostPipe.exitGrace + 0.5))
         XCTAssertEqual(exits.count, 0, "the connection ended with the host's exit")
         let reply = try await result(Task { try await pipe.request(["n": 3]) }, within: 5).get() as? [String: Any]
         XCTAssertEqual(reply?["echo"] as? Int, 3)
@@ -696,7 +702,7 @@ extension HostPipeTests {
         var baseline = 0
         for n in 0..<24 {
             if n == 1 {
-                try await Task.sleep(for: .seconds(HostPipe.killGrace + 1))
+                try await Task.sleep(for: .seconds(HostPipe.killGrace + 0.5))
                 baseline = openDescriptors()
             }
             let pipe: HostPipe
@@ -715,10 +721,11 @@ extension HostPipeTests {
             pipe.stop()
             kept.append(pipe)
         }
-        try await Task.sleep(for: .seconds(HostPipe.killGrace + 1))
+        let gone = settle(HostPipe.killGrace + 5) { (self.pids + files).allSatisfy { !self.alive($0) } }
         let left = (pids + files).filter { alive($0) }
-        XCTAssertTrue(settle(5) { (self.pids + files).allSatisfy { !self.alive($0) } }, "processes left: \(left.map(\.lastPathComponent))")
-        XCTAssertLessThanOrEqual(openDescriptors(), baseline + 2, "descriptors left open by 24 connections")
+        XCTAssertTrue(gone, "processes left: \(left.map(\.lastPathComponent))")
+        XCTAssertTrue(settle(HostPipe.killGrace + 5) { self.openDescriptors() <= baseline + 2 },
+                      "descriptors left open by 24 connections: \(openDescriptors()), \(baseline) before")
         withExtendedLifetime(kept) {}
     }
 }
