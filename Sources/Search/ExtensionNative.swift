@@ -336,15 +336,16 @@ struct HostRest: Equatable {
 /// One host program and the framing Chrome uses to talk to it.
 @available(macOS 15.4, *)
 final class HostPipe: @unchecked Sendable {
+    /// The two waits below. Set only by tests, which would otherwise sit them out.
+    nonisolated(unsafe) static var graces = (exit: exitGrace, kill: killGrace)
+
     /// How long a host that has exited may leave its output open (a child
     /// of its own still holding it) before the connection ends anyway. Not
     /// for a connected host whose group still runs: that one handed over,
     /// and its connection lasts until its output closes, as in Chrome.
-    /// Set only by tests, which would otherwise sit it out.
-    nonisolated(unsafe) static var exitGrace: TimeInterval = 1.5
+    static let exitGrace: TimeInterval = 1.5
     /// How long a host has, once asked to stop, before it is killed, as in Chrome.
-    /// Set only by tests, too.
-    nonisolated(unsafe) static var killGrace: TimeInterval = 2
+    static let killGrace: TimeInterval = 2
     /// The most a host may send in one message, as in Chrome; a message to it is held to the same.
     static let frameCap = 1 << 20
 
@@ -509,7 +510,7 @@ final class HostPipe: @unchecked Sendable {
             if now {
                 self.finish()
             } else if !handedOver {
-                DispatchQueue.global().asyncAfter(deadline: .now() + Self.exitGrace) { self.finish(); self.end() }
+                DispatchQueue.global().asyncAfter(deadline: .now() + Self.graces.exit) { self.finish(); self.end() }
             }
         }
         // The host's start, should it be gone (and reaped) before it can be
@@ -840,7 +841,7 @@ final class HostPipe: @unchecked Sendable {
             if !strays.isEmpty {
                 ExtensionNative.log.notice("Host \(self.name, privacy: .public) left \(strays.count, privacy: .public) process(es) outside its group holding its connection: stopped with it")
                 Self.signal(strays, SIGTERM)
-                DispatchQueue.global().asyncAfter(deadline: .now() + Self.killGrace) { Self.signal(strays, SIGKILL) }
+                DispatchQueue.global().asyncAfter(deadline: .now() + Self.graces.kill) { Self.signal(strays, SIGKILL) }
             }
             self.stopReading()
             self.writing.lock()
@@ -853,7 +854,7 @@ final class HostPipe: @unchecked Sendable {
         // The host and its group, even once the host itself has exited:
         // what it left in the group goes with it (see signal).
         signal(SIGTERM)
-        DispatchQueue.global().asyncAfter(deadline: .now() + Self.killGrace) {
+        DispatchQueue.global().asyncAfter(deadline: .now() + Self.graces.kill) {
             self.signal(SIGKILL)
             Self.runningLock.lock()
             Self.running[ObjectIdentifier(self)] = nil
