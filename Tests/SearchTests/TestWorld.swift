@@ -87,6 +87,7 @@ enum TestWorld {
     ///   its tabs are the profile's session files, and the next test's window
     ///   opened with them: five tabs asked for, nineteen in the row.
     /// - The pins, which every window of a space shows.
+    /// - The Archive, which every tab a test closes goes into.
     /// - The spaces: spaces.json and Spaces.known. A test that wrote a
     ///   space before the home (ProfilesTests) had the next test's window
     ///   open in that space.
@@ -108,6 +109,10 @@ enum TestWorld {
         if PageRoom.headless.window?.isVisible == true {
             PageRoom.headless.window?.orderOut(nil)
             left.append("agents' room")
+        }
+        if !Archive.of(Profile.personalID).tabs.isEmpty {
+            Archive.of(Profile.personalID).clear()
+            left.append("archive")
         }
         Disk.drain()
         Store.holdNothing()
