@@ -111,7 +111,7 @@ extension Browser {
     /// of its own instead, as before there was a panel.
     func sidePanelFailed(_ url: URL) {
         guard case .page(_, let shown, _) = sidePanel, shown == url else { return }
-        closeSidePanel()
+        closeSidePanel(sliding: false)
         guard #available(macOS 15.4, *), (try? Extensions.mayOpen(url)) != nil else { return }
         open(url, foreground: true)
     }
@@ -180,7 +180,7 @@ extension Browser {
     func sitePanelToTab() {
         guard case .site(let first, _) = sidePanel else { return }
         let url = SidePanelPages.shared.siteArrived(in: self) ?? first
-        closeSidePanel()
+        closeSidePanel(sliding: false)
         open(url, foreground: true)
     }
 
@@ -201,7 +201,8 @@ extension Browser {
     }
 
     /// Closed: an extension's page is let go, as Chrome does. It slides away
-    /// (slidePanel) unless its tab goes with it, or its extension.
+    /// (slidePanel) unless its tab goes with it, or its extension, or its
+    /// page becomes a tab.
     func closeSidePanel(sliding: Bool = true) {
         if case .page(_, _, let tab?) = sidePanel { SidePanelPages.shared.unbind(tab, in: self) }
         slidePanel(out: false, sliding: sliding) {

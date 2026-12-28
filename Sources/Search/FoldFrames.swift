@@ -37,6 +37,8 @@ enum FoldFrames {
         let rest = request["rest"] as? Double ?? 0.35
         let steps = request["steps"] as? [String] ?? ["fold"]
         if let slides = request["slides"] as? Bool { browser.prefs.slidesColumn = slides }
+        // The Mac's Reduce Motion as this run should see it, as "layershot" has it.
+        if request.keys.contains("reduceMotion") { Motion.testReduceMotion = request["reduceMotion"] as? Bool }
         guard stage(window) else { answer(["error": "the window would have shown"]); return }
         // Half a second for WebKit and the column to draw where they now are.
         later(0.5) {
