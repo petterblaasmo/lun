@@ -400,6 +400,40 @@ final class SidebarPressTests: XCTestCase {
         XCTAssertFalse(lab.isOpen)
     }
 
+    /// One view of AppKit's own on each row, for its middle button and for
+    /// where a carried tab is let go (MiddleClick.drop): with Split View off
+    /// it is no place to let one go, and still closes the tab.
+    func testRowKeepsItsMiddleButtonWithSplitViewOff() async throws {
+        let browser = makeBrowser()
+        browser.prefs.splitView = true
+        let window = makeWindow(browser)
+        try await settle()
+        func rows(in view: NSView) -> [MiddleClick.Catch] {
+            (view as? MiddleClick.Catch).map { [$0] } ?? view.subviews.flatMap(rows)
+        }
+        let content = try XCTUnwrap(window.contentView)
+        let tab = browser.tabs[1]
+        let row = try XCTUnwrap(rows(in: content).first { $0.tab === tab })
+        XCTAssertTrue(row.browser === browser)
+        XCTAssertEqual(row.kind, .strip)
+        browser.prefs.splitView = false
+        try await settle()
+        XCTAssertTrue(row.window === window)
+        XCTAssertNil(row.browser)
+        XCTAssertNil(row.tab)
+
+        let middle = row.convert(NSPoint(x: row.bounds.midX, y: row.bounds.midY), to: nil)
+        // Let go elsewhere, the press is taken back.
+        row.otherMouseDown(with: try event(.otherMouseDown, at: middle, in: window))
+        row.otherMouseUp(with: try event(.otherMouseUp, at: .zero, in: window))
+        XCTAssertEqual(browser.tabs.count, 3)
+        row.otherMouseDown(with: try event(.otherMouseDown, at: middle, in: window))
+        row.otherMouseUp(with: try event(.otherMouseUp, at: middle, in: window))
+        try await settle()
+        XCTAssertEqual(browser.tabs.count, 2)
+        XCTAssertFalse(browser.tabs.contains { $0 === tab })
+    }
+
     private func makeBrowser() -> Browser {
         _ = NSApplication.shared
         activationPolicy = NSApp.activationPolicy()

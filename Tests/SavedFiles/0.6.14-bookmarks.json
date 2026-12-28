@@ -1,0 +1,45 @@
+[
+ {
+  "id": "00000001-AAAA-4BBB-8CCC-000000000001",
+  "title": "Home",
+  "children": [
+   {
+    "id": "00000002-AAAA-4BBB-8CCC-000000000002",
+    "title": "Example",
+    "url": "https://example.com/"
+   },
+   {
+    "id": "00000003-AAAA-4BBB-8CCC-000000000003",
+    "title": "",
+    "url": "https://example.org/news"
+   },
+   {
+    "id": "00000004-AAAA-4BBB-8CCC-000000000004",
+    "title": "Deeper",
+    "children": [
+     {
+      "id": "00000005-AAAA-4BBB-8CCC-000000000005",
+      "title": "Net",
+      "url": "https://example.net/a?b=1"
+     }
+    ]
+   }
+  ]
+ },
+ {
+  "id": "00000006-AAAA-4BBB-8CCC-000000000006",
+  "title": "Reading",
+  "children": [
+   {
+    "id": "00000007-AAAA-4BBB-8CCC-000000000007",
+    "title": "Later",
+    "url": "https://example.com/later"
+   }
+  ]
+ },
+ {
+  "id": "00000008-AAAA-4BBB-8CCC-000000000008",
+  "title": "Loose",
+  "url": "https://example.net/"
+ }
+]

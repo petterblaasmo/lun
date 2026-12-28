@@ -9,4 +9,3 @@ DevPanelTests  # the recorder's rows never came
 DevTabRecorderTests  # never recorded the first time
 DownloadLifecycleTests  # timed out waiting for the download
 ExtensionPageScriptTests  # the page's script never ran
-WakeLatencyTests  # the page was asked for on the timer's tick, not as the view landed

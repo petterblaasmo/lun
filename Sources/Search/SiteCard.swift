@@ -201,9 +201,11 @@ enum SiteCardPanel {
     private static var follower: Timer?
     private static func keepUnder(_ browser: Browser) {
         follower?.invalidate()
-        follower = Timer.scheduledTimer(withTimeInterval: 0.05, repeats: true) { [weak browser] _ in
+        follower = Timer.scheduledTimer(withTimeInterval: 0.05, repeats: true) { [weak browser] timer in
             MainActor.assumeIsolated {
-                guard let browser, let panel, let field = field(in: browser), let spot = spot(of: field) else { return }
+                // The window or the card gone: nothing left to follow.
+                guard let browser, let panel else { return timer.invalidate() }
+                guard let field = field(in: browser), let spot = spot(of: field) else { return }
                 let (origin, _) = placement(panel.frame.size, under: spot, on: field.window?.screen)
                 if panel.frame.origin != origin { panel.setFrameOrigin(origin) }
             }
@@ -580,14 +582,16 @@ struct SiteCard: View {
     /// as the blocker is decided for a page as it starts (#861).
     @ViewBuilder private var blocker: some View {
         if let host = Self.blockerHost(tab, browser) {
-            Blocker(host: host) { tab.reload() }
+            Blocker(host: host) { browser.block($0, on: host, reloading: tab, asking: close, then: $1) }
         }
     }
 
-    /// The site the blocker line is about, when the card has that line.
+    /// The site the blocker line is about, when the card has that line: of a
+    /// page the blocker stopped whole, the site it would have been on, not the
+    /// page still underneath.
     static func blockerHost(_ tab: Tab, _ browser: Browser) -> String? {
         guard !tab.shy, browser.prefs.shielded, Shield.shared.trouble == nil,
-              let url = tab.pageAddress, ["http", "https"].contains(url.scheme?.lowercased())
+              let url = tab.failure != nil ? tab.shownURL : tab.pageAddress, ["http", "https"].contains(url.scheme?.lowercased())
         else { return nil }
         return browser.curtain.host(of: url)
     }
@@ -690,24 +694,24 @@ struct SiteCard: View {
     /// Its line: on is the blocker at work here.
     private struct Blocker: View {
         let host: String
-        let reload: () -> Void
+        let turn: (Bool, @escaping () -> Void) -> Void
         @State private var on: Bool
 
-        init(host: String, reload: @escaping () -> Void) {
+        init(host: String, turn: @escaping (Bool, @escaping () -> Void) -> Void) {
             self.host = host
-            self.reload = reload
+            self.turn = turn
             _on = State(initialValue: !Shield.shared.isPaused(on: host))
         }
 
         var body: some View {
             Line("Block Ads and Trackers") {
-                Switch(on: $on)
+                // It moves once the page may go: asked first about something
+                // typed, Cancel finds it where it was.
+                Switch(on: Binding(get: { on }, set: { value in
+                    turn(value) { withAnimation(Motion.settle) { on = value } }
+                }))
             }
             .help("Turn off here if the site breaks; the page reloads")
-            .onChange(of: on) { _, value in
-                Shield.shared.pause(host, !value)
-                reload()
-            }
         }
     }
 
@@ -1185,6 +1189,40 @@ extension Browser {
             SiteCardPanel.show(for: tab, in: self)
         } else {
             beginTabEdit(tab, card: true)
+        }
+    }
+}
+
+// MARK: - what loads the page again
+
+extension Browser {
+    /// `act`, which loads the tab's page again: at once, unless it has
+    /// unsaved form entries. Then asked first, as Move to Space asks, and
+    /// Cancel leaves everything as it was. A form that won't send is the
+    /// usual reason to turn the blocker off, and what was written in it was
+    /// gone with no word said. `asking`, before the question comes up: the
+    /// card it came from goes first (see SiteCard.after).
+    func askUnsaved(reloading tab: Tab, _ title: String, detail: String, confirm: String,
+                    asking: @escaping () -> Void = {}, then act: @escaping () -> Void) {
+        tab.unsaved(onPage: true) { unsaved in
+            guard unsaved else { return act() }
+            asking()
+            DispatchQueue.main.async { Ask.sure(title, detail: detail, confirm: confirm, then: act) }
+        }
+    }
+
+    /// Site Information's Block Ads and Trackers, turned for `host`. `done`
+    /// once it is, and never after Cancel.
+    func block(_ on: Bool, on host: String, reloading tab: Tab, asking: @escaping () -> Void = {},
+               then done: @escaping () -> Void = {}) {
+        askUnsaved(
+            reloading: tab, "Reload Page?",
+            detail: "This page has unsaved form entries. It will reload with the blocker \(on ? "on" : "off") for this site, so the entries may be lost.",
+            confirm: "Reload", asking: asking
+        ) { [weak tab] in
+            Shield.shared.pause(host, !on)
+            tab?.reload()
+            done()
         }
     }
 }

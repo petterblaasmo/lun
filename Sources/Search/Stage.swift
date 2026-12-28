@@ -8,26 +8,9 @@ import WebKit
 /// so going from blank to loaded changes nothing about the value the window
 /// hands down — SwiftUI sees the same reference, re-runs nothing, and the page
 /// arrives in WebKit without ever being put on screen. Watching it here is
-/// what turns that into a redraw.
-/// The wall behind a blank tab, Settings › Themes. A view of its own so
-/// that only a blank tab watches the settings: every page doing it drew
-/// itself again at each change of any setting, the column's width dragged
-/// through included.
-private struct BlankWall: View {
-    /// The window, for the space's colour on a blank tab with no theme.
-    var browser: Browser?
-    @ObservedObject private var prefs = Shared.prefs
-
-    var body: some View {
-        if prefs.homeTheme != .off {
-            HomeBackground(theme: prefs.homeTheme, tuning: prefs.homeTuning, image: prefs.homeThemeImage,
-                           shuffle: prefs.homeShuffle)
-        } else {
-            PageGround(browser: browser)
-        }
-    }
-}
-
+/// what turns that into a redraw. Nor are the settings watched here: every
+/// page doing it drew itself again at each change of any setting, the
+/// column's width dragged through included.
 struct Page: View {
     @ObservedObject var tab: Tab
     /// False where the page itself is held elsewhere (see PaneStage.swift)
@@ -42,12 +25,12 @@ struct Page: View {
     var body: some View {
         ZStack {
             // A blank tab owns no page to paint over this, and a tab that
-            // gets one is no longer blank, so the wall goes with the load.
+            // gets one is no longer blank, so the ground goes with the load.
             // Split panes draw their layers through here too.
             // Cut to the card's corners itself, as Search's own pages are:
             // the card's clip doesn't reach under the page's AppKit view.
             if tab.isBlank {
-                BlankWall(browser: browser)
+                PageGround(browser: browser)
                     .clipShape(RoundedRectangle(cornerRadius: corner, style: .continuous))
             }
             // A tab put down with ⌘W has no view, and asking for one here
@@ -1681,6 +1664,7 @@ struct Trouble: View {
         case NSURLErrorTimedOut: return "\(host) isn’t answering"
         case NSURLErrorCannotConnectToHost: return "\(host) refused the connection"
         case NSURLErrorSecureConnectionFailed, NSURLErrorServerCertificateUntrusted: return "The connection to \(host) isn’t secure"
+        case Browser.blockedCode: return "An ad blocker stopped \(host)"
         default: return message
         }
     }
@@ -1701,6 +1685,11 @@ struct Trouble: View {
         case NSURLErrorTimedOut: return "The site is down or too busy to reply."
         case NSURLErrorCannotConnectToHost: return "The site’s server is there, and isn’t taking visits."
         case NSURLErrorSecureConnectionFailed, NSURLErrorServerCertificateUntrusted: return "Lun didn’t open it: what you send could be read on the way."
+        // The way on, where there is one: not in a private tab or a small
+        // window, nor for what an extension stopped.
+        case Browser.blockedCode:
+            guard let tab, let browser, let site = SiteCard.blockerHost(tab, browser), !Shield.shared.isPaused(on: site) else { return nil }
+            return "To open it anyway, click its tab and turn off Block Ads and Trackers."
         default: return nil
         }
     }

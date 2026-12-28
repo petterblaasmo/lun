@@ -14,7 +14,7 @@ ms. The room is now covered in the page's own colour until WebKit has drawn
 it (by its stage as the page grows with the slide, PinnedDrawing, or where
 nothing slides by Browser.cover). Read through the bench's `foldtime`: covers laid, one there
 while the column moves, none left once the page is drawn. Card, edge to
-edge and Reduce animations, where the column goes at once and waits for the
+edge and Reduce Motion, where the column goes at once and waits for the
 page to be drawn first.
 
 And ⌘S with the column out over the page (the pointer at the edge brought
@@ -53,7 +53,7 @@ def check(label, slides=True):
         t.ok(f"{label}: covered while the column slides",
              bool(grown) and grown[0]["covered"] >= 1, [(p["at"], round(p["page"]), p["covered"]) for p in passes][:12])
     t.ok(f"{label}: the cover goes once the page is drawn", a.get("coveredAfter") == 0, a.get("coveredAfter"))
-    # Gone at once under Reduce animations, the column left its place a
+    # Gone at once under Reduce Motion, the column left its place a
     # flat band of the page's ground until the page was drawn (idea 1254).
     # It waits for the page as the slide does, up to 0.12 s for this one.
     # Sliding, the page grows with the column (fold_flash.py).
@@ -85,8 +85,9 @@ try:
     sv.setup(**{"sidebar": True, "layout.cards": False}); sv.launch()
     check("edge to edge")
     sv.quit()
-    sv.setup(**{"sidebar": True, "motion.instant": True}); sv.launch()
-    check("Reduce animations", slides=False)
+    sv.setup(sidebar=True); sv.launch()
+    sv.cmd({"do": "ui", "reduceMotion": True})
+    check("Reduce Motion", slides=False)
 finally:
     t.done(); sv.finish()
 sys.exit(1 if t.failed else 0)

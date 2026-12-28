@@ -297,6 +297,38 @@ final class HostPipeTests: XCTestCase {
         pipe.stop()
     }
 
+    // A message to a host may be far longer than one from it: 64 MiB, as in
+    // Chrome, where 1 MB was the most both ways.
+    func testMessageOverAMegabyteReachesTheHost() async throws {
+        let (script, _) = try host("""
+        send({"got": len(read()["blob"])})
+        """)
+        let pipe = pipe(script, exits: Counter())
+        try pipe.start()
+        let blob = String(repeating: "x", count: 3 * HostPipe.frameCap)
+        let reply = try await result(Task { try await pipe.request(["blob": blob]) }).get() as? [String: Any]
+        XCTAssertEqual(reply?["got"] as? Int, blob.count)
+        pipe.stop()
+    }
+
+    // Past that it isn't sent, and says so; the host is still there.
+    func testMessagePastWhatChromeSendsIsRefused() async throws {
+        let (script, pidFile) = try host("""
+        send({"got": read()["n"]})
+        """)
+        let pipe = pipe(script, exits: Counter())
+        try pipe.start()
+        let long = String(repeating: "x", count: HostPipe.sendCap)
+        guard case .failure(let error) = await result(Task { try await pipe.request(["blob": long]) }) else {
+            return XCTFail("a message past the cap was sent")
+        }
+        XCTAssertEqual(error.localizedDescription, "Message exceeded maximum allowed size of 64MiB.")
+        let reply = try await result(Task { try await pipe.request(["n": 1]) }).get() as? [String: Any]
+        XCTAssertEqual(reply?["got"] as? Int, 1, "nothing of the long one reached it")
+        XCTAssertNotNil(pid(pidFile))
+        pipe.stop()
+    }
+
     // (g) a host that exits while a child of its own holds its output open.
     func testHostExitingWithOutputHeldOpenEndsAfterGrace() async throws {
         let childFile = folder.appendingPathComponent("\(UUID().uuidString).pid")

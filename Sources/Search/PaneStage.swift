@@ -3,12 +3,11 @@ import Combine
 import SwiftUI
 import WebKit
 
-// Split View's stage, while the switch is on: one AppKit view that holds
-// every page on screen, one to four, and is never rebuilt — not from one tab
-// to the next, not from one page to two or more. Each page keeps a StageView of its
-// own (see Stage.swift), so everything that stage learned about taking a
-// page back holds here too. With the switch off none of this exists, and the
-// window's stage is the one it always was.
+// The window's stage: one AppKit view that holds every page on screen, one
+// to four, and is never rebuilt — not from one tab to the next, not from one
+// page to two or more. Each page keeps a StageView of its own (see
+// Stage.swift), so everything that stage learned about taking a page back
+// holds here too.
 //
 // The dividers are this view's own: one between each two pages, each follows
 // the pointer, lays the pages out as it goes, and tells the split once, when
@@ -1284,7 +1283,7 @@ extension PaneStage {
             })
         }
         // Under Reduce Motion nothing travels: the old pictures dissolve
-        // into the new layout. With Reduce animations, not even that.
+        // into the new layout.
         guard !reduced else { return fade() }
         NSAnimationContext.runAnimationGroup({ context in
             // Search's glide, as near as a curve comes to its spring:

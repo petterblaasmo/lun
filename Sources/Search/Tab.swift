@@ -1400,6 +1400,9 @@ final class Tab: ObservableObject, Identifiable, HandsKeysBack {
     /// what you were just reading is what you are most likely to want back.
     /// Written into the session, so a tab's time away counts across quits.
     private(set) var touched = Date()
+    /// What the window it is in listens to in it (Browser.listen(to:)): it
+    /// goes with the tab.
+    var listeners = Set<AnyCancellable>()
     /// Whether `touched` says a look at all: a tab made this run and never
     /// looked at has only the time it was made there (see FolderPeek).
     private(set) var looked = false
@@ -1409,6 +1412,10 @@ final class Tab: ObservableObject, Identifiable, HandsKeysBack {
     var typedIn: UInt64?
     /// Whether that look was at the page the tab still shows.
     var holdsTyped: Bool { built != nil && typedIn == documentGeneration }
+    /// The same, for the document whose sessionStorage a look for sleep
+    /// could not get kept (KeptSession): it would have been lost.
+    var unkeptIn: UInt64?
+    var holdsUnkept: Bool { built != nil && unkeptIn == documentGeneration }
     /// When it was last let go of: unpinned, taken out of its group, its
     /// name taken away. Kept apart from `touched`, which says when you last
     /// looked, for ⌃Tab and for where ⌘W on a pin lands; letting go of a
@@ -1434,6 +1441,22 @@ final class Tab: ObservableObject, Identifiable, HandsKeysBack {
     /// view built to wake it, so it opens exactly where this one was left.
     private var memory: Any?
 
+    /// What that history leaves out: the page's sessionStorage (KeptSession)
+    /// and its place where WebKit doesn't put it back (KeptPlace). Set
+    /// and dropped with `memory`, but for a wake: these stay until the woken
+    /// page has arrived. On the tab, not in a list of every sleeping tab's:
+    /// another window's tab going to sleep once took this one's with it.
+    var sleepingSession: KeptSession.Kept?
+    var sleepingPlace: String?
+
+    /// The tab goes somewhere of its own: nothing of the page it slept on
+    /// comes back.
+    private func forgetSleep() {
+        memory = nil
+        sleepingSession = nil
+        sleepingPlace = nil
+    }
+
     /// The same, for a tab about to close: what ⇧⌘T hands back, so the tab
     /// comes back with Back and Forward and its place on the page, not as
     /// its address typed in again (see Browser.Ghost). Nothing while a page
@@ -1443,10 +1466,15 @@ final class Tab: ObservableObject, Identifiable, HandsKeysBack {
         guard let built else { return memory }
         return built.isLoading || unloaded ? nil : built.interactionState
     }
-    /// The last picture of that page, compressed, for the moment it wakes.
-    private var picture: Data?
-    /// For the bench.
-    var keptPicture: Data? { picture }
+    /// The last picture of that page, compressed, for the moment it wakes:
+    /// in a file, so the hundreds a long run leaves cost Lun none of its
+    /// memory (KeptPicture).
+    private var picture: KeptPicture?
+    /// Whether there is one, without reading it: asked for every card the
+    /// tab switcher draws.
+    var hasKeptPicture: Bool { picture != nil }
+    /// The picture itself, for the bench.
+    var keptPicture: Data? { picture?.bytes }
     /// That picture, over the stage while the page is rebuilt underneath it:
     /// coming back to a tab that slept starts from what you left, not white.
     @Published private(set) var cover: NSImage?
@@ -1456,9 +1484,8 @@ final class Tab: ObservableObject, Identifiable, HandsKeysBack {
     /// A tab that has never been anywhere shows the address field instead of a
     /// page. It still owns a web view — built now, warm by the time it's needed.
     var isBlank: Bool { address == nil && page == nil }
-    /// On the deep ground (PageGround): one of Lun's own pages, or blank
-    /// with no wall of the user's (WALLED, a HomeTheme) to show in its place.
-    func liesDeep(walled: Bool) -> Bool { page != nil || (isBlank && !walled) }
+    /// On the deep ground (PageGround): one of Lun's own pages, or blank.
+    var liesDeep: Bool { page != nil || isBlank }
     /// A tab with a web page — loaded, on its way or asleep — as opposed to
     /// an empty one or one of Search's own pages.
     var isWeb: Bool { address != nil }
@@ -1496,7 +1523,7 @@ final class Tab: ObservableObject, Identifiable, HandsKeysBack {
             committed = nil
             held = nil
             pending = nil
-            memory = nil
+            forgetSleep()
             picture = nil
             cover = nil
             failure = nil
@@ -1844,8 +1871,8 @@ final class Tab: ObservableObject, Identifiable, HandsKeysBack {
         guard let controller = contentController else { return }
         var scripts: [WKUserScript] = []
         func add(_ source: String, _ time: WKUserScriptInjectionTime, mainFrameOnly: Bool, in world: WKContentWorld,
-                 line: UInt = #line) {
-            scripts.append(Armed.script(source, time, mainFrameOnly: mainFrameOnly, in: world, line: line))
+                 on hosts: [String] = [], line: UInt = #line) {
+            scripts.append(Armed.script(source, time, mainFrameOnly: mainFrameOnly, in: world, on: hosts, line: line))
         }
         add(PopupGestureRelay.script, .atDocumentStart, mainFrameOnly: false, in: Web.world)
         add(ScrollRelay.script, .atDocumentEnd, mainFrameOnly: true, in: Web.world)
@@ -1993,9 +2020,11 @@ final class Tab: ObservableObject, Identifiable, HandsKeysBack {
             add(dusk, .atDocumentStart, mainFrameOnly: false, in: Web.world)
         }
         // YouTube's ads, while Shield is on for the site this tab is on
-        // (see YouTubeAds.swift). Every frame; each script does nothing in a
-        // frame that isn't YouTube's.
+        // (see YouTubeAds.swift). Every frame of YouTube's, on any site;
+        // another frame never sees them.
         scripts += YouTubeAds.scripts(for: Dusk.host(of: url ?? pageAddress))
+        // A YouTube video that stands still after an ad, Shield or not.
+        if YouTubePlayback.needed { add(YouTubePlayback.script(hosts: YouTubeAds.hostsThisRun), .atDocumentStart, mainFrameOnly: false, in: .page, on: YouTubeAds.hostsThisRun) }
         if !css.isEmpty {
             add(Veiling.style(css), .atDocumentStart, mainFrameOnly: true, in: Web.world)
         }
@@ -2015,14 +2044,16 @@ final class Tab: ObservableObject, Identifiable, HandsKeysBack {
         if !agent {
             scripts += UserScripts.shared.scripts(for: url ?? pageAddress, shy: shy)
         }
-        // A woken page's sessionStorage, back before its scripts (KeptSession).
+        // A woken page's sessionStorage, back before its scripts, where
+        // WebKit doesn't take it back itself (KeptSession).
         // Not through `add`: Armed keeps the last script each line asked
         // for, and up to 512 KB of a page's storage stayed there after the
         // page had it back, and after its tab had closed.
         if let kept = KeptSession.script(for: self) {
             scripts.append(WKUserScript(source: kept, injectionTime: .atDocumentStart, forMainFrameOnly: true, in: Web.world))
         }
-        // Its place in a part of the page that scrolls by itself (KeptPlace).
+        // Its place, in a part of the page that scrolls by itself or on a
+        // page that draws its list late (KeptPlace).
         if let place = KeptPlace.script(for: self) {
             scripts.append(WKUserScript(source: place, injectionTime: .atDocumentStart, forMainFrameOnly: true, in: Web.world))
         }
@@ -2518,7 +2549,10 @@ final class Tab: ObservableObject, Identifiable, HandsKeysBack {
     /// `batch`: one of many pages asked for together (a folder of bookmarks
     /// opened), which a link opened on its own goes ahead of while they
     /// wait their turn out of sight (LoadTurns).
-    func go(to url: URL, batch: Bool = false) {
+    /// `fromSleep`: a tab asleep takes its history and its sessionStorage
+    /// along, so Back leads to the page it slept on as it would have awake.
+    /// For a script's address (Scripting.send), which you never saw it get.
+    func go(to url: URL, batch: Bool = false, fromSleep: Bool = false) {
         // You going somewhere: a certificate cancelled on the page before
         // may be asked for again (ClientCertificates.swift). Not the page
         // going somewhere by itself, which could ask on and on.
@@ -2548,6 +2582,9 @@ final class Tab: ObservableObject, Identifiable, HandsKeysBack {
         // wake(), so it needs the same check. An extension does this when it
         // moves its sleeping pin to another of its own pages.
         if asleep { useExtensionConfiguration(for: url) }
+        // Not a file's: it comes back without the folder it may read.
+        let slept = fromSleep && pending?.isFileURL == false ? memory : nil
+        let session = slept == nil ? nil : sleepingSession
         // Set straight away rather than waiting for the observer: the tab has to
         // stop being blank in the same frame the field disappears, or the empty
         // state flashes back for an instant on its way out.
@@ -2561,31 +2598,44 @@ final class Tab: ObservableObject, Identifiable, HandsKeysBack {
         immersed = false
         draft = ""
         // Sent somewhere new, a sleeping tab is simply awake again — with
-        // nothing of where it was before to bring back.
+        // nothing of where it was before to bring back on screen.
         pending = nil
-        memory = nil
+        forgetSleep()
+        sleepingSession = session
         picture = nil
         cover = nil
         adoptIcon()
         loadGeneration &+= 1
         // Not before Shield's list is ready, at launch (see Shield.whenReady).
         let token = loadGeneration
-        Shield.shared.whenReady { [weak self] in
+        let load: @MainActor () -> Void = { [weak self] in
             guard let self, self.loadGeneration == token else { return }
             // Out of sight, in its turn (LoadTurns).
             self.inTurn(batch ? .batch : .asked, token) { [weak self] view in
+                // The history it slept with, and on from there at once: the
+                // page it slept on is only one to go back to.
+                if let slept { view.interactionState = slept }
                 view.open(url)
                 // Back, from a page that came out of one of Search's own, goes there.
                 self?.steps()
             }
+        }
+        // On its way from now, also while WebKit takes the sessionStorage in.
+        if slept != nil { awaiting = token; sayLoading() }
+        Shield.shared.whenReady { [weak self] in
+            guard slept != nil else { return load() }
+            guard let self, self.loadGeneration == token else { return }
+            KeptSession.bringBack(self, into: self.web, then: load)
         }
     }
 
     /// Brought back from the last session: everything the row needs to draw it,
     /// and nothing fetched.
     /// Given `state`, a closed tab's keepsake, the view built to wake it
-    /// opens with that history, as a tab that slept does.
-    func restore(url: URL, title: String, name: String? = nil, state: Any? = nil) {
+    /// opens with that history, as a tab that slept does. `session` and
+    /// `place`: what a sleeping tab kept beside that history, given with it.
+    func restore(url: URL, title: String, name: String? = nil, state: Any? = nil,
+                 session: KeptSession.Kept? = nil, place: String? = nil) {
         if let own = InternalPage(url: url) {
             self.name = name
             show(own)
@@ -2596,6 +2646,8 @@ final class Tab: ObservableObject, Identifiable, HandsKeysBack {
         self.name = name
         pending = url
         memory = state
+        sleepingSession = session
+        sleepingPlace = place
         adoptIcon()
     }
 
@@ -2633,7 +2685,7 @@ final class Tab: ObservableObject, Identifiable, HandsKeysBack {
             title = home.host ?? ""
         }
         pending = url
-        memory = nil
+        forgetSleep()
         picture = nil
         reading = 0
         stale = false
@@ -2654,11 +2706,15 @@ final class Tab: ObservableObject, Identifiable, HandsKeysBack {
     /// view built to wake it opens the same page, at the same place, with
     /// Back still going back. What was typed and not sent is the one thing
     /// that can't come back, which is why the browser asks `unsaved` first.
-    func sleep(picture: Data?) {
+    /// `session` and `place`: what it read of the page beside its history.
+    func sleep(picture: Data?, session: KeptSession.Kept? = nil, place: String? = nil) {
         guard let url = address, let built else { return }
         // Woken from its address, when its first page never got its turn.
         memory = unloaded ? nil : built.interactionState
-        self.picture = picture
+        sleepingSession = session
+        sleepingPlace = place
+        // A private tab's stays in memory: nothing of one is written down.
+        self.picture = picture.map { KeptPicture($0, inMemory: shy) }
         pending = url
         stale = false
         pull = nil
@@ -2668,9 +2724,15 @@ final class Tab: ObservableObject, Identifiable, HandsKeysBack {
     /// A page moved to another space must use that space's cookies. WebKit
     /// binds the store when the view is made, so keep its restorable state
     /// and build the view again with the destination's store.
+    ///
+    /// What the page kept in sessionStorage stays behind, asleep or awake:
+    /// it is every site's the tab has been to, sign-ins among it, and the
+    /// new space is someone else to them. Its history and its place go with it.
     func rehome(in space: UUID) {
         guard !shy, !bench, store !== Spaces.store(for: space) else { return }
+        sleepingSession = nil
         if let built {
+            sleepingPlace = nil
             memory = built.isLoading || unloaded ? nil : built.interactionState
             pending = address ?? built.url
             picture = nil
@@ -2690,7 +2752,10 @@ final class Tab: ObservableObject, Identifiable, HandsKeysBack {
     }
 
     /// A document without hand-edited fields (including a PDF or image) has nothing to ask.
-    func unsaved(_ done: @escaping (Bool) -> Void) { PageDrafts.unsaved(in: built, done) }
+    /// `onPage`, before asking a person about it: see PageDrafts.unsaved.
+    func unsaved(onPage: Bool = false, _ done: @escaping (Bool) -> Void) {
+        PageDrafts.unsaved(in: built, onPage: onPage, done)
+    }
 
     /// The page as it looks right now, compressed. Drawn by the page's own
     /// process, so a view that is off screen — every tab but the one you are
@@ -2721,7 +2786,7 @@ final class Tab: ObservableObject, Identifiable, HandsKeysBack {
     func preview(width: CGFloat, _ done: @escaping (NSImage?) -> Void) {
         if let picture {
             DispatchQueue.global(qos: .userInitiated).async {
-                let source = CGImageSourceCreateWithData(picture as CFData, nil)
+                let source = picture.bytes.flatMap { CGImageSourceCreateWithData($0 as CFData, nil) }
                 let options = [
                     kCGImageSourceCreateThumbnailFromImageAlways: true,
                     kCGImageSourceThumbnailMaxPixelSize: Int(width * 2)
@@ -2854,7 +2919,12 @@ final class Tab: ObservableObject, Identifiable, HandsKeysBack {
         // Not before Shield's list is ready, at launch (see Shield.whenReady).
         Shield.shared.whenReady { [weak self] in
             SessionCookies.beforeLoad(in: store) { [weak self] in
-                self?.continueLoadAndVerify(url, state: state, view: view, token: token, waited: false)
+                guard let self else { return }
+                // Then what a slept page kept in sessionStorage, before its
+                // first document asks for it (KeptSession).
+                KeptSession.bringBack(self, into: view) { [weak self] in
+                    self?.continueLoadAndVerify(url, state: state, view: view, token: token, waited: false)
+                }
             }
         }
     }
@@ -3046,7 +3116,7 @@ final class Tab: ObservableObject, Identifiable, HandsKeysBack {
         immersed = false
         let state = memory
         memory = nil
-        if let picture, let image = NSImage(data: picture) {
+        if let image = picture?.bytes.flatMap(NSImage.init(data:)) {
             cover = image
             // Whatever happens to the page, the picture doesn't outstay it.
             uncover(after: 4)
@@ -3159,6 +3229,9 @@ final class Tab: ObservableObject, Identifiable, HandsKeysBack {
         if failedAt != nil, failure != nil, let there = committed {
             failure = nil
             address = there
+            // Nothing underneath: the tab slept on it, and was sent on from
+            // there before it had it back (go(to:fromSleep:)).
+            if hollow, let item = built?.backForwardList.currentItem { go(to: item) }
             return
         }
         // At the first web page after one of Search's own: back to it.
@@ -3207,6 +3280,8 @@ final class Tab: ObservableObject, Identifiable, HandsKeysBack {
     /// Called when the tab is thrown away. Without it the view keeps running
     /// whatever the page left behind — timers, video, sockets.
     func close() {
+        sleepingSession = nil
+        sleepingPlace = nil
         onZoom = nil
         onScrollBy = nil
         onLink = nil
@@ -3219,6 +3294,11 @@ final class Tab: ObservableObject, Identifiable, HandsKeysBack {
         // A peek or a small window put away: gone for the extensions too.
         if #available(macOS 15.4, *) { extensionOwner.closedAside(self) }
         discard()
+        // Its file goes now, however long something still holds the tab.
+        picture = nil
+        // Only now: the window heard the page's sound stop with it.
+        listeners.removeAll()
+        (delegate as? Browser)?.dropTraces(of: self)
         // The last private tab gone, in every window: what its pages wore
         // goes with it.
         guard shy else { return }
@@ -3706,7 +3786,7 @@ final class MiddleRelay: NSObject, WKScriptMessageHandler {
 }
 
 /// A web view that reads the two-finger swipe for itself.
-final class PageView: WKWebView {
+final class PageView: WKWebView, DraftHolder {
     /// Before WebKit can load anything into its store (Store.network).
     override init(frame: CGRect, configuration: WKWebViewConfiguration) {
         Store.network()
@@ -5461,6 +5541,9 @@ enum PageEnd: Int {
 /// and the same objects are what let `arm` see that and leave them be. Kept
 /// by the line that asks for them, with the source alongside: hashing every
 /// source to look it up cost as much as making the scripts again.
+///
+/// What goes into the page is the source without its comments (LightScript),
+/// taken out as the script is made; the source it is known by stays whole.
 @MainActor
 enum Armed {
     private struct Place: Hashable {
@@ -5470,15 +5553,49 @@ enum Armed {
         let mainFrameOnly: Bool
         let world: ObjectIdentifier
     }
-    private static var made: [Place: (source: String, script: WKUserScript)] = [:]
+    private static var made: [Place: (source: String, hosts: [String], script: WKUserScript)] = [:]
 
+    /// `on`: the only hosts it is for, exact ones without a port; WebKit
+    /// then leaves it out of a frame from anywhere else, which reads none of
+    /// it. An empty frame or one written by its page (about:blank, srcdoc)
+    /// has no host, so it is left out of those too. Where WebKit can't be
+    /// told, every frame gets it as before: a script for some hosts looks at
+    /// `location.hostname` itself as well.
     static func script(_ source: String, _ time: WKUserScriptInjectionTime, mainFrameOnly: Bool, in world: WKContentWorld,
-                       file: StaticString = #fileID, line: UInt = #line) -> WKUserScript {
+                       on hosts: [String] = [], file: StaticString = #fileID, line: UInt = #line) -> WKUserScript {
         let place = Place(file: UInt(bitPattern: file.utf8Start), line: line, start: time == .atDocumentStart,
                           mainFrameOnly: mainFrameOnly, world: ObjectIdentifier(world))
-        if let kept = made[place], kept.source == source { return kept.script }
-        let script = WKUserScript(source: source, injectionTime: time, forMainFrameOnly: mainFrameOnly, in: world)
-        made[place] = (source, script)
+        if let kept = made[place], kept.source == source, kept.hosts == hosts { return kept.script }
+        let light = LightScript.of(source)
+        let script = (hosts.isEmpty ? nil : only(on: hosts, light, time, mainFrameOnly: mainFrameOnly, in: world))
+            ?? WKUserScript(source: light, injectionTime: time, forMainFrameOnly: mainFrameOnly, in: world)
+        made[place] = (source, hosts, script)
         return script
     }
+
+    // WebKit's own way to say which addresses a script is for. Private, so
+    // asked for before it is used.
+    private static let matching = NSSelectorFromString("_initWithSource:injectionTime:forMainFrameOnly:includeMatchPatternStrings:excludeMatchPatternStrings:associatedURL:contentWorld:")
+    private typealias Matching = @convention(c) (AnyObject, Selector, NSString, Int, Bool, NSArray, NSArray, NSURL, WKContentWorld) -> Unmanaged<AnyObject>?
+
+    /// Whether WebKit can be told.
+    static var canMatch: Bool { WKUserScript.instancesRespond(to: matching) }
+
+    private static func only(on hosts: [String], _ light: String, _ time: WKUserScriptInjectionTime, mainFrameOnly: Bool,
+                             in world: WKContentWorld) -> WKUserScript? {
+        // The address is the script's own name in an error, "user-script:"
+        // and a number, as WebKit names the others.
+        named += 1
+        guard canMatch, let name = NSURL(string: "user-script:\(named)"),
+              let make = class_getMethodImplementation(WKUserScript.self, matching),
+              let blank = (WKUserScript.self as AnyObject).perform(NSSelectorFromString("alloc")) else { return nil }
+        // `*` is http and https, and a host is met at any port.
+        let patterns = hosts.map { "*://\($0)/*" }
+        // An initialiser takes over the object it is given and hands one back.
+        return unsafeBitCast(make, to: Matching.self)(blank.takeUnretainedValue(), matching, light as NSString, time.rawValue, mainFrameOnly,
+                                                      patterns as NSArray, NSArray(), name, world)?.takeRetainedValue() as? WKUserScript
+    }
+
+    /// Far past WebKit's own count, so no two scripts have one name.
+    private static var named = 900_000
 }

@@ -18,8 +18,6 @@ struct SearchApp: App {
     @ObservedObject private var icloud = ICloudSync.shared
     /// Only for History's Put-Away Groups (PutAwayGroups.swift).
     @ObservedObject private var putAway = PutAwayGroups.shared
-    /// Only for Help › Search for iPhone…, for now (IPhoneAsk.swift).
-    @ObservedObject private var iphoneAsk = IPhoneAskWatch.shared
     /// Links from other apps, and the Dock icon.
     @NSApplicationDelegateAdaptor(Links.self) private var links
 
@@ -294,7 +292,7 @@ struct SearchApp: App {
                             .shortcut("view.sitePanel")
                         Divider()
                         ForEach(PanelSites.offered, id: \.name) { site in
-                            Button(site.name) { browser.showSiteInPanel(site.url) }
+                            Button(site.name) { browser.showSiteInPanel(site.url, resuming: true) }
                         }
                         Divider()
                         Button("This Page") { if let tab = browser.active { browser.openInSidePanel(tab) } }
@@ -533,11 +531,6 @@ struct SearchApp: App {
                 Button("Bookmark All Tabs\u{2026}") { browser.bookmarkAllTabs() }
                     .shortcut("bookmarks.addAll")
                     .disabled(!browser.canBookmarkAllTabs)
-                if browser.prefs.homeTiles {
-                    // Settings › Site tiles on a new tab (HomeTiles.swift).
-                    Button("Add This Page to New Tabs") { browser.active.map { browser.addTile(from: $0) } }
-                        .disabled(!(browser.active.map(browser.offersTile) ?? false))
-                }
                 // An address you aren't on: one you were given (#848).
                 Button("New Bookmark…") { browser.bookmarks.askNew() }
                 Button("Show Bookmarks…") { browser.bookmarking = true }
@@ -639,7 +632,7 @@ struct SearchApp: App {
                 Button("Passwords…") { browser.managing = true }
                     .shortcut("app.passwords")
             }
-            QuitAndHelp(browser: browser, iphoneAsk: iphoneAsk.open)
+            QuitAndHelp(browser: browser)
         }
     }
 }
@@ -651,8 +644,6 @@ private struct QuitAndHelp: Commands {
     /// The window in front's browser. Not observed, as the other menu
     /// toggles' isn't: the menu would be built again on every change of it.
     let browser: Browser
-    /// Whether Help offers Search for iPhone… (IPhoneAsk.swift).
-    let iphoneAsk: Bool
 
     var body: some Commands {
         CommandGroup(replacing: .appTermination) {
@@ -671,10 +662,6 @@ private struct QuitAndHelp: Commands {
         }
         CommandGroup(replacing: .help) {
             Button("Send Feedback…") { Links.writeFeedback() }
-            // For now, until the iPhone beta opens (IPhoneAsk.swift).
-            if iphoneAsk {
-                Button(IPhoneAsk.menuTitle) { Browsers.frontBrowser.iphoneAsking = true }
-            }
         }
     }
 }
@@ -719,8 +706,8 @@ struct CursorGround: NSViewRepresentable {
 }
 
 final class CursorGroundView: NSView {
-    // Under the New Tab page's tiles too, where a click on the canvas is
-    // the page's, not this view's.
+    // Under a new tab's field too, where a click on the canvas is the
+    // page's, not this view's.
     override func hitTest(_ point: NSPoint) -> NSView? { nil }
 
     override func resetCursorRects() {
@@ -944,8 +931,8 @@ struct ContentView: View {
                 // slide: a page laid out at every frame of it is what the
                 // hold is for.
                 .transaction { if foldHeld { $0.animation = nil } }
-                .modifier(CardEdge(on: (cards && !browser.prefs.splitView) || topCard || rowsInCard, insets: revealedCard,
-                                   corner: cardCorner, scale: displayScale, page: topCard || rowsInCard ? browser : nil))
+                .modifier(CardEdge(on: topCard || rowsInCard, insets: revealedCard,
+                                   corner: cardCorner, scale: displayScale, page: browser))
                 // The page's own view cut to the card, on the same frames.
                 // With no card too, while the edge of a column on the right
                 // is held on glass: the page stays where it is then (above)
@@ -1065,8 +1052,8 @@ struct ContentView: View {
         }
     }
 
-    // With Split View off, the stage is the one it always was: a single
-    // Page that is never rebuilt from one tab to the next (see Stage.swift).
+    // One page or a split's, on a stage that is never rebuilt from one tab
+    // to the next (see PaneStage.swift).
     @ViewBuilder
     private var stage: some View {
         if lab.shownIn == ObjectIdentifier(browser) {
@@ -1075,49 +1062,9 @@ struct ContentView: View {
             AgentStageHost()
                 .clipShape(RoundedRectangle(cornerRadius: cardCorner, style: .continuous))
                 .environment(\.spaceTint, browser.washSpace.tint)
-        } else if browser.prefs.splitView {
+        } else {
             SplitStage(browser: browser, ahead: browser.ahead, corner: cardCorner, squareTop: topCard || rowsInCard,
                        joined: joined, immersed: fullscreenTab?.id)
-        } else if let tab = browser.active {
-            Page(tab: tab, corner: cardCorner, browser: browser)
-                .overlay {
-                    if browser.prefs.showsLinks {
-                        // Beside the downloads tab at the window's edge, not under it.
-                        let room = browser.downloadsEdge ? DownloadFlight.edgeRoom : 0
-                        LinkBubble(status: browser.linkStatus,
-                                   leadingRoom: sideOnRight ? 0 : room, trailingRoom: sideOnRight ? room : 0)
-                    }
-                }
-                .overlay(alignment: .topTrailing) {
-                    if browser.finding {
-                        FindBar(browser: browser)
-                            // Down with the bars over the page's top, not under them.
-                            .offset(y: revealed)
-                            .transition(.bar(.top))
-                    }
-                }
-                // Outside the `if`: on the bar itself nothing carried it in.
-                .animation(Motion.settle, value: browser.finding)
-                .overlay(alignment: .topLeading) {
-                    if let asked = browser.suggestionShown, asked.tab == tab.id {
-                        AccountList(browser: browser, asked: asked)
-                            .transition(.opacity)
-                    }
-                }
-                .animation(Motion.quick, value: browser.suggestionShown)
-                .overlay(alignment: .topLeading) {
-                    if let pairing = browser.applePairing, pairing.tab == tab.id {
-                        ApplePairingCard(browser: browser, apple: browser.applePasswords, pairing: pairing)
-                            .transition(.opacity)
-                    }
-                }
-                .animation(Motion.quick, value: browser.applePairing)
-        } else if browser.prefs.homeTheme != .off {
-            HomeBackground(theme: browser.prefs.homeTheme, tuning: browser.prefs.homeTuning,
-                           image: browser.prefs.homeThemeImage, shuffle: browser.prefs.homeShuffle)
-                .clipShape(RoundedRectangle(cornerRadius: cardCorner, style: .continuous))
-        } else {
-            Palette.ground
         }
     }
 
@@ -1428,40 +1375,19 @@ struct ContentView: View {
             // Settings › The field in the middle of the window: over the
             // whole window, as Arc's, in place of the page's (idea 753).
             Omnibox(browser: browser, over: true, high: true, column: fieldColumn)
-        } else if browser.prefs.splitView, browser.blankFieldOnWindow {
-            // An empty tab's tiles stay with its field: the page's height,
-            // placed beside the column as ⌘T's is (#919, #1396).
+        } else if browser.blankFieldOnWindow {
+            // An empty tab's field: the page's height, placed beside the
+            // column as ⌘T's is (#919, #1396).
             ZStack {
                 if browser.fieldShowing {
                     CursorGround()
                         .frame(maxWidth: .infinity, maxHeight: .infinity)
                         .ignoresSafeArea()
                 }
-                HomeGrid(browser: browser, column: fieldColumn)
                 Omnibox(browser: browser, over: false, fitted: true, tab: browser.activeID, column: fieldColumn)
             }
             .padding(.top, chrome.height)
             .padding(.bottom, farGap)
-        } else if !browser.prefs.splitView {
-            // Centred on the page, not on the window, unless asked for
-            // (Settings › The field in the middle of the window): the column
-            // of tabs is not what the field is standing over.
-            let column = sidebar && !browser.blankFieldOnWindow ? sideWidth : 0
-            ZStack {
-                // The arrow over the New Tab page's canvas and tiles once the
-                // pointer leaves the field, whichever way it goes (#881).
-                if browser.fieldShowing {
-                    CursorGround()
-                        .frame(maxWidth: .infinity, maxHeight: .infinity)
-                        .ignoresSafeArea()
-                }
-                HomeGrid(browser: browser)
-                // The iPhone beta, a line under the field for now (IPhoneAsk.swift).
-                IPhoneAskNewTab(browser: browser)
-                Omnibox(browser: browser, over: !(browser.active?.isBlank ?? true))
-            }
-            .padding(.leading, sideOnRight ? 0 : column)
-            .padding(.trailing, sideOnRight ? column : 0)
         }
     }
 
@@ -1475,15 +1401,6 @@ struct ContentView: View {
         if browser.welcoming {
             WelcomePanel(browser: browser, prefs: browser.prefs)
                 .ignoresSafeArea()
-        }
-        // Help › Search for iPhone… (see IPhoneAsk.swift).
-        if browser.iphoneAsking {
-            sheet {
-                IPhoneAskCard(close: { browser.iphoneAsking = false }, open: { url in
-                    browser.iphoneAsking = false
-                    _ = browser.open(url, foreground: true)
-                })
-            } close: { browser.iphoneAsking = false }
         }
         // A Boost file opened (BoostShare.swift).
         if let file = browser.receiving {
@@ -1760,7 +1677,6 @@ struct ContentView: View {
             }
             .onChange(of: browser.activeID) { _, _ in handBack() }
             .animation(Motion.settle, value: browser.welcoming)
-            .animation(Motion.settle, value: browser.iphoneAsking)
             .animation(Motion.settle, value: browser.boosting)
         .onAppear {
             watchKeys()
@@ -2572,8 +2488,6 @@ struct ContentView: View {
                 withAnimation(Motion.glide) { browser.makingSpace = false }
                 return true
             }
-            // The same panels in the same order as ⌘W (Browser.closeFront).
-            if browser.closePanel() { return true }
             if browser.suggestionShown != nil {
                 browser.dropChoice()
                 return true

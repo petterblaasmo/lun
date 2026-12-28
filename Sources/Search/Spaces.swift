@@ -402,6 +402,10 @@ enum Spaces {
     /// it go: a space's own, or a profile's (see Profiles.delete).
     /// `store`: nil for one never opened this run, removed by its id alone.
     @MainActor static func eraseStore(_ store: WKWebsiteDataStore?, id: UUID) {
+        // A website kept since the side panel closed may be signed in there:
+        // it would hold the store, and could write to it again. Here for a
+        // space deleted on another Mac too, with no window showing it.
+        SidePanelPages.shared.forgetKept()
         // Its saved session cookies, by id: the store may never have been opened.
         SessionCookies.forget(identifier: Store.webKitID(id))
         if let store {
@@ -740,8 +744,15 @@ extension Browser {
     }
 
     /// The tabs the column draws loose, out of any group (SideBar.looseTabs).
+    /// With groups on, from the row already split up by them: asked of each
+    /// tab, its group was looked up among all of them, for every tab, each
+    /// time the column was measured.
     var looseRow: [Tab] {
-        displayedTabs.filter { $0.pin == nil && (!prefs.usesTabGroups || group(of: $0) == nil) }
+        guard prefs.usesTabGroups else { return displayedTabs.filter { $0.pin == nil } }
+        let loose = tabs(in: nil)
+        guard prefs.splitView, !splits.isEmpty else { return loose }
+        let off = pairedOff
+        return loose.filter { !off.contains($0.id) }
     }
 
     /// The rows of `leaving`, the loose tabs of the space gone, for the
@@ -1553,25 +1564,23 @@ struct PageGround: View {
 /// The deep ground under what stands above the page in its card (the
 /// address row, the tab standing on the card), where the tab in front lies
 /// on it: one surface from the row down, where the row's own grey was a
-/// lighter band across the top of a deep page. Nothing over a web page, or
-/// a blank tab under a wall of the user's (HomeTheme): the card's ground
-/// shows there, as it did.
+/// lighter band across the top of a deep page. Nothing over a web page: the
+/// card's ground shows there, as it did.
 struct DeepUnder: View {
     @ObservedObject var browser: Browser
 
     var body: some View {
-        if let tab = browser.active { Front(tab: tab, prefs: browser.prefs, browser: browser) }
+        if let tab = browser.active { Front(tab: tab, browser: browser) }
     }
 
     /// Watches the tab: it goes from blank to a page of the web without
     /// the window announcing anything.
     private struct Front: View {
         @ObservedObject var tab: Tab
-        @ObservedObject var prefs: Preferences
         let browser: Browser
 
         var body: some View {
-            if tab.liesDeep(walled: prefs.homeTheme != .off) { PageGround(browser: browser) }
+            if tab.liesDeep { PageGround(browser: browser) }
         }
     }
 }
