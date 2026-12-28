@@ -109,7 +109,7 @@ Or with [Homebrew](https://github.com/petterblaasmo/homebrew-tap), which picks t
 brew install petterblaasmo/tap/lun
 ```
 
-**Used Arc?** It closed on 22 December 2026, but its files are still on your Mac, and Lun reads them there without Arc having to open. The first launch offers Arc's passwords, bookmarks and history. For its spaces, open File › Bring Things Over…, choose Arc, leave Spaces and pinned tabs ticked and press Bring Over. They come in Arc's order, with their pins and folders; tabs you hadn't pinned stay behind. Set Up Like Arc, on the same page and in the welcome, lays Lun out the way Arc was. [What comes over, and what does not yet](https://lunbrowser.com/arc).
+**Used Arc?** It closed on 22 December 2026, but its files are still on your Mac, and Lun reads them there without Arc having to open. The first launch offers Arc's spaces, with their pins and folders in Arc's order and their open tabs, its Boosts without their scripts, and its passwords, bookmarks and history. Past that already? File › Bring Things Over… has the same, and takes the file Arc's own export made. Set Up Like Arc, in both places, lays Lun out the way Arc was. [What comes over, and what does not yet](https://lunbrowser.com/arc).
 
 What to know about version 0.6.14: passkeys and Apple Passwords wait on Apple, Sync with iCloud is new and still unproven between two Macs, and the Intel build has only been run translated. [What 1.0 waits for](https://lunbrowser.com/about#one) is a short list. If you find something else, [say so](https://github.com/petterblaasmo/lun/issues/new/choose).
 

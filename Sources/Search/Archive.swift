@@ -11,12 +11,14 @@ import SwiftUI
 // or the last five hundred: History › Archived Tabs… lists them, with a
 // search, and a click opens one again in the space on screen.
 //
-// Only what Search closed: a tab you closed yourself is one you meant to.
+// Only what Search closed, and the oldest of the open tabs an import brought
+// (ImportOpenTabs.swift): a tab you closed yourself is one you meant to.
 // Never a private tab, which nothing keeps. Each profile has its own, as it
 // has its own history: a window lists only its profile's, and deleting a
 // profile, or clearing its history, empties it. With tabs never closing,
-// the menu doesn't offer it, unless it holds something: a coding agent's
-// plan you said yes to puts tabs here too (AgentArrange).
+// nothing is added, and the menu offers it only while it holds something:
+// an import's tabs, or those of a coding agent's plan you said yes to
+// (AgentArrange).
 
 /// One tab Search closed, as the archive keeps it.
 struct Archived: Codable, Identifiable, Equatable {
@@ -67,6 +69,15 @@ final class Archive: ObservableObject {
         return archive
     }
 
+    /// Whether a profile's holds anything, without opening it: the menu asks
+    /// as it is built, at launch.
+    static func holds(_ profile: UUID) -> Bool {
+        if let archive = made[profile] { return !archive.tabs.isEmpty }
+        let size = (try? Store.file(fileName(of: profile)).resourceValues(forKeys: [.fileSizeKey]))?.fileSize
+        // An emptied one is "[]".
+        return (size ?? 0) > 2
+    }
+
     /// A profile deleted: its archive emptied and its file gone, opened
     /// this run or not.
     static func forget(profile: UUID) {
@@ -107,6 +118,28 @@ final class Archive: ObservableObject {
         let whole = step.added.isSubset(of: tabs.map(\.id))
         tabs = Archive.trimmed(tabs.filter { !step.added.contains($0.id) } + (whole ? step.out : []), now: Date())
         save()
+    }
+
+    /// Another browser's open tabs past the ones that stay open, the latest
+    /// first, put away together as of now. A page here already keeps its
+    /// place and its days. Says how many are new, and gives back the ones
+    /// there is no room for, rather than push out what is here.
+    func take(_ pages: [ArcSidebar.Open], at now: Date = Date()) -> (new: Int, left: [ArcSidebar.Open]) {
+        guard !retired else { return (0, pages) }
+        let here = Archive.trimmed(tabs, now: now)
+        var have = Set(here.map(\.url)), new: [Archived] = [], left: [ArcSidebar.Open] = []
+        for page in pages {
+            guard let url = History.kept(page.item.url) else { left.append(page); continue }
+            guard !have.contains(url) else { continue }
+            guard here.count + new.count < Archive.cap else { left.append(page); continue }
+            have.insert(url)
+            // A second apart: the file keeps no less, and their order with it.
+            new.append(Archived(url: url, title: page.item.name ?? page.item.title, closed: now.addingTimeInterval(-Double(new.count))))
+        }
+        guard !new.isEmpty else { return (0, left) }
+        tabs = Archive.trimmed(new + here, now: now)
+        save()
+        return (new.count, left)
     }
 
     func remove(_ id: Archived.ID) {

@@ -118,6 +118,13 @@ enum SettingsIndex {
     static func groups(of page: SettingsPanel.Page) -> [SettingsGroup] { groups.filter { $0.page == page } }
     static func items(in group: String) -> [SettingsItem] { items.filter { $0.group == group && !$0.findOnly } }
 
+    /// The same as Settings draws them now: with Same tabs in every window
+    /// among them while it is on, so what Set Up Like Arc turned on can be
+    /// seen and turned off. Off, only the find field has it.
+    @MainActor static func items(in group: String, _ prefs: Preferences) -> [SettingsItem] {
+        items.filter { $0.group == group && (!$0.findOnly || $0.id == "tabs.mirror" && prefs.mirrorsTabs) }
+    }
+
     // MARK: - rows
 
     static let items: [SettingsItem] = ([
@@ -486,7 +493,8 @@ enum SettingsIndex {
         .init(id: "tabs.mirror", group: "tabwindows", icon: "rectangle.on.rectangle",
               title: "Same tabs in every window", detail: "Each window lists the same open tabs in a space, as it lists the same pins",
               more: "A tab opened, closed, moved, grouped or renamed in one window is so in the others. Each tab is one page, as in Arc: picked in another window, it moves there as it is, and the window it left shows where it went, with Show Here to bring it back. Private tabs stay in their window, and closing a window leaves its tabs in the others.",
-              keys: ["tabs.mirror"], words: ["mirror", "arc", "sync tabs", "shared tabs", "every window", "all windows", "same tabs", "windows"]),
+              keys: ["tabs.mirror"], words: ["mirror", "arc", "sync tabs", "shared tabs", "every window", "all windows", "same tabs", "windows"],
+              findOnly: true),
 
         // Browsing
         .init(id: "search.engine", group: "search", icon: "magnifyingglass",
@@ -1359,12 +1367,14 @@ extension Preferences {
         var peek: (on: Bool, click: PeekClick)
         /// Air Traffic Control: links sent to their space by its rules.
         var links: Bool
+        /// The same tabs in every window (Twins.swift).
+        var mirrors: Bool
     }
 
     var arcSnapshot: ArcSetup {
         ArcSetup(side: (defaultSidebar, sideIcons, sidePosition), spaces: usesSpaces, rows: listsPins, favorites: favorites, keep: (pinsGoHome, pinsPeek), floating: floatingNewTab,
                  life: tabLife, float: (floatsOnLeave, floatsAway), swipeCloses: swipeBackCloses, peek: (peeksLinks, peekClick),
-                 links: sendsLinksToSpaces)
+                 links: sendsLinksToSpaces, mirrors: mirrorsTabs)
     }
 
     /// Any duration, float or click someone chose counts: Set Up only
@@ -1372,7 +1382,7 @@ extension Preferences {
     /// Shift-click), and leaves a choice already made alone.
     var looksLikeArc: Bool {
         tabsLayout == .left && usesSpaces && listsPins && favorites && pinsGoHome && pinsPeek && floatingNewTab
-            && tabLife != .never && floatOwn != .never && swipeBackCloses && peeksLinks && sendsLinksToSpaces
+            && tabLife != .never && floatOwn != .never && swipeBackCloses && peeksLinks && sendsLinksToSpaces && mirrorsTabs
     }
 
     /// Turns Arc's way on and says what changed.
@@ -1392,6 +1402,7 @@ extension Preferences {
         // Rules of its own are yours to make; with none it sends nothing,
         // until a moved tab offers one or Everything else is chosen.
         if !sendsLinksToSpaces { sendsLinksToSpaces = true; changed.append("links sent to their space") }
+        if !mirrorsTabs { mirrorsTabs = true; changed.append("the same tabs in every window") }
         return changed
     }
 
@@ -1414,6 +1425,7 @@ extension Preferences {
         if peekClick != before.peek.click { peekClick = before.peek.click }
         if peeksLinks != before.peek.on { peeksLinks = before.peek.on }
         if sendsLinksToSpaces != before.links { sendsLinksToSpaces = before.links }
+        if mirrorsTabs != before.mirrors { mirrorsTabs = before.mirrors }
     }
 
 }
@@ -1434,6 +1446,11 @@ final class LikeArc: ObservableObject {
         if !changed.isEmpty { before = was }
         return changed
     }
+
+    /// Spaces came over from another browser after it was set up: they stay
+    /// on whatever Undo puts back. Off, every space but the first would be
+    /// out of sight, with the tabs and pins just brought in them.
+    func spacesCame() { before?.spaces = true }
 
     func undo(_ prefs: Preferences) {
         guard let before else { return }

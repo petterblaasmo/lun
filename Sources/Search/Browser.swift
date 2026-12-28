@@ -1133,13 +1133,19 @@ final class Browser: NSObject, ObservableObject {
     func addReceived() {
         guard let file = receiving else { return }
         receiving = nil
-        SiteStyles.shared.set(file.boost, on: file.site)
-        for hidden in file.hidden {
-            curtain.hide(Veil(selector: hidden.selector, label: hidden.label, note: nil, date: Date()), on: file.site)
-        }
-        reveil(file.site)
+        wear(file)
         if let url = URL(string: "https://\(file.site)/") { _ = open(url, foreground: true) }
         announce("Boost added")
+    }
+
+    /// A Boost made elsewhere put on its site. How it looks first: one that
+    /// is off keeps what it hides from being hidden.
+    func wear(_ file: BoostFile, note: String? = nil) {
+        SiteStyles.shared.set(file.boost, on: file.site)
+        for hidden in file.hidden {
+            curtain.hide(Veil(selector: hidden.selector, label: hidden.label, note: note, date: Date()), on: file.site)
+        }
+        reveil(file.site)
     }
 
     /// ⇧⌘U: Boost at what is hidden here; put away from there.
@@ -2339,11 +2345,11 @@ final class Browser: NSObject, ObservableObject {
     func importFile() {
         guard fileImport == nil else { return }
         let panel = NSOpenPanel()
-        panel.allowedContentTypes = [.html, .commaSeparatedText, .plainText, .zip, .json]
+        panel.allowedContentTypes = [.html, .commaSeparatedText, .plainText, .zip, .json] + MarkdownFile.types
         panel.canChooseDirectories = true
         panel.allowsMultipleSelection = false
         panel.prompt = "Bring In"
-        panel.message = "A file another browser exported: bookmarks (.html), passwords (.csv), Safari's File › Export Browsing Data (.zip), or a Lun spaces file (.json)."
+        panel.message = "A file another browser exported: bookmarks (.html), passwords (.csv), Arc's or Dia's Export Data or any list of links (.md), Safari's File › Export Browsing Data (.zip), or a Lun spaces file (.json)."
         guard panel.runModal() == .OK, let url = panel.url else { return }
         // Lun's own spaces file (File › Export Spaces…): its spaces.
         if let said = takeSpacesFile(url) { announce(said); return }
@@ -2364,8 +2370,9 @@ final class Browser: NSObject, ObservableObject {
         let cancelled: Bool
     }
 
+    /// `answer`: what to make of a list of spaces, asked when nil.
     @discardableResult
-    func takeFile(_ url: URL) async -> FileTake {
+    func takeFile(_ url: URL, as answer: MarkdownFile.Answer? = nil) async -> FileTake {
         guard !Browser.fileImportTerminating, fileImport == nil else { return FileTake(said: "An import is already running", bookmarks: 0, already: 0, places: 0, kept: 0, skipped: 0, cancelled: false) }
         let id = UUID()
         fileImport = FileImportJob(id: id, filename: url.lastPathComponent, message: "Reading…")
@@ -2387,8 +2394,9 @@ final class Browser: NSObject, ObservableObject {
         var safari = false
         var failed = false
         var mergedBookmarks = false
+        var spacesSaid: String?
         do {
-            let found: ImportFile.Found = try await withCheckedThrowingContinuation { continuation in
+            var found: ImportFile.Found = try await withCheckedThrowingContinuation { continuation in
                 DispatchQueue.global(qos: .userInitiated).async {
                     do { continuation.resume(returning: try ImportFile.read(url, control: control)) }
                     catch { continuation.resume(throwing: error) }
@@ -2397,6 +2405,30 @@ final class Browser: NSObject, ObservableObject {
             safari = found.fromSafari
             try control.checkCancellation()
             let name = found.fromSafari ? "Safari" : url.deletingPathExtension().lastPathComponent
+            if !found.spaces.isEmpty {
+                // Asked before anything is taken: Cancel changes nothing. The
+                // import isn't running meanwhile, so no card stands behind
+                // the question and a quit doesn't wait for its answer.
+                fileImport = nil
+                Browser.activeFileImports[id] = nil
+                let take = if let answer { answer } else { await askAboutSpaces(found.spaces) }
+                guard take != .nothing, !Browser.fileImportTerminating, fileImport == nil else {
+                    control.cancel()
+                    throw CancellationError()
+                }
+                fileImport = FileImportJob(id: id, filename: url.lastPathComponent, message: "Bringing in…")
+                fileImportControl = control
+                Browser.activeFileImports[id] = control
+                if take == .spaces {
+                    // Of very many open tabs the older go to Archived Tabs,
+                    // as from Arc itself.
+                    var sidebar = ArcSidebar(favorites: [], spaces: found.spaces)
+                    sidebar.settleOpen()
+                    spacesSaid = takeSpaces(sidebar)
+                } else {
+                    found.bookmarks += found.spacesAsBookmarks
+                }
+            }
             if !found.bookmarks.isEmpty {
                 fileImport?.message = "Merging bookmarks…"
                 fileImport?.completed = 0
@@ -2451,7 +2483,7 @@ final class Browser: NSObject, ObservableObject {
             }
         }
         func count(_ n: Int, _ one: String, _ many: String) -> String { n == 1 ? "1 \(one)" : "\(n) \(many)" }
-        var parts: [String] = []
+        var parts = [spacesSaid].compactMap { $0 }
         if added > 0 || already > 0 {
             parts.append(already == 0 ? count(added, "bookmark", "bookmarks") : "\(count(added, "new bookmark", "new bookmarks")), \(already) already here")
         }
@@ -2464,7 +2496,10 @@ final class Browser: NSObject, ObservableObject {
             said = said.isEmpty ? (mergedBookmarks ? "Import cancelled after merging bookmarks" : "Import cancelled; nothing was changed") : "Import cancelled after " + said
         }
         else if failed { said = said.isEmpty ? "That file couldn't be read" : "Import stopped after " + said }
-        else if said.isEmpty { said = mergedBookmarks ? "Bookmark folders imported" : "Nothing to bring in from that file" }
+        else if said.isEmpty {
+            said = mergedBookmarks ? "Bookmark folders imported"
+                : MarkdownFile.reads(url) ? "No links in that file" : "Nothing to bring in from that file"
+        }
         if safari, kept > 0 {
             said += " — the exported file holds your passwords in the clear: delete it now"
         }
@@ -3777,7 +3812,7 @@ final class Browser: NSObject, ObservableObject {
     }
 
     func announce(_ text: String, file: URL? = nil, tab: Tab.ID? = nil,
-                  popup: (tab: Tab.ID, popup: BlockedPopup)? = nil, plan: UUID? = nil) {
+                  popup: (tab: Tab.ID, popup: BlockedPopup)? = nil, plan: UUID? = nil, stay longer: TimeInterval? = nil) {
         announcement = text
         announcedPlan = plan
         announcedFile = file
@@ -3790,7 +3825,7 @@ final class Browser: NSObject, ObservableObject {
         // longest, as its name is read first.
         // Longer still for one that undoes what you just said yes to: the row
         // it changed is looked over first.
-        let stay: TimeInterval = plan != nil ? 8 : file != nil ? 4 : tab != nil || popup != nil ? 3 : 1.7
+        let stay: TimeInterval = longer ?? (plan != nil ? 8 : file != nil ? 4 : tab != nil || popup != nil ? 3 : 1.7)
         DispatchQueue.main.asyncAfter(deadline: .now() + stay, execute: work)
     }
 
@@ -5226,13 +5261,16 @@ final class Browser: NSObject, ObservableObject {
     /// signed in with the others when Arc's used its first profile — its
     /// pinned list the space's tabs, asleep until gone to, folders opened
     /// out in their order; the favourites, the icons above every space of
-    /// a profile in Arc, become the pins of that profile's spaces. A lone space, with spaces off, comes
+    /// a profile in Arc, become the pins of that profile's spaces; its open
+    /// tabs come asleep under them, the older of very many into Archived
+    /// Tabs (ImportOpenTabs.swift). A lone space, with spaces off, comes
     /// into the one there is; more than one turns spaces on. Nothing twice:
     /// a page already in the row, or a pin already there, isn't added again.
+    /// `main`: the other browser's profile that is this window's own, when
+    /// it isn't its first (see `own` below).
     @discardableResult
-    func takeArc(_ sidebar: ArcSidebar, from source: ImportSource? = nil, profile: String? = nil)
-        -> (spaces: Int, pins: Int, tabs: Int) {
-        var made = 0, pins = 0, added = 0
+    func takeArc(_ sidebar: ArcSidebar, from source: ImportSource? = nil, profile: String? = nil, main: String? = nil) -> SidebarTook {
+        var took = SidebarTook()
         // This profile's home as it was before: replaced by the spaces that
         // come in, below, if nothing was ever put in it.
         let home = homeSpaceID
@@ -5242,22 +5280,33 @@ final class Browser: NSObject, ObservableObject {
         // Arc's profiles become Search's (see Profiles.swift): its first,
         // "Default", is this window's; each other one a profile of the same
         // name, made if there is none, with its spaces in it, signed in
-        // with that profile's own cookies.
-        let others = Set(sidebar.spaces.map(\.profile)).subtracting(["Default"])
+        // with that profile's own cookies. The welcome brings the one picked
+        // there into the window it stands over (`main`), and Dia's first is
+        // "Profile 1": taken for another, its spaces came where nobody was
+        // looking. Where each went is kept, so bringing it over again, from
+        // anywhere, finds its spaces there and not a second set.
+        let folders = Set(sidebar.spaces.map(\.profile))
+        let before = source.flatMap { ImportRecords.of($0.name)?.profiles } ?? [:]
+        let own = before.first { $0.value == profileID }?.key
+            ?? [main, "Default", source?.firstProfile].compactMap { $0 }.first(where: folders.contains) ?? "Default"
+        let others = folders.subtracting([own])
         let named = others.isEmpty ? [:] : (sidebar.profileNames ?? Arc.profileNames())
-        var profileFor: [String: UUID] = ["Default": profileID]
+        var profileFor: [String: UUID] = [own: profileID]
         for folder in others.sorted() {
             let name = named[folder] ?? folder
-            if let same = Profiles.shared.list.first(where: { $0.id != profileID && $0.name.localizedCaseInsensitiveCompare(name) == .orderedSame }) {
+            if let went = before[folder], went != profileID, Profiles.shared.list.contains(where: { $0.id == went }) {
+                profileFor[folder] = went
+            } else if let same = Profiles.shared.list.first(where: { $0.id != profileID && $0.name.localizedCaseInsensitiveCompare(name) == .orderedSame }) {
                 profileFor[folder] = same.id
             } else {
                 let home = sidebar.spaces.first { $0.profile == folder }
                     .map { Space(id: UUID(), name: $0.name, colour: 0, icon: $0.symbol, sharesSignIns: true) }
                 profileFor[folder] = Profiles.shared.add(named: name, home: home).id
                 // Its first space, made with it, is a space this brought in.
-                if home != nil { made += 1 }
+                if home != nil { took.spaces += 1 }
             }
         }
+        if let source { ImportRecords.went(source.name, profiles: profileFor.filter { folders.contains($0.key) }) }
         if sidebar.spaces.count > 1 || (prefs.usesSpaces && !sidebar.spaces.isEmpty) {
             if !prefs.usesSpaces { prefs.usesSpaces = true }
             var all = Spaces.read()
@@ -5274,7 +5323,7 @@ final class Browser: NSObject, ObservableObject {
                     if let grain = arc.grain { space.wearGrain(grain.amount) }
                     all.append(space)
                     targets.append((space.id, arc, profile))
-                    made += 1
+                    took.spaces += 1
                 }
             }
             if all.count != Spaces.read().count {
@@ -5307,8 +5356,14 @@ final class Browser: NSObject, ObservableObject {
         // else each space's own.
         let sharesEverySpace = !sidebar.everySpace.isEmpty && prefs.showsSharedPins
         let everySpace = sharesEverySpace ? [] : sidebar.everySpace
+        // A favourite every space of a profile gets is one, not one a space:
+        // the count is what Arc showed.
+        var favoured: [UUID: Set<URL>] = [:]
         for target in targets {
             var defs = Pins.defs(target.id)
+            // The pins every space here shows already: with Favorites on,
+            // Arc's favourites are among them from the last time.
+            let shared = prefs.showsSharedPins ? Pins.shared(target.profile) : []
             // The pins this space had before any of this, for telling a
             // favourite that is already here from one this import is adding.
             let had = defs
@@ -5322,15 +5377,15 @@ final class Browser: NSObject, ObservableObject {
             // and comparing the two as strings brought it in a second time.
             // Only against the pins that were already here: two favourites of
             // Arc's own on one site are two favourites, and stay two.
-            for favourite in favourites where !had.contains(where: { Browser.samePin($0, favourite.url) })
+            for favourite in favourites where !(had + shared).contains(where: { Browser.samePin($0, favourite.url) })
                 && !defs.contains(where: { $0.home == favourite.url.absoluteString }) {
                 let host = favourite.url.host()?.replacingOccurrences(of: "www.", with: "") ?? ""
                 defs.append(PinDef(id: UUID(), letter: host.first.map { String($0).uppercased() } ?? "•",
                                    home: favourite.url.absoluteString, title: favourite.title, name: favourite.name, titled: true))
-                pins += 1
+                if favoured[target.profile, default: []].insert(favourite.url).inserted { took.pins += 1 }
                 brought.append(favourite.url)
             }
-            let pinned = Browser.opened(target.space?.pinned ?? [])
+            let pinned = ArcSidebar.flat(target.space?.pinned ?? [])
             brought += pinned.map(\.item.url)
             // Arc's pinned list, split the way Arc itself holds it. A page it
             // keeps loose is a page you keep, which is what a row is for, so
@@ -5347,12 +5402,12 @@ final class Browser: NSObject, ObservableObject {
             let rows: [(id: UUID, item: ArcSidebar.Item, folder: UUID?)] = filed?.pages
                 ?? (prefs.listsPins ? pinned.filter { $0.folder == nil }.map { (UUID(), $0.item, nil) } : [])
             for page in rows where !had.contains(where: { Browser.samePin($0, page.item.url) })
-                && !defs.contains(where: { $0.home == page.item.url.absoluteString }) {
+                && !(defs + shared).contains(where: { $0.home == page.item.url.absoluteString }) {
                 let host = page.item.url.host()?.replacingOccurrences(of: "www.", with: "") ?? ""
                 defs.append(PinDef(id: page.id, letter: host.first.map { String($0).uppercased() } ?? "•",
                                    home: page.item.url.absoluteString, title: page.item.title,
                                    name: page.item.name, listed: true, folder: page.folder, titled: true))
-                pins += 1
+                took.pins += 1
             }
             if let filed {
                 // Each folder stands under the pins above it that were made:
@@ -5369,19 +5424,32 @@ final class Browser: NSObject, ObservableObject {
                 PinFolders.set(target.id, PinTree.withoutEmpty(folders, keeping: before, pins: defs), from: self)
             }
             Pins.set(target.id, defs, from: self)
-            let pages = (folded ? [] : rows.isEmpty ? pinned : pinned.filter { $0.folder != nil })
-                + (target.space?.open ?? []).map { ($0.item, $0.group) }
-            brought += (target.space?.open ?? []).map(\.item.url)
-            if target.profile == profileID {
-                pinsChanged(in: target.id)
-                added += takeAsleep(pages, into: target.id)
-            } else if let owner = Browsers.all.first(where: { $0.profileID == target.profile && $0.usesFiles }) {
-                // Another profile's window holds that space's row.
-                owner.pinsChanged(in: target.id)
-                added += owner.takeAsleep(pages, into: target.id)
-            } else {
-                added += takeAsleep(pages, into: target.id, files: true)
+            // Another profile's window holds that space's row; with none
+            // open, it goes straight into the profile's files.
+            let holder = target.profile == profileID ? self
+                : Browsers.all.first { $0.profileID == target.profile && $0.usesFiles }
+            holder?.pinsChanged(in: target.id)
+            let row = holder ?? self, files = holder == nil
+            took.tabs += row.takeAsleep(folded ? [] : rows.isEmpty ? pinned : pinned.filter { $0.folder != nil },
+                                        into: target.id, files: files)
+            // Then its open tabs, under them. One whose page is a pin here,
+            // from this import or before it, is that pin.
+            let homes = Set((defs + shared).map(\.home))
+            func loose(_ pages: [ArcSidebar.Open]?) -> [ArcSidebar.Open] {
+                (pages ?? []).filter { !homes.contains($0.item.url.absoluteString) }
             }
+            // The older ones into the profile's Archived Tabs, unless they
+            // are open here. With no history kept, or no room, they stay
+            // tabs: nothing goes without a word.
+            let there = row.addresses(in: target.id, files: files)
+            let older = loose(target.space?.older).filter { !there.contains($0.item.url.absoluteString) }
+            let put = prefs.keepsHistory && !older.isEmpty ? Archive.of(target.profile).take(older) : (new: 0, left: older)
+            took.archived += put.new
+            let open = loose(target.space?.open) + put.left
+            if !open.isEmpty {
+                took.open += row.takeAsleep(open.map { ($0.item, $0.group) }, into: target.id, files: files, resting: true)
+            }
+            brought += (open + older).map(\.item.url)
         }
         // The home there was before, untouched — no pins and no tab but an
         // empty one — is replaced by the spaces that came, as in Arc, rather
@@ -5403,7 +5471,7 @@ final class Browser: NSObject, ObservableObject {
                 let host = item.url.host()?.replacingOccurrences(of: "www.", with: "") ?? ""
                 shared.append(PinDef(id: UUID(), letter: host.first.map { String($0).uppercased() } ?? "•",
                                      home: item.url.absoluteString, title: item.title, name: item.name, titled: true))
-                pins += 1
+                took.pins += 1
                 brought.append(item.url)
             }
             if Pins.setShared(shared, from: self) { sharedPinsChanged() }
@@ -5412,8 +5480,11 @@ final class Browser: NSObject, ObservableObject {
         // are favourites here too.
         gatherFavourites()
         if prefs.usesSpaces { preloadSpaces() }
+        // Set Up Like Arc pressed before this turned Spaces on, and its Undo
+        // would turn them off under the ones that just came.
+        if !targets.isEmpty { LikeArc.shared.spacesCame() }
         adoptIcons(for: brought, from: source, profile: profile)
-        return (made, pins, added)
+        return took
     }
 
     /// A space nothing was put in: no pins, and no tab but an empty one.
@@ -5561,15 +5632,12 @@ final class Browser: NSObject, ObservableObject {
         return path.hasSuffix("/") ? path : path + "/"
     }
 
-    /// Arc's pinned list, folders opened out in their order, each page with
-    /// the top folder it came from: a tab group's name, when groups are on.
-    private static func opened(_ nodes: [ArcSidebar.Node], in folder: String? = nil) -> [(item: ArcSidebar.Item, folder: String?)] {
-        nodes.flatMap { node -> [(item: ArcSidebar.Item, folder: String?)] in
-            switch node {
-            case .item(let item): [(item, folder)]
-            case .folder(let inner): opened(inner.items, in: folder ?? inner.title)
-            }
+    /// What is open in a space already, in the row takeAsleep adds to.
+    private func addresses(in space: UUID, files: Bool) -> Set<String> {
+        if !files, let row = space == spaceID ? tabs : parked[space]?.tabs {
+            return Set(row.compactMap { ($0.pending ?? $0.address)?.absoluteString })
         }
+        return Set((files ? Session.read(space: space) : readRow(space)).tabs.map(\.url))
     }
 
     /// Pages as tabs at the end of a space's row, asleep: the row on
@@ -5578,18 +5646,19 @@ final class Browser: NSObject, ObservableObject {
     /// group of that name in the space, made if there is none; with them
     /// off, the folders stay opened out. Groups are never turned on here.
     /// `files`: a space of another profile no window is in, its row written
-    /// straight into the profile's session file.
-    private func takeAsleep(_ items: [(item: ArcSidebar.Item, folder: String?)], into space: UUID, files: Bool = false) -> Int {
+    /// straight into the profile's session file. `resting`: a space with
+    /// nothing open yet opens on an empty tab beside them, not on the first,
+    /// whose page would load as the space is gone to.
+    private func takeAsleep(_ items: [(item: ArcSidebar.Item, folder: String?)], into space: UUID, files: Bool = false,
+                            resting: Bool = false) -> Int {
         func asleep(_ item: ArcSidebar.Item) -> Tab {
             let tab = Tab(configuration: Web.configuration(space: space))
             prepare(tab)
             tab.restore(url: item.url, title: item.title, name: item.name)
             return tab
         }
-        func fresh(_ have: [String]) -> [(item: ArcSidebar.Item, folder: String?)] {
-            var seen = Set(have)
-            return items.filter { seen.insert($0.item.url.absoluteString).inserted }
-        }
+        var seen = addresses(in: space, files: files)
+        let new = items.filter { seen.insert($0.item.url.absoluteString).inserted }
         /// The group a folder's pages go into, by name, made if missing.
         /// Kept whether or not tab groups are turned on, as the session keeps
         /// them (see Session.Shape.groups): a folder Arc had is a name this
@@ -5605,7 +5674,7 @@ final class Browser: NSObject, ObservableObject {
         if files {
             var saved = Session.read(space: space)
             var groups = saved.groups ?? []
-            let new = fresh(saved.tabs.map(\.url))
+            if resting, saved.tabs.isEmpty { saved.active = -1 }
             saved.tabs += new.map { page in
                 Session.Entry(url: page.item.url.absoluteString, title: page.item.title,
                               name: page.item.name, groupID: group(page.folder, in: &groups))
@@ -5615,7 +5684,6 @@ final class Browser: NSObject, ObservableObject {
             return new.count
         }
         if space == spaceID {
-            let new = fresh(tabs.compactMap { ($0.pending ?? $0.address)?.absoluteString })
             var groups = tabGroups
             tabs += new.map { page in
                 let tab = asleep(page.item)
@@ -5633,7 +5701,6 @@ final class Browser: NSObject, ObservableObject {
         var saved = readRow(space)
         var groups = parked[space]?.groups ?? saved.groups ?? []
         if var row = parked[space] {
-            let new = fresh(row.tabs.compactMap { ($0.pending ?? $0.address)?.absoluteString })
             row.tabs += new.map { page in
                 let tab = asleep(page.item)
                 tab.groupID = group(page.folder, in: &groups)
@@ -5647,7 +5714,7 @@ final class Browser: NSObject, ObservableObject {
             }
             return new.count
         }
-        let new = fresh(saved.tabs.map(\.url))
+        if resting, saved.tabs.isEmpty { saved.active = -1 }
         saved.tabs += new.map { page in
             Session.Entry(url: page.item.url.absoluteString, title: page.item.title,
                           name: page.item.name, groupID: group(page.folder, in: &groups))

@@ -18,7 +18,7 @@ struct ShortcutsPage: View {
         if command.section == .profiles, !Profiles.shared.several { return false }
         // Darken This Site stays with them off: Boost's Dark is on its key.
         if Command.dusk.contains(command.id), command.id != Command.darken, !browser.prefs.darkensPages { return false }
-        if Command.archive.contains(command.id), prefs.tabLife == .never { return false }
+        if Command.archive.contains(command.id), !browser.offersArchive { return false }
         if Command.capture.contains(command.id), !prefs.capturesPages { return false }
         return command.found(by: hunt, key: store.key(for: command.id))
     }
