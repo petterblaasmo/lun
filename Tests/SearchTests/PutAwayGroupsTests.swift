@@ -82,6 +82,24 @@ final class PutAwayGroupsTests: XCTestCase {
         }
     }
 
+    /// One of its tabs closed before the group was put away: ⇧⌘T brings
+    /// that page back alone, not a second group beside the one on the list.
+    func testATabClosedBeforeItsGroupWasPutAwayDoesNotMakeTheGroupAgain() throws {
+        try withBrowser { browser, tabs in
+            let group = browser.addTabGroup(containing: tabs[0])
+            browser.move(tabs[1], toGroup: group)
+            browser.select(tabs[4])
+            browser.closeTab(tabs[1])
+            browser.putGroupAway(group)
+
+            browser.reopen()
+            XCTAssertEqual(browser.active?.address, tabs[1].address)
+            XCTAssertTrue(browser.tabGroups.isEmpty, "the list still holds it")
+            browser.bringBack(group)
+            XCTAssertEqual(browser.tabGroups.map(\.id), [group])
+        }
+    }
+
     func testTheListIsReadBackFromItsFile() throws {
         let file = FileManager.default.temporaryDirectory.appendingPathComponent("put-away-\(UUID().uuidString).json")
         defer { try? FileManager.default.removeItem(at: file) }

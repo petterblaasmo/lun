@@ -63,27 +63,24 @@ final class RemovePinTests: XCTestCase {
     // MARK: - which rows get which button
 
     func testAnOpenPinIsPutDownWithAMinus() {
-        XCTAssertEqual(RowEnd.of(pinned: true, asleep: false, paired: false, putsAway: false), .putDown)
-        XCTAssertEqual(RowEnd.of(pinned: true, asleep: false, paired: true, putsAway: false), .putDown)
+        XCTAssertEqual(RowEnd.of(pinned: true, asleep: false, paired: false), .putDown)
+        XCTAssertEqual(RowEnd.of(pinned: true, asleep: false, paired: true), .putDown)
         XCTAssertEqual(RowEnd.putDown.symbol, "minus")
     }
 
     func testAPinPutDownIsRemovedWithACross() {
-        XCTAssertEqual(RowEnd.of(pinned: true, asleep: true, paired: false, putsAway: false), .removePin)
+        XCTAssertEqual(RowEnd.of(pinned: true, asleep: true, paired: false), .removePin)
         XCTAssertEqual(RowEnd.removePin.symbol, "xmark")
     }
 
     func testAPairPinnedTogetherAndPutDownHasNoButton() {
-        XCTAssertEqual(RowEnd.of(pinned: true, asleep: true, paired: true, putsAway: false), .none)
+        XCTAssertEqual(RowEnd.of(pinned: true, asleep: true, paired: true), .none)
     }
 
-    func testOtherRowsAreAsTheyWere() {
-        XCTAssertEqual(RowEnd.of(pinned: false, asleep: false, paired: false, putsAway: false), .close)
-        XCTAssertEqual(RowEnd.of(pinned: false, asleep: true, paired: false, putsAway: false), .close)
-        // A grouped tab's page open: put away with a minus; put away, gone
-        // for good with a cross.
-        XCTAssertEqual(RowEnd.of(pinned: false, asleep: false, paired: false, putsAway: true), .putDown)
-        XCTAssertEqual(RowEnd.of(pinned: false, asleep: true, paired: false, putsAway: true), .close)
+    /// In a group or in none, a row that isn't a pin closes.
+    func testOtherRowsClose() {
+        XCTAssertEqual(RowEnd.of(pinned: false, asleep: false, paired: false), .close)
+        XCTAssertEqual(RowEnd.of(pinned: false, asleep: true, paired: false), .close)
         XCTAssertEqual(RowEnd.close.symbol, "xmark")
     }
 

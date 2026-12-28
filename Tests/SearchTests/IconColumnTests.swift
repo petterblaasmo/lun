@@ -279,9 +279,9 @@ final class IconColumnTests: XCTestCase {
         XCTAssertEqual(browser.activeID, front)
     }
 
-    /// A group's tabs behind: one with its page is put away, its tile left
-    /// in the group, and then goes for good, as from a row's cross.
-    func testAGroupsTabBehindIsPutAwayThenCloses() async throws {
+    /// A group's tab behind, its page open: one press on its cross and it
+    /// goes, as from a row's cross.
+    func testAGroupsTabBehindCloses() async throws {
         let browser = makeBrowser(count: 4)
         browser.prefs.usesTabGroups = true
         let t = browser.tabs
@@ -291,20 +291,15 @@ final class IconColumnTests: XCTestCase {
         try await rested(t[1])
         browser.select(t[3])
         try await rested(t[3])
-        XCTAssertTrue(browser.putsAway(t[1]))
+        XCTAssertNotNil(browser.group(of: t[1]))
+        XCTAssertFalse(t[1].asleep)
         Bench.hoverRows[t[1].id]?(true)
         try await Task.sleep(for: .milliseconds(800))
-        var frame = try XCTUnwrap(IconTiles.frames[t[1].id])
+        let frame = try XCTUnwrap(IconTiles.frames[t[1].id])
         XCTAssertEqual(crosses(in: window), [corner(frame)])
         let touched = t[1].touched
         try await click(corner(frame), in: window)
         XCTAssertEqual(t[1].touched, touched, "never gone to on the way")
-        XCTAssertTrue(browser.tabs.contains { $0.id == t[1].id }, "put away, not closed")
-        XCTAssertTrue(t[1].asleep)
-        XCTAssertNotNil(browser.group(of: t[1]))
-        XCTAssertEqual(browser.activeID, t[3].id)
-        frame = try XCTUnwrap(IconTiles.frames[t[1].id])
-        try await click(corner(frame), in: window)
         XCTAssertFalse(browser.tabs.contains { $0.id == t[1].id })
         XCTAssertEqual(browser.activeID, t[3].id)
     }
@@ -553,10 +548,10 @@ final class IconColumnTests: XCTestCase {
         browser.prefs.usesTabGroups = true
         _ = makeWindow(browser)
         try await settle()
-        XCTAssertFalse(browser.putsAway(t[3]))
+        XCTAssertNil(browser.group(of: t[3]))
         let joined = try await built { _ = browser.addTabGroup(containing: t[3]) }
         XCTAssertNotNil(browser.group(of: t[3]))
-        XCTAssertGreaterThan(joined, 0, "its cross is a minus there")
+        XCTAssertGreaterThan(joined, 0, "drawn among the group's")
     }
 
     /// The numbers under ⌘ come down the environment, as ContentView hands

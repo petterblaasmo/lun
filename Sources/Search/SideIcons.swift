@@ -110,9 +110,6 @@ struct IconTile: View, Equatable {
     private let pickedAmongOthers: Bool
     /// The peek opened from it, while it is up.
     private let peek: Tab?
-    /// In a group, where its cross can be a minus (Browser.putsAway). The
-    /// rest of that is the tab's own, read as the tile is drawn.
-    private let grouped: Bool
 
     init(browser: Browser, prefs: Preferences, tab: Tab, live: Bool, pill: Namespace.ID,
          close: @escaping () -> Void, interactive: Bool = true, half: Bool = false) {
@@ -127,7 +124,6 @@ struct IconTile: View, Equatable {
         selected = browser.selectedTabIDs.contains(tab.id)
         pickedAmongOthers = browser.isPickedAmongOthers(tab)
         peek = browser.peekFrom == tab.id ? browser.peekTab : nil
-        grouped = browser.group(of: tab) != nil
     }
 
     /// The close action is left out: it closes the same tab every time.
@@ -135,7 +131,7 @@ struct IconTile: View, Equatable {
         a.browser === b.browser && a.prefs === b.prefs && a.tab === b.tab && a.live == b.live
             && a.pill == b.pill && a.interactive == b.interactive && a.half == b.half
             && a.selected == b.selected && a.pickedAmongOthers == b.pickedAmongOthers
-            && a.peek === b.peek && a.grouped == b.grouped
+            && a.peek === b.peek
     }
 
     @State private var hovering = false
@@ -205,7 +201,7 @@ struct IconTile: View, Equatable {
             if closable && middle {
                 // No larger than this: the tile's corner is still the tab's.
                 let side: CGFloat = 22
-                TabCross(shown: middleCrossShows, symbol: browser.putsAway(tab) ? "minus" : "xmark",
+                TabCross(shown: middleCrossShows, symbol: "xmark",
                          key: CrossKey(side: side, corner: 7), over: $pointsAtCross) { down in
                     CloseClick(armed: middleCrossShows, pressing: { down.wrappedValue = $0 }, act: close)
                         .frame(width: side, height: side)
@@ -329,11 +325,10 @@ struct IconTile: View, Equatable {
         let waits: Bool
     }
 
-    /// Put away rather than closed, in a group (Browser.closeTab).
     private var cross: some View {
         // Past the tile's corner, so a disc of its own and not a key set
         // into the tile.
-        TabCross(shown: crossShows, symbol: browser.putsAway(tab) ? "minus" : "xmark", glyph: 6.5, weight: .bold,
+        TabCross(shown: crossShows, symbol: "xmark", glyph: 6.5, weight: .bold,
                  key: CrossKey(side: Self.crossFrame.width, corner: Self.crossFrame.width / 2),
                  ground: Palette.ground, edge: Palette.hairline, over: $pointsAtCross) { down in
             CloseClick(armed: crossShows, pressing: { down.wrappedValue = $0 }, act: close)
