@@ -11323,6 +11323,12 @@ final class Browser: NSObject, ObservableObject {
         }
     }
 
+    /// ⌘T's floating field, nothing typed, on the New Tab row it picks by
+    /// itself (guess): no row you went to.
+    var onRowItCameUpOn: Bool {
+        launching && typing.pickedByTyping && typed.trimmingCharacters(in: .whitespaces).isEmpty
+    }
+
     private func guess() {
         // Only ever under an empty field's places (see weekTip).
         var tip: FirstWeek.Tip?
