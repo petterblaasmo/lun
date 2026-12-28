@@ -479,25 +479,22 @@ enum Chromium {
 
     // MARK: - where they have been
 
-    struct Place {
-        let url: URL
-        let title: String
-        let count: Int
-        let last: Date
-    }
+    typealias Place = History.Place
 
     /// The other browser's history — what it takes to finish an address on
-    /// the first day. Same file rules as the passwords: a copy, read once.
-    static func places(in source: Source, profile: String? = nil, limit: Int = 3000) -> [Place] {
+    /// the first day, and to find a page read last winter: the last year of
+    /// it, or the last `fewest` places when they go further back. Same file
+    /// rules as the passwords: a copy, read once.
+    static func places(in source: Source, profile: String? = nil, fewest: Int = LongHistory.fewest) -> [Place] {
         var out: [Place] = []
         for profile in source.profiles(only: profile) {
             guard let history = source.file("History", in: profile), FileManager.default.fileExists(atPath: history.path) else { continue }
-            out += (try? placeRows(in: history, limit: limit)) ?? []
+            out += (try? placeRows(in: history, fewest: fewest)) ?? []
         }
-        return Array(out.sorted { $0.last > $1.last }.prefix(limit))
+        return Place.worth(out, fewest: fewest)
     }
 
-    private static func placeRows(in file: URL, limit: Int) throws -> [Place] {
+    private static func placeRows(in file: URL, fewest: Int) throws -> [Place] {
         let copy = try Snapshot(of: file)
         let temp = copy.file
         // Kept to the end: the copy goes with it, and SQLite is reading it.
@@ -512,7 +509,7 @@ enum Chromium {
         let sql = """
         SELECT url, title, visit_count, last_visit_time FROM urls
         WHERE hidden = 0 AND visit_count > 0
-        ORDER BY last_visit_time DESC LIMIT \(limit)
+        ORDER BY last_visit_time DESC
         """
         var statement: OpaquePointer?
         guard sqlite3_prepare_v2(db, sql, -1, &statement, nil) == SQLITE_OK, let statement else {
@@ -520,6 +517,7 @@ enum Chromium {
         }
         defer { sqlite3_finalize(statement) }
 
+        let year = LongHistory.yearAgo()
         var out: [Place] = []
         while sqlite3_step(statement) == SQLITE_ROW {
             guard let raw = sqlite3_column_text(statement, 0), let url = Address.link(String(cString: raw)),
@@ -529,6 +527,8 @@ enum Chromium {
             let count = Int(sqlite3_column_int(statement, 2))
             let stamp = sqlite3_column_int64(statement, 3)
             let last = stamp > 0 ? Date(timeIntervalSince1970: Double(stamp) / 1_000_000 - 11_644_473_600) : Date()
+            // Newest first: the rest would be left behind.
+            if out.count >= fewest, last < year { break }
             out.append(Place(url: url, title: title, count: max(1, count), last: last))
         }
         return out
@@ -537,27 +537,28 @@ enum Chromium {
     // MARK: - counting, before anything is brought
 
     /// How much there is to bring from one profile, or all of them, read
-    /// from the files alone: bookmarks counted from the file, places up to
-    /// the limit, and passwords as rows with something in them that aren't
+    /// from the files alone: bookmarks counted from the file, places as many
+    /// as would come, and passwords as rows with something in them that aren't
     /// a site marked never. No key is asked for and nothing is decrypted,
     /// so it never prompts — safeStorage is not called from here. Bookmarks
     /// behind the key can't be counted: `marksAskKey` says they are there.
-    static func preview(of source: Source, profile: String?, limit: Int = 3000) -> ImportSource.Preview {
+    static func preview(of source: Source, profile: String?, fewest: Int = LongHistory.fewest) -> ImportSource.Preview {
         let files = source.profiles(only: profile)
-        let places = files.reduce(0) { sum, folder in
-            guard let history = source.file("History", in: folder) else { return sum }
-            return sum + count("""
-            SELECT COUNT(*) FROM urls WHERE hidden = 0 AND visit_count > 0
+        // Microseconds since 1601.
+        let year = Int64((LongHistory.yearAgo().timeIntervalSince1970 + 11_644_473_600) * 1_000_000)
+        let places = Place.worth(files.map { folder in
+            source.file("History", in: folder).map { counts("""
+            SELECT COUNT(*), SUM(last_visit_time >= \(year)) FROM urls WHERE hidden = 0 AND visit_count > 0
             AND (url LIKE 'http:%' OR url LIKE 'https:%')
-            """, in: history)
-        }
+            """, in: $0) } ?? []
+        }, fewest: fewest)
         let passwords = source.files(only: profile).reduce(0) { sum, file in
             sum + count("SELECT COUNT(*) FROM logins WHERE blacklisted_by_user = 0 AND length(password_value) > 0", in: file)
         }
         return ImportSource.Preview(
             bookmarks: Bookmarks.count(bookmarkRead(in: source, profile: profile, asking: false).nodes),
             marksAskKey: files.contains { keepsEncrypted(source, in: $0) },
-            places: min(limit, places),
+            places: places,
             passwords: passwords,
             extensions: extensions(in: source, profile: profile),
             session: sessions(in: source, profile: profile)
@@ -566,16 +567,20 @@ enum Chromium {
 
     /// One number from a copy of a SQLite file; nothing for a file that
     /// isn't there or won't answer.
-    static func count(_ sql: String, in file: URL) -> Int {
-        guard FileManager.default.fileExists(atPath: file.path), let copy = try? Snapshot(of: file) else { return 0 }
+    static func count(_ sql: String, in file: URL) -> Int { counts(sql, in: file).first ?? 0 }
+
+    /// The same, for each column of one row.
+    static func counts(_ sql: String, in file: URL) -> [Int] {
+        guard FileManager.default.fileExists(atPath: file.path), let copy = try? Snapshot(of: file) else { return [] }
         defer { withExtendedLifetime(copy) {} }
         var db: OpaquePointer?
-        guard sqlite3_open_v2(copy.file.path, &db, SQLITE_OPEN_READONLY, nil) == SQLITE_OK, let db else { return 0 }
+        guard sqlite3_open_v2(copy.file.path, &db, SQLITE_OPEN_READONLY, nil) == SQLITE_OK, let db else { return [] }
         defer { sqlite3_close(db) }
         var statement: OpaquePointer?
-        guard sqlite3_prepare_v2(db, sql, -1, &statement, nil) == SQLITE_OK, let statement else { return 0 }
+        guard sqlite3_prepare_v2(db, sql, -1, &statement, nil) == SQLITE_OK, let statement else { return [] }
         defer { sqlite3_finalize(statement) }
-        return sqlite3_step(statement) == SQLITE_ROW ? Int(sqlite3_column_int64(statement, 0)) : 0
+        guard sqlite3_step(statement) == SQLITE_ROW else { return [] }
+        return (0..<sqlite3_column_count(statement)).map { Int(sqlite3_column_int64(statement, $0)) }
     }
 
     /// The extensions a profile has from the Chrome Web Store, by id, to be
@@ -1073,15 +1078,15 @@ enum Mozilla {
 
     /// The other browser's history — the same Place a Chromium browser gives,
     /// so the rest of the app can't tell them apart.
-    static func places(in source: Source, profile: String? = nil, limit: Int = 3000) -> [Chromium.Place] {
+    static func places(in source: Source, profile: String? = nil, fewest: Int = LongHistory.fewest) -> [Chromium.Place] {
         var out: [Chromium.Place] = []
         for file in source.files(only: profile) {
-            out += (try? placeRows(in: file, limit: limit)) ?? []
+            out += (try? placeRows(in: file, fewest: fewest)) ?? []
         }
-        return Array(out.sorted { $0.last > $1.last }.prefix(limit))
+        return Chromium.Place.worth(out, fewest: fewest)
     }
 
-    private static func placeRows(in file: URL, limit: Int) throws -> [Chromium.Place] {
+    private static func placeRows(in file: URL, fewest: Int) throws -> [Chromium.Place] {
         let copy = try Snapshot(of: file)
         let temp = copy.file
         defer { withExtendedLifetime(copy) {} }
@@ -1095,7 +1100,7 @@ enum Mozilla {
         let sql = """
         SELECT url, title, visit_count, last_visit_date FROM moz_places
         WHERE hidden = 0 AND visit_count > 0 AND last_visit_date IS NOT NULL
-        ORDER BY last_visit_date DESC LIMIT \(limit)
+        ORDER BY last_visit_date DESC
         """
         var statement: OpaquePointer?
         guard sqlite3_prepare_v2(db, sql, -1, &statement, nil) == SQLITE_OK, let statement else {
@@ -1103,6 +1108,7 @@ enum Mozilla {
         }
         defer { sqlite3_finalize(statement) }
 
+        let year = LongHistory.yearAgo()
         var out: [Chromium.Place] = []
         while sqlite3_step(statement) == SQLITE_ROW {
             guard let raw = sqlite3_column_text(statement, 0), let url = Address.link(String(cString: raw)),
@@ -1114,6 +1120,8 @@ enum Mozilla {
             // offset, unlike Chromium's.
             let stamp = sqlite3_column_int64(statement, 3)
             let last = stamp > 0 ? Date(timeIntervalSince1970: Double(stamp) / 1_000_000) : Date()
+            // Newest first: the rest would be left behind.
+            if out.count >= fewest, last < year { break }
             out.append(Chromium.Place(url: url, title: title, count: max(1, count), last: last))
         }
         return out
@@ -1191,16 +1199,18 @@ enum Mozilla {
     }
 
     /// How much there is to bring, from the files alone, as Chromium's
-    /// preview counts it: bookmarks from the file, places up to the limit,
-    /// and the logins logins.json lists. key4.db is not opened, so a
+    /// preview counts it: bookmarks from the file, places as many as would
+    /// come, and the logins logins.json lists. key4.db is not opened, so a
     /// primary password is only found out at the click.
-    static func preview(of source: Source, profile: String?, limit: Int = 3000) -> ImportSource.Preview {
-        var places = 0, passwords = 0
+    static func preview(of source: Source, profile: String?, fewest: Int = LongHistory.fewest) -> ImportSource.Preview {
+        var places: [[Int]] = [], passwords = 0
+        // Microseconds since 1970.
+        let year = Int64(LongHistory.yearAgo().timeIntervalSince1970 * 1_000_000)
         for file in source.files(only: profile) {
-            places += Chromium.count("""
-            SELECT COUNT(*) FROM moz_places WHERE hidden = 0 AND visit_count > 0 AND last_visit_date IS NOT NULL
+            places.append(Chromium.counts("""
+            SELECT COUNT(*), SUM(last_visit_date >= \(year)) FROM moz_places WHERE hidden = 0 AND visit_count > 0 AND last_visit_date IS NOT NULL
             AND (url LIKE 'http:%' OR url LIKE 'https:%')
-            """, in: file)
+            """, in: file))
             let folder = file.deletingLastPathComponent()
             guard FileManager.default.fileExists(atPath: folder.appendingPathComponent("key4.db").path),
                   let data = try? Data(contentsOf: folder.appendingPathComponent("logins.json")),
@@ -1212,7 +1222,7 @@ enum Mozilla {
         }
         return ImportSource.Preview(
             bookmarks: Bookmarks.count(bookmarks(in: source, profile: profile)),
-            places: min(limit, places),
+            places: Chromium.Place.worth(places, fewest: fewest),
             passwords: passwords,
             session: sessions(in: source, profile: profile)
         )
@@ -1492,11 +1502,11 @@ enum ImportSource: Identifiable, Hashable {
         }
     }
 
-    func places(profile: String? = nil, limit: Int = 3000) -> [Chromium.Place] {
+    func places(profile: String? = nil) -> [Chromium.Place] {
         switch self {
-        case .chromium(let s): return Chromium.places(in: s, profile: profile, limit: limit)
-        case .mozilla(let s): return Mozilla.places(in: s, profile: profile, limit: limit)
-        case .webkit(let s): return WebKitBrowser.places(in: s, profile: profile, limit: limit)
+        case .chromium(let s): return Chromium.places(in: s, profile: profile)
+        case .mozilla(let s): return Mozilla.places(in: s, profile: profile)
+        case .webkit(let s): return WebKitBrowser.places(in: s, profile: profile)
         }
     }
 

@@ -556,11 +556,18 @@ final class History: ObservableObject {
 
         /// The places worth bringing of a browser's: a year of them, or the
         /// last few thousand when they go further back. Newest first.
-        static func worth(_ places: [Place], now: Date = Date()) -> [Place] {
+        static func worth(_ places: [Place], fewest: Int = LongHistory.fewest, now: Date = Date()) -> [Place] {
             let year = LongHistory.yearAgo(now)
             let sorted = places.sorted { $0.last > $1.last }
-            let end = sorted.indices.first { $0 >= LongHistory.fewest && sorted[$0].last < year } ?? sorted.count
+            let end = sorted.indices.first { $0 >= fewest && sorted[$0].last < year } ?? sorted.count
             return Array(sorted[..<end])
+        }
+
+        /// How many that would be, by how many each profile has in all and of
+        /// the last year.
+        static func worth(_ counts: [[Int]], fewest: Int = LongHistory.fewest) -> Int {
+            func sum(_ column: Int) -> Int { counts.reduce(0) { $0 + ($1.indices.contains(column) ? $1[column] : 0) } }
+            return max(min(fewest, sum(0)), sum(1))
         }
     }
 

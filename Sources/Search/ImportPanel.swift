@@ -426,7 +426,8 @@ struct ImportPanel: View {
                         on: $replaceBookmarks, none: !recorded)
             }
             Rule()
-            Checked("History", preview?.places == 0 ? "None in \(source.name)" : "The last \((preview.map { $0.places } ?? 3000).formatted()) places",
+            Checked("History", preview?.places == 0 ? "None in \(source.name)"
+                    : preview.map { "The last \($0.places.formatted()) places" } ?? "The last year of places",
                     count: counted(preview?.places), on: $wantsHistory, none: preview?.places == 0)
             Rule()
             Checked("Passwords", !source.importsPasswords ? (!source.passwordsInPasswordsApp ? "Not supported for \(source.name)"

@@ -2306,8 +2306,8 @@ final class Browser: NSObject, ObservableObject {
         }
     }
 
-    /// The other browser's history, into this one's. Off the main thread for
-    /// the reading; the merge itself is a moment.
+    /// The other browser's history, into this one's: a year of it, read and
+    /// put in off the main thread.
     func takePlaces(from source: ImportSource, profile: String? = nil, then done: @escaping (Int) -> Void) {
         DispatchQueue.global(qos: .userInitiated).async {
             let places = source.places(profile: profile)
@@ -2315,12 +2315,11 @@ final class Browser: NSObject, ObservableObject {
                 // The profile's history, the one its first space shares,
                 // whichever space is on screen: not a signed-out space's own.
                 let history = Profiles.history(self.profileID)
-                for place in places {
-                    history.take(place.url, title: place.title, count: place.count, last: place.last)
+                Task {
+                    let count = await history.take(places)
+                    ImportRecords.note(source.name, places: count)
+                    done(count)
                 }
-                history.settle()
-                ImportRecords.note(source.name, places: places.count)
-                done(places.count)
             }
         }
     }
@@ -2415,21 +2414,10 @@ final class Browser: NSObject, ObservableObject {
             if !found.places.isEmpty {
                 fileImport?.message = "Adding history…"
                 // The profile's, as takePlaces: not a signed-out space's own.
-                let history = Profiles.history(profileID)
                 fileImport?.completed = 0
-                fileImport?.total = found.places.count
-                for batch in stride(from: 0, to: found.places.count, by: 200) {
-                    guard !control.isCancelled else { break }
-                    let end = min(batch + 200, found.places.count)
-                    for place in found.places[batch..<end] {
-                        history.take(place.url, title: place.title, count: place.count, last: place.last)
-                        places += 1
-                    }
-                    fileImport?.completed = places
-                    fileImport?.total = found.places.count
-                    await Task.yield()
-                }
-                if places > 0 { history.settle() }
+                fileImport?.total = nil
+                try control.checkCancellation()
+                places = await Profiles.history(profileID).take(found.places)
             }
             if !found.passwords.isEmpty && !control.isCancelled {
                 fileImport?.message = "Saving passwords…"

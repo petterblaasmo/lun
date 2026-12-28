@@ -61,6 +61,23 @@ final class Bench {
     /// "icloudpair": Sync with iCloud over a stand-in, test runs only.
     static var pair: (sync: ICloudSync, engine: ICloudFolderEngine)?
 
+    /// That many pages spread over the last year, more of them lately, on
+    /// sites nobody has: the same ones every time.
+    private static func madeUpYear(_ pages: Int) -> [History.Place] {
+        let sites = ["fjordpost.example", "news.tidelines.example", "docs.lathe.example", "shop.oakandpine.example", "wiki.harbour.example",
+                     "forum.trailhead.example", "recipes.saltkitchen.example", "maps.northway.example", "library.evergreen.example", "video.skylark.example"]
+        let about = ["Autumn", "Sourdough", "Lighthouse", "Ferry timetable", "Wool sweater", "Cabin", "Cross-country", "Rain", "Bicycle", "Garden", "Chess", "Coffee"]
+        let kinds = ["guide", "review", "notes", "for beginners", "in pictures", "answers", "compared", "a short history"]
+        let now = Date()
+        return (0..<max(0, min(pages, 500_000))).compactMap { i in
+            let site = sites[(i * 7) % sites.count], word = about[(i / 3) % about.count], kind = kinds[(i / 5) % kinds.count]
+            let path = "\(word) \(kind)".lowercased().replacingOccurrences(of: " ", with: "-")
+            guard let url = URL(string: "https://\(site)/\(path)/\(i)") else { return nil }
+            let back = pow(Double(i) / Double(max(pages, 1)), 1.4) * 364 * 86_400
+            return History.Place(url: url, title: "\(word) \(kind), part \(i % 40 + 1)", count: 1 + (i * 31) % 9, last: now.addingTimeInterval(-back))
+        }
+    }
+
     /// See the bench's `caret`.
     static func caret(_ editor: NSTextView, in field: NSTextField) -> [String: Any] {
         guard let window = field.window else { return ["error": "no window"] }
@@ -3662,13 +3679,6 @@ final class Bench {
                 out["bookmarks"] = ["added": added, "already": already, "kept": kept, "total": browser.bookmarks.count,
                                     "top": browser.bookmarks.roots.map(\.title)]
             }
-            if what.contains("history") {
-                let places = source.places(profile: profile)
-                for place in places { browser.history.take(place.url, title: place.title, count: place.count, last: place.last) }
-                browser.history.settle()
-                out["places"] = places.count
-                ImportRecords.note(source.name, places: places.count)
-            }
             if what.contains("passwords") {
                 let outcome = Result { try source.read(profile: profile) }
                 switch outcome {
@@ -3700,26 +3710,35 @@ final class Bench {
                                "added": got.tabs, "pins": got.pins, "newGroups": got.groups,
                                "groupNames": browser.tabGroups.map(\.name)]
             }
-            // What is now recorded from it, as the sheet shows it.
-            if let record = ImportRecords.of(source.name) {
-                out["record"] = ["bookmarks": record.bookmarks, "places": record.places, "passwords": record.passwords,
-                                 "ids": record.bookmarkIDs.count]
-            }
-            if what.contains("signins") {
-                // Its cookies, as the sheet's Sign-ins tick brings them into
-                // the space on screen: how many, never a name or a value.
-                switch Result(catching: { try source.signIns(profile: profile) }) {
-                case .success(let found):
-                    browser.takeSignIns(found) {
-                        out["signins"] = ["cookies": found.cookies.count, "session": found.session,
-                                          "partitioned": found.partitioned, "unread": found.unread]
-                        answer(out)
-                    }
-                    return
-                case .failure(let error): out["signins"] = ["error": "\(error)"]
+            func rest() {
+                // What is now recorded from it, as the sheet shows it.
+                if let record = ImportRecords.of(source.name) {
+                    out["record"] = ["bookmarks": record.bookmarks, "places": record.places, "passwords": record.passwords,
+                                     "ids": record.bookmarkIDs.count]
                 }
+                if what.contains("signins") {
+                    // Its cookies, as the sheet's Sign-ins tick brings them into
+                    // the space on screen: how many, never a name or a value.
+                    switch Result(catching: { try source.signIns(profile: profile) }) {
+                    case .success(let found):
+                        browser.takeSignIns(found) {
+                            out["signins"] = ["cookies": found.cookies.count, "session": found.session,
+                                              "partitioned": found.partitioned, "unread": found.unread]
+                            answer(out)
+                        }
+                        return
+                    case .failure(let error): out["signins"] = ["error": "\(error)"]
+                    }
+                }
+                answer(out)
             }
-            answer(out)
+            guard what.contains("history") else { rest(); return }
+            Task {
+                let count = await browser.history.take(source.places(profile: profile))
+                out["places"] = count
+                ImportRecords.note(source.name, places: count)
+                rest()
+            }
 
         case "import-preview":
             // What the sheet counts as it opens, for every browser found:
@@ -3907,10 +3926,13 @@ final class Bench {
         case "history":
             // History on a --test run: "take" puts an address in as an import
             // would, since a bench tab's visits never enter it, under "title"
-            // if given, else its address; "forget" drops
+            // if given, else its address, and "ago" days back; "forget" drops
             // one as the panel's cross does; "clear" is Clear… with "all" or a
             // space's id chosen, and "scopes" what it offers to choose from.
-            // Answers with every address kept.
+            // Answers with every address the address field knows. "year" fills
+            // the last year with that many made-up pages, and "long" says
+            // what the long history holds: how many, from when to when, how
+            // large its file is, and the first with the words "typed".
             guard Store.testing else { answer(["error": "history only works on a --test run"]); return }
             if let clear = request["clear"] as? String {
                 guard clear == "all" || UUID(uuidString: clear) != nil else { answer(["error": "clear takes all or a space's id"]); return }
@@ -3921,13 +3943,33 @@ final class Bench {
                 return
             }
             if let text = request["take"] as? String, let url = Address.url(from: text) {
-                browser.history.take(url, title: request["title"] as? String ?? text, count: request["count"] as? Int ?? 1, last: Date())
+                browser.history.take(url, title: request["title"] as? String ?? text, count: request["count"] as? Int ?? 1,
+                                     last: Date().addingTimeInterval(-(request["ago"] as? Double ?? 0) * 86_400))
                 browser.history.settle()
             }
             if let text = request["forget"] as? String, let url = Address.url(from: text) {
                 browser.history.forget(History.identity(for: url))
             }
-            answer(["history": browser.history.everything().map(\.url.absoluteString)])
+            let year = request["year"] as? Int, long = request["long"] as? Bool == true
+            guard year != nil || long else {
+                answer(["history": browser.history.everything().map(\.url.absoluteString)])
+                return
+            }
+            let typed = request["typed"] as? String ?? ""
+            Task {
+                let history = browser.history
+                var out: [String: Any] = [:]
+                if let year { out["taken"] = await history.take(Bench.madeUpYear(year)) }
+                let pages = await history.every()
+                let day = ISO8601DateFormatter()
+                out["pages"] = pages.count
+                out["newest"] = pages.first.map { day.string(from: $0.last) } ?? ""
+                out["oldest"] = pages.last.map { day.string(from: $0.last) } ?? ""
+                out["short"] = history.everything().count
+                out["bytes"] = (try? FileManager.default.attributesOfItem(atPath: history.long.file.path))?[.size] as? Int ?? 0
+                out["found"] = await history.page(HistoryQuery(typed), limit: 20).traces.map { ["url": $0.url.absoluteString, "title": $0.title] }
+                answer(out)
+            }
 
         case "import-file-start":
             guard Store.testing else { answer(["error": "import-file only works on a --test run"]); return }
