@@ -79,7 +79,6 @@ import sys
 import tempfile
 import time
 import traceback
-import uuid
 import zipfile
 from dataclasses import dataclass, field, replace
 from datetime import datetime, timezone
@@ -254,11 +253,14 @@ class Try:
 
     def run(self, sleep: bool = True) -> None:
         self.work = Path(tempfile.mkdtemp(prefix="lun-password-managers-"))
-        # Its own each time: WebKit's folders and its key in the keychain are
-        # named for it, and none is there before or left after.
-        self.bundle = f"com.lunbrowser.lun.pm{uuid.uuid4().hex[:8]}"
-        self.visits = 0
+        # One for each manager, the same in every run of this checkout: macOS
+        # keeps a place for each name that ever had settings, and has 512 for
+        # all apps together (28 Dec 2026). WebKit's folders and its key in the
+        # keychain are named for it, and none is there before or left after.
         sv.use(f"pm-{self.key}")
+        self.bundle = f"com.lunbrowser.lun.{sv.W}"
+        self.visits = 0
+        self.clean()
         try:
             self.start()
             if not self.step("installs", False, self.installs):
@@ -276,14 +278,18 @@ class Try:
                     self.step(name, True, work)
         finally:
             sv.finish()
-            for kind in ("WebKit", "Caches", "HTTPStorages"):
-                shutil.rmtree(Path.home() / "Library" / kind / self.bundle, ignore_errors=True)
-            for domain in (self.bundle, sv.SUITE):
-                subprocess.run(["defaults", "delete", domain], capture_output=True)
-                (Path.home() / "Library/Preferences" / f"{domain}.plist").unlink(missing_ok=True)
-            (Path.home() / "Library/HTTPStorages" / f"{self.bundle}.binarycookies").unlink(missing_ok=True)
-            subprocess.run(["security", "delete-generic-password", "-a", f"com.apple.WebKit.WebCrypto.master+{self.bundle}"], capture_output=True)
+            self.clean()
             shutil.rmtree(self.work, ignore_errors=True)
+
+    def clean(self) -> None:
+        """All that macOS keeps by its identifier."""
+        for kind in ("WebKit", "Caches", "HTTPStorages"):
+            shutil.rmtree(Path.home() / "Library" / kind / self.bundle, ignore_errors=True)
+        for domain in (self.bundle, sv.SUITE):
+            subprocess.run(["defaults", "delete", domain], capture_output=True)
+            (Path.home() / "Library/Preferences" / f"{domain}.plist").unlink(missing_ok=True)
+        (Path.home() / "Library/HTTPStorages" / f"{self.bundle}.binarycookies").unlink(missing_ok=True)
+        subprocess.run(["security", "delete-generic-password", "-a", f"com.apple.WebKit.WebCrypto.master+{self.bundle}"], capture_output=True)
 
     def start(self) -> None:
         app = self.work / "Lun.app"
