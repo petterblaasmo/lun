@@ -160,7 +160,7 @@ enum ClientCertificates {
         return URLCredential(identity: identity, certificates: between.isEmpty ? nil : between, persistence: .none)
     }
 
-    private static func selfSigned(_ cert: SecCertificate) -> Bool {
+    static func selfSigned(_ cert: SecCertificate) -> Bool {
         let subject = SecCertificateCopyNormalizedSubjectSequence(cert) as Data?
         let issuer = SecCertificateCopyNormalizedIssuerSequence(cert) as Data?
         return subject != nil && subject == issuer
@@ -190,7 +190,7 @@ extension Browser {
     /// The tab a page belongs to, wherever it is shown: the row, put away, a
     /// peek, a little window.
     func certificateTab(for webView: WKWebView) -> Tab? {
-        anyTab(for: webView) ?? (peekTab?.built === webView ? peekTab : nil)
+        anyTab(for: webView) ?? peekPage(of: webView)
             ?? LittleWindow.all.first { $0.tab.built === webView }?.tab
     }
 
@@ -284,7 +284,7 @@ extension Browser {
                                 detail: "Choose the certificate to identify yourself to this site. It is sent only if you continue.",
                                 confirm: "Continue", choice: .init(options: found.map(\.label)))
         ask.question = question
-        Dialogs.show(question, over: webView) { ok in
+        put(question, over: webView, drop: { finish(nil, false) }) { ok in
             let index = question.choice?.picked ?? -1
             finish(ok && found.indices.contains(index) ? found[index] : nil, true)
         }

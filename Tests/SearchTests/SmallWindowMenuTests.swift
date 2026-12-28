@@ -3,9 +3,9 @@ import SwiftUI
 import XCTest
 @testable import Search
 
-/// Open in Small Window is in a tab's menu whatever `links.little` says:
-/// that switch is retired at off (RetiredSettings), and the menu is the
-/// way to a small window that is left. The menu is built, never shown.
+/// Small Window is in a tab's menu, under Move to, whatever `links.little`
+/// says: that switch is retired at off (RetiredSettings), and the menu is
+/// the way to a small window that is left. The menu is built, never shown.
 @MainActor
 final class SmallWindowMenuTests: XCTestCase {
     private var browser: Browser!
@@ -41,7 +41,8 @@ final class SmallWindowMenuTests: XCTestCase {
 
     private func item(in menu: NSMenu) -> NSMenuItem? {
         menu.update()
-        return menu.items.first { $0.title == "Open in Small Window" }
+        let lines = menu.items + menu.items.flatMap { $0.submenu?.items ?? [] }
+        return lines.first { ["Small Window", "Open in Small Window"].contains($0.title) }
     }
 
     func testATabsMenuOffersTheSmallWindowWithLinksLittleOff() throws {

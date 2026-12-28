@@ -81,6 +81,13 @@ final class TabJoin: ObservableObject {
     private init() {}
 }
 
+/// The time a carried tab's holds go by, when a test tells it (TabDrag.testClock).
+@MainActor
+protocol TabDragClock {
+    var now: TimeInterval { get }
+    func after(_ seconds: TimeInterval, _ work: DispatchWorkItem)
+}
+
 /// Only the Stage observes `preview`; the browser's tab row stays still while
 /// the pointer moves across a page. A marker is weakly kept and checked in
 /// the source window before it can become a target.
@@ -203,7 +210,7 @@ final class TabDrag: ObservableObject {
         guard sourceTab != nil else { return false }
         let point = pointer(in: browser)
         bringBack(browser: browser, at: point)
-        let now = ProcessInfo.processInfo.systemUptime
+        let now = self.now
         trail.append((point, now))
         trail.removeAll { now - $0.at > 0.5 }
         return look(browser: browser, at: point)
@@ -220,14 +227,14 @@ final class TabDrag: ObservableObject {
         let matched = match(browser: browser, source: sourceTab, at: point)
         target = matched
         if case .strip(let place) = matched {
-            if preview != nil { preview = nil }
+            if preview != nil { preview = nil; Touch.tap(.unlatch) }
             separate(sourceTab, before: place, browser: browser, at: point)
             return false
         }
-        if separation != nil { showSeparation(nil) }
+        if separation != nil { showSeparation(nil); Touch.tap(.unlatch) }
         guard case .stage(let page, let onLeft) = matched else {
             recheck?.cancel()
-            if preview != nil { preview = nil }
+            if preview != nil { preview = nil; Touch.tap(.unlatch) }
             return false
         }
         let wanted = Preview(browserID: ObjectIdentifier(browser), targetID: page.id, side: onLeft ? .left : .right, sourceID: sourceTab.id)
@@ -241,11 +248,11 @@ final class TabDrag: ObservableObject {
                 self.look(browser: browser, at: self.pointer(in: browser))
             }
             recheck = work
-            DispatchQueue.main.asyncAfter(deadline: .now() + TabDrag.still, execute: work)
+            wait(TabDrag.still, then: work)
             return true
         }
         preview = wanted
-        NSHapticFeedbackManager.defaultPerformer.perform(.alignment, performanceTime: .now)
+        Touch.tap(.latch)
         return true
     }
 
@@ -256,10 +263,10 @@ final class TabDrag: ObservableObject {
     /// nothing, and the pair is let go of as one (#883).
     private func separate(_ half: Tab, before place: Tab?, browser: Browser, at point: NSPoint) {
         if let separation, separation.leaving == half.id, separation.before == place?.id { return }
-        if separation != nil { showSeparation(nil) }
+        if separation != nil { showSeparation(nil); Touch.tap(.unlatch) }
         // Known for less than that, the hand has only just set off: a
         // single point isn't a hand at rest.
-        let now = ProcessInfo.processInfo.systemUptime
+        let now = self.now
         let known = trail.first.map { now - $0.at >= TabDrag.parting } ?? false
         guard known, settled(at: point, for: TabDrag.parting) else {
             recheck?.cancel()
@@ -268,11 +275,11 @@ final class TabDrag: ObservableObject {
                 self.look(browser: browser, at: self.pointer(in: browser))
             }
             recheck = work
-            DispatchQueue.main.asyncAfter(deadline: .now() + TabDrag.parting + 0.02, execute: work)
+            wait(TabDrag.parting + 0.02, then: work)
             return
         }
         showSeparation((half.id, place?.id))
-        NSHapticFeedbackManager.defaultPerformer.perform(.alignment, performanceTime: .now)
+        Touch.tap(.latch)
     }
 
     /// Told at every move of a tab carried down the column, after `update`:
@@ -284,14 +291,14 @@ final class TabDrag: ObservableObject {
     func lies(across target: Tab?, browser: Browser, tab: Tab) {
         guard sourceBrowser === browser, gestureTab === tab, cancelledID != tab.id, let source = sourceTab,
               let target, joins(source, target, in: browser) else {
-            return join(nil)
+            return moveOff()
         }
-        if across != target.id { join(nil) }
+        if across != target.id { moveOff() }
         across = target.id
         let wanted = TabJoin.Shown(browserID: ObjectIdentifier(browser), targetID: target.id, sourceID: source.id)
         guard TabJoin.shared.shown != wanted else { return }
         let point = pointer(in: browser)
-        let now = ProcessInfo.processInfo.systemUptime
+        let now = self.now
         let known = trail.first.map { now - $0.at >= TabDrag.parting } ?? false
         guard known, settled(at: point, for: TabDrag.parting) else {
             joinCheck?.cancel()
@@ -300,12 +307,12 @@ final class TabDrag: ObservableObject {
                 self.lies(across: target, browser: browser, tab: tab)
             }
             joinCheck = work
-            DispatchQueue.main.asyncAfter(deadline: .now() + TabDrag.parting + 0.02, execute: work)
+            wait(TabDrag.parting + 0.02, then: work)
             return
         }
         joinCheck?.cancel()
         TabJoin.shared.shown = wanted
-        NSHapticFeedbackManager.defaultPerformer.perform(.alignment, performanceTime: .now)
+        Touch.tap(.latch)
     }
 
     /// Whether `source`, carried, may become a split with `target` by being
@@ -315,6 +322,13 @@ final class TabDrag: ObservableObject {
     private func joins(_ source: Tab, _ target: Tab, in browser: Browser) -> Bool {
         preview == nil && source.pin == nil && target.pin == nil
             && browser.split(for: source) == nil && browser.canJoin(source, beside: target)
+    }
+
+    /// The hand carried on from the tab it lay across: a split shown there is
+    /// taken back, by touch too. Let go or called off, it just goes (join).
+    private func moveOff() {
+        if TabJoin.shared.shown != nil { Touch.tap(.unlatch) }
+        join(nil)
     }
 
     private func join(_ shown: TabJoin.Shown?) {
@@ -332,7 +346,7 @@ final class TabDrag: ObservableObject {
     }
 
     private func settled(at point: NSPoint, for still: TimeInterval = TabDrag.still) -> Bool {
-        let now = ProcessInfo.processInfo.systemUptime
+        let now = self.now
         let recent = trail.filter { now - $0.at <= still }
         // Nothing new for a while: at rest.
         guard let first = recent.first else { return true }
@@ -387,6 +401,21 @@ final class TabDrag: ObservableObject {
             return window.convertToScreen(NSRect(origin: event.locationInWindow, size: .zero)).origin
         }
         return NSEvent.mouseLocation
+    }
+
+    /// A test's clock, as testPointer is its hand: what the holds above are
+    /// timed by. On a slow Mac one move of a hand that never stops can take
+    /// longer than a hold does.
+    static var testClock: TabDragClock?
+
+    private var now: TimeInterval {
+        if let clock = TabDrag.testClock, Store.testing { return clock.now }
+        return ProcessInfo.processInfo.systemUptime
+    }
+
+    private func wait(_ seconds: TimeInterval, then work: DispatchWorkItem) {
+        if let clock = TabDrag.testClock, Store.testing { return clock.after(seconds, work) }
+        DispatchQueue.main.asyncAfter(deadline: .now() + seconds, execute: work)
     }
 
     private func begin(browser: Browser, tab: Tab, at origin: NSPoint) {

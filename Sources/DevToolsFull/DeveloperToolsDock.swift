@@ -106,6 +106,7 @@ final class DeveloperTools: ObservableObject {
             DeveloperToolsKeys.uninstall()
             DeveloperToolsWindow.shared.dismiss()
             DeveloperResponseMedia.clear()
+            DeveloperPerformanceScreenshots.forget()
             FullPlugin.current?.host?.invalidate()
         }
         return closing

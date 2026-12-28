@@ -131,7 +131,7 @@ final class DevToolsTests: XCTestCase {
                               "laid out")
         }
 
-        // Release checks: an ad-hoc signature isn't Office Commun's
+        // Release checks: an ad-hoc signature isn't Lun's own
         // Developer ID, for any team.
         let unpacked = scratch.appendingPathComponent("unpacked")
         try DevToolsPackages.unzip(zip, into: unpacked)
@@ -323,6 +323,8 @@ final class DevToolsTests: XCTestCase {
             (try? await tab.web.evaluateJavaScript("getComputedStyle(document.documentElement).filter")) as? String == "url(\"#search-developer-vision\")"
         }
         XCTAssertTrue(DevToolsPackages.busy(tab), "kept awake while open")
+        // What the clock and the ceiling (PageLimit) ask before a tab sleeps.
+        XCTAssertEqual(browser.busy(tab), "a developer tool is open")
 
         _ = try await perform("close", [:], tab)
         try await waitUntil {

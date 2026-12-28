@@ -11,7 +11,7 @@ struct PinFolderHeading: View {
     @ObservedObject var browser: Browser
     /// Where this window has its tabs (#502).
     private var layout: TabLayout { browser.layout }
-    /// For the row's size: a tab's own, roomier tabs and all.
+    /// For the row's size: a tab's own, the larger ones and all.
     @ObservedObject var prefs: Preferences
     let folder: PinFolder
     let depth: Int
@@ -37,7 +37,7 @@ struct PinFolderHeading: View {
     }
 
     /// The width a tab row gives its site's icon (SideRow's Mark).
-    private var mark: CGFloat { prefs.roomyTabs ? 17 : 15 }
+    private var mark: CGFloat { prefs.sideMark - 1 }
 
     private var editing: Bool { interactive && browser.editingPinFolder == folder.id }
 
@@ -98,9 +98,9 @@ struct PinFolderHeading: View {
         // Only while it can open: off, the heading is what it always was.
         .background { if measured { FolderPeek.Holder(spot: spot) } }
         .onDisappear { if measured { FolderPeek.gone(folder.id, from: browser) } }
+        // With icons only the name is typed beside it, not in it.
+        .modifier(SpokenHeading(name: folder.name, folded: shut, editing: editing && !compact) { Self.fold(folder.id, in: browser) })
         .contextMenu { menu }
-        .accessibilityLabel(folder.name)
-        .accessibilityHint(folder.collapsed ? "Folded folder" : "Folder")
     }
 
     private var shortFace: some View {
@@ -182,7 +182,7 @@ struct PinFolderHeading: View {
         }
     }
 
-    /// Peek into folded folders on, for a heading that is pressed: where it
+    /// List a folded folder's pages on, for a heading that is pressed: where it
     /// is, for its list (FolderPeek.swift).
     private var measured: Bool { interactive && prefs.pinFolderPeek }
 
@@ -195,11 +195,11 @@ struct PinFolderHeading: View {
         return shut ? "folder" : "folder.fill"
     }
 
-    /// Soft grey by default; full ink with Settings › Appearance › Tabs ›
-    /// High contrast text, as a tab's title is.
+    /// As a group's heading (GroupHeading.titleColour): the ground's soft
+    /// grey; full ink with Settings › Appearance › Tabs › High contrast text.
     private func titleColour(hovering: Bool) -> Color {
         if prefs.highContrastText { return Palette.ink }
-        return hovering ? Palette.ink : Palette.muted
+        return hovering ? Palette.ink : greys.muted
     }
 
     /// A live folder's feed, or that its last fetch failed: nothing louder.
@@ -318,8 +318,8 @@ struct FeedItemRow: View {
             } else {
                 HStack(spacing: 8) {
                     Image(systemName: "doc.text")
-                        .font(.system(size: 10))
-                        .frame(width: 15)
+                        .font(.system(size: prefs.sideTitle - 3))
+                        .frame(width: prefs.sideMark - 1)
                     Text(item.title)
                         .font(.system(size: prefs.sideTitle))
                         .lineLimit(1)
@@ -395,10 +395,11 @@ struct FolderGhost: View {
 
     var body: some View {
         let shape = RoundedRectangle(cornerRadius: 10, style: .continuous)
+        let mark = RowGhost.mark(size)
         HStack(spacing: 8) {
             Image(systemName: "folder")
-                .font(.system(size: 12))
-                .frame(width: 15, height: 15)
+                .font(.system(size: mark * 0.8))
+                .frame(width: mark, height: mark)
             Text(folder.name)
                 .font(.system(size: size))
                 .lineLimit(1)

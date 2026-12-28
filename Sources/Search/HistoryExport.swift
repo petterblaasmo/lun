@@ -2,7 +2,7 @@ import AppKit
 import Foundation
 import UniformTypeIdentifiers
 
-// File › Export History…, and the Export… beside Clear… in Settings and in
+// File › Export › History…, and the Export… beside Clear… in Settings and in
 // History's tools: a profile's history saved as the history file Safari's
 // File › Export Browsing Data holds. It is also the file Bring Things
 // Over › File… reads back (ImportFile.history), so what goes out can come
@@ -123,7 +123,7 @@ enum HistoryExport {
 }
 
 extension Browser {
-    /// File › Export History…: the window's profile's history, as a file
+    /// File › Export › History…: the window's profile's history, as a file
     /// Safari's export would hold and Bring Things Over reads back.
     func exportHistory() {
         if Store.testing, let file = HistoryExport.benchAnswer {
@@ -139,8 +139,8 @@ extension Browser {
         panel.allowedContentTypes = [.json]
         panel.nameFieldStringValue = Browser.historyFileName(profile, several: profiles.several)
         panel.message = profiles.several
-            ? "\(profile.name)'s history as a history file (.json): every page, and when you last saw it. Bring Things Over › File… reads it back."
-            : "Your history as a history file (.json): every page, and when you last saw it. Bring Things Over › File… reads it back."
+            ? "\(profile.name)'s history as a history file (.json): every page, and when you last saw it. File › Import from Another Browser… reads it back."
+            : "Your history as a history file (.json): every page, and when you last saw it. File › Import from Another Browser… reads it back."
         let id = profileID
         let save: (NSApplication.ModalResponse) -> Void = { [weak self] answer in
             guard answer == .OK, let file = panel.url, let self else { return }

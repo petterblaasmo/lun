@@ -66,7 +66,7 @@ final class NewTabFieldFocusTests: XCTestCase {
 
         // Away and asked for again, as ⌘T's request reaches it.
         XCTAssertTrue(window.makeFirstResponder(other))
-        browser.giveFieldTheKeys()
+        browser.askFocus()
         try await Task.sleep(for: .milliseconds(80))
         XCTAssertNotNil(field.currentEditor(), "the new tab's field takes the keys")
         withExtendedLifetime(pane) {}

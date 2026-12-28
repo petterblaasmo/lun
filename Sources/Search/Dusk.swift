@@ -23,9 +23,10 @@ import WebKit
 // left alone. The filter changes no computed colour, and the twins are set
 // aside while it looks, so the measuring always sees the site's own colours.
 //
-// Off unless turned on in Settings › Appearance, and only ever while the
-// frame is dark. ⇧⌘D turns it off, or on, for the site you're on, and is
-// kept; ⌥⇧⌘D pauses it everywhere until pressed again or Search quits.
+// Off unless turned on, by Always in the one offer Lun makes of it
+// (DuskOffer.swift) or on its row in Settings › Appearance, and only ever
+// while the frame is dark. ⇧⌘D turns it off, or on, for the site you're on,
+// and is kept; ⌥⇧⌘D pauses it everywhere until pressed again or Search quits.
 
 @MainActor
 final class Dusk: ObservableObject {
@@ -87,6 +88,9 @@ final class Dusk: ObservableObject {
     func saw(_ host: String, dark: Bool) {
         seen[host] = dark
     }
+
+    /// What a site measured this session; nil for one not looked at.
+    func measured(_ host: String) -> Bool? { seen[host] }
 
     /// A page's darkening changed; the View menu's line says so.
     func heard() { objectWillChange.send() }

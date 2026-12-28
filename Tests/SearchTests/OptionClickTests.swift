@@ -141,7 +141,7 @@ final class OptionClickTests: XCTestCase {
         let t = browser.tabs
         browser.select(t[0])
         let window = makeStrip(browser)
-        try await settle()
+        try await laidOut(t)
         try await click(pillPoint(t[2]), in: window, option: true)
         XCTAssertEqual(browser.split(for: t[2])?.tabs, [t[0].id, t[2].id])
     }
@@ -226,6 +226,19 @@ final class OptionClickTests: XCTestCase {
 
     private func settle() async throws {
         try await Task.sleep(for: .milliseconds(250))
+    }
+
+    /// Every pill laid out, and where it stays: the strip measures the doors
+    /// at its far end once they are drawn, and the pills give them room only
+    /// then. On a slow Mac that can come after any set wait.
+    private func laidOut(_ tabs: [Search.Tab]) async throws {
+        var last: [UUID: CGRect] = [:]
+        for _ in 0..<40 {
+            try await settle()
+            if last.count == tabs.count, last == TabBar.drawnItems { return }
+            last = TabBar.drawnItems
+        }
+        XCTFail("the pills never came to rest: \(last)")
     }
 
     /// Down and up, through NSApp as the hand's are, with ⌥ on both or not.

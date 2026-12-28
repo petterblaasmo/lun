@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
-"""Same tabs in every window (Settings › Tabs › Windows, Twins.swift), in a
-hidden probe with two windows.
+"""Same tabs in every window (Set Up Like Arc, Twins.swift), in a hidden
+probe with two windows.
 
 Build first (`./build.sh debug`), then `python3 Tests/mirror_tabs.py`. It
 uses the split suite's harness: started hidden, in a world of its own,
@@ -15,7 +15,9 @@ shows or brings forward a window.
   first shows the card in its place; picked back in the first, it comes
   back the same way;
 - closing a window leaves its tabs in the other, and a relaunch brings both
-  windows back with the same tabs, still twinned.
+  windows back with the same tabs, still twinned;
+- Set Up Like Arc turns it on, a launch leaves it on, and Undo or its own
+  switch turns it off.
 """
 import json
 import sys
@@ -173,6 +175,17 @@ def main():
         sv.sp("open", url=u("e"), window=2); time.sleep(1.5)
         t.ok("off again: window 1 doesn't get it", u("e") not in urls(1), urls(1))
         t.ok("off again: nothing written of it", all("twinID" not in json.dumps(e) for e in (sv.sp("save") and sv.session())["tabs"]))
+
+        # As it is offered: with the rest of Arc's ways, and one Undo.
+        v = sv.cmd({"do": "settings", "set": "arc.setup", "value": True})["values"]
+        t.ok("Set Up Like Arc turns it on", v["tabs.mirror"] and v["arc"], v)
+        t.ok("…and the windows come together", settled(lambda: u("e") in urls(1)), urls(1))
+        v = sv.cmd({"do": "settings", "set": "arc.undo", "value": True})["values"]
+        t.ok("Undo turns it off", v["tabs.mirror"] is False, v["tabs.mirror"])
+        sv.cmd({"do": "settings", "set": "arc.setup", "value": True}); time.sleep(0.6)
+        sv.quit(); sv.launch(); time.sleep(2)
+        v = sv.cmd({"do": "settings"})["values"]
+        t.ok("still on after a relaunch", v["tabs.mirror"] is True, v["tabs.mirror"])
     finally:
         t.done(); sv.finish()
     sys.exit(1 if t.failed else 0)

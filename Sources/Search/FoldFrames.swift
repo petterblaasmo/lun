@@ -5,8 +5,8 @@ import WebKit
 /// ⌘S pressed over and over in a window that is drawn but never seen, and
 /// each slide timed frame by frame (Bench "foldframes", idea 847). "steps"
 /// says what each press is, in turn: "fold", ⌘S, or "peek", the folded
-/// column brought out for a look or put back, by View › Peek at Sidebar,
-/// which the real pointer somewhere else doesn't put away.
+/// column brought out for a look or put back, by View › Show Sidebar
+/// Briefly, which the real pointer somewhere else doesn't put away.
 ///
 /// A hidden probe draws nothing, so its browser window is first staged far
 /// off every screen and ordered in there, kept out of the app's hiding, with
@@ -34,14 +34,13 @@ enum FoldFrames {
         let span = request["span"] as? Double ?? 0.6
         let rest = request["rest"] as? Double ?? 0.35
         let steps = request["steps"] as? [String] ?? ["fold"]
-        if let slides = request["slides"] as? Bool { browser.prefs.slidesColumn = slides }
         guard stage(window) else { answer(["error": "the window would have shown"]); return }
         // Half a second for WebKit and the column to draw where they now are.
         later(0.5) {
             var presses: [[String: Any]] = []
             @MainActor func press(_ n: Int) {
                 guard n < times else {
-                    answer(["presses": presses, "slides": browser.prefs.slidesColumn,
+                    answer(["presses": presses,
                             "hz": window.screen?.maximumFramesPerSecond ?? NSScreen.main?.maximumFramesPerSecond ?? 0,
                             "frame": [Int(window.frame.minX), Int(window.frame.minY), Int(window.frame.width), Int(window.frame.height)],
                             "atRest": census(window)])

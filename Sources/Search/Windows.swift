@@ -383,8 +383,12 @@ enum Browsers {
     /// The window around each browser that isn't the scene's: kept, since
     /// AppKit only lends it.
     private static var frames: [ObjectIdentifier: NSWindow] = [:]
-    /// Windows closed while others were open, newest last, for ⇧⌘T.
-    private(set) static var closed: [(record: WindowRecord, at: Date, profile: UUID)] = []
+    /// Windows closed while others were open, newest last, for ⇧⌘T and
+    /// History (ClosedWindows.swift).
+    static var closed: [ClosedWindow] {
+        ClosedWindows.shared.load()
+        return ClosedWindows.shared.list
+    }
 
     /// SwiftUI's window's id, which is also the name its frame is kept
     /// under (#204); a test run's own.
@@ -998,6 +1002,7 @@ enum Browsers {
             // the paused pages are quiet, they can sleep too.
             let hushed = browser.hushShut()
             browser.sleepShut()
+            browser.letPanelPageGo()
             if !hushed.isEmpty {
                 DispatchQueue.main.asyncAfter(deadline: .now() + 2) { [weak browser] in browser?.sleepShut(again: false) }
             }
@@ -1021,8 +1026,13 @@ enum Browsers {
         if owned { browser.leaveFiles() }
         if !browser.isPopup { lastSidebar = browser.sidebar }
         if remembered {
-            closed.append((record(of: browser, rows: true, keeping: true), Date(), browser.profileID))
-            if closed.count > 10 { closed.removeFirst(closed.count - 10) }
+            // Its profile's last: the files keep its rows, for the next one.
+            let last = owned && !all.contains {
+                $0 !== browser && $0.profileID == browser.profileID && !$0.isPopup && !$0.isPrivate
+            }
+            ClosedWindows.shared.add(ClosedWindow(record: record(of: browser, rows: true, keeping: true), at: Date(),
+                                                  profile: browser.profileID, inFiles: last ? true : nil,
+                                                  brief: !browser.prefs.keepsHistory))
         }
         all.removeAll { $0 === browser }
         // Its window's own frame, kept while fitted, goes with it.
@@ -1073,51 +1083,56 @@ enum Browsers {
         window?.close()
     }
 
-    /// ⇧⌘T, when the last thing closed was a window rather than a tab: the
-    /// window comes back where it was, with its tabs, asleep until looked at.
-    static func reopenWindow() -> Bool {
-        guard let last = closed.popLast() else { return false }
-        let browser = Browser(record: last.record)
+    /// ⇧⌘T, when the last thing closed was a window rather than a tab, or
+    /// one picked in History (`id`): the window comes back where it was,
+    /// with its tabs, asleep until looked at.
+    @discardableResult
+    static func reopenWindow(_ id: UUID? = nil) -> Bool {
+        let going = ClosedWindows.shared.remove(id, merged: OneWindow.on)
+        guard let last = going.first else { return false }
+        func record(_ window: ClosedWindow) -> WindowRecord {
+            window.returning(spaces: Spaces.read(profile: window.profile))
+        }
+        let browser = Browser(record: record(last))
         open(browser, frame: last.record.rect)
         // The windows that were tucked behind it, back behind it.
         if OneWindow.on, let merge = last.record.merge {
             browser.mergeID = merge
-            while let sibling = closed.last, sibling.record.merge == merge {
-                closed.removeLast()
-                let tucked = Browser(record: sibling.record)
+            for sibling in going.dropFirst() {
+                let tucked = Browser(record: record(sibling))
                 tucked.mergeID = merge
                 tucked.tucked = true
                 open(tucked, frame: browser.window?.frame ?? sibling.record.rect)
             }
             OneWindow.tidy()
         }
-        save()
+        // Open on disk before it is no longer closed there.
+        save(now: true)
+        ClosedWindows.shared.write()
         return true
     }
 
     /// The windows closed at `since` or after, gone with their profile's
-    /// history (Browser.clearHistory). With `spaces`, only those spaces' rows
-    /// go: a window with other spaces' tabs in it still comes back with them.
+    /// history (Browser.clearHistory), on disk too; with `spaces`, only
+    /// those spaces' rows in them.
     static func forgetClosed(of profile: UUID, in spaces: Set<UUID>? = nil, since: Date) {
-        closed = closed.compactMap { window in
-            guard window.profile == profile, window.at >= since else { return window }
-            guard let spaces else { return nil }
-            let going = window.record.rows.filter { space, row in
-                !row.tabs.isEmpty && UUID(uuidString: space).map(spaces.contains) == true
-            }
-            guard !going.isEmpty else { return window }
-            var left = window
-            // Empty, not missing: a window that takes its profile's session
-            // files writes each row it has over them.
-            for space in going.keys { left.record.rows[space] = Session.Shape(tabs: [], active: 0) }
-            // More than pins, which are every window's anyway (see `fresh`).
-            return left.record.rows.values.contains { $0.tabs.contains { $0.pin == nil } } ? left : nil
-        }
+        ClosedWindows.shared.forget(of: profile, in: spaces, since: since)
     }
 
     /// When the newest closed window was closed, to weigh against the newest
-    /// closed tab.
-    static var lastClosedAt: Date? { closed.last?.at }
+    /// closed tab. Nil while the windows of earlier runs are still to be
+    /// read: those were all closed before any tab ⇧⌘T knows.
+    static var lastClosedAt: Date? { ClosedWindows.shared.list.last?.at }
+
+    /// Every window there is, and last time's that aren't brought back yet.
+    static var openIDs: Set<UUID> {
+        Set(all.map(\.record.id)).union(restored ? [] : read().map(\.id))
+    }
+
+    /// Whether a window has a profile's session files.
+    static func holdsFiles(of profile: UUID) -> Bool {
+        all.contains { $0.profileID == profile && $0.usesFiles && !$0.isPopup }
+    }
 
     // MARK: - saving
 
@@ -1154,7 +1169,6 @@ enum Browsers {
         // window is on screen, and a launch for a small window can end
         // before one ever is.
         if !restored { records = carried(records, over: read()) }
-        guard !Store.held(file) else { return }
         // Frozen before it goes to the Disk queue.
         let snapshot = records
         Disk.write(file, now: now, brisk: true) { try? JSONEncoder().encode(snapshot) }
@@ -1167,6 +1181,14 @@ enum Browsers {
     static func carried(_ open: [WindowRecord], over stored: [WindowRecord]) -> [WindowRecord] {
         var seen = Set(open.map(\.id))
         return open + stored.dropFirst().filter { seen.insert($0.id).inserted }
+    }
+
+    /// A space's rows in last time's other windows, while they haven't been
+    /// brought back (see `save`).
+    static func waitingRows(of space: UUID) -> [Session.Shape] {
+        guard !restored else { return [] }
+        let open = Set(saved.map(\.record.id))
+        return read().dropFirst().filter { !open.contains($0.id) }.compactMap { $0.rows[space.uuidString] }
     }
 
     /// Soon, not now: a window being dragged moves many times a second.
@@ -1193,11 +1215,15 @@ enum Browsers {
     /// `fresh`). Only the first line was kept before, and a group in a
     /// second window went with that window's loose tabs (#1368).
     static func startFresh() {
+        startedFresh = true
         let records = read()
         guard records.count > 1 else { return }
         let left = fresh(records)
         Disk.write(file, now: true, brisk: true) { try? JSONEncoder().encode(left) }
     }
+
+    /// Whether this launch cut the files down.
+    private(set) static var startedFresh = false
 
     /// windows.json as a fresh start leaves it: each window's rows cut down
     /// as the first window's files are (Session.fresh), its groups, their
@@ -1218,6 +1244,7 @@ enum Browsers {
         guard !restored else { return }
         restored = true
         restore()
+        ClosedWindows.shared.warm()
     }
     private static var restored = false
 

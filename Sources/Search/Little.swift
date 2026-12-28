@@ -12,10 +12,14 @@ import WebKit
 // at the size it was last left (Zen keeps only the size), opening as an
 // alert does, its address centred in a field, and a split Open in
 // button naming the space the page goes to, with a menu of the others
-// (#681). Closed, it hands the front back to the app the link came from.
+// (#681).
+//
+// Over another app it is a panel that takes the keys and leaves that app the
+// one in front (see StayBehind.swift). Opened from inside Lun it is a window
+// as any other, and closed it hands the front back if it took it.
 //
 // On unless turned off, in Settings › Browsing (Links from other apps open
-// in Little Lun); off, a link from Mail opens as a tab in the browser's
+// in a small window); off, a link from Mail opens as a tab in the browser's
 // window.
 //
 // The page is a tab of its own, as a peek is (see Peek.swift), only in a
@@ -52,19 +56,26 @@ final class LittleWindow: NSObject, NSWindowDelegate {
     let file = LittleFile()
     /// Come forward once already, so the next time is a second look.
     private var looked = false
+    /// Over another app, which stays the one in front: a panel, not a
+    /// window of the app in front (StayBehind). Said as the window is made,
+    /// and so for good.
+    let staysBehind: Bool
     /// The app a link came from, given the front back when this window
     /// closes while it has it, as Zen does; nil once another of Lun's
-    /// windows takes the front, or the page is kept.
+    /// windows takes the front, or the page is kept, and for one that
+    /// `staysBehind`, which took nothing.
     private var returnsTo: NSRunningApplication?
     private var titling: AnyCancellable?
     /// The menus, drawn again as what greys them changes on this page.
     private var greying: AnyCancellable?
+    /// Its page filling the screen.
+    private var filling: AnyCancellable?
     /// No smaller than this, by hand or from a kept size: Zen's least.
     static let smallest = NSSize(width: 400, height: 300)
     /// Its size until one is left by hand: Zen's.
     static let standard = NSSize(width: 1200, height: 800)
     /// Its name in the Window menu and Mission Control, after the page's.
-    static let name = "Little Lun"
+    static let name = "Small Window"
     /// The menu of spaces ⇧⌘O last made, on a test run, where it is never
     /// put up: the bench reads it and picks from it.
     static var spacesForTest: NSMenu?
@@ -72,29 +83,37 @@ final class LittleWindow: NSObject, NSWindowDelegate {
     /// A link from another app, in a small window in front of it.
     /// `front: false` makes it without showing it — for the bench, which
     /// must never put a window on screen. `from`: the app it came from,
-    /// where it is known.
-    static func show(_ url: URL, for browser: Browser, front: Bool = true, space: UUID? = nil, from: pid_t? = nil) {
+    /// where it is known. `over`: the app you are in, while it isn't Lun
+    /// (StayBehind.over); none, and it is a window of Lun's own.
+    /// `typed`: an address typed in the field raised over that app instead.
+    static func show(_ url: URL, for browser: Browser, front: Bool = true, space: UUID? = nil, from: pid_t? = nil,
+                     over: StayBehind.Over? = nil, typed: Bool = false) {
         let tab = Tab(configuration: Web.configuration(space: space ?? browser.spaceID))
+        tab.errand.link = !typed
         browser.prepare(tab)
         tab.go(to: url)
-        show(tab, for: browser, front: front, space: space, from: from)
+        show(tab, for: browser, front: front, space: space, from: from, over: over)
     }
 
     /// A page already made for it: a new window a small window's page asked
     /// for (see Browser's createWebViewWith), which WebKit loads itself, or
-    /// a tab lifted out of the row (`lifted`).
+    /// a tab lifted out of the row (`lifted`). Both are asked for in Lun, and
+    /// are windows of its own (no `over`).
     static func show(_ tab: Tab, for browser: Browser, front: Bool = true, lifted: Bool = false, space: UUID? = nil,
-                     from: pid_t? = nil) {
-        let little = LittleWindow(tab: tab, browser: browser, space: space)
+                     from: pid_t? = nil, over: StayBehind.Over? = nil) {
+        let little = LittleWindow(tab: tab, browser: browser, space: space, staysBehind: over != nil)
         little.lifted = lifted
         little.liftedSpace = lifted ? browser.spaceID : nil
         // A tab from the row has its own history: back from its first page
         // goes nowhere, as in the row, rather than closing the window.
-        if lifted { tab.leave = nil }
+        if lifted {
+            tab.leave = nil
+            tab.errand.used = true
+        }
         // A step down and in from the newest one on screen, so that five
         // links from Mail are five windows you can see are there, not one
         // on top of four.
-        if let last = open.last(where: { $0.window.isVisible }) {
+        if let last = open.last(where: { $0.window.isVisible || StayBehind.waits($0.window) }) {
             little.window.cascadeTopLeft(from: last.window.cascadeTopLeft(from: .zero))
         }
         open.append(little)
@@ -105,19 +124,68 @@ final class LittleWindow: NSObject, NSWindowDelegate {
         little.openIn.read(chosen: space)
         watchKeys()
         watch()
-        // Never a test run's in front: a probe started hidden stays off every screen.
-        guard front, !Store.testing else { return }
-        // The app it came from: the sender of a link, or the app in front
-        // of the address field raised over it. Not Lun, for a tab of its own.
+        guard front else { return }
+        // On a test run neither way does more than say it was asked for
+        // (StayBehind.Stage): a probe started hidden stays off every screen.
+        if let over { return StayBehind.bring(little.window, over: over) }
+        // The app it came from: the sender of a link, or the app in front.
+        // Not Lun, for a tab of its own.
         let came = from.flatMap(NSRunningApplication.init(processIdentifier:)) ?? NSWorkspace.shared.frontmostApplication
         if !lifted, let came, came != NSRunningApplication.current { little.returnsTo = came }
-        little.window.makeKeyAndOrderFront(nil)
         // Lun in front with only this window: the browser's stay behind the
         // app the link came from until Open in asks for one. Asked again if
-        // the app in front didn't hand the front over: the address field
-        // from any app is a panel that never made Search the app in front,
-        // so a plain activate() left the window behind (#1494).
-        Links.comeForward(alone: little.window)
+        // the app in front didn't hand the front over (#1494).
+        StayBehind.stage.forward(little.window)
+    }
+
+    /// The app it is over still, for what is asked for in it: none once Lun
+    /// is in front, however it came to be.
+    var over: StayBehind.Over? { staysBehind && !StayBehind.stage.look().active ? StayBehind.over : nil }
+
+    // MARK: Lun in front after all
+
+    /// It came in with Lun in front, the front not having gone back to `app`:
+    /// closed, it is handed over then.
+    func hasFront(from app: pid_t) {
+        returnsTo = NSRunningApplication(processIdentifier: app)
+    }
+
+    /// Whether Lun has to come in front for what this window is about to do.
+    /// Only while it has the keys, so only for what was asked for in it: a
+    /// page you have left for another app takes no screen for a question.
+    var needsFront: Bool { staysBehind && StayBehind.stage.hasKeys(window) && !StayBehind.stage.look().active }
+
+    /// Lun in front for something a window over another app can't have: a
+    /// sheet's keys, a page filling the screen, a window of the browser's.
+    /// `window`: the one to come with it, if not this one as it is.
+    func takeFront(for window: NSWindow? = nil) {
+        // Taken now, so given back when it closes.
+        returnsTo = NSWorkspace.shared.frontmostApplication
+        StayBehind.stage.take(window)
+    }
+
+    /// A file chooser, a sign-in, a page's own question: a sheet of an app
+    /// that isn't in front never has the keys.
+    func windowWillBeginSheet(_ notification: Notification) { if needsFront { takeFront() } }
+
+    /// A key that is one of Lun's own menus' and not about this page: New
+    /// Tab, Settings, Quit. It is about Lun, so Lun comes forward for it, as
+    /// it was before there were panels. The menus answer their keys whether
+    /// Lun is in front or not, but what they did was in a window behind the
+    /// app you are in. Copy, Undo, Minimize and Hide are not among them.
+    static func isLuns(_ event: NSEvent?) -> Bool {
+        guard let event, event.type == .keyDown, let combo = KeyCombo(event: event) else { return false }
+        return combo == KeyCombo("q") || Command.all.contains {
+            $0.section != .edit && !commands.contains($0.id) && ShortcutStore.shared.key(for: $0.id) == combo
+        }
+    }
+
+    /// As a menu's item is about to run, not as the key goes down: the page
+    /// may have a use for it, and then nothing of Lun's happens.
+    private static func menuRuns(_ event: NSEvent?) {
+        guard !NSApp.isActive, let little = owning(NSApp.keyWindow), little.staysBehind, isLuns(event) else { return }
+        little.returnsTo = nil
+        Links.comeForward()
     }
 
     /// The small windows open now, newest last — for the bench.
@@ -230,9 +298,10 @@ final class LittleWindow: NSObject, NSWindowDelegate {
         for little in open where little.browser === leaving {
             little.browser = heir
             // Its page answers to the window that has it now, or nobody hears
-            // it crash. Only the delegate: prepare would undo what this
-            // window set on the tab after it (leave, onZoom).
+            // it crash, or its address change. Not prepare: that would undo
+            // what this window set on the tab after it (leave, onZoom).
             little.tab.delegate = heir
+            heir.listen(to: little.tab)
             if let space = little.liftedSpace, !heir.spaces.contains(where: { $0.id == space }) {
                 little.liftedSpace = heir.spaceID
             }
@@ -243,10 +312,10 @@ final class LittleWindow: NSObject, NSWindowDelegate {
     /// front first; any never shown after them, newest first. The browser's
     /// switcher shows them in this order, beside its tabs.
     static var stacked: [Tab.ID] {
-        // The Mac lists windows it has never shown too, oldest first: only
-        // the ones on screen have a place in the stack.
-        let stack = NSApp.orderedWindows.filter(\.isVisible)
-        let depth = { (little: LittleWindow) in stack.firstIndex { $0 === little.window } ?? stack.count }
+        // The numbers of those on screen, front first. NSApp.orderedWindows
+        // leaves panels out, which those over another app are.
+        let stack = NSWindow.windowNumbers(options: .allSpaces)?.map(\.intValue) ?? []
+        let depth = { (little: LittleWindow) in stack.firstIndex(of: little.window.windowNumber) ?? stack.count }
         return open.reversed().enumerated()
             .sorted { (depth($0.element), $0.offset) < (depth($1.element), $1.offset) }
             .map(\.element.tab.id)
@@ -278,14 +347,18 @@ final class LittleWindow: NSObject, NSWindowDelegate {
     /// on a screen — for the bench.
     private(set) static var fronted: Tab.ID?
 
-    /// In front, with the keys, as a click on it would leave it.
-    func front() {
+    /// In front, with the keys, as a click on it would leave it. `over`: the
+    /// app a link to the page it has was clicked in.
+    func front(over asked: StayBehind.Over? = nil) {
         guard !Store.testing else {
             LittleWindow.fronted = tab.id
             cameForward()
             return lookedAt()
         }
         if window.isMiniaturized { window.deminiaturize(nil) }
+        // Over another app still, or again: the page's link clicked there
+        // once more, or ⌃Tab from another one over it.
+        if staysBehind, let over = asked ?? over { return StayBehind.bring(window, over: over) }
         window.makeKeyAndOrderFront(nil)
         Links.comeForward()
     }
@@ -294,7 +367,10 @@ final class LittleWindow: NSObject, NSWindowDelegate {
     /// forward, or a tab in its browser window.
     static func commit(picking id: Tab.ID? = nil) {
         guard let target = switcher.finish(picking: id) else { return }
-        if let little = holding(target) { little.front() } else { planet?.bringForward(target) }
+        if let little = holding(target) { return little.front() }
+        planet?.bringForward(target)
+        // From one over another app, the browser's window came up behind it.
+        if !NSApp.isActive { Links.comeForward(showing: planet) }
     }
 
     /// Letting go of ⌃, and a click while the switcher is up, in whichever
@@ -335,17 +411,60 @@ final class LittleWindow: NSObject, NSWindowDelegate {
         watching.append(NotificationCenter.default.addObserver(
             forName: NSApplication.didResignActiveNotification, object: nil, queue: .main
         ) { _ in MainActor.assumeIsolated { switcher.cancel() } })
+        watching.append(NotificationCenter.default.addObserver(
+            forName: NSMenu.willSendActionNotification, object: nil, queue: nil
+        ) { _ in MainActor.assumeIsolated { menuRuns(NSApp.currentEvent) } })
     }
 
-    private init(tab: Tab, browser: Browser, space: UUID?) {
+    /// Its window: any other of Lun's, or over another app the panel that
+    /// leaves that app in front. A panel in nothing else: at a window's own
+    /// level, in the Window menu and Mission Control, minimized to the Dock,
+    /// and there when another app is clicked. macOS lets no plain window of
+    /// an app with a Dock icon onto another app's full screen, whatever its
+    /// collection behaviour: it opened on another desktop and took you there
+    /// (Search, 062c9b08).
+    static func make(staysBehind: Bool) -> NSWindow {
+        let frame = NSRect(x: 0, y: 0, width: 900, height: 640)
+        let style: NSWindow.StyleMask = [.titled, .closable, .resizable, .miniaturizable, .fullSizeContentView]
+        // Over another app's full screen, rather than taking the Mac to a
+        // desktop of its own (Zen's float-over-fullscreen).
+        guard staysBehind else {
+            let window = NSWindow(contentRect: frame, styleMask: style, backing: .buffered, defer: false)
+            window.collectionBehavior.insert(.fullScreenAuxiliary)
+            return window
+        }
+        // Said as it is made: macOS doesn't take the style in later.
+        let panel = OverPanel(contentRect: frame, styleMask: style.union(.nonactivatingPanel), backing: .buffered, defer: false)
+        panel.isFloatingPanel = false
+        panel.hidesOnDeactivate = false
+        panel.becomesKeyOnlyIfNeeded = false
+        panel.isExcludedFromWindowsMenu = false
+        // To the desktop you are on each time it comes, and as Lun is made
+        // the app in front with it there: never you to the one it was left
+        // on (Search, 7478e9e4).
+        panel.collectionBehavior = [.fullScreenAuxiliary, .fullScreenDisallowsTiling, .moveToActiveSpace]
+        return panel
+    }
+
+    private final class OverPanel: NSPanel {
+        override var canBecomeKey: Bool { true }
+        // The menus' own (Zoom, Enter Full Screen) go on to the main window
+        // when the one with the keys has no use for them.
+        override var canBecomeMain: Bool { true }
+        // A panel closes on Escape by itself; the page has it first here
+        // (see take), and a lifted tab never goes on it.
+        override func cancelOperation(_ sender: Any?) {}
+        // Said to be a window like the others, to VoiceOver and to what
+        // moves windows about, which leave a panel's dialog alone.
+        override func accessibilitySubrole() -> NSAccessibility.Subrole? { .standardWindow }
+    }
+
+    private init(tab: Tab, browser: Browser, space: UUID?, staysBehind: Bool) {
         self.tab = tab
         self.browser = browser
         self.chosenSpace = space
-        window = NSWindow(
-            contentRect: NSRect(x: 0, y: 0, width: 900, height: 640),
-            styleMask: [.titled, .closable, .resizable, .miniaturizable, .fullSizeContentView],
-            backing: .buffered, defer: false
-        )
+        self.staysBehind = staysBehind
+        window = Self.make(staysBehind: staysBehind)
         super.init()
         window.titlebarAppearsTransparent = true
         window.titleVisibility = .hidden
@@ -365,9 +484,6 @@ final class LittleWindow: NSObject, NSWindowDelegate {
         // Grows in from nothing, as an alert does: Zen asks macOS for the
         // same (macanimationtype="alert").
         window.animationBehavior = .alertPanel
-        // Over another app's full screen, rather than taking the Mac to a
-        // desktop of its own (Zen's float-over-fullscreen).
-        window.collectionBehavior.insert(.fullScreenAuxiliary)
         window.delegate = self
         let id = tab.id
         window.contentView = NSHostingView(rootView: LittleView(tab: tab, note: note, keep: { [weak self] in self?.keep() },
@@ -405,9 +521,14 @@ final class LittleWindow: NSObject, NSWindowDelegate {
                 Front.shared.objectWillChange.send()
             }
         }
+        // WebKit's full screen is a window and a desktop of its own, which
+        // are Lun's to have only in front.
+        filling = tab.immersion.sink { [weak self] on in
+            MainActor.assumeIsolated { if on, let self, self.needsFront { self.takeFront() } }
+        }
     }
 
-    /// "Page — Little Lun", as Zen names its window: the Window menu, the
+    /// "Page — Small Window", as Zen names its window: the Window menu, the
     /// Dock's list and Mission Control tell it from the browser's.
     private func retitle() {
         let page = tab.label
@@ -722,7 +843,9 @@ final class LittleWindow: NSObject, NSWindowDelegate {
     }
 
     /// A line at its foot, where the browser's window says its own.
-    func say(_ text: String) { note.say(text) }
+    func say(_ text: String, for time: TimeInterval = LittleNote.stay) { note.say(text, for: time) }
+    /// A line no longer true, taken down if it is still up.
+    func takeBack(_ text: String) { note.takeBack(text) }
 
     /// Its page's address on the pasteboard, plain or as a Markdown link,
     /// said at the foot of the window as the browser's window says it.
@@ -749,6 +872,7 @@ final class LittleWindow: NSObject, NSWindowDelegate {
             returnsTo = nil
             window.close()
             browser.window?.makeKeyAndOrderFront(nil)
+            if !StayBehind.stage.look().active { Links.stage.forward(browser) }
             return
         }
         kept = true
@@ -771,6 +895,9 @@ final class LittleWindow: NSObject, NSWindowDelegate {
         // Put away in the Dock, it stayed there (#95).
         if front.isMiniaturized { front.deminiaturize(nil) }
         front.makeKeyAndOrderFront(nil)
+        // Over another app until now: that app has the front, and keeping
+        // the page is asking for Lun.
+        if !StayBehind.stage.look().active { Links.stage.forward(browser) }
     }
 
     /// A page opened in a space chosen for it goes to a window showing that
@@ -796,6 +923,9 @@ final class LittleWindow: NSObject, NSWindowDelegate {
     /// drawn again as it takes them and gives them up, so those items are
     /// greyed by the page they would act on.
     func windowDidBecomeKey(_ notification: Notification) {
+        // Clicked, with another app in front: over that app's windows, where
+        // a window of an app behind doesn't go by itself.
+        if staysBehind, !NSApp.isActive, window.isVisible, !Store.testing { window.orderFrontRegardless() }
         Front.shared.objectWillChange.send()
         cameForward()
         lookedAt()
@@ -807,10 +937,14 @@ final class LittleWindow: NSObject, NSWindowDelegate {
     /// comes back to first.
     func windowDidResignKey(_ notification: Notification) {
         Front.shared.objectWillChange.send()
+        // What a password field left on, given back (#693). Lun hears it
+        // when it stops being the app in front, which it never was here.
+        SecureInput.scheduleRelease()
         // Another of Lun's windows in front now: closing this one later
-        // leaves Lun where it is (Zen's onDeactivated).
+        // leaves Lun where it is (Zen's onDeactivated). Not a sheet of its own.
         DispatchQueue.main.async { [weak self] in
-            guard let self, NSApp.isActive, let key = NSApp.keyWindow, key !== self.window else { return }
+            guard let self, NSApp.isActive, let key = NSApp.keyWindow, key !== self.window,
+                  key.sheetParent !== self.window else { return }
             self.returnsTo = nil
         }
         let switcher = LittleWindow.switcher
@@ -855,6 +989,7 @@ final class LittleWindow: NSObject, NSWindowDelegate {
         rememberFrame()
         titling = nil
         greying = nil
+        filling = nil
         // Back to the app the link came from, if this window still had the
         // front: Zen's returnToPreviousApplication.
         if let app = returnsTo, !kept, window.isKeyWindow, NSApp.isActive, Links.live {
@@ -873,8 +1008,9 @@ final class LittleWindow: NSObject, NSWindowDelegate {
         // isn't put back into the row.
         LittleWindow.open.removeAll { $0 === self }
         if LittleWindow.inFront === self { LittleWindow.wentBehind() }
-        // Closed, a lifted tab is a tab closed: ⇧⌘T brings it back.
-        if lifted, !kept { owner?.rememberLifted(tab) }
+        // Closed, a lifted tab is a tab closed: ⇧⌘T brings it back. A link's
+        // page that closed by itself too (LeftoverTabs.swift).
+        if lifted || tab.errand.left, !kept { owner?.rememberLifted(tab) }
         if !kept { tab.close() }
         // Kept, it is in the row on screen, maybe another space's: the one
         // it came from still forgets it, or a relaunch would bring it twice.
@@ -922,16 +1058,18 @@ struct LittleView: View {
             LittleBar(tab: tab, nav: tab.nav, site: site, openIn: openIn, keep: keep, keepIn: keepIn ?? { _ in },
                       copy: { note?.say($0) })
             page(corner: Radius.card)
-                // The page's card before WebKit has drawn into it, as
-                // Zen's is the page's white while it loads.
-                .background(Palette.ground, in: RoundedRectangle(cornerRadius: Radius.card, style: .continuous))
                 .padding([.horizontal, .bottom], Metrics.cardGap)
                 .overlay(alignment: .topTrailing) {
                     LittleIntro(tint: openIn.current.flatMap { Spaces.known[$0]?.tint }).padding(Metrics.cardGap * 2)
                 }
         }
         .background(Palette.frame)
-        .overlay(alignment: .bottom) { if let note { LittleToast(note: note) } }
+        .overlay(alignment: .bottom) {
+            VStack(spacing: 0) {
+                if let note { LittleToast(note: note) }
+                SavingLine().padding(.bottom, 24)
+            }
+        }
         .ignoresSafeArea()
     }
 
@@ -956,6 +1094,8 @@ struct LittleView: View {
             // The line is the window's title bar (see LittleBar).
             .background(DragStrip())
             page(corner: 0)
+                // Seen only as the page leans under a swipe.
+                .background(Palette.frame)
         }
         .background(Palette.ground)
         .overlay(alignment: .bottom) { if let note { LittleToast(note: note) } }
@@ -964,7 +1104,10 @@ struct LittleView: View {
 
     private func page(corner: CGFloat) -> some View {
         ZStack {
-            WebStage(page: holds() ? tab.built ?? tab.web : nil, corner: corner)
+            // Its own ground before WebKit has drawn into it, as Zen's is
+            // the page's white while it loads: the stage's, not drawn behind
+            // it, where a page leaning would leave a strip of it.
+            WebStage(page: holds() ? tab.built ?? tab.web : nil, corner: corner, grounded: true)
             if let cards { CardsOverPage(browser: cards, tab: tab.id) }
             // A page that never came says so, with Try again, as in a tab.
             if let failure = tab.failure {
@@ -1048,7 +1191,7 @@ final class LittleFile: ObservableObject {
     func began(_ download: WKDownload) {
         self.download = download
         let asked = download.originalRequest?.url?.lastPathComponent ?? ""
-        name = asked.isEmpty || asked == "/" ? "A file" : asked
+        name = asked.isEmpty || asked == "/" ? "A file" : DownloadNames.clean(asked)
         state = .coming
     }
 
@@ -1365,7 +1508,7 @@ struct LittleIntro: View {
             if !seen {
                 VStack(alignment: .leading, spacing: 4) {
                     HStack(alignment: .top) {
-                        (Text("Opened in ") + Text("Little Lun").italic())
+                        Text("Opened in a small window")
                             .font(.system(size: 14, weight: .semibold))
                         Spacer(minLength: 0)
                         Button { seen = true } label: {
@@ -1404,12 +1547,20 @@ final class LittleNote: ObservableObject {
     @Published private(set) var text: String?
     private var hush: DispatchWorkItem?
 
-    func say(_ text: String) {
+    nonisolated static let stay: TimeInterval = 1.7
+
+    func say(_ text: String, for time: TimeInterval = stay) {
         self.text = text
         hush?.cancel()
         let work = DispatchWorkItem { [weak self] in self?.text = nil }
         hush = work
-        DispatchQueue.main.asyncAfter(deadline: .now() + 1.7, execute: work)
+        DispatchQueue.main.asyncAfter(deadline: .now() + time, execute: work)
+    }
+
+    func takeBack(_ said: String) {
+        guard text == said else { return }
+        hush?.cancel()
+        text = nil
     }
 }
 

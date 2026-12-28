@@ -188,10 +188,10 @@ final class TabSwitcherPressTests: XCTestCase {
     /// before the test has looked: then it is raised and put away again.
     func testOnlyTheCoverFadesInAndNothingFadingTakesAClick() async throws {
         _ = NSApplication.shared
-        let was = (Motion.instant, Motion.testReduceMotion)
+        let was = Motion.testReduceMotion
         // Reduce Motion keeps a fade: CI's Macs have it on.
-        (Motion.instant, Motion.testReduceMotion) = (false, true)
-        defer { (Motion.instant, Motion.testReduceMotion) = was }
+        Motion.testReduceMotion = true
+        defer { Motion.testReduceMotion = was }
         let tabs = (1...3).map { number in
             let tab = Search.Tab()
             tab.restore(url: URL(string: "about:blank#\(number)")!, title: "Tab \(number)")

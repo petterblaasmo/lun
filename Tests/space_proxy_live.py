@@ -24,6 +24,9 @@ Checks, in order:
      reaches the page server
   5. the same through a SOCKS5 proxy, which is asked by name
   6. Same as Settings again: no proxy, probe.test unreachable
+  7. (beside 3 and 4) a live folder's feed goes its space's way, a redirect
+     with it: read through the proxy, not at all in the No Proxy space, and
+     with the proxy stopped a refresh fails and reaches nothing
 It prints the error codes WebKit gave each failure, which SpaceProxy's
 `unreachable` is made from: -1004 for a stopped proxy, HTTP and SOCKS5.
 """
@@ -68,9 +71,20 @@ class Pages(BaseHTTPRequestHandler):
     def do_GET(self):
         with lock:
             visits.append((self.server.server_address, self.path))
+        if self.path == "/feed-moved":
+            # A feed that has moved to another name only the proxies know.
+            self.send_response(302)
+            self.send_header("Location", f"http://feeds.test:{PAGE_PORT}/feed.xml")
+            self.send_header("Content-Length", "0")
+            self.end_headers()
+            return
+        feed = self.path == "/feed.xml"
         body = f"<!doctype html><title>{self.path.strip('/')}</title><p>{self.path}".encode()
+        if feed:
+            body = (b"<?xml version='1.0'?><rss version='2.0'><channel><title>Moved Feed</title>"
+                    b"<item><title>Post</title><link>/post</link></item></channel></rss>")
         self.send_response(200)
-        self.send_header("Content-Type", "text/html")
+        self.send_header("Content-Type", "application/rss+xml" if feed else "text/html")
         self.send_header("Content-Length", str(len(body)))
         self.end_headers()
         self.wfile.write(body)
@@ -305,6 +319,14 @@ def loaded(t, name):
     return name in (t.get("title") or "") and not t.get("failure")
 
 
+def folders(**fields):
+    return sv.cmd({"do": "pinfolder", **fields})
+
+
+def feed_of(state):
+    return next((f for f in state.get("folders", []) if f["name"] == "Moved Feed"), None)
+
+
 codes = {}   # what each failure was, by check, for SpaceProxy.unreachable
 
 
@@ -402,6 +424,28 @@ def main():
         t.ok("a private tab in the No Proxy space doesn't", not loaded(got, "shy-direct"), got)
         t.ok("nor asks the proxy", len(asked("http", "probe.test")) == before, seen[-4:])
 
+        # 7. A live folder's feed, which Lun asks for itself.
+        go(T)
+        folders(action="on")
+        before = len(asked("http"))
+        try:
+            made = folders(action="live", url=f"{through}/feed-moved")
+        except RuntimeError as refused:
+            made = {"error": str(refused)}
+        t.ok("a live folder's feed is read through the space's proxy", feed_of(made) is not None, made)
+        t.ok("and the address it moved to as well",
+             {r[2] for r in asked("http")[before:]} == {"probe.test", "feeds.test"}, asked("http")[before:])
+        go(D)
+        folders(action="on")
+        before, reads = len(asked("http")), len(visited("/feed.xml"))
+        try:
+            made = folders(action="live", url=f"{through}/feed-moved")
+        except RuntimeError as refused:
+            made = {"error": str(refused)}
+        t.ok("in the No Proxy space the same feed can't be reached", feed_of(made) is None, made)
+        t.ok("nor is the other space's proxy asked for it",
+             len(asked("http")) == before and len(visited("/feed.xml")) == reads, asked("http")[before:])
+
         # A site that is down, behind a proxy that is up: what that looks
         # like, to be told from the proxy itself being down.
         go(T)
@@ -425,6 +469,11 @@ def main():
         t.ok("at the proxy, not at a lookup of its own", got.get("failureCode") not in (0, -1003), got.get("failureCode"))
         t.ok("and says it was the space's proxy", "Couldn't reach this space's proxy" in (got.get("failure") or ""), got)
         t.ok("and nothing reached the page server", not visited("/http-gone"), visits[-3:])
+        reads = len(visited("/feed.xml"))
+        got = feed_of(folders(action="refresh", name="Moved Feed")) or {}
+        t.ok("its live folder's refresh fails too, and keeps its posts",
+             got.get("failed") and len(got.get("items", [])) == 1, got)
+        t.ok("and reaches nothing", len(visited("/feed.xml")) == reads, visits[-3:])
 
         # 5. SOCKS5.
         socks = start_socks()

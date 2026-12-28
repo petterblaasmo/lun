@@ -125,21 +125,29 @@ struct ExtensionProxyRules: @unchecked Sendable {
             return ExtensionProxyRules(kind: .direct, mandatory: false)
         case "fixed_servers":
             let rules = value["rules"] as? [String: Any] ?? [:]
+            // null is a field left out, as Chrome reads it.
+            func given(_ value: Any?) -> Any? { value is NSNull ? nil : value }
             func server(_ key: String) -> ProxyRoute? {
                 guard let entry = rules[key] as? [String: Any], let host = entry["host"] as? String, !host.isEmpty else { return nil }
                 let scheme = (entry["scheme"] as? String ?? "http").lowercased()
-                let port = (entry["port"] as? NSNumber)?.intValue
+                // A port that can't be one is refused, not made into another.
+                let port = given(entry["port"]).map { ($0 as? NSNumber)?.intValue ?? 0 }
+                if let port, !(1...65535).contains(port) { return nil }
                 switch scheme {
-                case "http": return .http(host, UInt16(clamping: port ?? 80))
-                case "socks5": return .socks5(host, UInt16(clamping: port ?? 1080))
+                case "http": return .http(host, UInt16(port ?? 80))
+                case "socks5": return .socks5(host, UInt16(port ?? 1080))
                 default: return nil
                 }
             }
-            let named = ["singleProxy", "proxyForHttp", "proxyForHttps", "fallbackProxy"].filter { rules[$0] != nil }
-            let single = server("singleProxy"), http = server("proxyForHttp"), https = server("proxyForHttps"), fallback = server("fallbackProxy")
-            if named.isEmpty || [single, http, https, fallback].allSatisfy({ $0 == nil }) {
-                throw Refused(why: "Lun can use an HTTP or SOCKS5 proxy, and none was given.")
+            let named = ["singleProxy", "proxyForHttp", "proxyForHttps", "fallbackProxy"].filter { given(rules[$0]) != nil }
+            guard !named.isEmpty else { throw Refused(why: "Lun can use an HTTP or SOCKS5 proxy, and none was given.") }
+            // One it can't use refuses them all. Left out, the pages it was
+            // for went straight out, https ones as a rule, with the
+            // extension told it was in control.
+            if let bad = named.first(where: { server($0) == nil }) {
+                throw Refused(why: "Lun can't use the server given as \(bad): it takes an HTTP or SOCKS5 proxy, with a port from 1 to 65535.")
             }
+            let single = server("singleProxy"), http = server("proxyForHttp"), https = server("proxyForHttps"), fallback = server("fallbackProxy")
             let bypass = (rules["bypassList"] as? [Any] ?? []).compactMap { $0 as? String }
             return ExtensionProxyRules(kind: .fixed(single: single, http: http, https: https, fallback: fallback, bypass: bypass), mandatory: false)
         case "pac_script":
@@ -172,7 +180,13 @@ struct ExtensionProxyRules: @unchecked Sendable {
         case .fixed(let single, let http, let https, let fallback, let bypass):
             if Self.bypassed(host, by: bypass) { return [.direct] }
             let secure = url.lowercased().hasPrefix("https:")
-            let chosen = single ?? (secure ? https : http) ?? fallback
+            // A tunnel says where it goes, never whether it is http or https
+            // that goes in it, and is taken for https on any port but 80
+            // (Head.read). On a port that isn't https's own it may be an
+            // http page's: with a server for http and none for https, it
+            // goes to that one, never straight out.
+            let unsure = secure && (URLComponents(string: url)?.port ?? 443) != 443
+            let chosen = single ?? (secure ? https : http) ?? fallback ?? (unsure ? http : nil)
             return [chosen ?? .direct]
         case .pac(let script):
             guard let answer = await script.find(url: url, host: host) else {

@@ -114,6 +114,7 @@ def run(t, place, sidebar=True):
 
         sv.cmd({"do": "peek", "url": f"{sv.BASE}/kept-peek"})
         sv.cmd({"do": "ui", "peeklink": "keep"})
+        time.sleep(0.6)  # it grows to the page first, and is the tab then
         state = sv.sp("state")
         kept = next(tab for tab, gid in zip(state["tabs"], state["groupIDs"]) if gid == group)
         t.ok("top: a kept peek is first in its original group", kept["url"] == f"{sv.BASE}/kept-peek")

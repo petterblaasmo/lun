@@ -81,7 +81,7 @@ enum IconTiles {
         if tab.shy { marks.append("Private") }
         if tab.recording { marks.append("Recording") }
         marks += CaptureSign.words(tab)
-        if !tab.loading && tab.muted { marks.append("Muted") } else if !tab.loading && tab.noisy { marks.append("Playing sound") }
+        if !tab.loading && tab.muted { marks.append(tab.sound.site == nil ? "Muted" : "Site muted") } else if !tab.loading && tab.noisy { marks.append("Playing sound") }
         if !marks.isEmpty { lines.append(marks.joined(separator: " · ")) }
         return lines.joined(separator: "\n")
     }
@@ -125,7 +125,7 @@ struct IconTile: View, Equatable {
         self.half = half
         selected = browser.selectedTabIDs.contains(tab.id)
         pickedAmongOthers = browser.isPickedAmongOthers(tab)
-        peek = browser.peekFrom == tab.id ? browser.peekTab : nil
+        peek = browser.peek(of: tab)
         grouped = browser.group(of: tab) != nil
     }
 
@@ -183,7 +183,7 @@ struct IconTile: View, Equatable {
             controls(face)
         } else {
             // One of the map's: only its picture (see SideRow's body).
-            face.transition(.row(from: .center))
+            face.cornerSpeaker(tab).transition(.row(from: .center))
         }
     }
 
@@ -234,9 +234,6 @@ struct IconTile: View, Equatable {
                 PeekBadge(page: page, size: 12).padding(1)
             }
         }
-        .overlay(alignment: .bottomTrailing) {
-            if speaker { CornerSpeaker(tab: tab) }
-        }
         .background { if !half { ground.animation(Motion.quick, value: live) } }
         .overlay {
             if selected {
@@ -276,6 +273,7 @@ struct IconTile: View, Equatable {
         })
         .modifier(ModifiedTabClick { browser.extendTabSelection(to: tab, modifiers: $0) })
         .modifier(OptionClick { browser.optionClick(tab) })
+        .cornerSpeaker(tab)
         .overlay { MiddleClick(tap: true, drop: prefs.splitView && !half ? (browser, tab) : nil, act: close) }
         .onHover { over in hovering = over }
         // Begun again for another tab in this tile, and for one just picked:
@@ -310,16 +308,15 @@ struct IconTile: View, Equatable {
         .onChange(of: tip) { _, tip in
             if let frame = IconTiles.frame(of: me) { IconTiles.seen(tab.id, tile: me, frame: frame, tip: tip) }
         }
-        .contextMenu { TabMenu(browser: browser, tab: tab, close: close) }
         // A tile has no address to open: its card hangs from it (ideas 1081, 1118).
         .modifier(SiteCardPanel.Square(id: tab.id))
         // The title, after the system's tooltip delay. Nothing else comes
         // out under the pointer: no title sliding out, no column widening.
         .help(tip)
-        .accessibilityElement(children: .ignore)
-        .accessibilityLabel(tip)
-        .accessibilityAddTraits(.isButton)
-        .accessibilityAction(named: "Close tab") { close() }
+        // The host as in the tooltip, there being no room to show it.
+        .modifier(SpokenTab(tab, in: browser, live: live, half: half, rest: AtRest.said(tab.restAddress, always: true),
+                            peeked: peek != nil, close: close))
+        .contextMenu { TabMenu(browser: browser, tab: tab, close: close) }
         .animation(nil, value: hovering)
         .animation(Motion.quick, value: crossShows)
         .transition(.row(from: .center))
@@ -361,11 +358,26 @@ struct IconTile: View, Equatable {
     }
 }
 
+extension View {
+    /// `tab`'s speaker in the corner of its square or tile. Goes on after the
+    /// square's own gestures, as the tile's cross does: under them a press on
+    /// the speaker was the square's as well, and took you to the page.
+    /// `lift`: how far up the square's own corner is, in a taller view.
+    func cornerSpeaker(_ tab: Tab, shown: Bool = true, lift: CGFloat = 0) -> some View {
+        let shown = shown && CornerSpeaker.shows(for: tab)
+        return overlay(alignment: .bottomTrailing) { if shown { CornerSpeaker(tab: tab).padding(.bottom, lift) } }
+            .animation(Motion.quick, value: shown)
+    }
+}
+
 /// The speaker of a tile: small, in its bottom corner, on a disc of the
-/// column's ground so it reads over any mark. A press mutes or unmutes.
-/// A pinned square wears it too, in the column and across the top (idea 1328).
+/// column's ground so it reads over any mark. A press mutes or unmutes, and
+/// does nothing else: it answers the pointer itself, a button on a square
+/// that is one too. A pinned square wears it as well, in the column and
+/// across the top (idea 1328).
 struct CornerSpeaker: View {
     @ObservedObject var tab: Tab
+    @State private var hovering = false
 
     /// Whether a tile or a square of `tab` wears it: its page plays sound,
     /// or was muted, and isn't on its way (the ring has the place then).
@@ -375,8 +387,9 @@ struct CornerSpeaker: View {
         Button(action: tab.toggleMute) {
             Image(systemName: tab.muted ? "speaker.slash.fill" : "speaker.wave.2.fill")
                 .font(.system(size: 6.5))
-                .foregroundStyle(Palette.muted)
+                .foregroundStyle(hovering ? Palette.ink : Palette.muted)
                 .frame(width: 13, height: 13)
+                .background(hovering ? Palette.fillHover : .clear, in: Circle())
                 .background(Palette.ground, in: Circle())
                 .overlay(Circle().strokeBorder(Palette.hairline, lineWidth: 0.5))
                 .contentShape(Circle())
@@ -384,8 +397,9 @@ struct CornerSpeaker: View {
         // As small to land on as it is drawn: the tile around it is the
         // tab's own press.
         .buttonStyle(Gives(to: 0.85, dims: false))
-        .accessibilityLabel(tab.muted ? "Unmute Tab" : "Mute Tab")
-        .help(tab.muted ? "Unmute Tab" : "Mute Tab")
+        .hovers($hovering)
+        .accessibilityLabel(tab.sound.says)
+        .help(tab.sound.says)
         .offset(x: 3, y: 3)
     }
 }
@@ -474,7 +488,7 @@ struct IconGroupBracket: View {
         // The bracket down the tiles' leading edge, from the heading to the
         // last of them: thin, the hairline's grey a little darker.
         Capsule()
-            .fill(Palette.ink.opacity(0.18))
+            .fill(Palette.bracket)
             .frame(width: 2)
             .opacity(folded ? 0 : 1)
             .allowsHitTesting(false)

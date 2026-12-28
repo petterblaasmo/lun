@@ -227,11 +227,11 @@ final class WorkCountTests: XCTestCase {
         _ = NSApplication.shared
         let prefs = Shared.prefs
         let was = (prefs.tabsLayout, prefs.usesTabGroups, prefs.splitView, prefs.usesSpaces, prefs.sideHides, prefs.showsTabShortcuts)
-        let motion = (Motion.instant, Motion.testReduceMotion)
+        let motion = Motion.testReduceMotion
         let policy = NSApp.activationPolicy()
         restore = {
             (prefs.tabsLayout, prefs.usesTabGroups, prefs.splitView, prefs.usesSpaces, prefs.sideHides, prefs.showsTabShortcuts) = was
-            (Motion.instant, Motion.testReduceMotion) = motion
+            Motion.testReduceMotion = motion
             NSApp.setActivationPolicy(policy)
         }
         NSApp.setActivationPolicy(.prohibited)
@@ -242,7 +242,7 @@ final class WorkCountTests: XCTestCase {
         prefs.sideHides = false
         prefs.showsTabShortcuts = true
         // The same on every Mac: CI's have Reduce Motion on.
-        (Motion.instant, Motion.testReduceMotion) = (false, true)
+        Motion.testReduceMotion = true
         let browser = Browser(record: WindowRecord())
         browsers.append(browser)
         browser.welcoming = false

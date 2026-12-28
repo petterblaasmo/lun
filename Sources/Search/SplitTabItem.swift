@@ -206,6 +206,9 @@ private struct SplitTabHalf: View {
     }
     private var atRest: Bool { rest != nil }
     private var dim: Bool { prefs.dimsSleepingTabs && tab.asleep && !focused && !hovering }
+    /// The peek opened from it, up or waiting: at its line's end in the
+    /// column, under the cross, and on its mark across the top.
+    private var peek: Tab? { browser.peek(of: tab) }
 
     private var laidOut: some View {
         row
@@ -248,19 +251,16 @@ private struct SplitTabHalf: View {
                 // item clears it, so a half keeps its cross till another takes it.
                 else if stacked, hovered == tab.id { hovered = nil }
             }
+            .help(title)
+            .modifier(SpokenTab(tab, in: browser, live: focused, editing: editing, half: true, rest: rest,
+                                asking: browser.paneQuestions.contains { $0.tab == tab.id },
+                                peeked: peek != nil) { browser.closeTab(tab) })
             .contextMenu { TabMenu(browser: browser, tab: tab, close: { browser.closeTab(tab) }) }
     }
 
     var body: some View {
         if interactive {
             handled
-                .accessibilityElement(children: editing ? .contain : .ignore)
-                .accessibilityLabel(title)
-                .accessibilityValue(focused ? "Focused page" : "")
-                .accessibilityHint("Click to focus this page; right-click for tab actions")
-                .accessibilityAction(named: "Focus page") { browser.focusPane(tab) }
-                .accessibilityAction(named: "Close tab") { browser.closeTab(tab) }
-                .help(title)
         } else {
             // One of the map's: only its picture (see SideRow's body).
             ringed(laidOut)
@@ -320,7 +320,12 @@ private struct SplitTabHalf: View {
                 // one under the other. Across the top the half under the
                 // pointer has its own, taking its place from the title, as a
                 // tab's does (#1030).
-                if interactive && stacked { closeButton }
+                if interactive && stacked {
+                    closeButton
+                        .overlay(alignment: .trailing) {
+                            if let peek { PeekBadge(page: peek, size: 16).opacity(hovering ? 0 : 1).allowsHitTesting(false) }
+                        }
+                }
                 else if interactive && hovering && browser.editingTab == nil {
                     closeButton
                         .help(first ? "Close the left page" : last ? "Close the right page" : "Close this page")
@@ -333,13 +338,16 @@ private struct SplitTabHalf: View {
     @ViewBuilder
     private var titleContent: some View {
         if editing {
-            TabAddressField(browser: browser)
-                .frame(height: 16)
+            TabAddressField(browser: browser, size: stacked ? prefs.sideTitle - 0.5 : 12.5)
+                .frame(height: stacked ? prefs.sideMark : 16)
         } else {
             HStack(spacing: stacked ? 8 : 5) {
                 if prefs.glyph == .icons || !tab.isBlank || narrow {
-                    Mark(icon: prefs.glyph == .icons ? tab.icon : nil, letter: tab.monogram, size: stacked ? 16 : 13, dim: dim, globe: prefs.glyph == .icons)
-                        .frame(width: stacked ? 15 : 13, height: stacked ? 15 : 13)
+                    Mark(icon: prefs.glyph == .icons ? tab.icon : nil, letter: tab.monogram, size: stacked ? prefs.sideMark : 13, dim: dim, globe: prefs.glyph == .icons)
+                        .frame(width: stacked ? prefs.sideMark - 1 : 13, height: stacked ? prefs.sideMark - 1 : 13)
+                        .overlay(alignment: .topTrailing) {
+                            if !stacked, let peek { PeekBadge(page: peek, size: 11).offset(x: 5, y: -4) }
+                        }
                 }
                 if tab.shy {
                     Image(systemName: "eye.slash")
@@ -361,7 +369,7 @@ private struct SplitTabHalf: View {
                     TitleAtRest(label: title, rest: rest, shown: atRest, hovering: hovering,
                                 size: stacked ? prefs.sideTitle : 12,
                                 colour: focused ? Palette.ink : hovering ? Palette.ink : greys.muted,
-                                roomy: stacked, dim: dim, record: stacked ? nil : tab.id)
+                                roomy: stacked, record: stacked ? nil : tab.id)
                 }
             }
         }

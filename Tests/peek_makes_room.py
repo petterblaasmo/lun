@@ -5,7 +5,7 @@ sidebar" on: the page makes room for it, frame by frame.
 Build first (`./build.sh`), then `python3 Tests/peek_makes_room.py`. A hidden
 probe in a world of its own (split_view.py's harness); Bench "foldframes"
 stages its window far off every screen, brings the folded column out and
-puts it away (View › Peek at Sidebar), and records where the column and the
+puts it away (View › Show Sidebar Briefly), and records where the column and the
 page are at every display frame.
 
 Before: the column came out over the page, as a card with a shadow, in some

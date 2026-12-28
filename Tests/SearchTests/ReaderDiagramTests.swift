@@ -55,7 +55,25 @@ final class ReaderDiagramTests: XCTestCase {
     }
 
     func testTheLibraryComesWithLun() {
-        XCTAssertNotNil(Diagrams.library, "Mermaid/mermaid.js is missing")
+        XCTAssertNotNil(Diagrams.library(), "Mermaid/mermaid.js is missing")
+    }
+
+    /// The app carries the library packed (build.sh); the tests run without a
+    /// bundle and read the checkout's plain one, so the packed form is read
+    /// here from a folder of its own. A damaged one is no library, not a crash.
+    func testThePackedLibraryIsRead() throws {
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        XCTAssertNil(Diagrams.library(in: folder))
+
+        let script = String(repeating: "var mermaid = { é: 1 };\n", count: 500)
+        let packed = folder.appendingPathComponent(Diagrams.packedName)
+        try (Data(script.utf8) as NSData).compressed(using: .lzma).write(to: packed)
+        XCTAssertEqual(Diagrams.library(in: folder), script)
+
+        try Data("not packed".utf8).write(to: packed)
+        XCTAssertNil(Diagrams.library(in: folder))
     }
 
     func testOnlyAMermaidBlockWantsDrawing() {

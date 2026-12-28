@@ -131,10 +131,10 @@ final class PinFolderColumnTests: XCTestCase {
         let (_, two, three, _) = try pinned(browser)
         let work = try XCTUnwrap(browser.newPinFolder(named: "Work", holding: two, rename: false))
         browser.movePin(three, into: work)
-        let roomy = browser.prefs.roomyTabs
-        defer { browser.prefs.roomyTabs = roomy }
         for on in [false, true] {
-            browser.prefs.roomyTabs = on
+            // As the Mac's text size makes them roomier.
+            MacTextSize.testSize = on ? .xLarge : nil
+            browser.prefs.takeTextSize()
             SideBar.drawnPinFrames = [:]
             let width = Double(browser.layout.columnWidth)
             let host = NSHostingView(rootView: SideBar(browser: browser, prefs: browser.prefs).frame(width: width, height: 360))
@@ -227,7 +227,16 @@ final class PinFolderColumnTests: XCTestCase {
         browser.movePinFolder(work, to: PinTree.FolderPlace(parent: nil, anchor: one.id, after: true))
         XCTAssertEqual(described(browser), ["pin 0 three", "pin 0 one", "folder 0 Work", "pin 1 two", "pin 0 four"])
         XCTAssertEqual(browser.listedPins.map(\.title), ["three", "one", "two", "four"], "saved order = drawn order")
-        XCTAssertEqual(PinFolders.folders(browser.spaceID).first?.pinsAbove, [three.id, one.id])
+        XCTAssertEqual(PinFolders.folders(browser.spaceID).first?.pinsAbove, [try XCTUnwrap(three.pinID), try XCTUnwrap(one.pinID)],
+                       "by the pins' own ids: a tab's is new at every launch")
+        // The next launch, and another window: new tabs for the same pins.
+        XCTAssertEqual(relaunched(browser), ["pin 0 three", "pin 0 one", "folder 0 Work", "pin 1 two", "pin 0 four"])
+        // A pin put among them there goes where it was let go.
+        browser.movePin(four, to: PinTree.Place(folder: nil, anchor: one.id))
+        XCTAssertEqual(described(browser), ["pin 0 three", "pin 0 four", "pin 0 one", "folder 0 Work", "pin 1 two"])
+        XCTAssertEqual(relaunched(browser), described(browser))
+        browser.movePin(four, to: PinTree.Place(folder: nil))
+        XCTAssertEqual(described(browser), ["pin 0 three", "pin 0 one", "folder 0 Work", "pin 1 two", "pin 0 four"])
         // A pin above it unpinned: it stays under the one left.
         browser.unpin(three)
         XCTAssertEqual(described(browser), ["pin 0 one", "folder 0 Work", "pin 1 two", "pin 0 four"])
@@ -456,7 +465,7 @@ final class PinFolderColumnTests: XCTestCase {
         XCTAssertEqual(Pins.defs(browser.spaceID).first { $0.id == two.pinID }?.folder, work)
     }
 
-    /// Peek into folded folders (FolderPeek.swift): off unless turned on;
+    /// List a folded folder's pages (FolderPeek.swift): off unless turned on;
     /// on, a folded folder's own pages, the one looked at last first, and a
     /// click on one opens it with the folder left folded. Times are made up:
     /// no clock decides the order.
@@ -535,12 +544,14 @@ final class PinFolderColumnTests: XCTestCase {
     // MARK: - helpers
 
     private func described(_ browser: Browser) -> [String] {
-        browser.pinRowLines().map { line in
-            switch line {
-            case .folder(let folder, let depth): "folder \(depth) \(folder.name)"
-            case .pin(let tab, let depth): "pin \(depth) \(tab.title)"
-            case .item(let item, _, let depth): "item \(depth) \(item.title)"
-            }
+        browser.pinRowLines().map(says)
+    }
+
+    private func says(_ line: PinRowLine) -> String {
+        switch line {
+        case .folder(let folder, let depth): "folder \(depth) \(folder.name)"
+        case .pin(let tab, let depth): "pin \(depth) \(tab.title)"
+        case .item(let item, _, let depth): "item \(depth) \(item.title)"
         }
     }
 
@@ -552,6 +563,14 @@ final class PinFolderColumnTests: XCTestCase {
         browser.newTab()
         XCTAssertEqual(browser.listedPins.map(\.title), ["one", "two", "three", "four"])
         return (tabs[0], tabs[1], tabs[2], tabs[3])
+    }
+
+    /// The rows as the files alone give them, in tabs made for it: what the
+    /// next launch draws.
+    private func relaunched(_ browser: Browser) -> [String] {
+        let row = browser.reconcilePins([], space: browser.spaceID)
+        defer { for tab in row { tab.close() } }
+        return Browser.pinRowLines(row.filter(\.listed), folders: PinFolders.folders(browser.spaceID), showing: nil).map(says)
     }
 
     private func makeBrowser() -> Browser {
