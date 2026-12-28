@@ -103,7 +103,7 @@ esac
 # this is what puts it in a dev build made as a release is. SEARCH_BENCH=0
 # leaves it out there: a release's own code, in an app that may be opened here.
 BENCH="${SEARCH_BENCH:-$DEV}"
-case "$BENCH" in 0|1) ;; *) echo "SEARCH_BENCH is 0 or 1, not “$SEARCH_BENCH”" >&2; exit 1 ;; esac
+case "$BENCH" in 0|1) ;; *) echo "SEARCH_BENCH is 0 or 1, not “${SEARCH_BENCH}”" >&2; exit 1 ;; esac
 [ "$BENCH" = 1 ] && [ "$DEV" = 0 ] && { echo "the bench never goes in a DMG" >&2; exit 1; }
 [ "$BENCH" = 0 ] && [ "$CONFIG" != "release" ] && [ "$STEP" != "devtools" ] && {
   echo "a debug build always has the bench: ./build.sh release${2:+ $2} for one without it" >&2
