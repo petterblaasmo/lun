@@ -408,13 +408,13 @@ struct WatchMenu: View {
 extension PageWatches {
     /// In a page's right-click menu, over Inspect Element: Watch This…, on
     /// what was clicked, and a way to stop each one on this page.
-    static func offer(in menu: NSMenu, at point: NSPoint, for page: PageView) {
+    static func offer(in menu: NSMenu, for page: PageView) {
         guard let (browser, tab) = Browsers.all.lazy.compactMap({ browser in
             browser.tabs.first { $0.built === page }.map { (browser, $0) }
         }).first, WatchPicker.can(tab) else { return }
         // Not over a field: its menu is for what is typed there.
         guard !menu.items.contains(where: { $0.identifier?.rawValue == "WKMenuItemIdentifierPaste" }) else { return }
-        var items: [NSMenuItem] = [Item("Watch This…") { WatchPicker.start(in: browser, clicked: tab, at: point) }]
+        var items: [NSMenuItem] = [Item("Watch This…") { WatchPicker.start(in: browser, clicked: tab) }]
         for watch in shared.on(tab.address) {
             items.append(Item("Stop Watching \(watch.quoted)") { shared.remove(watch.id) })
         }

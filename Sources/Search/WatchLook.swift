@@ -188,9 +188,10 @@ enum WatchPicker {
     /// Said on the page while you point: what it will do, before it does it.
     static let words = "Click what to watch. Lun looks every 15 minutes while it’s open."
 
-    /// Points at the page in front, or at `clicked`'s, starting on what is
-    /// at `point` in its view, when it came from a right-click there.
-    static func start(in browser: Browser, clicked: Tab? = nil, at point: NSPoint? = nil) {
+    /// Points at the page in front, or at `clicked`'s, starting on what was
+    /// right-clicked there (AgentPicks.watch, which has it from the page: the
+    /// point in the event a menu comes with isn't always the click's).
+    static func start(in browser: Browser, clicked: Tab? = nil) {
         guard let tab = clicked ?? browser.active, can(tab), let web = tab.built else { return }
         guard PageWatches.shared.all.count < PageWatches.most else {
             return tell("Lun watches \(PageWatches.most) pages at most", "Stop one under View › Watched Pages first.", over: web)
@@ -198,17 +199,12 @@ enum WatchPicker {
         browser.pointsAtNotes()
         // The keyboard to the page, for ↑, ↓, Return and Escape.
         if let window = web.window, window.firstResponder !== web { window.makeFirstResponder(web) }
-        Task { await pick(in: browser, tab: tab, web: web, from: point) }
+        Task { await pick(in: browser, tab: tab, web: web, fresh: clicked == nil ? 0 : AgentPicks.fresh) }
     }
 
-    private static func pick(in browser: Browser, tab: Tab, web: WKWebView, from point: NSPoint?) async {
-        if let point {
-            let zoom = web.pageZoom > 0 ? web.pageZoom : 1
-            let y = web.isFlipped ? point.y : web.bounds.height - point.y
-            await run(web, "window.__lunPicked = document.elementFromPoint(\(point.x / zoom), \(y / zoom)); window.__lunPickedAt = Date.now(); true")
-        }
+    private static func pick(in browser: Browser, tab: Tab, web: WKWebView, fresh: TimeInterval) async {
         let accent = "rgb(\(SnapGeometry.accent))"
-        guard await run(web, PageScripts.call(AgentPicks.picker, [words, point == nil ? 0 : 5000, accent])) as? String == "picking" else { return }
+        guard await run(web, PageScripts.call(AgentPicks.picker, [words, fresh * 1000, accent])) as? String == "picking" else { return }
         let ends = Date().addingTimeInterval(180)
         while Date() < ends {
             try? await Task.sleep(for: .milliseconds(150))

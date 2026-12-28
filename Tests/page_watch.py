@@ -92,6 +92,10 @@ try:
     t.ok("a web page can be watched", pw()["can"])
     lines = menu()
     t.ok("its right-click menu has Watch This…", "Watch This…" in lines, lines)
+    x, y = map(float, sv.ev(page, "(()=>{const r=document.getElementById('price').getBoundingClientRect();return (r.left+9)+' '+(r.top+9)})()").split())
+    sv.cmd({"do": "linkmenu", "id": page, "x": x, "y": y, "pick": "Watch This…"}); time.sleep(0.8)
+    on = sv.cmd({"do": "eval", "id": page, "js": "(window.__lunPicker ? 'picking ' : '') + (window.__lunPicked || {}).id", "world": "search"}).get("value")
+    t.ok("from the right-click it starts on what was clicked", on == "picking price", on)
     hits.clear(); cookies.clear()
     t.ok("the picker comes up", pw("pick", selector="#price")["picking"])
     st = settled(1); w = (st["watches"] or [{}])[0]

@@ -1805,10 +1805,9 @@ final class Tab: ObservableObject, Identifiable, HandsKeysBack {
             add(ImageRelay.keepMenu, .atDocumentStart, mainFrameOnly: false, in: Web.world)
         }
         add(ImageRelay.watch, .atDocumentStart, mainFrameOnly: false, in: Web.world)
-        // The element under a right-click of yours, for Send to Agent.
-        if Shared.prefs.agents {
-            add(AgentPicks.watch, .atDocumentStart, mainFrameOnly: true, in: Web.world)
-        }
+        // The element under a right-click of yours, for Send to Agent and
+        // Watch This….
+        add(AgentPicks.watch, .atDocumentStart, mainFrameOnly: true, in: Web.world)
         // Every frame, in Search's world: a paused video gives the media keys
         // back (see MediaKeys.swift).
         add(MediaKeys.watch, .atDocumentStart, mainFrameOnly: false, in: Web.world)
@@ -3781,7 +3780,7 @@ final class PageView: WKWebView {
         }
         HighlightLink.place(in: menu, for: self)
         // Watch This… (PageWatch.swift).
-        PageWatches.offer(in: menu, at: convert(event.locationInWindow, from: nil), for: self)
+        PageWatches.offer(in: menu, for: self)
         // Send to Agent and Copy for Agent (AgentPicks), above Inspect
         // Element, set apart.
         if let items = agentItems?(), !items.isEmpty {
