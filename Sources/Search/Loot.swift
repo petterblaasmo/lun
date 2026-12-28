@@ -15,6 +15,9 @@ struct Keep: Codable, Identifiable, Equatable {
     /// before this was noted, one from inside its page or from a private tab,
     /// and one whose address went with the history.
     var address: String?
+    /// What an extension knows it by (chrome.downloads), the same for as long
+    /// as it is listed. Nil in a list an older Lun wrote, until it is loaded.
+    var number: Int?
 
     var id: String { path }
 
@@ -72,7 +75,20 @@ final class Loot: ObservableObject {
 
     init() { load() }
 
+    /// The next download's number. They only go up, across launches too and
+    /// whatever has left the list since: a number an extension kept names
+    /// its own file or nothing, never a later one.
+    static func nextNumber() -> Int {
+        let number = Store.settings.integer(forKey: counter) + 1
+        Store.settings.set(number, forKey: counter)
+        return number
+    }
+
+    private static let counter = "downloads.numbered"
+
     func add(_ keep: Keep) {
+        var keep = keep
+        if keep.number == nil { keep.number = Loot.nextNumber() }
         kept.removeAll { $0.path == keep.path }
         kept.insert(keep, at: 0)
         // Fifty is more than anybody scrolls back through.
@@ -114,7 +130,19 @@ final class Loot: ObservableObject {
         guard let data = try? Data(contentsOf: Loot.file),
               let list = try? JSONDecoder().decode([Keep].self, from: data)
         else { return }
-        kept = list
+        kept = Loot.numbered(list)
+        if kept != list { save() }
+    }
+
+    /// Every file with a number of its own: those an older Lun listed are
+    /// given theirs in the order they came, oldest first.
+    static func numbered(_ list: [Keep]) -> [Keep] {
+        var list = list
+        // Settings reset under a list that stayed: on from the highest there.
+        let highest = list.compactMap(\.number).max() ?? 0
+        if Store.settings.integer(forKey: counter) < highest { Store.settings.set(highest, forKey: counter) }
+        for index in list.indices.reversed() where list[index].number == nil { list[index].number = nextNumber() }
+        return list
     }
 
     private func save() {

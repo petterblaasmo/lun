@@ -714,7 +714,7 @@ final class AgentSession: ObservableObject, Identifiable {
     fileprivate var pace = AgentPace()
 
     /// p1 → the tab it names. Its own tabs, and yours once listed.
-    fileprivate var pages: [String: Tab.ID] = [:]
+    fileprivate(set) var pages: [String: Tab.ID] = [:]
     /// The tabs it opened, and the ones those opened.
     @Published fileprivate(set) var own: Set<Tab.ID> = [] {
         didSet {
@@ -1273,6 +1273,7 @@ final class AgentControl: ObservableObject {
         }
         guard session.working, session.current == n else { return }
         AgentAsk.shared.withdraw(session: session.id)
+        AgentArrange.shared.withdraw(session: session.id)
         AgentPicks.shared.abandon(session.id)
         session.cancel?()
     }
@@ -1437,6 +1438,7 @@ final class AgentControl: ObservableObject {
         work(on: nil, session)
         AgentAsk.shared.forget(session.own)
         AgentAsk.shared.forget(session: session.id)
+        AgentArrange.shared.forget(session: session.id)
         AgentMarks.shared.forget(session.own)
         // Nothing it asked is waiting any more. Done says nothing: its chat
         // does (AgentNeeds).
@@ -1956,12 +1958,16 @@ final class AgentControl: ObservableObject {
         show()
         // Its pages are listed under its card; nothing comes up for it.
         guard watch == nil else { return }
-        watch = Timer.scheduledTimer(withTimeInterval: Store.testing ? 0.5 : 2, repeats: true) { [weak self] _ in
+        let every: TimeInterval = Store.testing ? 0.5 : 2
+        watch = Timer.scheduledTimer(withTimeInterval: every, repeats: true) { [weak self] _ in
             MainActor.assumeIsolated {
                 guard let self else { return }
                 for each in self.sessions where each.consent.state == .allowed { self.look(at: each, now: Date()) }
             }
         }
+        // Slack, so macOS can wake for this and others at once: it runs for
+        // as long as an agent is connected, to see it idle after `idle`.
+        watch?.tolerance = every / 10
     }
 
     private func look(at session: AgentSession, now: Date) {
@@ -2050,7 +2056,7 @@ final class AgentControl: ObservableObject {
         guard let session else {
             return ["running": running, "connected": false, "pillDrawn": false, "marked": marked, "pages": pages,
                     "sessions": 0, "heights": heights,
-                    "done": AgentDone.shared.state, "ask": AgentAsk.shared.state,
+                    "done": AgentDone.shared.state, "ask": AgentAsk.shared.state, "arrange": AgentArrange.shared.state,
                     "needs": AgentNeeds.shared.state,
                     "active": Browsers.all.first?.active.map { Bench.short($0) } ?? "",
                     "visible": Browsers.all.first.map { browser in browser.visibleTabIDs.map { String($0.uuidString.prefix(8)).lowercased() }.sorted() } ?? []]
@@ -2082,7 +2088,7 @@ final class AgentControl: ObservableObject {
                 "lined": (session.browser?.tabs ?? []).filter { lined.contains($0.id) }.map { Bench.short($0) },
                 "listed": session.ownPages.map { ["id": Bench.short($0), "asYou": $0.asYou] },
                 "yours": session.yourTabs.map { Bench.short($0) },
-                "done": AgentDone.shared.state, "ask": AgentAsk.shared.state, "marks": AgentMarks.shared.state,
+                "done": AgentDone.shared.state, "ask": AgentAsk.shared.state, "arrange": AgentArrange.shared.state, "marks": AgentMarks.shared.state,
                 "needs": AgentNeeds.shared.state,
                 "active": session.browser?.active.map { Bench.short($0) } ?? "",
                 "visible": session.browser.map { browser in browser.visibleTabIDs.map { String($0.uuidString.prefix(8)).lowercased() }.sorted() } ?? [],
@@ -2307,6 +2313,8 @@ final class AgentControl: ObservableObject {
                         "client": session.client])
             case "tabs":
                 tabs(session, browser, answer)
+            case "arrange":
+                try AgentArrange.shared.ask(request, session, browser, answer)
             case "context":
                 guard session.consent.usesDevServers else {
                     throw AgentRefusal(code: "not_yours", message: "You weren't let use the person's dev servers",
@@ -2766,7 +2774,10 @@ final class AgentControl: ObservableObject {
     private func describe(_ tab: Tab, _ session: AgentSession) -> [String: Any] {
         var out: [String: Any] = ["page": session.handle(for: tab), "url": AgentRules.url(tab.address?.absoluteString ?? ""),
                                   "title": tab.title, "loading": tab.loading]
-        if session.browser?.agentPages.contains(where: { $0 === tab }) == true, !tab.asYou { out["headless"] = true }
+        if session.browser?.agentPages.contains(where: { $0 === tab }) == true, !tab.asYou {
+            out["headless"] = true
+            if AgentHardening.on(tab) == true { out["hardened"] = true }
+        }
         if !session.own.contains(tab.id), session.consent.usesDevServers, AgentRules.isDevTab(tab) {
             out["dev"] = true
             if tab === session.browser?.active { out["looking"] = true }
@@ -2929,11 +2940,16 @@ final class AgentControl: ObservableObject {
             !theirs(tab, session)
                 && AgentRules.refusal(for: tab, own: session.own.contains(tab.id), consent: session.consent, use: .read) == nil
         }
-        answer(["tabs": shown.map { tab -> [String: Any] in
+        let listed = shown.map { tab -> [String: Any] in
             var out = describe(tab, session)
             out["mine"] = session.own.contains(tab.id)
             return out
-        }])
+        }
+        // What a plan for them needs (arrange_tabs): yours alone, and only
+        // for one let see them.
+        AgentArrange.shared.places(shown, session, browser) { places in
+            answer(["tabs": zip(shown, listed).map { tab, out in out.merging(places[tab.id] ?? [:]) { mine, _ in mine } }])
+        }
     }
 
     private func read(_ request: [String: Any], _ session: AgentSession, _ browser: Browser, _ answer: @escaping ([String: Any]) -> Void) throws {
@@ -3152,9 +3168,11 @@ final class AgentControl: ObservableObject {
         try measure(tab, "performance_trace")
         let done: ([String: Any]) -> Void = { [weak self] out in
             self?.measuring.remove(tab.id)
-            answer(out)
+            AgentHardening.over(tab)
+            answer(AgentHardening.said(out, tab))
         }
-        inspector.call("return await lunAgent.startTrace();") { [weak self] started in
+        // Loading again, it is timed as in a tab of yours: not hardened.
+        AgentHardening.record(tab, loading: reload, by: inspector, "return await lunAgent.startTrace();") { [weak self] started in
             guard let self else { return }
             if case .failure(let refusal) = started { return done(refusal.said) }
             Task { @MainActor in
@@ -3258,7 +3276,10 @@ final class AgentControl: ObservableObject {
             throw AgentRefusal(code: "bad_request", message: "Lighthouse audits an http or https page")
         }
         try measure(tab, "lighthouse")
-        if mode == .navigation { note(tab, ["do": "reload"]) }
+        if mode == .navigation {
+            note(tab, ["do": "reload"])
+            AgentHardening.lift(tab, asking: inspector)
+        }
         Task { @MainActor [weak self] in
             let report = await AgentAudits.lighthouse(tab, categories: categories, mode: mode, form: form) { url in
                 await withCheckedContinuation { (done: CheckedContinuation<HTTPURLResponse?, Never>) in
@@ -3270,6 +3291,7 @@ final class AgentControl: ObservableObject {
                     }
                 }
             }
+            AgentHardening.over(tab)
             guard let self else { return }
             self.measuring.remove(tab.id)
             guard self.live(session) else { return answer(AgentRefusal(code: "stopped", message: "Stopped in Lun").said) }
@@ -3279,7 +3301,7 @@ final class AgentControl: ObservableObject {
             var out = AgentAudits.summary(report)
             out["page"] = session.handle(for: tab)
             if let data = LighthouseJSON.data(report) { out["report"] = String(decoding: data, as: UTF8.self) }
-            answer(out)
+            answer(AgentHardening.said(out, tab))
         }
     }
 

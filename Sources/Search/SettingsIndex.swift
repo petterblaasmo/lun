@@ -71,13 +71,11 @@ enum SettingsIndex {
         .init(id: "agents", page: .general, title: "Coding agents", icon: "cursorarrow.rays"),
 
         // Everything that changes how Lun looks is on this one page: light
-        // and dark, the glass and the space's colour, the window, and what
-        // a new tab wears (once a page of its own, Themes).
+        // and dark, the glass and the space's colour, and the window.
         .init(id: "theme", page: .appearance, title: "Look", icon: "circle.lefthalf.filled", untitled: true),
         .init(id: "window", page: .appearance, title: "Window", icon: "macwindow"),
         .init(id: "tablook", page: .appearance, title: "Tabs", icon: "textformat.size"),
         .init(id: "motion", page: .appearance, title: "Motion", icon: "wind"),
-        .init(id: "themes", page: .appearance, title: "New tab", icon: "photo.artframe"),
 
         // Tabs & Spaces: Tabs, and what was Spaces & Pins.
         .init(id: "memory", page: .tabs, title: "Tabs you leave", icon: "moon.zzz"),
@@ -107,7 +105,6 @@ enum SettingsIndex {
         .init(id: "clear", page: .privacy, title: "Clear", icon: "trash"),
 
         .init(id: "updates", page: .about, title: "Lun", icon: "arrow.triangle.2.circlepath"),
-        .init(id: "news", page: .about, title: "News by email", icon: "envelope.open"),
         .init(id: "developer", page: .about, title: "Developer", icon: "hammer"),
 
         // Drawn by ExtensionsPage itself; here so the find field reaches it.
@@ -160,8 +157,8 @@ enum SettingsIndex {
               words: ["export", "import", "backup", "settings", "preferences", "shortcuts", "config", "plist", "file", "moving", "another mac", "reinstall"],
               findOnly: true),
         .init(id: "icloud", group: "devices", icon: "icloud",
-              title: "Sync with iCloud", detail: "With your iPhone and other Macs: open tabs, pins, spaces, bookmarks, a few settings",
-              more: "Through your own iCloud, end to end encrypted: Lun on your iPhone and your other Macs see this Mac's open tabs (under History and in the address field, as Tabs on Your Other Devices) and share its pins, spaces, bookmarks, search engine and look. Private tabs never go, nor your history, passwords, cookies or sign-ins. On for a new Lun once you leave the welcome, where its switch is, so it can be turned off first; off for a Lun you had before until you turn it on. Nothing leaves this Mac while it's off. The way to sync with your iPhone.",
+              title: "Sync with iCloud", detail: "With your iPhone and other Macs: tabs, pins, spaces, bookmarks, recent history, settings",
+              more: "Through your own iCloud: Lun on your iPhone and your other Macs see this Mac's open tabs (under History and in the address field, as Tabs on Your Other Devices) and share its pins, spaces, bookmarks, search engine and look. The last 500 places in its history go too, for the address field on your other Macs. Private tabs never go, nor your passwords, cookies or sign-ins. Nobody who makes Lun can read it, and with Advanced Data Protection on for your Apple Account, neither can Apple. Off until you turn it on, here or in the welcome. Nothing leaves this Mac while it's off. The way to sync with your iPhone.",
               keys: ["icloud.sync"], words: ["sync", "icloud", "iphone", "ios", "cloudkit", "other devices", "devices", "icloud tabs", "tabs on other devices", "handoff", "cloudkit sync", "iphone sync", "delete", "erase"]),
         .init(id: "icloud.erase", group: "devices", icon: "trash",
               title: "Delete Lun's data from iCloud", detail: "For every device. What is on each one stays, and sync turns off here",
@@ -195,14 +192,6 @@ enum SettingsIndex {
               title: "Open Downloads", detail: "From its button, ⇧⌘J and History › Downloads",
               more: "In a tab, as the side panel's card floating by the downloads button, or in the side panel beside the page.",
               keys: ["downloads.open"], words: ["downloads window", "popover", "side panel"]),
-
-        // Themes
-        .init(id: "home.theme", group: "themes", icon: "photo.artframe",
-              title: "Home background", detail: "Paint the blank tab: a wall, stickers, a colour, a gradient or your own picture",
-              more: "Off by default. Drawn once and kept, so it costs nothing while you browse, and only the blank tab shows it. A picture you choose is copied inside Lun; nothing leaves your Mac.",
-              keys: ["home.theme", "home.theme.image", "home.tuning", "home.shuffle"],
-              words: ["themes", "wallpaper", "background", "mural", "painting", "scenery", "shuffle", "stickers", "gradient", "colour", "color", "new tab", "image"],
-              kind: .wide),
 
         // Appearance
         .init(id: "look", group: "theme", icon: "circle.lefthalf.filled",
@@ -241,7 +230,7 @@ enum SettingsIndex {
               keys: ["sidebar.hides"], words: ["auto hide", "sidebar"], parent: "tabs.layout"),
         .init(id: "sidebar.slides", group: "window", icon: "rectangle.lefthalf.inset.filled.arrow.left",
               title: "Slide the column in and out", detail: "A gentler slide when ⌘S or the window's edge brings the column out or puts it away",
-              more: "With Reduce Motion on in System Settings › Accessibility › Display, the column fades in and out instead. With Reduce animations on, it comes and goes at once.",
+              more: "With Reduce Motion on in System Settings › Accessibility › Display, the column fades in and out instead.",
               keys: [Motion.slidesKey], words: ["animation", "animate", "smooth", "slide", "sidebar", "arc"], parent: "tabs.layout"),
         .init(id: "sidebar.foldIcons", group: "window", icon: "arrow.down.right.and.arrow.up.left",
               title: "⌘S makes the column icons only", detail: "The tabs stay in sight as a narrow column of icons; ⌘S again brings the titles back",
@@ -396,10 +385,6 @@ enum SettingsIndex {
               title: "Animate downloads", detail: "A new download arcs into the downloads button, and a check shows when it's in",
               more: "From where you clicked. Skipped with Reduce Motion; the Saved line still says when a file is in.",
               keys: ["motion.downloads"], words: ["downloads", "animation", "arc", "fly", "checkmark", "motion"]),
-        .init(id: "motion.instant", group: "motion", icon: "bolt",
-              title: "Reduce animations", detail: "Switching tabs, spaces and panels happens at once, without sliding or fading",
-              more: "For Lun alone, whatever Reduce Motion in System Settings says. The tab ⌘1–⌘9 picks is lit at once, and the page shows at once.",
-              keys: [Motion.instantKey], words: ["animations", "motion", "instant", "faster", "reduce motion", "transitions"]),
 
         // Tabs
         // Back from the cut of 1 Dec 2026 for the New tab row on Top
@@ -437,14 +422,6 @@ enum SettingsIndex {
               title: "Swipe back closes a tab a link opened", detail: "Back to the tab you were on, as Safari and Arc do",
               more: "On the page a link opened in a new tab, with nothing before it, a swipe back shows a cross and closes the tab, then goes to the tab you viewed last. Pages you clicked through in the tab go back as usual first. Only the swipe: a mouse's back button does nothing there, as before.",
               keys: ["tabs.swipeBackCloses"], words: ["swipe", "back", "close", "target blank", "new tab", "opener", "gesture", "link"]),
-        .init(id: "home.grid", group: "themes", icon: "square.grid.4x3.fill",
-              title: "Show the Home bookmarks on a new tab", detail: "The sites of your bookmark folder called Home, under the address field",
-              more: "Make a folder called Home in Bookmarks and put sites in it: a blank tab shows up to 16 of them as tiles with their names, in the order you keep them.",
-              keys: ["home.grid"], words: ["home", "home page", "start page", "new tab", "speed dial", "favorites"]),
-        .init(id: "home.tiles", group: "newtabs", icon: "square.grid.3x2",
-              title: "Site tiles on a new tab", detail: "Small chips of your sites under the address field; add, edit and move them there",
-              more: "Click + to add a site, or right-click a tab and choose Add to New Tabs. Right-click a chip to edit or remove it, or click the × that shows on hover; drag chips to reorder them, or select one with Tab and press ⌘ with an arrow. Up to 12. They\u{2019}re kept in your bookmark folder called Home, so each profile has its own and they sync with your bookmarks. Private tabs show them but don\u{2019}t change them, and a new tab never fetches anything for them.",
-              keys: ["home.tiles"], words: ["shortcuts", "tiles", "speed dial", "top sites", "most visited", "favorites", "new tab", "start page", "home"]),
         .init(id: "tabs.undoReopens", group: "closing", icon: "arrow.uturn.backward.circle",
               title: "⌘Z reopens a closed tab", detail: "Right after closing it, as ⇧⌘T would; tabs just moved into a folder or group go back too",
               more: "Only while closing or moving them is the last thing you did: type or click anything else and ⌘Z undoes as before. A page that uses ⌘Z itself, such as a document or a drawing, keeps it. Several tabs moved together go back together.",
@@ -684,11 +661,6 @@ enum SettingsIndex {
               keys: ["pins.favorites"],
               words: ["favorites", "favourites", "favorite", "favourite", "arc", "tiles", "large icons", "big icons", "every space",
                       "shared pins", "top of sidebar", "pinned"]),
-        .init(id: "pins.preview", group: "pins", icon: "rectangle.on.rectangle",
-              title: "Preview tabs on hover", detail: "Rest the pointer on a pin or a row for a picture of its page and its unread count",
-              more: "After a moment, a small card beside the pin or the row shows its page as it is, or as it was left if it's asleep, with its title and, for Gmail and other webmail, how many messages are unread. Nothing is loaded or woken to show it, and a private tab's page is never pictured.",
-              keys: ["pins.preview"],
-              words: ["preview", "hover", "hover card", "tab preview", "glance", "peek", "thumbnail", "pinned", "gmail", "unread", "calendar", "arc"]),
         .init(id: "pins.colour", group: "pins", icon: "paintpalette",
               title: "Pinned squares in colour", detail: "Sleeping pins stay bright; the one you're on is edged in its icon's colours",
               more: "As in Arc: the square you're on is solid, edged in the colours at its icon's rim, red for a red icon; a letter or a symbol gets a grey edge. Only the squares at the top of the column change.",
@@ -795,9 +767,9 @@ enum SettingsIndex {
 
         // Privacy
         .init(id: "shield", group: "blocking", icon: "shield.lefthalf.filled",
-              title: "Block ads and trackers", detail: "Third parties whose only job is to watch, and YouTube's ads",
-              more: "On YouTube, the ads announced in the player's own data are taken out before the video starts. Turn it off for one site in its card: click the tab you're on.",
-              keys: ["shield"], words: ["adblock", "ad blocker", "ads", "youtube"]),
+              title: "Block ads and trackers", detail: "Ads, pop-ups and trackers on every site, and YouTube's ads",
+              more: "The lists are EasyList and EasyPrivacy. They come with Lun; nothing is fetched or sent. On YouTube, the ads announced in the player's own data are taken out before the video starts. Turn it off for one site in its card: click the tab you're on.",
+              keys: ["shield"], words: ["adblock", "ad blocker", "ads", "youtube", "easylist", "easyprivacy", "filter lists", "pop-ups"]),
         .init(id: "privacy.cookieBanners", group: "blocking", icon: "hand.thumbsdown",
               title: "Refuse cookie banners", detail: "A site's cookie pop-up is answered No and closed, usually before you see it",
               more: "Reject all where the pop-up has it, only what is needed where it doesn't, with DuckDuckGo's autoconsent. Its rules for the pop-ups most sites use come with Lun; nothing is fetched or sent. One it doesn't know, or with no way to say no, stays as it is: ⇧⌘H hides it for good.",
@@ -892,7 +864,7 @@ enum SettingsIndex {
 
         // About
         .init(id: "updates.version", group: "updates", icon: "arrow.down.app",
-              title: "Updates", detail: "Checked every hour on its own", words: ["version", "update"]),
+              title: "Updates", detail: "Checked \(Updater.pace) on its own", words: ["version", "update"]),
         .init(id: "updates.auto", group: "updates", icon: "arrow.triangle.2.circlepath",
               title: "Install updates on its own", detail: "Off, Lun tells you and waits for Install",
               keys: [Updater.installKey], words: ["automatic updates"]),
@@ -907,18 +879,6 @@ enum SettingsIndex {
         .init(id: "about.licences", group: "updates", icon: "doc.text",
               title: "Licences", detail: "The open-source code Lun is made from",
               words: ["license", "licence", "open source", "copyright", "acknowledgements", "third party"]),
-        // An email field each, never sent without a press (OptIn.swift).
-        // Only booleans are kept, never the address.
-        .init(id: "news.updates", group: "news", icon: "envelope",
-              title: "News by email", detail: "Rare emails: useful new features and big updates, nothing else",
-              more: "Your email goes to the site with the word app-settings and which Mac download this is, and through Resend, our email service. Every email has a link to stop them. This Mac remembers only that you joined, never the address.",
-              keys: [OptIn.joinedKey],
-              words: ["newsletter", "email", "mailing list", "subscribe", "news", "updates by email"], kind: .wide),
-        .init(id: "news.iphone", group: "news", icon: "iphone",
-              title: "Lun for iPhone beta", detail: "Ask for the iPhone beta, sent to your email",
-              more: "Your email goes to the site with the word app-settings, for your beta access and now and then news about the beta. Every email has a link to stop them. This Mac remembers only that you asked, never the address.",
-              keys: [OptIn.betaKey],
-              words: ["iphone", "ios", "beta", "testflight", "mobile", "phone", "email"], kind: .wide),
         .init(id: "devtools", group: "developer", icon: "hammer",
               title: "Developer Tools", detail: "Chrome-style developer tools, an optional download beside Web Inspector",
               more: "Web Inspector stays in View › Web Inspector; Developer Tools takes ⌥⌘I, ⌥⌘J and ⌥⌘C. It is downloaded only when you ask, checked against Office Commun's signature before every use, and loaded only when you first open one of its tools. Their scripts run in a world of their own, only on a tab you open them on. Remove deletes every file of it.",
@@ -1033,7 +993,6 @@ enum SettingsIndex {
         case "privacy.httpsFirst": return HTTPSFirst.possible
         // Both come with the signed feed (Updater), which Lun doesn't have yet.
         case "updates.version", "updates.auto", "updates.notice", "devtools": return Updater.available || Store.testing
-        case "news.updates", "news.iphone": return OptIn.on
         default: return true
         }
     }

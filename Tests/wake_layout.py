@@ -45,38 +45,36 @@ def main():
     server = ThreadingHTTPServer(("127.0.0.1", 0), Page)
     threading.Thread(target=server.serve_forever, daemon=True).start()
     try:
-        sv.setup(sidebar=True, splitView=False)
+        sv.setup(sidebar=True)
         sv.launch()
-        for split in (False, True):
-            sv.sp("enabled", on=split)
-            for side in ("left", "right"):
-                sv.cmd({"do": "ui", "side": side})
-                for before, after in (((1200, 650), (800, 850)), ((800, 850), (1200, 650))):
-                    name = f"{side}, Split View {split}, {before} -> {after}"
-                    resize(before)
-                    tab = sv.sp("open", url=f"http://127.0.0.1:{server.server_port}/page")["resultID"]
-                    sv.cmd({"do": "wait", "id": tab, "seconds": 10})
-                    time.sleep(0.4)
-                    other = sv.page("other")
-                    sleeping = sv.sp("sleep", id=tab)
-                    if sleeping.get("sleepResult") != "asleep":
-                        raise RuntimeError(f"{name}: {sleeping}")
-                    resize(after)
-                    expected = geometry()
-                    ready.clear()
-                    sv.sp("select", id=tab)
-                    observed = []
-                    for _ in range(8):
-                        time.sleep(0.1)
-                        observed.append(geometry())
-                    t.ok(f"{name}: layout stays fixed during wake",
-                         all(g == expected for g in observed), (expected, observed))
-                    ready.set()
-                    sv.cmd({"do": "wait", "id": tab, "seconds": 10})
-                    time.sleep(0.7)
-                    t.ok(f"{name}: layout stays fixed after load", geometry() == expected, geometry())
-                    sv.sp("close", id=tab)
-                    sv.sp("close", id=other)
+        for side in ("left", "right"):
+            sv.cmd({"do": "ui", "side": side})
+            for before, after in (((1200, 650), (800, 850)), ((800, 850), (1200, 650))):
+                name = f"{side}, {before} -> {after}"
+                resize(before)
+                tab = sv.sp("open", url=f"http://127.0.0.1:{server.server_port}/page")["resultID"]
+                sv.cmd({"do": "wait", "id": tab, "seconds": 10})
+                time.sleep(0.4)
+                other = sv.page("other")
+                sleeping = sv.sp("sleep", id=tab)
+                if sleeping.get("sleepResult") != "asleep":
+                    raise RuntimeError(f"{name}: {sleeping}")
+                resize(after)
+                expected = geometry()
+                ready.clear()
+                sv.sp("select", id=tab)
+                observed = []
+                for _ in range(8):
+                    time.sleep(0.1)
+                    observed.append(geometry())
+                t.ok(f"{name}: layout stays fixed during wake",
+                     all(g == expected for g in observed), (expected, observed))
+                ready.set()
+                sv.cmd({"do": "wait", "id": tab, "seconds": 10})
+                time.sleep(0.7)
+                t.ok(f"{name}: layout stays fixed after load", geometry() == expected, geometry())
+                sv.sp("close", id=tab)
+                sv.sp("close", id=other)
     finally:
         ready.set()
         sv.finish()

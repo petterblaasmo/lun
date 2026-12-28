@@ -144,11 +144,10 @@ enum SettingsFile {
         // widths the column and the side panel were dragged to, the last
         // answers to Which Space, the folders files were last saved in.
         "sidebar.narrowed", "sidebar.width", "sidepanel.width", "links.ask.last", "downloads.last",
-        // This Mac's own: the downloads folder, the picture behind new tabs
-        // (a copy in Lun's folder), and the rules that send links to spaces,
-        // which name this Mac's spaces by their ids, with the sites whose
-        // offer of one was answered Not Now.
-        "downloads", "home.theme.image", SpaceRoutes.rulesKey, SpaceRoutes.otherKey, SpaceRoutes.declinedKey,
+        // This Mac's own: the downloads folder, and the rules that send
+        // links to spaces, which name this Mac's spaces by their ids, with
+        // the sites whose offer of one was answered Not Now.
+        "downloads", SpaceRoutes.rulesKey, SpaceRoutes.otherKey, SpaceRoutes.declinedKey,
         // The AI add-on's, which Lun doesn't have: left behind in a file
         // from Search, and never read.
         "ai", "ai.provider", "ai.models",

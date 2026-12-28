@@ -1,7 +1,7 @@
 import AppKit
 import SwiftUI
 
-/// The page area while Split View is on: the AppKit stage that holds the
+/// The page area, one page or a split's: the AppKit stage that holds the
 /// pages (see PaneStage.swift), and over each page what SwiftUI draws there —
 /// its cover, its trouble, the field, the find bar — placed from where the
 /// stage says the pages are.
@@ -42,10 +42,10 @@ struct SplitStage: View {
 
     /// Where a page's layers go. The stage tells a new page's frame a
     /// run-loop turn late (PaneStage.onFrames): with no frame for the page
-    /// that just came, its blank wall and field weren't drawn, and a space
-    /// landing on an empty tab with a Home theme showed the stage's flat
-    /// grey for a frame (#1301). One page in the place of one page takes
-    /// the frame it had; a pair waits for the stage.
+    /// that just came, its ground and field weren't drawn, and a space
+    /// landing on an empty tab showed the stage's flat grey for a frame
+    /// (#1301). One page in the place of one page takes the frame it had;
+    /// a pair waits for the stage.
     static func frame(for id: Tab.ID, in frames: [Tab.ID: CGRect], shown: Int) -> CGRect? {
         if let frame = frames[id] { return frame }
         guard shown == 1, frames.count == 1 else { return nil }
@@ -241,10 +241,9 @@ private struct PaneLayers: View {
                         .frame(maxWidth: .infinity, maxHeight: .infinity)
                         .ignoresSafeArea()
                 }
-                // The window draws its own field and, on an empty tab, the
-                // tiles under it: a second field here could take the keys.
+                // The window draws its own field on an empty tab: a second
+                // field here could take the keys.
                 if !browser.blankFieldOnWindow {
-                    if tab.isBlank { HomeGrid(browser: browser) }
                     // Over a page with the field on the window, the window's.
                     if !(browser.fieldOnWindow && !tab.isBlank) {
                         Omnibox(browser: browser, over: !tab.isBlank, fitted: true, tab: tab.id,
@@ -382,14 +381,6 @@ private struct OpenTabs: View {
             .map { $0 }
     }
 
-    /// The Home grid's height and a gap, when this side shows it (HomeGrid,
-    /// drawn only on the side you're on).
-    private var below: CGFloat {
-        guard browser.activeID == blank.id else { return 0 }
-        let grid = HomeGrid.height(browser)
-        return grid > 0 ? grid + 20 : 0
-    }
-
     var body: some View {
         let list = candidates
         GeometryReader { geo in
@@ -408,9 +399,8 @@ private struct OpenTabs: View {
                 .padding(.horizontal, 12)
                 .frame(width: Omnibox.width(in: geo.size), alignment: .leading)
                 .frame(maxWidth: .infinity)
-                // Under the field (Omnibox.under), and under the Home grid
-                // when it stands there (#1381).
-                .offset(y: Omnibox.under(in: geo.size) + 15 + below)
+                // Under the field (Omnibox.under).
+                .offset(y: Omnibox.under(in: geo.size) + 15)
             }
         }
     }

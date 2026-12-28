@@ -16,7 +16,9 @@ import SwiftUI
 // Never a private tab, which nothing keeps. Each profile has its own, as it
 // has its own history: a window lists only its profile's, and deleting a
 // profile, or clearing its history, empties it. With tabs never closing,
-// nothing is added, and the menu offers it only while it holds something.
+// nothing is added, and the menu offers it only while it holds something:
+// an import's tabs, or those of a coding agent's plan you said yes to
+// (AgentArrange).
 
 /// One tab Search closed, as the archive keeps it.
 struct Archived: Codable, Identifiable, Equatable {
@@ -86,11 +88,35 @@ final class Archive: ObservableObject {
     // MARK: - changing it
 
     /// A tab Search just closed. A page already here moves to the top.
-    func add(_ url: URL, title: String, at closed: Date = Date()) {
-        guard !retired, let url = History.kept(url) else { return }
+    /// Whether it is kept.
+    @discardableResult
+    func add(_ url: URL, title: String, at closed: Date = Date()) -> Bool {
+        guard !retired, let url = History.kept(url) else { return false }
         var list = tabs.filter { $0.url != url }
         list.insert(Archived(url: url, title: title, closed: closed), at: 0)
         tabs = Archive.trimmed(list, now: Date())
+        save()
+        return tabs.contains { $0.url == url }
+    }
+
+    /// What putting some tabs away changed: the ones added, and those that
+    /// gave them their place (the same page from before, the oldest).
+    struct Step {
+        let added: Set<Archived.ID>
+        let out: [Archived]
+    }
+
+    func step(since before: [Archived]) -> Step {
+        let were = Set(before.map(\.id)), are = Set(tabs.map(\.id))
+        return Step(added: are.subtracting(were), out: before.filter { !are.contains($0.id) })
+    }
+
+    /// Taken back with the tabs (Browser.undoPlan): out of the archive again. What
+    /// they pushed out comes back only if nobody has taken any of them out,
+    /// or cleared the archive, since.
+    func undo(_ step: Step) {
+        let whole = step.added.isSubset(of: tabs.map(\.id))
+        tabs = Archive.trimmed(tabs.filter { !step.added.contains($0.id) } + (whole ? step.out : []), now: Date())
         save()
     }
 
@@ -179,10 +205,18 @@ extension Browser {
     /// Closing one by itself (Closing.swift): into the archive first. Its
     /// address as the tab knows it, asleep or not; Search's own pages are
     /// one click away already.
-    func archive(_ tab: Tab) {
+    /// Whether it is there now.
+    @discardableResult
+    func archive(_ tab: Tab) -> Bool {
+        archivable(tab).map { archive.add($0, title: tab.title) } ?? false
+    }
+
+    /// The address the archive would keep a tab by; nil when it keeps
+    /// nothing of it.
+    func archivable(_ tab: Tab) -> URL? {
         guard !tab.shy, prefs.keepsHistory, let url = tab.address ?? tab.page?.url, InternalPage(url: url) == nil,
-              ["http", "https", "file"].contains(url.scheme?.lowercased() ?? "") else { return }
-        archive.add(url, title: tab.title)
+              ["http", "https", "file"].contains(url.scheme?.lowercased() ?? "") else { return nil }
+        return History.kept(url)
     }
 
     /// From the list: a tab of its own in the space on screen, in front,
@@ -213,7 +247,7 @@ struct ArchivePanel: View {
 
     var body: some View {
         let listed = self.listed
-        Plate("Archived Tabs", line: "Tabs Lun put away because you left them alone. Each stays here for 30 days.", width: 600,
+        Plate("Archived Tabs", line: "Tabs Lun put away for you. Each stays here for 30 days.", width: 600,
               tools: AnyView(tools), close: { browser.archiving = false }) {
             if listed.isEmpty {
                 Nothing(hunt.isEmpty ? empty : "Nothing matches.")

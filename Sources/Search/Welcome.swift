@@ -2,9 +2,8 @@ import SwiftUI
 
 /// The first time. Four short pages over the window, in the app's own
 /// language: what this is, what to bring over, how to hold it, and whether
-/// links from other apps should come here — and a fifth, until an email has
-/// been given once, offering the iPhone beta and news by email (OptIn.swift).
-/// Nothing is asked twice, and every page can be skipped.
+/// links from other apps should come here. Nothing is asked twice, and every
+/// page can be skipped.
 ///
 /// Each page is one thing, down the middle: a heading, a line under it, what
 /// there is to choose, and one button that does it. Where that button does
@@ -72,15 +71,9 @@ struct WelcomePanel: View {
     @State private var said = false
     private var bringsSomething: Bool { bringsSpaces || (importsPasswords && wantsPasswords) || wantsHistory || wantsBookmarks }
 
-    /// Read once: the email page stays to the end once it is there, for
-    /// its thanks.
-    @State private var offersEmail = OptIn.offered()
-    /// For pictures: the page to open at, the browsers picked there, and
-    /// the email page's state.
+    /// For pictures: the page to open at, and the browsers picked there.
     var startPage = 0
     var startChosen: Set<String>?
-    var optInStart: OptInForm.Phase = .idle
-    var optInEmail = ""
     @State private var began = false
 
     /// Set Up Like Arc from the welcome: what it turned on, for its line
@@ -88,7 +81,7 @@ struct WelcomePanel: View {
     @State private var arcSaid: String?
     @ObservedObject private var likeArc = LikeArc.shared
 
-    private var pages: Int { offersEmail ? 5 : 4 }
+    private let pages = 4
 
     /// How wide a page is: a line of the text under a heading is read at a
     /// glance at this width, and two window drawings fit side by side.
@@ -143,8 +136,7 @@ struct WelcomePanel: View {
         case 0: welcome
         case 1: bring
         case 2: hold
-        case 3: links
-        default: early
+        default: links
         }
     }
 
@@ -177,7 +169,7 @@ struct WelcomePanel: View {
     private var devices: some View {
         VStack(spacing: 12) {
             Box {
-                Choice("Sync with iCloud", "Open tabs, pins, spaces, bookmarks and a few settings, on your iPhone and other Macs. End-to-end encrypted, in your own iCloud.", on: $syncs)
+                Choice("Sync with iCloud", "Open tabs, pins, spaces, bookmarks, a few settings and your last 500 places, on your iPhone and other Macs. Encrypted, in your own iCloud.", on: $syncs)
                 Rule(inset: 0)
                 Choice("Handoff", "The page in front shows up on your iPhone and iPad.", on: $handsOff)
             }
@@ -451,15 +443,6 @@ struct WelcomePanel: View {
         return had.map { "Try it for a week. Lun remembers you had \($0)." }
     }
 
-    /// Light, and skippable like every page: Start Browsing goes on
-    /// without it (OptIn.swift).
-    private var early: some View {
-        OptInWelcomePage(start: optInStart, startEmail: optInEmail) { url in
-            finish()
-            _ = browser.open(url, foreground: true)
-        }
-    }
-
     // MARK: - the bottom edge
 
     /// What the page's one button says and does.
@@ -636,8 +619,8 @@ struct WelcomePanel: View {
         let pages: Int
         let at: Int
 
-        /// iCloud, bringing over, the two ways, links, the iPhone.
-        private static let signs = ["icloud", "square.and.arrow.down", "sidebar.left", "link", "iphone"]
+        /// iCloud, bringing over, the two ways, links.
+        private static let signs = ["icloud", "square.and.arrow.down", "sidebar.left", "link"]
 
         var body: some View {
             HStack(spacing: 5) {

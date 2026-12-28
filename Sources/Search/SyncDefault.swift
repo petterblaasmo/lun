@@ -22,7 +22,8 @@ enum SyncDefault {
     /// have had no test between two Macs against the real thing, and what
     /// can go wrong there is one Mac's pins or spaces replaced by
     /// another's, so nobody meets it who didn't go looking for the switch.
-    /// Back to false, and both are as described below.
+    /// Back to false, and both are as described below, and Settings' row
+    /// ("icloud" in SettingsIndex) can no longer say off until turned on.
     nonisolated(unsafe) static var asksFirst = true
 
     static let key = "icloud.default"
