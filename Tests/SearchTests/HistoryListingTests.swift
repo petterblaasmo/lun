@@ -8,6 +8,13 @@ import XCTest
 /// pages in it, which answers when it is told to.
 @MainActor
 final class HistoryListingTests: XCTestCase {
+    /// Forgetting many pages asks first, and only in the test world is the
+    /// answer the test's (Ask.testing) and not a sheet that waits.
+    override class func setUp() {
+        TestWorld.enter()
+        super.setUp()
+    }
+
     private func wait(_ what: String, _ done: () -> Bool) async throws {
         for _ in 0..<400 {
             if done() { return }
