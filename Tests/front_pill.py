@@ -7,7 +7,8 @@ in a world of its own. The column is scrolled by a wheel handed to it and read
 through the bench's `columnscroll`: where the tab in front's row is drawn
 ("live"), the scroll's room, and the pill. The pill has to be there exactly
 when none of the row is in sight, wherever in the list the tab is: in a group,
-among the pinned rows, among the loose tabs, in the column of icons.
+among the pinned rows, among the loose tabs, in the column of icons; and
+never for a pinned square, which stands over the list.
 """
 import sys
 import time
@@ -27,7 +28,7 @@ def select(id): sv.sp("select", id=id); time.sleep(0.9)
 
 def top():
     """The list at its top, in one turn of the wheel."""
-    col(wheel=-9000); time.sleep(0.3)
+    col(wheel=-1500); time.sleep(0.3)
 
 
 def where(c):
@@ -39,28 +40,28 @@ def where(c):
     return "top" if live[1] < room[0] else "bottom" if live[0] > room[1] else None
 
 
-def walk(label, id, by=90):
-    """Down the whole list from its top, the pill held to the row."""
+def walk(label, id, by=90, drawn=True, order=("bottom", None, "top")):
+    """Down the whole list from its top, the pill held to the row; without
+    `drawn`, where the bench can't say where the row is, only its order."""
     select(id); top()
     wrong, seen, last = [], [], -1
     for _ in range(60):
         c = col(wheel=by); time.sleep(0.12); c = col()
         is_, want = edge(c), where(c)
         if want == "away": want = is_ if is_ else "a pill"
-        if want != "?" and is_ != want: wrong.append((round(c["offset"]), is_, want))
+        if drawn and want != "?" and is_ != want: wrong.append((round(c["offset"]), is_, want))
         if is_ not in seen: seen.append(is_)
         if c.get("pill"):
             y, x = c["pill"]["y"], c["pill"]["x"]
             if y[0] < c["room"][0] or y[1] > c["room"][1]: wrong.append(("outside the list", y, c["room"]))
         if c["offset"] == last: break
         last = c["offset"]
-    t.ok(f"{label}: the pill is there exactly while the row isn't", not wrong, wrong[:4])
-    t.ok(f"{label}: …and comes in the list's order", seen in (["bottom", None, "top"], [None, "top"], ["bottom", None]), seen)
-    return seen
+    t.ok(f"{label}: the pill is " + ("there exactly while the row isn't" if drawn else "never out of the list"), not wrong, wrong[:4])
+    t.ok(f"{label}: …and comes in the list's order", seen == list(order), seen)
 
 
-def click(label, by):
-    top(); col(wheel=by); time.sleep(0.8)
+def click(label, by, id):
+    select(id); top(); col(wheel=by); time.sleep(0.8)
     c = col()
     t.ok(f"{label}: a pill to click", edge(c) is not None, c.get("pill"))
     c = col(pill=True); time.sleep(0.4); c = col()
@@ -69,19 +70,22 @@ def click(label, by):
 
 def main():
     try:
-        sv.setup(**{"tabs.groups": True, "sidebar": True, "spaces": True}); sv.launch()
-        sv.cmd({"do": "resize", "width": 1000, "height": 520, "steps": 1})
+        sv.setup(**{"tabs.groups": True, "sidebar": True, "spaces": True, "pins.list": True}); sv.launch()
+        sv.cmd({"do": "resize", "width": 1000, "height": 640, "steps": 1})
         ids = [sv.page(f"t{n}") for n in range(30)]
         for n in range(4): sv.cmd({"do": "pin", "id": ids[n], "listed": True})
         for n in range(4, 8): sv.cmd({"do": "group", "id": ids[n], "name": "Trip", **({"new": True} if n == 4 else {})})
         time.sleep(0.6)
         walk("a loose tab", ids[20])
-        click("a loose tab", 3000)
-        walk("a pinned row", ids[1])
-        walk("in a group", ids[5])
-        click("in a group", 700)
+        click("a loose tab", 3000, ids[10])
+        walk("a pinned row", ids[1], order=(None, "top"))
+        walk("in a group", ids[5], order=(None, "top"))
+        click("in a group", 700, ids[5])
+        # A square stands over the list and never scrolls away.
+        sv.cmd({"do": "pin", "id": ids[0], "listed": False}); time.sleep(0.5)
+        walk("a pinned square", ids[0], drawn=False, order=(None,))
         sv.cmd({"do": "settings", "set": "tabs.layout", "value": "icons"}); time.sleep(0.8)
-        walk("icons only", ids[20])
+        walk("icons only", ids[20], drawn=False)
         sv.cmd({"do": "settings", "set": "tabs.layout", "value": "left"}); time.sleep(0.8)
 
         select(ids[10]); top(); col(wheel=3000); time.sleep(0.8)

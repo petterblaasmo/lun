@@ -50,7 +50,7 @@ def glows(label, film, rest, at, want=True):
         return
     late = [d for ms, d in g if ms > 950]
     t.ok(f"{label}: it warms", most[1] >= 12 and most[0] <= 400, g)
-    t.ok(f"{label}: …and is gone within a second", not late or max(late) <= 4, g)
+    t.ok(f"{label}: …and is gone within a second", bool(late) and max(late) <= 4, g)
 
 
 def row(id):
