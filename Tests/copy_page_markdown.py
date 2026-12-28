@@ -14,7 +14,8 @@ Copied: an article (headings, nested, numbered and task lists, quotes, tables,
 code with its language, links, pictures, escaping), an app's page, a docs page,
 a right-to-left one, plain text and Markdown opened as they are, a formula, a
 PDF, a canvas with no words, a page that didn't load, one with 90 000 elements,
-words picked, several tabs with one asleep, reading mode, a private tab. Never:
+words picked, several tabs with one asleep, reading mode, a private tab, a
+small window. Never:
 what is typed into a field, or anything out of sight.
 
 Links: each is opened in a new tab, and WebKit is asked which words it marked
@@ -311,12 +312,32 @@ def highlight():
     t.ok("a private page's words are marked as passing", "org.nspasteboard.TransientType" in got["types"], got)
 
 
+def small():
+    """A small window's own page, said at its own foot and not behind it."""
+    behind = open_("/app"); time.sleep(2)
+    little = lambda **f: sv.cmd({"do": "little", "what": f.pop("what", "look"), **f})
+    little(what=BASE + "/rtl")
+    for _ in range(40):
+        time.sleep(0.2)
+        if little(what="js", js="document.readyState == 'complete' && !!document.querySelector('strong')").get("value"): break
+    got = copy("tab", little=True)
+    t.ok("a small window: its own page", got["copied"].startswith(f"# المد والجزر\n{BASE}/rtl\n\n") and got["said"] == "Page copied as Markdown", got)
+    t.ok("…said there", little()["said"] == "Page copied as Markdown", little())
+    little(what="js", js=PICK % ("القارب", 0, "القارب", 0)); got = copy("tab", little=True)
+    t.ok("…and the words picked in it", tail(got) == "القارب" and got["said"] == "Selection copied as Markdown", got)
+    got = sv.cmd({"do": "highlightlink", "little": True})
+    t.ok("…with a link to them", got["copied"].startswith(f"{BASE}/rtl#:~:text=%D8%A7") and little()["said"] == "Link with highlight copied", (got, little()))
+    got = copy("tab", id=behind)
+    t.ok("the tab behind is still its own", got["copied"].startswith("# Board\n"), got["copied"][:80])
+
+
 def main():
     try:
         sv.setup(sidebar=True, **{"tabs.groups": False}); sv.launch(measure=True)
         tabs = markdown()
         picked(*tabs)
         highlight()
+        small()
     except Exception as error:
         t.ok("ran to the end", False, repr(error))
     finally:
