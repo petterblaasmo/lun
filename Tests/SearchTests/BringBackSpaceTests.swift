@@ -428,6 +428,9 @@ final class BringBackSpaceTests: XCTestCase {
     /// all that is in it.
     func testASpaceThatCantBeKeptIsNotDeleted() throws {
         let (first, other) = fill(work)
+        // The question before it asks what would be kept, and the pins are
+        // written in the row's order with it.
+        XCTAssertNotNil(DeletedSpace.of(work, asked: first))
         let before = (first.spaces, sites(first), Pins.defs(work.id).map(\.id), PinFolders.folders(work.id).map(\.id))
         try files.createDirectory(at: Backups.own.folder, withIntermediateDirectories: true)
         for name in ["deleted", "removed"] {
