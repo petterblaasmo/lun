@@ -75,10 +75,12 @@ struct DeletedSpace: Codable {
         return made.isEmpty ? nil : made
     }
 
-    /// Kept, before it is deleted. `bySync`: another Mac deleted it.
-    @MainActor static func keep(_ space: Space, asked: Browser? = nil, bySync: Bool) {
-        guard let made = of(space, asked: asked) else { return }
-        Backups.own.keep(made, bySync: bySync)
+    /// Kept, before it is deleted. `bySync`: another Mac deleted it. False
+    /// when what is in it couldn't be: with no room on the disk, as a rule.
+    @MainActor @discardableResult
+    static func keep(_ space: Space, asked: Browser? = nil, bySync: Bool) -> Bool {
+        guard let made = of(space, asked: asked) else { return true }
+        return Backups.own.keep(made, bySync: bySync)
     }
 
     /// A space's row in several windows as the one it comes back with: each

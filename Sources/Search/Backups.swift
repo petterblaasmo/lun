@@ -22,10 +22,12 @@ import Foundation
 ///
 /// They hold the addresses of tabs, so they go with what they record: when
 /// history is cleared (`wipe`), when you sign out of everything
-/// (`signedOut`), and when a profile is deleted (`forget`).
-/// With no history kept (Preferences.keepsHistory) there is only the latest
-/// of a file with tabs in it, which holds what is open: a tab closed since
-/// would be in the day's.
+/// (`signedOut`, all but the deleted spaces), and when a profile is deleted
+/// (`forget`).
+/// With no history kept (Preferences.keepsHistory) none are made of a file
+/// with tabs in it but the latest, which holds what is open: a tab closed
+/// since would be in the day's. Those made before stay until history is
+/// cleared or their days are up, as Settings says of what is kept already.
 /// Neither sync ever reads the folder: Sync.swift writes files of its own in
 /// the folder chosen, ICloudSync sends records. Time Machine keeps it, as it
 /// keeps the files themselves.
@@ -299,12 +301,12 @@ struct Backups: Sendable {
         }
     }
 
-    /// Signed out of everything in `profile`: every copy, as an address can
-    /// sign in too, and the spaces that profile deleted.
-    @MainActor static func signedOut(of profile: UUID) {
+    /// Signed out of everything: every copy, as an address can sign in too.
+    /// Not the deleted spaces: those were promised for a week, and have the
+    /// addresses of their tabs as the windows still have theirs.
+    @MainActor static func signedOut() {
         settle()
         own.wipe()
-        own.wipeDeleted(of: profile)
     }
 
     /// The spaces a profile deleted from `since` on.
