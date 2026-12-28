@@ -17,6 +17,8 @@ final class HistoryRowsTests: XCTestCase {
     }
 
     override func tearDown() async throws {
+        Ask.testing = nil
+        Ask.asked = []
         stages.forEach { $0.close() }
         stages.removeAll()
         try await super.tearDown()
@@ -144,7 +146,12 @@ final class HistoryRowsTests: XCTestCase {
         XCTAssertTrue(keys.letGo(), "Escape, given to it by the window")
         XCTAssertFalse(keys.letGo(), "and with none chosen left to it")
         keys.selectAll(nil)
+        // More than twenty are asked about first. Answered here: the question
+        // itself waits for a hand.
+        Ask.asked = []
+        Ask.testing = true
         keys.delete(nil)
+        XCTAssertEqual(Ask.asked, ["Forget 30 pages?"])
         XCTAssertEqual(pages.forgotten.map(\.count), [30])
         try await shown.wait("the search to have the keys") { !shown.hasKeys }
         XCTAssertFalse(keys.validateUserInterfaceItem(all), "nothing left to select")

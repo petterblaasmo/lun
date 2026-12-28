@@ -138,7 +138,11 @@ final class FrontPillTests: XCTestCase {
         try await settle()
         XCTAssertNotNil(FrontPill.drawn)
         let room = scroll.convert(scroll.bounds, to: nil)
-        let start = NSPoint(x: 60, y: room.midY)
+        // The row in the middle, by where it is drawn: between two of them
+        // the hand would take nothing.
+        let row = try XCTUnwrap(browser.tabs.compactMap { window.drawnRow($0.id) }
+            .min { abs($0.midY - room.midY) < abs($1.midY - room.midY) })
+        let start = NSPoint(x: 60, y: row.midY)
         try await send(.leftMouseDown, at: start, in: window)
         for step in 1...6 { try await send(.leftMouseDragged, at: NSPoint(x: start.x, y: start.y - CGFloat(step) * 3), in: window) }
         try await settle()
