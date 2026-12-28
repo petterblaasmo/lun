@@ -133,7 +133,7 @@ try:
         s = intent(types=names)
         t.ok(f"all {len(names)} types the metadata names are found in the program", names and sorted(s["types"]) == names, (names, s["types"]))
     else:
-        s = intent(types=["6Search15OpenSpaceIntentV", "6Search12LunShortcutsV", "6Search7NothingV"])
+        s = intent(types=["6Search15OpenSpaceIntentV", "6Search12LunShortcutsV", "6Search9NoSuchOneV"])
         t.ok("macOS finds the actions by their names in the program", s["types"] == ["6Search15OpenSpaceIntentV", "6Search12LunShortcutsV"], s["types"])
 finally:
     sv.finish()
