@@ -2933,7 +2933,13 @@ struct ContentView: View {
         case "c" where shifted:
             browser.copyAddressOrPicked()
         case "d" where !shifted:
-            browser.duplicate()
+            // Duplicate Tab's still on a Lun from before it was the
+            // bookmark's (ShortcutStore.settle), or once you give it back.
+            if ShortcutStore.shared.key(for: "tabs.duplicate") == KeyCombo("d") {
+                browser.duplicate()
+            } else {
+                browser.bookmarkCurrent()
+            }
         // Dark pages, the site you're on (see Dusk.swift). Off, the key is
         // the page's.
         case "d" where shifted:
@@ -2991,6 +2997,7 @@ struct ContentView: View {
         case "s" where !shifted:
             // The column or the strip, folded away (see Fold.swift).
             browser.toggleFold()
+        // Add This Page's second key, or its own on a Lun from before.
         case "b" where shifted:
             browser.bookmarkCurrent()
         case "," where !shifted:

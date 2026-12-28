@@ -397,7 +397,7 @@ final class Browser: NSObject, ObservableObject {
         active?.address.map(bookmarks.contains) ?? false
     }
 
-    /// ⇧⌘B. The page you are on, at the end of the list, and the card off
+    /// ⌘D, or ⇧⌘B. The page you are on, at the end of the list, and the card off
     /// the button to name it and file it — or the card for it, if it was
     /// kept already. Without the button on screen (the tabs folded away,
     /// or the button taken out in Settings › Buttons under the column)
@@ -9855,7 +9855,7 @@ final class Browser: NSObject, ObservableObject {
         announce("A tab that keeps nothing")
     }
 
-    /// ⌘D or Duplicate in a tab's menu. The same page and its Back and Forward.
+    /// Duplicate Tab, or Duplicate in a tab's menu. The same page and its Back and Forward.
     func duplicate(_ original: Tab? = nil) {
         guard let source = original ?? active, let url = source.address else { return }
         let store = source.store
