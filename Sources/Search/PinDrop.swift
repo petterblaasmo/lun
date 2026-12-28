@@ -100,6 +100,9 @@ final class ColumnFrames {
     /// the foot in the window's: the foot is outside the column's space.
     var origin: CGPoint = .zero
     var spaces: [UUID: CGRect] = [:]
+    /// The tab of a group in the hand, whose row is kept made wherever the
+    /// scroll goes (SideBar.groupRows).
+    var held: Tab.ID?
 }
 
 /// The place opened in the grid for a tab carried there: its mark, faint,
