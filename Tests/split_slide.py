@@ -8,9 +8,10 @@ afterwards.
 
 Checked: each page goes from where it was to where it is laid out in one
 move, never back and never by a jump, whichever side the other page comes
-and goes on; the page coming or going stands still in its own place; the end
-is where the live pages stand, with nothing left over them; and under Reduce
-Motion nothing travels at all. Then, in a picture half way put together as
+and goes on, one above the other as side by side; the page coming or going
+stands still in its own place; two swapped and two turned go the same way, each
+straight to its new place; the end is where the live pages stand, with nothing
+left over them; and under Reduce Motion nothing travels at all. Then, in a picture half way put together as
 the window server does it: the page is where it was, its top left corner
 kept, and over the page it uncovers or covers.
 """
@@ -29,7 +30,7 @@ t = sv.T()
 
 def film(name, act, reduce=False):
     """What `act` looked like: for each page, by the start of its id, its
-    left edge and its width as drawn on each frame, and where it ended."""
+    place and size as drawn on each frame, and where it ended."""
     r = sv.cmd({"do": "split", "action": "film", "act": act, "seconds": 0.8, "settle": 0.4, "reduceMotion": reduce})
     if "frames" not in r:
         t.ok(f"{name}: filmed", False, r)
@@ -47,7 +48,7 @@ def key(id): return id[:8].lower()
 def moves(name, seen, id):
     """That page `id` went one way to its place, over many frames."""
     looks = seen.get(key(id), [])
-    for axis, i in (("left edge", 0), ("width", 2)):
+    for axis, i in (("left edge", 0), ("top edge", 1), ("width", 2), ("height", 3)):
         v = [p["drawn"][i] for p in looks]
         if len(v) < 2: t.ok(f"{name}: drawn", False, v); return
         steps = [b - a for a, b in zip(v, v[1:])]
@@ -63,9 +64,10 @@ def still(name, seen, id):
     t.ok(f"{name}: the other page stands in its own place", len(places) <= 1, places)
 
 
-def greens(act, at=0.12):
+def greens(act, at=0.12, down=False):
     """The green boxes of /tall in the window, `at` seconds into `act`: each
-    one's left and right edge, in points, across the row that has most."""
+    one's left and right edge, in points, across the row that has most; or
+    with `down` its top and bottom edge, down the middle of the first."""
     path = f"{sv.SUPPORT}/split-slide.png"
     sv.cmd({"do": "split", "action": "film", "act": act, "seconds": 0.6, "settle": 0.4, "at": at, "path": path, "scale": 1,
             "reduceMotion": False})
@@ -76,34 +78,49 @@ def greens(act, at=0.12):
         if kind == b"IDAT": packed += data[pos + 8:pos + 8 + size]
         pos += 12 + size
     raw, each = zlib.decompress(packed), 4 if colour == 6 else 3
-    stride, last, best = width * each, bytearray(width * each), []
+    stride, last, best, rows = width * each, bytearray(width * each), [], []
+    def green(line, x):
+        r, g, b = line[x * each:x * each + 3]
+        return g > 130 and r < 90 and b < 90
+    def boxes(along):
+        """Where what is green begins and ends, of these."""
+        runs, start = [], None
+        for x, on in enumerate([*along, False]):
+            if on and start is None: start = x
+            if not on and start is not None:
+                if x - start > 8: runs.append((start, x))
+                start = None
+        return runs
     for y in range(height):
         kind, line = raw[y * (stride + 1)], bytearray(raw[y * (stride + 1) + 1:(y + 1) * (stride + 1)])
         for i in range(stride):
             a, b, c = line[i - each] if i >= each else 0, last[i], last[i - each] if i >= each else 0
             by = min((a, b, c), key=lambda v: abs(a + b - c - v)) if kind == 4 else (0, a, b, (a + b) // 2)[kind]
             line[i] = (line[i] + by) & 255
-        last, runs, start = line, [], None
-        for x in range(width + 1):
-            r, g, b = line[x * each:x * each + 3] if x < width else (255, 255, 255)
-            green = g > 130 and r < 90 and b < 90
-            if green and start is None: start = x
-            if not green and start is not None:
-                if x - start > 8: runs.append((start, x))
-                start = None
+        last = line
+        rows.append(line)
+        runs = boxes(green(line, x) for x in range(width))
         if sum(b - a for a, b in runs) > sum(b - a for a, b in best): best = runs
-    return best
+    if not down or not best: return best
+    middle = sum(best[0]) // 2
+    return boxes(green(line, middle) for line in rows)
 
 
 try:
     sv.setup(splitView=True); sv.launch()
     a = sv.page("a")
-    for side in ("right", "left"):
+    for side in ("right", "left", "bottom", "top"):
         b = sv.page("b"); sv.sp("select", id=a); time.sleep(0.5)
         seen = film(f"open {side}", {"action": "pair", "id": b, "with": a, "side": side})
         moves(f"open {side}", seen, a); still(f"open {side}", seen, b)
         name = f"close {side}"
         moves(name, film(name, {"action": "close", "id": b}), a)
+    # Swapped and turned, and back: each page straight to its new place.
+    b = sv.page("b"); sv.sp("pair", id=b, **{"with": a}, side="right"); time.sleep(0.8)
+    for name, act in (("turn", "rotate"), ("swap, one above the other", "swap"), ("turn back", "rotate")):
+        seen = film(name, {"action": act})
+        moves(f"{name}, one page", seen, a); moves(f"{name}, the other", seen, b)
+    sv.sp("close", id=b); time.sleep(0.6)
     # Two pages with a box each: one at rest, then half way in and out.
     c = sv.page("tall"); d = sv.page("tall"); sv.sp("select", id=c); time.sleep(0.5)
     rest = greens({"action": "focus", "id": c})
@@ -116,6 +133,17 @@ try:
     closing = greens({"action": "close", "id": d})
     t.ok("closing, half way: it is where it was, over the page going",
          closing[:1] == rest and (len(closing) == 1 or closing[1][0] > both[1][0]), (closing, both))
+    # The same, one above the other: down the page rather than across.
+    d = sv.page("tall"); sv.sp("select", id=c); time.sleep(0.5)
+    rest = greens({"action": "focus", "id": c}, down=True)
+    opening = greens({"action": "pair", "id": d, "with": c, "side": "bottom"}, down=True); time.sleep(0.6)
+    t.ok("opening below, half way: it is where it was", len(rest) == 1 and opening[:1] == rest, (opening, rest))
+    sv.sp("focus", id=c); time.sleep(0.4)
+    both = greens({"action": "focus", "id": c}, down=True)
+    t.ok("open: one in each page, one above the other", len(both) == 2 and both[0] == rest[0], both)
+    closing = greens({"action": "close", "id": d}, down=True)
+    t.ok("closing below, half way: it is where it was, over the page going",
+         closing[:1] == rest and (len(closing) == 1 or closing[1][0] >= both[1][0]), (closing, both))
     b = sv.page("b"); sv.sp("select", id=a); time.sleep(0.5)
     seen = film("Reduce Motion", {"action": "pair", "id": b, "with": a, "side": "right"}, reduce=True)
     at = {tuple(round(x) for x in p["drawn"]) for p in seen.get(key(a), []) if p["drawn"][2] == p["laid"][2]}
