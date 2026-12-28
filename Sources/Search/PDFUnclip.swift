@@ -33,6 +33,10 @@ enum PDFUnclip {
     // The boxes in sight, found from points spread over the window, so that
     // one behind a dialog, or in a view that is hidden, is not among them.
     const boxes = new Map(), seen = new Set(), short = new Set(), steps = 8;
+    // The body is such a box where html has an overflow of its own; without
+    // one the body's is the window's, and the page scrolls itself.
+    const page = document.documentElement, body = document.body;
+    const bodyToo = getComputedStyle(page).overflowY !== 'visible';
     for (let row = 0; row < steps; row++) for (let column = 0; column < steps; column++) {
         const x = innerWidth * (column + 0.5) / steps, y = innerHeight * (row + 0.5) / steps;
         let el = document.elementFromPoint(x, y);
@@ -41,7 +45,7 @@ enum PDFUnclip {
             if (!inner || inner === el) break;
             el = inner;
         }
-        for (; el && el !== root && el !== document.body && !seen.has(el); el = above(el)) {
+        for (; el && el !== root && el !== page && (el !== body || bodyToo) && !seen.has(el); el = above(el)) {
             seen.add(el);
             const over = el.scrollHeight - el.clientHeight;
             if (over <= 2) continue;
@@ -54,6 +58,8 @@ enum PDFUnclip {
     }
     let main = null;
     const share = (el) => el.clientWidth * el.clientHeight;
+    // Nor is it the body, round everything else, for the little it scrolls.
+    if (boxes.size > 1 && boxes.get(body) <= innerHeight / 4) boxes.delete(body);
     for (const el of boxes.keys()) if (!main || share(el) > share(main)) main = el;
     // A document that scrolls a little is still an app when its box has more
     // to show; one with more of its own is a page, whatever scrolls in it.
@@ -74,6 +80,14 @@ enum PDFUnclip {
         // As long as all it holds: its own height would leave out what is
         // laid over it by hand (position: absolute), as long lists often are.
         const whole = counted(box, box.scrollHeight + box.offsetHeight - box.clientHeight);
+        // What holds it grows by as much, also where all in it is laid by
+        // hand and gives it no height: a bar along its bottom edge belongs
+        // under the box, not over the middle of it. Counted before any of
+        // it is changed.
+        const grown = new Map();
+        if (box === main) for (let el = above(box); el; el = above(el)) {
+            if (el.offsetHeight) grown.set(el, counted(el, el.offsetHeight + boxes.get(box)));
+        }
         for (let el = box; el; el = above(el)) {
             if (kept.has(el)) break;
             const { position, display, overflowY } = getComputedStyle(el), set = keep(el);
@@ -87,6 +101,9 @@ enum PDFUnclip {
             if (position === 'fixed' || position === 'absolute') set('bottom', 'auto');
             // What is fixed doesn't count in the document's length.
             if (position === 'fixed') set('position', 'absolute');
+            if (grown.has(el)) set('min-height', grown.get(el) + 'px');
+            // What is laid out from the window's edges, from the page's.
+            if (el === page && position === 'static') set('position', 'relative');
         }
         box.style.setProperty('min-height', whole + 'px', 'important');
         box.style.setProperty('flex-shrink', '0', 'important');

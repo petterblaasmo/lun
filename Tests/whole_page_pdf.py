@@ -43,6 +43,26 @@ PAGES = {
     "shadow": CSS + "<x-app></x-app><script>customElements.define('x-app', class extends HTMLElement { connectedCallback() {"
               "this.attachShadow({mode:'open'}).innerHTML = `<style>:host{display:block;height:100vh}"
               "#main{height:100%;overflow:auto}</style><div id=main>" + LINES + FOOT + "</div>`; } })</script>",
+    # The body is what scrolls, html being held to the window.
+    "body": CSS + "<style>html{height:100%;overflow:hidden}body{height:100%;overflow:auto}</style>"
+            "<script>document.body.id='main'</script>" + LINES + FOOT,
+    "bodyfixed": CSS + "<style>html{overflow:hidden}body{position:fixed;inset:0;overflow-y:scroll}</style>"
+                 "<script>document.body.id='main'</script>" + LINES + FOOT,
+    # It scrolls a little, and a box in it has the page.
+    "little": CSS + "<style>html{height:100%;overflow:hidden}body{height:100%;overflow:auto}#main{height:calc(100% + 20px);overflow:auto}</style>"
+              "<div id=main>" + LINES + FOOT + "</div>",
+    # Every part laid out from the window's edges, a bar along the bottom one.
+    "edges": CSS + "<style>#top{position:absolute;top:0;left:0;right:0;height:60px;background:#cde}"
+             "#main{position:absolute;top:60px;bottom:40px;left:0;right:0;overflow:auto}"
+             "#bar{position:absolute;bottom:0;left:0;right:0;height:40px;background:rgb(20,140,40)}</style>"
+             "<div id=top>Top</div><div id=main>" + LINES + FOOT + "</div><div id=bar>Bottom bar</div>",
+    # The same in a view of its own over the window, and the bar held to it.
+    "view": CSS + "<style>#view{position:fixed;inset:0}#main{position:absolute;top:0;bottom:40px;left:0;right:0;overflow:auto}"
+            "#bar{position:absolute;bottom:0;left:0;right:0;height:40px;background:rgb(20,140,40)}</style>"
+            "<div id=view><div id=main>" + LINES + FOOT + "</div><div id=bar>Bottom bar</div></div>",
+    "bar": CSS + "<style>body{height:100vh;overflow:hidden}#main{height:calc(100% - 40px);overflow:auto}"
+           "#bar{position:fixed;bottom:0;left:0;right:0;height:40px;background:rgb(20,140,40)}</style>"
+           "<div id=main>" + LINES + FOOT + "</div><div id=bar>Bottom bar</div>",
     # A page of its own length with a box in it: neither is touched.
     "page": CSS + "<div id=main style='height:400px;overflow:auto;background:#eee'>" + LINES + "</div>" + LINES + FOOT,
     # Shorter than the window, and nothing scrolls.
@@ -88,6 +108,11 @@ def pixel(png, right, bottom):
 
 
 def red(p): return p[0] > 170 and p[1] < 70 and p[2] < 70
+def green(p): return p[0] < 90 and p[1] > 110 and p[2] < 100
+
+
+# What stands above and below the box, so many points of it.
+ROUND = {"edges": (60, 40), "view": (0, 40), "bar": (0, 40)}
 
 
 STATE = ("(function(){var r=document.querySelector('x-app');r=r?r.shadowRoot:document;var m=r.getElementById('main');"
@@ -99,7 +124,8 @@ LONG = ("(function(){var r=document.querySelector('x-app');return (r?r.shadowRoo
 try:
     sv.setup(); sv.launch()
     sv.cmd({"do": "ui", "captures": True})
-    for name, whole in [("mail", True), ("fixed", True), ("laid", True), ("shadow", True), ("page", True), ("short", True)]:
+    for name, whole in [("mail", True), ("fixed", True), ("laid", True), ("shadow", True), ("body", True), ("bodyfixed", True),
+                        ("little", True), ("edges", True), ("view", True), ("bar", True), ("page", True), ("short", True)]:
         tab = sv.page(name)
         sv.ev(tab, "(function(){var r=document.querySelector('x-app');(r?r.shadowRoot:document).getElementById('main').scrollTo(0,300);return 1})()")
         before = sv.ev(tab, STATE)
@@ -118,8 +144,15 @@ try:
             continue
         t.ok(f"{name}: longer than the window", high > float(window) * 2, (high, window))
         if name != "page":
-            t.ok(f"{name}: as long as its box is, and no longer", abs(high - long) <= 2, (high, long))
-        t.ok(f"{name}: its last block is at its end", red(pixel(out / f"{name}.png", 40, 60)), pixel(out / f"{name}.png", 40, 60))
+            t.ok(f"{name}: as long as its box is, and no longer", abs(high - long - sum(ROUND.get(name, (0, 0)))) <= 2, (high, long))
+        png, scale, under = out / f"{name}.png", shot["width"] / shot["points"][0], ROUND.get(name, (0, 0))[1]
+        if under:
+            subprocess.run(["sips", "-s", "format", "png", str(file), "--out", str(out / f"{name}-pdf.png")], capture_output=True)
+            for kind, picture, each in [("picture", png, scale), ("PDF", out / f"{name}-pdf.png", 1)]:
+                spot = pixel(picture, 40, int(under / 2 * each))
+                t.ok(f"{name}: the bar is along the bottom of the {kind}", green(spot), spot)
+        spot = pixel(png, 40, int(under * scale) + 60)
+        t.ok(f"{name}: its last block is at its end", red(spot), spot)
         t.ok(f"{name}: the page is as it was after the picture", before == sv.ev(tab, STATE), before)
         if name == "page":
             t.ok("page: the box in it is left alone", high < 120 * 40 + 400 + 200, high)
