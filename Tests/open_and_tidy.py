@@ -161,6 +161,9 @@ def other_browsers():
     time.sleep(0.4)
     on = menu(shy, 40, 40)
     t.ok("in a private tab: not there", any("Open Link" in m for m in on) and not any("Another Browser" in m for m in on), on)
+    sv.sp("select", id=shy)
+    time.sleep(0.6)
+    t.ok("…with it in front", [x["private"] for x in do()["tabs"] if x["front"]] == [True], do()["tabs"])
     file = do("browsers")["file"]
     t.ok("…nor in File", "Share…" in file and not any("Another Browser" in m for m in file), file)
     sv.cmd({"do": "close", "id": shy})

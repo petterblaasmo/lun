@@ -47,7 +47,7 @@ final class OtherBrowsersTests: XCTestCase {
         let before = Browser.handedOff
         defer { Browser.handedOff = before }
         menu.performActionForItem(at: 0)
-        XCTAssertEqual(Browser.handedOff, before + ["browser: org.mozilla.firefox"])
+        XCTAssertEqual(Browser.handedOff, before + ["browser: org.mozilla.firefox \(url.absoluteString)"])
     }
 
     /// Safari is on every Mac, so there is one once macOS has answered.
