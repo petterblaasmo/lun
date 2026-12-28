@@ -237,6 +237,7 @@ def main():
             t.ok("/closed: the password box in a closed shadow root offers it",
                  offered(focus(tab, f"{root}.getElementById('p')")), acc())
             blur(tab)
+            t.ok("/closed: so does the name box", offered(focus(tab, f"{root}.getElementById('u')")), acc())
             pick_fills(t, tab, "/closed", f"{root}.getElementById('u')", f"{root}.getElementById('p')")
 
         tab = open_page(base, "/shadow-split")
