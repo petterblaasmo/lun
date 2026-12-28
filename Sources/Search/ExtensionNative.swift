@@ -96,8 +96,40 @@ enum ExtensionNative {
         ]
     }
 
+    /// Apps just looked for in vain, by extension and name, with what was
+    /// said. Looking reads some twenty folders, and an extension stuck in a
+    /// loop asks tens of thousands of times: that took every core Lun could
+    /// get. For a second only, so an app set up meanwhile is soon found.
+    final class Misses: @unchecked Sendable {
+        static let kept: TimeInterval = 1, most = 100
+        private let lock = NSLock()
+        private var said: [String: (why: String, at: TimeInterval)] = [:]
+
+        func why(_ key: String, at now: TimeInterval) -> String? {
+            lock.withLock { said[key].flatMap { now - $0.at < Self.kept ? $0.why : nil } }
+        }
+
+        func add(_ key: String, _ why: String, at now: TimeInterval) {
+            lock.withLock {
+                // Names without end are a loop as well: never more than so many.
+                if said[key] == nil, said.count >= Self.most { said = [:] }
+                said[key] = (why, now)
+            }
+        }
+    }
+    private static let misses = Misses()
+
     /// The program for `name`, if one is registered and lets this extension in.
     private static func host(_ name: String, for extensionID: String) throws -> URL {
+        let key = extensionID + "/" + name, now = ProcessInfo.processInfo.systemUptime
+        if let why = misses.why(key, at: now) { throw Refused(why: why) }
+        do { return try find(name, for: extensionID) } catch let refused as Refused {
+            misses.add(key, refused.why, at: now)
+            throw refused
+        }
+    }
+
+    private static func find(_ name: String, for extensionID: String) throws -> URL {
         guard name.range(of: #"^[a-z0-9_]+(\.[a-z0-9_]+)*$"#, options: .regularExpression) != nil else {
             throw Refused(why: "Invalid native messaging host name")
         }
@@ -277,6 +309,12 @@ enum ExtensionNative {
         HostPipe.stopAll()
     }
 
+    /// The processes of the hosts connected to an extension, to be weighed
+    /// with it (ExtensionCosts).
+    @MainActor static func helpers(of extensionID: String) -> [pid_t] {
+        Live.pipes.values.filter { $0.extensionID == extensionID }.compactMap(\.pipe.pid)
+    }
+
     /// Hosts that are connected, held until they end.
     private enum Live {
         nonisolated(unsafe) static var pipes: [ObjectIdentifier: (pipe: HostPipe, port: WKWebExtension.MessagePort, extensionID: String, worker: Bool, name: String, started: Date)] = [:]
@@ -398,6 +436,7 @@ final class HostPipe: @unchecked Sendable {
     private var endsOnceWritten = false
     /// The host's name, for the log only.
     var name = ""
+    var pid: pid_t? { process.isRunning ? process.processIdentifier : nil }
     var onMessage: ((Any) -> Void)?
     var onExit: (() -> Void)?
     /// Once the host's process has exited: how it ended (its status or the
