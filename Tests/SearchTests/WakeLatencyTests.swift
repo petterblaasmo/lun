@@ -50,6 +50,12 @@ final class WakeLatencyTests: XCTestCase {
 
     /// The stage's part, done by hand: the view in the window at the window's size.
     private func attach(_ tab: Tab) {
+        ready(tab)
+        window.contentView?.addSubview(tab.web)
+    }
+
+    /// The tab's view made and sized, in no window yet.
+    private func ready(_ tab: Tab) {
         let page = tab.web
         // A window far off every screen counts as hidden to WebKit, which
         // then lays nothing out; the page is to see itself shown.
@@ -59,7 +65,6 @@ final class WakeLatencyTests: XCTestCase {
             unsafeBitCast(page.method(for: occlusion), to: Setter.self)(page, occlusion, false)
         }
         page.frame = window.contentView?.bounds ?? .zero
-        window.contentView?.addSubview(page)
     }
 
     /// The run loop turned over by hand, at least once, until `done` or the time is up.
@@ -86,29 +91,38 @@ final class WakeLatencyTests: XCTestCase {
         return tab
     }
 
-    /// The load is asked for in the run loop's next turn after the view lands
-    /// in a window. Waiting for a timer to look again, it was asked for at
-    /// the timer's next tick, 20 ms after the wake, however soon the stage
+    /// The load is asked for in the main queue's next turn after the view
+    /// lands in a window. Waiting for a timer to look again, it was asked for
+    /// at the timer's next tick, 20 ms after the wake, however soon the stage
     /// had the view in place.
+    ///
+    /// Told by the order of things and not by the clock, which a slow Mac
+    /// runs past before that turn has come: what the landing asks for is in
+    /// the queue as `addSubview` returns, ahead of the block put there next,
+    /// and a tick a timer has yet to make comes after it.
     func testAWokenPageLoadsAsSoonAsItsViewIsInAWindow() throws {
         let tab = try asleep()
-        let before = server.requests("/page")
+        ready(tab)
         tab.wake()
-        attach(tab)
-        // A few milliseconds of the run loop, a good deal less than a tick.
-        spin(for: 0.008) { server.requests("/page") > before || tab.web.isLoading }
+        XCTAssertFalse(tab.web.isLoading, "It waits for a window first")
+        window.contentView?.addSubview(tab.web)
+        var turned = false
+        DispatchQueue.main.async { turned = true }
+        spin(for: 30) { turned }
+        XCTAssertTrue(turned)
         XCTAssertTrue(tab.web.isLoading, "The page should be asked for as the view lands, not on a timer's tick")
     }
 
     /// A view nobody puts in a window still loads, once the second the wait
-    /// is bounded at is up.
+    /// is bounded at is up, and not before: a slow Mac is only ever later.
     func testAWokenPageWithNoStageLoadsAfterAboutASecond() throws {
         let tab = try asleep()
         let before = server.requests("/page")
+        let woken = CACurrentMediaTime()
         tab.wake()
-        spin(for: 0.4) { false }
-        XCTAssertEqual(server.requests("/page"), before, "It waits for a window first")
-        spin(for: 4) { server.requests("/page") > before }
+        spin(for: 5) { tab.built?.isLoading == true }
+        XCTAssertGreaterThan(CACurrentMediaTime() - woken, 0.9, "It waits for a window first")
+        spin(for: 5) { server.requests("/page") > before }
         XCTAssertGreaterThan(server.requests("/page"), before, "It loads all the same, with no window to wait for")
     }
 
@@ -118,25 +132,35 @@ final class WakeLatencyTests: XCTestCase {
     /// else takes the picture off before the half second does.
     func testTheWakePictureComesOffOnceThePageHasDrawn() throws {
         let tab = try asleep()
+        var arrived: CFTimeInterval?
         var drawn: CFTimeInterval?
         var off: CFTimeInterval?
+        var stillOn: Bool?
+        tab.$committed.dropFirst().sink { if $0 != nil, arrived == nil { arrived = CACurrentMediaTime() } }.store(in: &watching)
         tab.$cover.dropFirst().sink { if $0 == nil, off == nil { off = CACurrentMediaTime() } }.store(in: &watching)
 
         tab.wake()
         XCTAssertNotNil(tab.cover, "The picture covers the page while it comes back")
         let told = tab.web.onFirstFrame
         tab.web.onFirstFrame = {
-            if drawn == nil { drawn = CACurrentMediaTime() }
             told?()
+            guard drawn == nil else { return }
+            drawn = CACurrentMediaTime()
+            // Looked at by a timer of the test's own, due after the one that
+            // takes the picture off and before the half second is up. A busy
+            // Mac runs them both late, and still one before the other.
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) { stillOn = tab.cover != nil }
         }
         attach(tab)
-        spin(for: 6) { off != nil }
+        spin(for: 15) { off != nil && stillOn != nil }
 
         let first = try XCTUnwrap(drawn, "The page never drew")
         let gone = try XCTUnwrap(off, "The picture never came off")
         XCTAssertTrue(tab.built?.isLoading == true, "The load is meant to still be going, so only the first frame can have done it")
-        XCTAssertGreaterThanOrEqual(gone, first, "Not before there is a page to see")
-        XCTAssertLessThan(gone - first, 0.3, "The picture stayed on long after the page had drawn")
+        XCTAssertEqual(stillOn, false, "The picture stayed on long after the page had drawn")
+        // Unless the page took longer to draw than its half second.
+        let ranOut = arrived.map { gone - $0 > 0.4 } ?? false
+        XCTAssertTrue(gone >= first || ranOut, "Not before there is a page to see")
     }
 }
 

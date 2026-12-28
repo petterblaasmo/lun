@@ -180,6 +180,47 @@ final class FloatUnseenTests: XCTestCase {
         }
     }
 
+    /// Closed by its own cross, or put back by the page, with nobody back in
+    /// its tab: nothing is out any more, and the next video can go.
+    func testPictureInPictureClosedThereIsNoLongerOut() async throws {
+        try await withPlayer(style: .system, audible: true) { browser, owner, tab, floating in
+            owner.orderOut(nil)
+            browser.appLeft()
+            try await waitFor { floating() }
+            XCTAssertTrue(floating(), "leaving the app sends the video into picture in picture")
+            browser.webView(tab.web, hasVideoInPictureInPictureDidChange: false)
+            XCTAssertTrue(floating(), "WebKit's word that it isn't there, before it ever was, changes nothing")
+            browser.webView(tab.web, hasVideoInPictureInPictureDidChange: true)
+            XCTAssertTrue(floating())
+            browser.webView(tab.web, hasVideoInPictureInPictureDidChange: false)
+            XCTAssertFalse(floating(), "closed there: not out")
+        }
+    }
+
+    /// Left for another tab with its sound on: the player at the foot of the
+    /// sidebar had a row for it until WebKit had answered.
+    func testNoRowInThePlayerAsAVideoFloats() async throws {
+        try await withPlayer(style: .search, audible: true) { browser, owner, tab, floating in
+            let before = (browser.prefs.showsPlayer, browser.prefs.defaultSidebar, browser.prefs.floatsOnLeave)
+            defer { (browser.prefs.showsPlayer, browser.prefs.defaultSidebar, browser.prefs.floatsOnLeave) = before }
+            browser.prefs.showsPlayer = true
+            browser.prefs.defaultSidebar = true
+            browser.prefs.floatsOnLeave = true
+            let other = Tab(shy: false, configuration: WKWebViewConfiguration())
+            browser.prepare(other)
+            browser.insert(other, at: browser.tabs.count)
+            defer { other.close() }
+            browser.select(other)
+            XCTAssertTrue(browser.sounding.contains(tab.id), "it is heard, out of sight")
+            for _ in 0..<500 where !floating() {
+                XCTAssertTrue(browser.players.isEmpty, "no row while its page is asked")
+                try await Task.sleep(nanoseconds: 4_000_000)
+            }
+            XCTAssertTrue(floating(), "leaving the tab floats the video")
+            XCTAssertTrue(browser.players.isEmpty, "nor once it floats")
+        }
+    }
+
     /// A window that can be said to be on another desktop.
     private final class Desk: NSWindow {
         var elsewhere = false

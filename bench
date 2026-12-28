@@ -99,11 +99,11 @@
     ./bench pull DX [STEPS] [MS]       test run: two fingers DX points sideways over the page (back is +) — where it went
     ./bench keyeq CHARS CODE [shift]   test run: ⌘CHARS pressed while the page has the keyboard — who took it
     ./bench import BROWSER [WHAT…] [--profile NAME|all] [--replace]
-                                     test run: bookmarks, history, passwords from a made-up profile in the world's Import/
+                                     test run: bookmarks, history, passwords, spaces, boosts from a made-up profile in the world's Import/
                                      (the one used most recently, unless a profile is named, or all)
     ./bench import-preview           test run: each browser found, its profiles, the one used most recently, and what
                                      it holds as the Bring things over sheet counts it — without asking for a key
-    ./bench import-file PATH         test run: a bookmarks .html, a passwords .csv or Safari's export .zip, as File… brings it
+    ./bench import-file PATH [spaces|bookmarks|nothing]  test run: a bookmarks .html, a passwords .csv, a list of links .md or Safari's export .zip, as File… brings it; the word answers what a list of spaces becomes, which is asked without it
     ./bench import-file-start PATH   test run: start file import without waiting for completion
     ./bench import-file-status       test run: current filename, stage, counts and cancellation state
     ./bench import-file-cancel       test run: request cancellation of the current file import
@@ -131,6 +131,9 @@
     ./bench fill [STEPS]               test run: the page reporting its scroll STEPS times, each timed until the window rests
     ./bench peek URL|close             test run: the peek panel over the tab in front, as a shift-click opens it
     ./bench window                     test run: open the browser's window if a hidden probe came up without it
+    ./bench spoken [LABEL [ACTION]]    test run: the window as VoiceOver meets it, read inside the app: each element's
+                                       role, label, value, whether it is selected, its actions and where it is;
+                                       LABEL: the button by that name pressed; ACTION: one of its actions, by name
     ./bench pages on|off               test run: let a hidden probe's pages be painted, off every screen (for picture)
     ./bench picture PATH               test run: the whole window, pages included, drawn to a PNG (start the probe hidden)
     ./bench film peek|unpeek|fold PATH [N] [SECS]  the window drawn N times while it animates → PATH-00.png… — --test runs only
@@ -158,7 +161,8 @@
                                        folded on|off, peek on|off, peeklink keep|close, pages120 never|onPower|always,
                                        cards on|off (the page as a card), fullscreen on|off (test run: the
                                        window's full screen as the chrome sees it, the window staying put),
-                                       gpc on|off, clickids on|off (test run: Settings › Privacy's switches)
+                                       gpc on|off, clickids on|off (test run: Settings › Privacy's switches),
+                                       textSize DEFAULT|L|XL|AX1… (test run: the Mac's text size as Lun sees it)
 
 Needs Settings › General › "Let a script drive Search" switched on in the
 running app. IDs are the first characters of a tab's id, as `tabs` prints
@@ -269,7 +273,7 @@ def main(argv):
         if len(args) != 2: sys.exit("usage: bench ui KEY VALUE")
         key, value = args
         if key == "side" and value not in ("left", "right"): sys.exit("usage: bench ui side left|right")
-        request[key] = value if key in ("look", "edittab", "peeklink", "import", "side", "pages120") else value in ("on", "true", "1", "yes")
+        request[key] = value if key in ("look", "edittab", "peeklink", "import", "side", "pages120", "textSize") else value in ("on", "true", "1", "yes")
     elif verb in ("ext-add", "ext-press", "ext-remove", "ext-reload"):
         if len(args) != 1: sys.exit(f"usage: bench {verb} ID")
         request["id"] = args[0]
@@ -497,7 +501,7 @@ def main(argv):
         request["url"] = args[0]
         request["new"] = len(args) == 2
     elif verb == "import":
-        kinds = ("bookmarks", "history", "passwords", "spaces")
+        kinds = ("bookmarks", "history", "passwords", "spaces", "boosts")
         if "--replace" in args:
             request["replace"] = True
             args = [a for a in args if a != "--replace"]
@@ -506,10 +510,11 @@ def main(argv):
             if at + 1 >= len(args): sys.exit("usage: bench import BROWSER [WHAT…] --profile NAME|all")
             request["profile"] = args[at + 1]
             args = args[:at] + args[at + 2:]
-        if not args or any(a not in kinds for a in args[1:]): sys.exit("usage: bench import BROWSER [bookmarks] [history] [passwords] [spaces] [--profile NAME|all]")
+        if not args or any(a not in kinds for a in args[1:]): sys.exit("usage: bench import BROWSER [bookmarks] [history] [passwords] [spaces] [boosts] [--profile NAME|all]")
         request["from"] = args[0]
         request["what"] = args[1:]
     elif verb in ("import-file", "import-file-start"):
+        if len(args) == 2 and verb == "import-file" and args[1] in ("spaces", "bookmarks", "nothing"): request["as"] = args.pop()
         if len(args) != 1: sys.exit(f"usage: bench {verb} PATH")
         request["path"] = os.path.abspath(args[0])
     elif verb == "remove-folder":
@@ -566,6 +571,10 @@ def main(argv):
         if len(args) > 2: request["ms"] = float(args[2])
     elif verb == "window":
         pass
+    elif verb == "spoken":
+        if len(args) > 2: sys.exit("usage: bench spoken [LABEL [ACTION]]")
+        if args: request["press"] = args[0]
+        if len(args) > 1: request["action"] = args[1]
     elif verb == "pages":
         if len(args) != 1 or args[0] not in ("on", "off"): sys.exit("usage: bench pages on|off")
         request["on"] = args[0] == "on"

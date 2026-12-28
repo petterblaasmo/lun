@@ -3,9 +3,13 @@
 
 Build first (`./build.sh`), then
 `python3 Tests/perf_many_tabs.py [N ...] [--rounds R] [--arc] [--only restore,idle,...]`.
+`--against <Lun.app>` times that build too, in turns with this one, and
+prints both side by side: before and after, on the same Mac in the same
+minutes. `--group M` puts M more tabs in one group of the first space, on
+top of the N, the tab in front in its middle: a group several screens tall.
 
 A hidden probe (SEARCH_PROBE=<world>, SEARCH_MEASURE=1 for shipped
-throttling and App Nap, SEARCH_PERF=1 for PerfLog) starts on a session of N
+throttling, SEARCH_PERF=1 for PerfLog) starts on a session of N
 loose tabs over three spaces (half, a third, the rest), each space with 6
 pins (3 as rows) and a third of its tabs in groups of 6, one group folded:
 the shape an Arc import makes. The pages come from a local server, a mix of
@@ -26,10 +30,24 @@ Measured, per N:
   Previous Space: from the press to the space taken, its page in the window,
   and the column settled (Bench perfkeyspace).
 - scroll: the column scrolled (paceframes scroll, not staged: nothing is
-  ordered in), the busy time and the longest pass.
-- visited: idle again after the first-visit picks built pages.
+  ordered in), the busy time and the longest pass. "scrollFirst" is a
+  stroke over rows not seen since the space came in, "scrollBack" the ones
+  after it, back and forth over the same rows. The list starts at its end,
+  its last tab put in front first, so the first stroke goes up; each is
+  kept shorter than the list, and one that didn't move it stops the run.
+- turn: a hand looking up and down the list, turning round within a room of
+  it, a pinned tab in front. (The rows about the tab in front are always
+  there, so a list on its last tab has made most of what "scrollBack" goes
+  over whatever the scroll does.)
+- visited: idle again after twelve pages were visited.
 - --arc: a made-up Arc (two profiles, two spaces each, folders, favourites,
   N tabs in all) brought in through the import, timed, then 8 s after.
+
+Two launches: what is timed runs with App Nap off, and what is about rest
+(idle, visited) in one of its own with App Nap as it ships. macOS slows a
+hidden app down after about 30 seconds, which nobody's window on screen is:
+in one launch with it on, the same space change went from 125 to 433 ms,
+and whatever came late in the run read as several times too slow.
 
 Nothing here makes, shows, orders in or brings forward a window. Prints one
 JSON line per N and round; --out FILE appends them there too.
@@ -54,6 +72,9 @@ sv.use("perf-many-tabs")
 # Another build of the app to time (a copy kept for before/after).
 if os.environ.get("PERF_APP"):
     sv.APP = os.environ["PERF_APP"]
+    sv.copy_apart.check(sv.APP)
+# The tabs of one tall group more in the first space (--group).
+TALL = 0
 IDS = [sv.FIRST_SPACE.upper(), "5E4C0000-0000-4000-8000-0000000020B2", "5E4C0000-0000-4000-8000-0000000020B3"]
 SHARE = [0.5, 0.3, 0.2]
 
@@ -145,7 +166,13 @@ def world(n):
                                    "collapsed": g == 1})
                 e["groupID"] = groups[g]["id"]
             tabs.append(e)
-        shape = {"tabs": tabs, "active": len(tabs) - 1, "groups": groups}
+        active = len(tabs) - 1
+        if TALL and k == 0:
+            groups.append({"id": str(uuid.UUID(int=900000)).upper(), "name": "Tall", "collapsed": False})
+            active = len(tabs) + TALL // 2
+            tabs += [{"url": f"{BASE}/p/tall/{i}", "title": f"tall group tab {i}, a title of a usual length",
+                      "groupID": groups[-1]["id"]} for i in range(TALL)]
+        shape = {"tabs": tabs, "active": active, "groups": groups}
         json.dump(shape, open(f"{sv.SUPPORT}/" + ("session.json" if k == 0 else f"session-{sid}.json"), "w"))
 
 
@@ -192,13 +219,15 @@ def arc(n):
 
 
 # --- the probe -------------------------------------------------------------
-def launch():
+def launch(nap=False):
+    """Started hidden, with App Nap off unless `nap`: for timings, see the
+    top; on, for what the app does at rest."""
     if os.path.exists(sv.SOCK):
         os.remove(sv.SOCK)
     before = sv.running()
     t0 = time.time()
     subprocess.run(["open", "-n", "-g", "-j", "--env", f"SEARCH_PROBE={sv.W}", "--env", "SEARCH_MEASURE=1",
-                    "--env", "SEARCH_PERF=1", sv.APP])
+                    "--env", "SEARCH_PERF=1", sv.APP] + ([] if nap else ["--args", "-NSAppSleepDisabled", "YES"]))
     for _ in range(600):
         if os.path.exists(sv.SOCK):
             break
@@ -255,7 +284,15 @@ def med(xs):
     return round(statistics.median(xs), 1) if xs else None
 
 
-def summ(rs, keys=("callMs", "longestMs", "busyMs")):
+# Every sample of the run, by the build it came from and what was timed, for
+# --against: medians over these. TABS is the N being measured.
+SAMPLES = {}
+TABS = 0
+
+
+def summ(rs, keys=("callMs", "longestMs", "busyMs"), part=None):
+    if part:
+        SAMPLES.setdefault(sv.APP, {}).setdefault(f"{TABS} tabs{f', {TALL} more in a group' if TALL else ''}, {part}", []).extend(rs)
     out = {k: med([r[k] for r in rs]) for k in keys} | {"maxLongestMs": max((r["longestMs"] for r in rs), default=None)}
     if all("rows" in r for r in rs):
         out["rows"] = med([r["rows"] for r in rs])
@@ -269,8 +306,50 @@ def want(name):
     return ONLY is None or name in ONLY
 
 
+def stroke(up, points):
+    """The column scrolled `points` one way, as a trackpad and its glide."""
+    column = lambda: sv.cmd({"do": "columnscroll"})
+    was = column()["offset"]
+    # A stroke of 41 moves and a glide worth 18.5 more (paceframes).
+    r = sv.cmd({"do": "paceframes", "kind": "scroll", "stage": False, "dy": points / 59.5 * (1 if up else -1),
+                "steps": 40, "glide": 50})
+    now = column()["offset"]
+    if abs(now - was) < max(1, points * 0.5):
+        raise RuntimeError(f"a stroke of {points:.0f} points went from {was} to {now}: it timed nothing")
+    time.sleep(0.3)
+    return {"callMs": r["stepMedianMs"], "longestMs": r["longestPass"], "busyMs": r["busyMs"], "rows": r["rows"],
+            "windows": r["bodies"].get("window", 0)}
+
+
+def rest(n, out):
+    """Idle, and idle with a dozen pages built, App Nap as it ships."""
+    sv.setup(sidebar=True, spaces=True, **{"tabs.groups": True})
+    world(n)
+    launch(nap=True)
+    sv.cmd({"do": "resize", "width": 1280, "height": 820, "steps": 1})
+    time.sleep(6)
+    if want("idle"):
+        out["idle"] = watch(5)
+    if want("visited"):
+        count = len(sv.cmd({"do": "tabs"})["tabs"])
+        for i in range(6, count - 1, max(1, (count - 7) // 12))[:12]:
+            sv.cmd({"do": "perfselect", "index": i, "seconds": 0.8})
+        time.sleep(3)
+        out["visited"] = watch(5)
+    sv.quit()
+
+
 def measure(n, rnd):
-    out = {"n": n, "round": rnd}
+    global TABS
+    TABS = n
+    out = {"n": n, "round": rnd, "app": sv.APP}
+    timed(n, rnd, out)
+    if want("idle") or want("visited"):
+        rest(n, out)
+    return out
+
+
+def timed(n, rnd, out):
     sv.setup(sidebar=True, spaces=True, **{"tabs.groups": True})
     if want("keyspace"):
         keys = {"spaces.next": {"key": {"key": "k", "command": True, "shift": False, "option": True, "control": False}},
@@ -288,8 +367,6 @@ def measure(n, rnd):
                       "launchOver50": sum(1 for l in log["long"] if l[1] > 50),
                       "launchBusyMs": log["busyMs"]}
     time.sleep(2)
-    if want("idle"):
-        out["idle"] = watch(5)
     st = sv.cmd({"do": "tabs"})["tabs"]
     count = len(st)
     rng = random.Random(n * 7 + rnd)
@@ -298,17 +375,17 @@ def measure(n, rnd):
         first = [sv.cmd({"do": "perfselect", "index": i, "seconds": 0.8}) for i in picks]
         again = [sv.cmd({"do": "perfselect", "index": i, "seconds": 0.8}) for i in picks[:6]]
         pins = [sv.cmd({"do": "perfselect", "index": i, "seconds": 0.8}) for i in range(3)]
-        out["selectFirst"] = summ(first)
-        out["selectAgain"] = summ(again)
-        out["selectPin"] = summ(pins)
+        out["selectFirst"] = summ(first, part="selectFirst")
+        out["selectAgain"] = summ(again, part="selectAgain")
+        out["selectPin"] = summ(pins, part="selectPin")
     if want("newtab"):
         opened = []
         for j in range(5):
             r = sv.cmd({"do": "perftimed", "seconds": 0.8, "inner": {"do": "open", "url": f"{BASE}/p/new/{j}"}})
             opened.append(r)
         closed = [sv.cmd({"do": "perftimed", "seconds": 0.8, "inner": {"do": "close", "id": r["reply"]["id"]}}) for r in opened]
-        out["newtab"] = summ(opened)
-        out["close"] = summ(closed)
+        out["newtab"] = summ(opened, part="newtab")
+        out["close"] = summ(closed, part="close")
     if want("space"):
         sw = []
         for j in range(6):
@@ -316,7 +393,7 @@ def measure(n, rnd):
             ps_ = [p["ms"] for p in r["passes"]]
             sw.append({"callMs": r["callMs"], "longestMs": max(ps_), "busyMs": sum(ps_), "rows": sum(p["rows"] for p in r["passes"])})
             time.sleep(0.3)
-        out["space"] = summ(sw[1:]) | {"rows": med([s["rows"] for s in sw[1:]])}
+        out["space"] = summ(sw[1:], part="space")
     if want("keyspace"):
         # ⌃2 / ⌃1 pressed (through the app's event queue, as a real press),
         # switched at once as a hidden window does and with the slide a
@@ -344,19 +421,43 @@ def measure(n, rnd):
                 k: med([r[k] for r in ok if r[k] is not None]) for k in ("aheadMs", "landedMs", "pageMs", "settledMs", "longestMs", "busyMs")}
         out["keyspace"] = ks
     if want("scroll"):
-        sc = []
-        for j in range(4):
-            r = sv.cmd({"do": "paceframes", "kind": "scroll", "stage": False, "dy": -14 if j % 2 == 0 else 14,
-                        "steps": 40, "glide": 50})
-            sc.append({"callMs": r["stepMedianMs"], "longestMs": r["longestPass"], "busyMs": r["busyMs"], "rows": r["rows"]})
-            time.sleep(0.3)
-        out["scroll"] = summ(sc) | {"rows": med([s["rows"] for s in sc])}
-    if want("visited"):
-        # Every page first-visited above is built: idle again.
-        time.sleep(3)
-        out["visited"] = watch(5)
+        # The parts before left another space in, or a pin in front and the
+        # list at its top. In a tall group, from its middle.
+        sv.cmd({"do": "spacetime", "index": 1})
+        sv.cmd({"do": "perfselect", "index": count - 1 - TALL // 2, "seconds": 0.8})
+        first, back = [], []
+        for j in range(3):
+            # Another space and back: this one's rows are made anew, so the
+            # stroke after goes over rows not seen.
+            sv.cmd({"do": "spacetime", "index": 2})
+            sv.cmd({"do": "spacetime", "index": 1})
+            time.sleep(0.5)
+            c = sv.cmd({"do": "columnscroll"})
+            if not c["scrolls"]:
+                break
+            # On its last tab, at the end of the list: up, then down again.
+            points = min(830, (c["content"] - c["visible"]) * 0.8)
+            first.append(stroke(True, points))
+            back += [stroke(k % 2 == 1, points) for k in range(3)]
+        if first:
+            out["scrollFirst"] = summ(first, part="scrollFirst")
+            out["scrollBack"] = summ(back, part="scrollBack")
+        else:
+            out["scroll"] = "the list fits: nothing to scroll"
+    if want("turn"):
+        sv.cmd({"do": "spacetime", "index": 1})
+        # A square pin isn't in the list: that stays at its end, where it was.
+        sv.cmd({"do": "perfselect", "index": 0, "seconds": 0.8})
+        c = sv.cmd({"do": "columnscroll"})
+        far = min(c["offset"], 1.6 * c["visible"]) if c["scrolls"] else 0
+        if far > 0.8 * c["visible"]:
+            # Up to where the list goes on both ways, not counted, then down
+            # and up again over what was just passed.
+            stroke(True, far * 0.75)
+            out["turn"] = summ([stroke(k % 2 == 1, far * 0.5) for k in range(6)], part="turn")
+        else:
+            out["turning"] = "the list is too short to turn round in"
     sv.quit()
-    return out
 
 
 def measure_arc(n, rnd):
@@ -386,26 +487,54 @@ def measure_arc(n, rnd):
     return out
 
 
+def compare(before, after):
+    """Both builds' medians over every sample of the run, side by side."""
+    print("\n| ms, median | before | after | | rows before | after |\n|---|---|---|---|---|---|")
+    for part in SAMPLES.get(after, {}):
+        was, now = SAMPLES.get(before, {}).get(part, []), SAMPLES[after][part]
+        if not was:
+            continue
+        for key, name in (("longestMs", "longest stall"), ("busyMs", "all the work")):
+            a, b = (statistics.median(r[key] for r in rs) for rs in (was, now))
+            rows = [f"{med([r['rows'] for r in rs])}" if key == "busyMs" and "rows" in rs[0] else "" for rs in (was, now)]
+            print(f"| {part}, {name} | {a:.1f} | {b:.1f} | {(b - a) / a * 100 if a else 0:+.0f} % | {rows[0]} | {rows[1]} |")
+    print(f"\nbefore: {before}\nafter: {after}")
+
+
 def main():
-    global ONLY
+    global ONLY, TALL
     args = sys.argv[1:]
+    TALL = int(args[args.index("--group") + 1]) if "--group" in args else 0
     rounds = int(args[args.index("--rounds") + 1]) if "--rounds" in args else 1
     outfile = args[args.index("--out") + 1] if "--out" in args else None
     if "--only" in args:
         ONLY = set(args[args.index("--only") + 1].split(","))
-    ns = [int(a) for a in args if a.isdigit() and (args.index(a) == 0 or args[args.index(a) - 1] not in ("--rounds",))]
+    ns = [int(a) for a in args if a.isdigit() and (args.index(a) == 0 or args[args.index(a) - 1] not in ("--rounds", "--group"))]
     ns = ns or [50, 100, 200, 400]
+    mine = sv.APP
+    apps = [mine]
+    if "--against" in args:
+        apps = [os.path.abspath(args[args.index("--against") + 1]), mine]
+        sv.copy_apart.check(apps[0])
+    # The display's own pace drives a scroll: asleep, it times nothing.
+    awake = subprocess.Popen(["caffeinate", "-d", "-i", "-w", str(os.getpid())])
     try:
         for rnd in range(rounds):
-            # Interleaved: every N once a round, the order turned each round.
+            # Interleaved: every N once a round, the order turned each round;
+            # two builds in turns, before-after then after-before.
             for n in (ns if rnd % 2 == 0 else list(reversed(ns))):
-                res = measure_arc(n, rnd) if "--arc" in args else measure(n, rnd)
-                line = json.dumps(res)
-                print(line, flush=True)
-                if outfile:
-                    with open(outfile, "a") as f:
-                        f.write(line + "\n")
+                for app in (apps if rnd % 2 == 0 else list(reversed(apps))):
+                    sv.APP = app
+                    res = measure_arc(n, rnd) if "--arc" in args else measure(n, rnd)
+                    line = json.dumps(res)
+                    print(line, flush=True)
+                    if outfile:
+                        with open(outfile, "a") as f:
+                            f.write(line + "\n")
+        if len(apps) == 2:
+            compare(*apps)
     finally:
+        awake.terminate()
         sv.finish()
 
 

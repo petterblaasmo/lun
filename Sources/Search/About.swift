@@ -1,7 +1,7 @@
 import AppKit
 import SwiftUI
 
-// Search › About Search: the icon, the name and the version, as the
+// Lun › About Lun: the icon, the name and the version, as the
 // standard panel shows them, with a What's New button under the version
 // line that brings back this version's card (idea 968). A window of our
 // own, because the standard panel takes no button.
@@ -62,9 +62,6 @@ struct AboutView: View {
                 .help(AboutView.versionLine)
             Pill("What's New", action: whatsNew)
                 .padding(.top, 12)
-            // For now: the iPhone beta's waitlist (IPhoneAsk.swift).
-            IPhoneAskLine(spot: .about, centred: true)
-                .padding(.top, 16)
         }
         .padding(.top, 34)
         .padding(.bottom, 20)

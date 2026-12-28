@@ -15,6 +15,8 @@ final class SidebarJoinTests: XCTestCase {
     private var windows: [NSWindow] = []
     private var restorePreferences: (() -> Void)?
     private var activationPolicy: NSApplication.ActivationPolicy?
+    /// The hand's time: a hold is as long as the test says, on any Mac.
+    private let clock = HandClock()
 
     override class func setUp() {
         TestWorld.enter()
@@ -23,6 +25,7 @@ final class SidebarJoinTests: XCTestCase {
 
     override func tearDown() async throws {
         TabDrag.testPointer = nil
+        TabDrag.testClock = nil
         CarryGuard.endAll()
         for window in windows { window.contentView = nil; window.close() }
         for browser in browsers { browser.window = nil; browser.closeAll() }
@@ -108,6 +111,9 @@ final class SidebarJoinTests: XCTestCase {
         let (browser, t, window) = try await setUp()
         try await carry(row: 2, up: reach * 0.8, in: window)
         XCTAssertNil(TabJoin.shared.shown, "nothing shown to a hand still on its way")
+        try await settle()
+        clock.pass(TabDrag.parting - 0.05)
+        XCTAssertNil(TabJoin.shared.shown, "nor to one that has only just stopped")
         try await rest()
         XCTAssertEqual(TabJoin.shared.shown?.targetID, t[1].id, "the split is shown on the tab it lies across")
         XCTAssertEqual(TabJoin.shared.shown?.sourceID, t[2].id)
@@ -222,6 +228,7 @@ final class SidebarJoinTests: XCTestCase {
             try await carry(row: 2, up: reach * 0.8, in: window)
             try shoot("carried")
             try await rest()
+            try await settle()
             try shoot("shown")
             try await letGo(in: window)
             try await settle()
@@ -237,6 +244,7 @@ final class SidebarJoinTests: XCTestCase {
     private var hand = NSPoint.zero
 
     private func setUp() async throws -> (Browser, [Search.Tab], NSWindow) {
+        TabDrag.testClock = clock
         _ = NSApplication.shared
         activationPolicy = NSApp.activationPolicy()
         NSApp.setActivationPolicy(.prohibited)
@@ -293,11 +301,13 @@ final class SidebarJoinTests: XCTestCase {
         try await carry(on: distance, in: window)
     }
 
-    /// The hand, already down, `distance` further up.
+    /// The hand, already down, `distance` further up, ten points in the
+    /// time a split waits for: slow, and never at rest (TabDrag.settle).
     private func carry(on distance: CGFloat, in window: NSWindow) async throws {
         let end = hand.y + distance
         while hand.y < end {
             hand.y = min(end, hand.y + 2)
+            clock.pass(TabDrag.parting / 5)
             try await send(.leftMouseDragged, at: hand, in: window)
         }
     }
@@ -307,9 +317,11 @@ final class SidebarJoinTests: XCTestCase {
         try await settle()
     }
 
-    /// Still for longer than a split shown on a row waits for.
+    /// Still for longer than a split shown on a row waits for, once the
+    /// column has heard the last move.
     private func rest() async throws {
-        try await Task.sleep(for: .milliseconds(Int(TabDrag.parting * 1000) + 250))
+        try await settle()
+        clock.pass(TabDrag.parting + 0.25)
     }
 
     private func settle() async throws {

@@ -143,10 +143,9 @@ def main():
         show("⌘F in Low Power Mode", frames)
         t.ok("Low Power Mode: in place within 0.16 s and a frame or two", next(f["t"] for f in frames if f["opacity"] == 1) - frames[0]["t"] < 200)
         run([[0, "esc"]], lowPower=False)
-        for name, how in [("Reduce Motion", {"reduceMotion": True}), ("Reduce animations", {"reduceMotion": False, "instant": True})]:
-            frames = run([[0, "find"], [300, "esc"]], **how)
-            t.ok(f"{name}: there and gone at once", {(f["offset"], f["opacity"]) for f in up(frames)} == {(0, 1)}, up(frames)[:2])
-        run([], instant=False)
+        frames = run([[0, "find"], [300, "esc"]], reduceMotion=True)
+        t.ok("Reduce Motion: there and gone at once", {(f["offset"], f["opacity"]) for f in up(frames)} == {(0, 1)}, up(frames)[:2])
+        run([], reduceMotion=False)
 
         # What hangs from a box: 4 points, .14 s in and .12 s out.
         sv.cmd({"do": "appleoffer", "asks": True})

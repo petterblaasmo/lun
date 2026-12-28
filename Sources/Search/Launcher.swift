@@ -458,7 +458,7 @@ final class Launcher: NSObject, ObservableObject, NSWindowDelegate {
             // lower than the open pages reach: that tab, not a second one.
             go(to: open.id, in: open.owner)
         } else {
-            Links.land(url)
+            Links.land(url, typed: true)
         }
         comeForward()
     }
@@ -676,7 +676,7 @@ private struct LauncherField: NSViewRepresentable {
             window.makeFirstResponder(field)
             guard let editor = field.currentEditor() as? NSTextView else { return }
             editor.selectedTextAttributes = [
-                .backgroundColor: NSColor(Palette.ink.opacity(0.12)),
+                .backgroundColor: Palette.NS.selection,
                 .foregroundColor: Palette.NS.ink,
             ]
             editor.selectAll(nil)

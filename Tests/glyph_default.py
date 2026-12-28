@@ -32,6 +32,9 @@ try:
     t.ok("new install: site icons", glyph() == "icons", glyph())
     t.ok("new install: the default is never written", stored() is None, stored())
     t.ok("new install: the welcome is up", welcoming() is True, welcoming())
+    # The installed app forgot letters at the next launch: offered nowhere.
+    view = sv.cmd({"do": "menus"})["menus"].get("View", [])
+    t.ok("View doesn't offer what tabs wear", view and "Tabs Wear" not in view, view)
     sv.quit()
 
     sv.setup()

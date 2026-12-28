@@ -6,7 +6,9 @@ import Foundation
 protocol ObservableObject {}
 
 final class ChangePublisher {
-    func send() {}
+    /// How many changes were announced, for the runner to wait on a load.
+    nonisolated(unsafe) static var sent = 0
+    func send() { ChangePublisher.sent += 1 }
 }
 
 extension ObservableObject {
@@ -49,8 +51,11 @@ enum Store {
         folder.appendingPathComponent(name)
     }
 
-    static func quarantine(_ url: URL) {
+    static func read<T>(_ url: URL, _ decode: (Data) -> T?, from open: (URL) throws -> Data) -> T? {
+        guard let data = try? open(url) else { return nil }
+        if let kept = decode(data) { return kept }
         try? FileManager.default.moveItem(at: url, to: url.appendingPathExtension("corrupt"))
+        return nil
     }
 }
 
@@ -77,6 +82,6 @@ enum Passkeys { static let publicSuffix: ((CFString) -> Bool)? = nil }
 
 @MainActor
 final class Extensions {
-    static let shared = Extensions()
+    static let front = Extensions()
     let newTabPage: URL? = nil
 }

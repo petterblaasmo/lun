@@ -20,7 +20,6 @@ final class FindStageTests: XCTestCase {
 
     override func tearDown() {
         Motion.testReduceMotion = nil
-        Motion.instant = false
         super.tearDown()
     }
 
@@ -118,19 +117,17 @@ final class FindStageTests: XCTestCase {
         try await assertControlsHit(in: bar, stage: stage)
     }
 
-    /// With Reduce animations on, or the Mac's Reduce Motion, it is there
-    /// and gone at once, as every bar is.
+    /// With the Mac's Reduce Motion it is there and gone at once, as every
+    /// bar is.
     func testNothingSlidesWhereNothingShouldMove() throws {
-        for still in [{ Motion.testReduceMotion = true }, { Motion.testReduceMotion = false; Motion.instant = true }] {
-            still()
-            let (stage, browser, _, window) = makeStage()
-            defer { window.close() }
-            stage.showFind(browser)
-            let bar = try findBar(in: stage)
-            XCTAssertEqual(bar.layer?.animationKeys() ?? [], [])
-            stage.showFind(nil)
-            XCTAssertNil(bar.superview)
-        }
+        Motion.testReduceMotion = true
+        let (stage, browser, _, window) = makeStage()
+        defer { window.close() }
+        stage.showFind(browser)
+        let bar = try findBar(in: stage)
+        XCTAssertEqual(bar.layer?.animationKeys() ?? [], [])
+        stage.showFind(nil)
+        XCTAssertNil(bar.superview)
     }
 
     /// Closing empties the search; the bar goes with the words it had, and
@@ -169,8 +166,7 @@ final class FindStageTests: XCTestCase {
     }
 
     /// The accounts under a sign-in box go the same way. Theirs is a fade,
-    /// which Reduce Motion keeps, with nothing travelling; Reduce animations
-    /// doesn't.
+    /// which Reduce Motion keeps, with nothing travelling.
     func testTheAccountsFadeWithoutTravellingUnderReduceMotion() async throws {
         let (stage, browser, tab, window) = makeStage()
         defer { window.close() }
@@ -188,13 +184,6 @@ final class FindStageTests: XCTestCase {
         XCTAssertEqual(moving.toValue as? CGFloat, 0)
         XCTAssertEqual(moving.duration, 0.12)
         try await waitUntil("the list goes") { list.superview == nil }
-
-        stage.showAccounts((browser, asked))
-        let next = try XCTUnwrap(stage.subviews.compactMap { $0 as? AccountHost }.first)
-        try await waitUntil("the list is drawn") { next.shown != nil }
-        Motion.instant = true
-        stage.showAccounts(nil)
-        XCTAssertNil(next.superview)
     }
 
     func testCloseButtonClearsFindWithoutClickingPageAfterStatusChanges() async throws {

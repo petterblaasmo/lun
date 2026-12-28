@@ -26,7 +26,6 @@ final class SplitTabCrossTests: XCTestCase {
     }
 
     private struct Host: View {
-        @Namespace private var pill
         let browser: Browser
         let pages: [Search.Tab]
         let width: CGFloat
@@ -35,7 +34,7 @@ final class SplitTabCrossTests: XCTestCase {
         var body: some View {
             SplitTabItem(browser: browser, prefs: browser.prefs, pages: pages,
                          width: width, height: 36, live: true, focusedID: pages.first?.id,
-                         interactive: true, pill: pill, hovered: hovered)
+                         interactive: true, hovered: hovered)
         }
     }
 

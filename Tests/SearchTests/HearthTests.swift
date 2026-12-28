@@ -301,25 +301,6 @@ final class HearthTests: XCTestCase {
         XCTAssertNil(tab.web.hearth, "Nothing is kept for a page that has drawn")
     }
 
-    /// Nothing fades: the page is there and the glow is gone in one step.
-    func testWithReducedAnimationsItGoesAtOnce() async throws {
-        let instant = Motion.instant
-        defer { Motion.instant = instant }
-        Motion.instant = true
-        let (stage, tab) = try waiting()
-        try await until("the glow") { hearth(on: stage) != nil }
-        XCTAssertEqual(hearth(on: stage)?.alphaValue, 1)
-        var together: Bool?
-        let first = tab.web.onFirstFrame
-        tab.web.onFirstFrame = { [weak stage] in
-            first?()
-            DispatchQueue.main.async { together = tab.web.alphaValue == 1 && stage?.subviews.contains { $0 is Hearth } == false }
-        }
-        tab.web.showFirstFrame()
-        try await until("the page") { together != nil }
-        XCTAssertEqual(together, true)
-    }
-
     func testStoppedOrFailedItGoes() async throws {
         let (stage, tab) = try waiting()
         try await until("the glow") { hearth(on: stage) != nil }

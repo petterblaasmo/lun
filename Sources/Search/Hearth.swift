@@ -120,7 +120,7 @@ final class HearthKeeper {
 
     init(_ web: PageView, of tab: Tab) {
         self.web = web
-        told = tab.$loading.combineLatest(tab.$failure, tab.$cover).sink { [weak self] loading, failure, cover in
+        told = tab.nav.$loading.combineLatest(tab.$failure, tab.$cover).sink { [weak self] loading, failure, cover in
             guard let self else { return }
             page.loading = loading
             page.failed = failure != nil

@@ -478,7 +478,7 @@ final class ImportFileTests: XCTestCase {
         }
 
         let result = browser.takeArc(imported)
-        ImportRecords.note(source.name, spaces: result.spaces, pinned: result.pins + result.tabs)
+        ImportRecords.note(source.name, took: result)
         XCTAssertEqual(result.spaces, 2)
         XCTAssertEqual(result.pins, 2, "each space gets the favourites from its own profile")
         XCTAssertEqual(result.tabs, 3, "pinned tabs from nested folders are restored asleep")

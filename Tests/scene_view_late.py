@@ -1,10 +1,11 @@
 #!/usr/bin/env python3
 """The scene's view made as it joins its window (#1370), checked in a hidden probe.
 
-On macOS 14 the scene's live view can't be made with its slot, while
-SwiftUI builds the App's scenes: launch trapped. There it is made as the
-slot joins its window (SceneSlot.viewsAtOnce). SEARCH_SCENE_VIEW_LATE takes
-that path on any macOS; this probe runs once with it and once without.
+On macOS 14, and on 15.0, the scene's live view can't be made with its
+slot, while SwiftUI builds the App's scenes: launch trapped. Before macOS 26
+it is made as the slot joins its window (SceneSlot.viewsAtOnce).
+SEARCH_SCENE_VIEW_LATE takes that path on any macOS; this probe runs once
+with it and once without, on macOS 26 or later.
 
 Build first (`./build.sh`), then `/usr/bin/python3 Tests/scene_view_late.py`
 from a worktree. It uses split_view.py's harness: started hidden, in a world
@@ -103,7 +104,7 @@ def by_profile(ws, name):
 
 
 def run(t, late):
-    name = "late (macOS 14's way)" if late else "at once (macOS 15 and later)"
+    name = "late (the way before macOS 26)" if late else "at once (macOS 26 and later)"
     print(f"— the scene's view made {name}")
     hits.clear()
     sv.setup(spaces=True, **{"profiles.oneWindow": True})

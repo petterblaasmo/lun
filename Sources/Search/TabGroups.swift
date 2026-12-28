@@ -85,7 +85,6 @@ extension GroupDropFrames {
 /// A quiet name above the tabs it contains, in either layout.
 struct GroupHeading: View {
     @Environment(\.greys) private var greys
-    @Environment(\.tabShortcutNumbers) private var shortcutNumbers
     @ObservedObject var browser: Browser
     let group: TabGroup
     var horizontal = false
@@ -104,11 +103,12 @@ struct GroupHeading: View {
 
     private var editing: Bool { !inMap && browser.editingGroupID == group.id }
 
-    /// Soft grey by default; full ink with Settings › Appearance › Tabs ›
-    /// High contrast text, as a tab's title is.
+    /// The ground's soft grey, as a tab's title is, so a space's Vivid colour
+    /// leaves it over 4.5:1 where the opaque grey fell under 4; full ink with
+    /// Settings › Appearance › Tabs › High contrast text.
     private func titleColour(hovering: Bool) -> Color {
         if browser.prefs.highContrastText { return Palette.ink }
-        return hovering ? Palette.ink : Palette.muted
+        return hovering ? Palette.ink : greys.muted
     }
 
     /// Its height in the column, a little under a tab's.
@@ -136,11 +136,17 @@ struct GroupHeading: View {
     }
 
     var body: some View {
-        if compact { short } else { long }
+        if inMap {
+            // Another space's, ready for a swipe: only its picture (see
+            // SideRow's body).
+            if compact { shortFace } else { longFace }
+        } else {
+            if compact { short } else { long }
+        }
     }
 
     /// The column of icons' heading: the letter, a fold mark beside it.
-    private var short: some View {
+    private var shortFace: some View {
         HStack(spacing: 2) {
             Text(group.name.first.map { String($0).uppercased() } ?? "•")
                 .font(.system(size: 9.5, weight: .semibold))
@@ -153,13 +159,17 @@ struct GroupHeading: View {
         .frame(height: Self.compactHeight)
         .background(RoundedRectangle(cornerRadius: 6, style: .continuous)
             .fill(dropping ? greys.wash : (hovering ? greys.tileHover : greys.tile)))
+    }
+
+    private var short: some View {
+        shortFace
         .contentShape(RoundedRectangle(cornerRadius: 6, style: .continuous))
-        .onTapGesture { withAnimation(Motion.settle) { browser.toggleTabGroup(group.id) } }
+        .onTapGesture(perform: fold)
+        .help(group.collapsed ? "\(group.name) — folded" : group.name)
+        .modifier(SpokenHeading(name: group.name, folded: group.collapsed, fold: fold))
         .modifier(GroupHeadingShared(browser: browser, group: group, dragSpace: dragSpace, dropping: $dropping,
                                      height: Self.compactHeight))
         .hovers($hovering)
-        .help(group.collapsed ? "\(group.name) — folded" : group.name)
-        .accessibilityLabel(group.name)
         // Rename Group: no room for the name here, so it is typed beside.
         .popover(isPresented: Binding(get: { editing }, set: { if !$0 { browser.editingGroupID = nil } }),
                  hangingFrom: browser.prefs.sidePosition == .right ? .leading : .trailing) {
@@ -178,29 +188,26 @@ struct GroupHeading: View {
         }
     }
 
-    private var long: some View {
+    private var longFace: some View {
         HStack(spacing: 8) {
             if editing {
                 TextField("Group name", text: $draft)
                     .textFieldStyle(.plain)
-                    .font(.system(size: 12.5, weight: .medium))
+                    .font(.system(size: horizontal ? 12.5 : browser.prefs.sideTitle - 0.5, weight: .medium))
                     .frame(width: horizontal ? max(60, Self.width(for: group.name) - 20) : nil)
                     .focused($focused)
                     .onSubmit(commit)
                     .onExitCommand { browser.editingGroupID = nil }
             } else {
                 Text(group.name)
-                    .font(.system(size: horizontal ? 12.5 : 12, weight: horizontal ? .medium : .regular))
+                    .font(.system(size: horizontal ? 12.5 : browser.prefs.sideTitle - 1, weight: horizontal ? .medium : .regular))
                     .lineLimit(1)
                     .truncationMode(.tail)
             }
             if !horizontal { Spacer(minLength: 0) }
             if !editing, group.collapsed {
-                if let number = shortcutNumbers[group.id] {
-                    TabShortcutNumber(number: number)
-                } else if horizontal, browser.prefs.showsTabShortcuts {
-                    Color.clear.frame(width: 15, height: 15)
-                }
+                TabNumber(numbers: browser.tabNumbers, id: group.id,
+                          keepsRoom: horizontal && browser.prefs.showsTabShortcuts)
             }
             if !editing && !horizontal {
                 Image(systemName: "chevron.down")
@@ -216,8 +223,13 @@ struct GroupHeading: View {
         .fixedSize(horizontal: horizontal, vertical: false)
         .background(RoundedRectangle(cornerRadius: 10, style: .continuous)
             .fill(dropping ? greys.wash : (hovering ? greys.hover : .clear)))
+    }
+
+    private var long: some View {
+        longFace
         .contentShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
-        .onTapGesture { if !editing { withAnimation(Motion.settle) { browser.toggleTabGroup(group.id) } } }
+        .onTapGesture { if !editing { fold() } }
+        .modifier(SpokenHeading(name: group.name, folded: group.collapsed, editing: editing, fold: fold))
         .modifier(GroupHeadingShared(browser: browser, group: group, dragSpace: dragSpace, dropping: $dropping,
                                      horizontal: horizontal, height: horizontal ? 28 : Self.height))
         .hovers($hovering)
@@ -233,6 +245,11 @@ struct GroupHeading: View {
                 DispatchQueue.main.async { focused = true }
             }
         }
+    }
+
+    /// A click on the heading, and what it answers VoiceOver with.
+    private func fold() {
+        withAnimation(Motion.settle) { browser.toggleTabGroup(group.id) }
     }
 
     private func commit() {
@@ -440,9 +457,13 @@ private struct GroupHeadingShared: ViewModifier {
                 }
                 Divider()
                 Button("Ungroup Tabs") { browser.removeTabGroup(group.id) }
+                // Its pages pinned, in a folder of its name among the rows.
+                if browser.canKeepAsFolder(group.id) {
+                    Button("Keep as Folder") { withAnimation(Motion.settle) { browser.keepAsFolder(group.id) } }
+                }
                 // Out of the row with its pages let go, kept to bring back
-                // from Put-Away Groups (#1407).
-                Button("Put Group Away") { browser.putGroupAway(group.id) }
+                // from Archived Groups (#1407).
+                Button("Archive Group") { browser.putGroupAway(group.id) }
                 Button("Close Group") { browser.closeTabGroup(group.id) }
             }
             .popover(isPresented: $choosingColour,

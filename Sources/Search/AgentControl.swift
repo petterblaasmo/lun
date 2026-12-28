@@ -715,7 +715,7 @@ final class AgentSession: ObservableObject, Identifiable {
     fileprivate var pace = AgentPace()
 
     /// p1 → the tab it names. Its own tabs, and yours once listed.
-    fileprivate var pages: [String: Tab.ID] = [:]
+    fileprivate(set) var pages: [String: Tab.ID] = [:]
     /// The tabs it opened, and the ones those opened.
     @Published fileprivate(set) var own: Set<Tab.ID> = [] {
         didSet {
@@ -1274,6 +1274,7 @@ final class AgentControl: ObservableObject {
         }
         guard session.working, session.current == n else { return }
         AgentAsk.shared.withdraw(session: session.id)
+        AgentArrange.shared.withdraw(session: session.id)
         AgentPicks.shared.abandon(session.id)
         session.cancel?()
     }
@@ -1297,7 +1298,7 @@ final class AgentControl: ObservableObject {
 
     /// File › Stop Agent: every agent let in. A question still up stays,
     /// for Don't Allow or Don't Allow All; with nobody let in, its key does
-    /// nothing, as the item it stands for is greyed out.
+    /// nothing, as the item it stands for isn't there.
     func stopSession() {
         for each in sessions where each.consent.state == .allowed { end(each, "stopped from the window") }
     }
@@ -1438,6 +1439,7 @@ final class AgentControl: ObservableObject {
         work(on: nil, session)
         AgentAsk.shared.forget(session.own)
         AgentAsk.shared.forget(session: session.id)
+        AgentArrange.shared.forget(session: session.id)
         AgentMarks.shared.forget(session.own)
         // Nothing it asked is waiting any more. Done says nothing: its chat
         // does (AgentNeeds).
@@ -1957,12 +1959,16 @@ final class AgentControl: ObservableObject {
         show()
         // Its pages are listed under its card; nothing comes up for it.
         guard watch == nil else { return }
-        watch = Timer.scheduledTimer(withTimeInterval: Store.testing ? 0.5 : 2, repeats: true) { [weak self] _ in
+        let every: TimeInterval = Store.testing ? 0.5 : 2
+        watch = Timer.scheduledTimer(withTimeInterval: every, repeats: true) { [weak self] _ in
             MainActor.assumeIsolated {
                 guard let self else { return }
                 for each in self.sessions where each.consent.state == .allowed { self.look(at: each, now: Date()) }
             }
         }
+        // Slack, so macOS can wake for this and others at once: it runs for
+        // as long as an agent is connected, to see it idle after `idle`.
+        watch?.tolerance = every / 10
     }
 
     private func look(at session: AgentSession, now: Date) {
@@ -2051,7 +2057,7 @@ final class AgentControl: ObservableObject {
         guard let session else {
             return ["running": running, "connected": false, "pillDrawn": false, "marked": marked, "pages": pages,
                     "sessions": 0, "heights": heights,
-                    "done": AgentDone.shared.state, "ask": AgentAsk.shared.state,
+                    "done": AgentDone.shared.state, "ask": AgentAsk.shared.state, "arrange": AgentArrange.shared.state,
                     "needs": AgentNeeds.shared.state,
                     "active": Browsers.all.first?.active.map { Bench.short($0) } ?? "",
                     "visible": Browsers.all.first.map { browser in browser.visibleTabIDs.map { String($0.uuidString.prefix(8)).lowercased() }.sorted() } ?? []]
@@ -2083,7 +2089,7 @@ final class AgentControl: ObservableObject {
                 "lined": (session.browser?.tabs ?? []).filter { lined.contains($0.id) }.map { Bench.short($0) },
                 "listed": session.ownPages.map { ["id": Bench.short($0), "asYou": $0.asYou] },
                 "yours": session.yourTabs.map { Bench.short($0) },
-                "done": AgentDone.shared.state, "ask": AgentAsk.shared.state, "marks": AgentMarks.shared.state,
+                "done": AgentDone.shared.state, "ask": AgentAsk.shared.state, "arrange": AgentArrange.shared.state, "marks": AgentMarks.shared.state,
                 "needs": AgentNeeds.shared.state,
                 "active": session.browser?.active.map { Bench.short($0) } ?? "",
                 "visible": session.browser.map { browser in browser.visibleTabIDs.map { String($0.uuidString.prefix(8)).lowercased() }.sorted() } ?? [],
@@ -2125,6 +2131,35 @@ final class AgentControl: ObservableObject {
             guard let self, let tab, self.live(session), session.own.contains(tab.id) else { return }
             self.inspect(tab) {}
         }
+    }
+
+    /// A navigation out of an agent's page, before WebKit is told whether it
+    /// may go (Browser.decide): whether it is a form held for your answer
+    /// (AgentAsk.hold), `answer` then called once with it. Going anywhere
+    /// else, the page leaves behind a form it still had waiting.
+    func holds(_ action: WKNavigationAction, in tab: Tab, _ answer: @escaping (Bool) -> Void) -> Bool {
+        let ask = AgentAsk.shared
+        if action.targetFrame?.isMainFrame == true { ask.dropForm(in: tab.id) }
+        guard let session = owner(of: tab) else { return false }
+        // The page's own site, or the frame's the form is in.
+        let source: WKFrameInfo? = action.sourceFrame
+        let host = [AgentAsk.site(tab.address), source.flatMap { AgentAsk.site(host: $0.securityOrigin.host) }]
+            .compactMap { $0 }.first(where: ask.sites.contains)
+        // WebKit's own word for a redirect, with no public name; without it
+        // every one is asked about.
+        let redirect = action.responds(to: NSSelectorFromString("_isRedirect")) && action.value(forKey: "_isRedirect") as? Bool == true
+        let form = AgentAsk.holds(action.navigationType, redirect: redirect, chose: host != nil,
+                                  yours: AgentWatch.shared.held(tab.id))
+        guard form, let host, !ask.pass(tab, session.id) else { return false }
+        let to = AgentAsk.site(action.request.url)
+        let question = ask.hold(tab, client: session.name, session: session.id, host: host, to: to == host ? nil : to, answer: answer)
+        // What it would send, as the page has it, for the question's card.
+        guard source?.isMainFrame == true else { return true }
+        page(tab, session, PageScripts.sending) { found in
+            guard ask.question(for: tab) === question, let now = try? found.get() else { return }
+            ask.tell(tab, form: AgentAskForm(now))
+        }
+        return true
     }
 
     /// A headless page's inspector, connected; `done` once it records, or
@@ -2301,6 +2336,7 @@ final class AgentControl: ObservableObject {
             end(session, "the window closed")
             return
         }
+        AgentAsk.shared.stepped(session.id)
         do {
             switch verb {
             case "status":
@@ -2308,6 +2344,8 @@ final class AgentControl: ObservableObject {
                         "client": session.client])
             case "tabs":
                 tabs(session, browser, answer)
+            case "arrange":
+                try AgentArrange.shared.ask(request, session, browser, answer)
             case "context":
                 guard session.consent.usesDevServers else {
                     throw AgentRefusal(code: "not_yours", message: "You weren't let use the person's dev servers",
@@ -2767,7 +2805,10 @@ final class AgentControl: ObservableObject {
     private func describe(_ tab: Tab, _ session: AgentSession) -> [String: Any] {
         var out: [String: Any] = ["page": session.handle(for: tab), "url": AgentRules.url(tab.address?.absoluteString ?? ""),
                                   "title": tab.title, "loading": tab.loading]
-        if session.browser?.agentPages.contains(where: { $0 === tab }) == true, !tab.asYou { out["headless"] = true }
+        if session.browser?.agentPages.contains(where: { $0 === tab }) == true, !tab.asYou {
+            out["headless"] = true
+            if AgentHardening.on(tab) == true { out["hardened"] = true }
+        }
         if !session.own.contains(tab.id), session.consent.usesDevServers, AgentRules.isDevTab(tab) {
             out["dev"] = true
             if tab === session.browser?.active { out["looking"] = true }
@@ -2779,6 +2820,7 @@ final class AgentControl: ObservableObject {
             out["dialog"] = said
         }
         if let failure = tab.failure { out["failure"] = AgentRules.scrubbed(failure) }
+        if AgentAsk.shared.held(tab.id) != nil { out["waiting_for_person"] = "a form, before it is sent" }
         return out
     }
 
@@ -2789,7 +2831,7 @@ final class AgentControl: ObservableObject {
                        tells: Bool = false, do act: @escaping () -> Void, _ answer: @escaping ([String: Any]) -> Void) {
         watch(tab, session, notes: tells) { [weak self] since in
             act()
-            self?.settle(tab, session, timeout: timeout, after: after, since: since) { [weak self] out in
+            self?.settle(tab, session, timeout: timeout, after: after, heeds: tells, since: since) { [weak self] out in
                 guard tells, let self else { return answer(out) }
                 tell(tab, session, out, answer)
             }
@@ -2800,7 +2842,7 @@ final class AgentControl: ObservableObject {
     /// (AgentChanges), or the outline of the page it led to. A page that is
     /// asking something, or too busy to say, goes without.
     private func tell(_ tab: Tab, _ session: AgentSession, _ out: [String: Any], _ answer: @escaping ([String: Any]) -> Void) {
-        guard dialogs[tab.id] == nil, tab.failure == nil, live(session) else { return answer(out) }
+        guard dialogs[tab.id] == nil, tab.failure == nil, out["error"] == nil, live(session) else { return answer(out) }
         var told = false
         let say: ([String: Any]) -> Void = { more in
             guard !told else { return }
@@ -2859,13 +2901,16 @@ final class AgentControl: ObservableObject {
 
     /// Once the page is done with what was asked of it (PageQuiet), or the
     /// time is up. `whole`: once everything on it has loaded, its pictures
-    /// too.
+    /// too. `heeds`: a form it sent and you are asked about is waited for,
+    /// and what you said is the answer.
     private func settle(_ tab: Tab, _ session: AgentSession, timeout: Double, after: PageQuiet.After = .load,
-                        whole: Bool = false, since: Int = 0, _ answer: @escaping ([String: Any]) -> Void) {
-        let limit = Date().addingTimeInterval(min(max(timeout, 0), 30))
+                        whole: Bool = false, heeds: Bool = false, since: Int = 0, _ answer: @escaping ([String: Any]) -> Void) {
+        var limit = Date().addingTimeInterval(min(max(timeout, 0), 30))
         let turn = session.turn
         var began = Date()
         var loaded = false
+        // A form it sent, held for your answer (AgentAsk.hold).
+        var held: AgentAsk.Question?
         // It went to another page: waited for as a load is.
         var went = after == .load
         var seen: PageQuiet?
@@ -2895,6 +2940,16 @@ final class AgentControl: ObservableObject {
             guard session.turn == turn else { return }
             // A page asking something waits on the answer: said now.
             if dialogs[tab.id] != nil { return answer(describe(tab, session)) }
+            // So does a form waiting for yours, and that time isn't the page's.
+            if heeds, let form = AgentAsk.shared.held(tab.id) {
+                guard AgentAsk.shared.waits(for: form) else { return answer(AgentAsk.waitingToSend(form.host).said) }
+                held = form
+                began = Date()
+                seen = nil
+                limit += 0.1
+                return DispatchQueue.main.asyncAfter(deadline: .now() + 0.1) { look() }
+            }
+            if let held, held.answered == false { return answer(AgentAsk.declined(held.host).said) }
             let loading = tab.loading || tab.address == nil
             if loading || seen?.arrived == true { went = true }
             // The wait after a load is counted from its end, and what the
@@ -2930,11 +2985,16 @@ final class AgentControl: ObservableObject {
             !theirs(tab, session)
                 && AgentRules.refusal(for: tab, own: session.own.contains(tab.id), consent: session.consent, use: .read) == nil
         }
-        answer(["tabs": shown.map { tab -> [String: Any] in
+        let listed = shown.map { tab -> [String: Any] in
             var out = describe(tab, session)
             out["mine"] = session.own.contains(tab.id)
             return out
-        }])
+        }
+        // What a plan for them needs (arrange_tabs): yours alone, and only
+        // for one let see them.
+        AgentArrange.shared.places(shown, session, browser) { places in
+            answer(["tabs": zip(shown, listed).map { tab, out in out.merging(places[tab.id] ?? [:]) { mine, _ in mine } }])
+        }
     }
 
     private func read(_ request: [String: Any], _ session: AgentSession, _ browser: Browser, _ answer: @escaping ([String: Any]) -> Void) throws {
@@ -3189,9 +3249,11 @@ final class AgentControl: ObservableObject {
         try measure(tab, "performance_trace")
         let done: ([String: Any]) -> Void = { [weak self] out in
             self?.measuring.remove(tab.id)
-            answer(out)
+            AgentHardening.over(tab)
+            answer(AgentHardening.said(out, tab))
         }
-        inspector.call("return await lunAgent.startTrace();") { [weak self] started in
+        // Loading again, it is timed as in a tab of yours: not hardened.
+        AgentHardening.record(tab, loading: reload, by: inspector, "return await lunAgent.startTrace();") { [weak self] started in
             guard let self else { return }
             if case .failure(let refusal) = started { return done(refusal.said) }
             Task { @MainActor in
@@ -3295,7 +3357,10 @@ final class AgentControl: ObservableObject {
             throw AgentRefusal(code: "bad_request", message: "Lighthouse audits an http or https page")
         }
         try measure(tab, "lighthouse")
-        if mode == .navigation { note(tab, ["do": "reload"]) }
+        if mode == .navigation {
+            note(tab, ["do": "reload"])
+            AgentHardening.lift(tab, asking: inspector)
+        }
         Task { @MainActor [weak self] in
             let report = await AgentAudits.lighthouse(tab, categories: categories, mode: mode, form: form) { url in
                 await withCheckedContinuation { (done: CheckedContinuation<HTTPURLResponse?, Never>) in
@@ -3307,6 +3372,7 @@ final class AgentControl: ObservableObject {
                     }
                 }
             }
+            AgentHardening.over(tab)
             guard let self else { return }
             self.measuring.remove(tab.id)
             guard self.live(session) else { return answer(AgentRefusal(code: "stopped", message: "Stopped in Lun").said) }
@@ -3316,7 +3382,7 @@ final class AgentControl: ObservableObject {
             var out = AgentAudits.summary(report)
             out["page"] = session.handle(for: tab)
             if let data = LighthouseJSON.data(report) { out["report"] = String(decoding: data, as: UTF8.self) }
-            answer(out)
+            answer(AgentHardening.said(out, tab))
         }
     }
 
@@ -3951,7 +4017,7 @@ final class AgentControl: ObservableObject {
             var over: (([String: Any]) -> Void)?
             watch(tab, session, notes: true) { since in
                 over = { [weak self] _ in
-                    self?.settle(tab, session, timeout: 5, after: .act, since: since) { self?.tell(tab, session, $0, done) }
+                    self?.settle(tab, session, timeout: 5, after: .act, heeds: true, since: since) { self?.tell(tab, session, $0, done) }
                 }
                 step(0) { over?($0) }
             }

@@ -84,9 +84,11 @@ extension Browser {
     /// gap in from the window's edges (see Fold). The lights stand that gap
     /// in with it (Fold.lightsInset), out or away, and the title bar's band
     /// is that much taller for them (Lights.keep's `drop`). Not where the
-    /// page makes room for it instead (`tabsAway`).
+    /// page makes room for it instead (`tabsAway`), and not while it fades
+    /// beside the page (`fadesDocked`): folded already, it took the card's
+    /// gap and round corners at once, eight points to the side as it went.
     var columnFloats: Bool {
-        folded && !frontFillsHere && asCards && !prefs.sideMakesRoom
+        folded && !frontFillsHere && asCards && !prefs.sideMakesRoom && !(fadeHeld && fadesDocked)
     }
 
     /// The row above the page has the window's buttons at its start: the
@@ -105,6 +107,7 @@ extension Browser {
 
     /// ⌘S. The column, or the strip across the top, out of the way, or back.
     func toggleFold() {
+        FirstWeek.shared.used(.fold)
         // Asked to keep the tabs in sight: the column goes to icons only and
         // back to its titles, the layout Settings calls Icons only, and is
         // not folded away. One folded before the switch was turned on comes
@@ -130,6 +133,8 @@ extension Browser {
             }
             return
         }
+        // Pressed again: they are on their way back, or it has been learnt.
+        takeBack(about: Browser.foldLine)
         // Out beside the page already (the pointer at the edge brought it):
         // it only stays. Nothing on screen moves, and one still on its way
         // out goes on as it was.
@@ -164,7 +169,41 @@ extension Browser {
         // Only if it was out: set at all, every row of the column is built
         // again, 30 of them with 30 tabs, before the slide starts.
         if peeking { peeking = false }
+        if !folded, !foldingAway { sayFolded() }
         slideTabs(out: folded) { self.folded.toggle() }
+    }
+
+    /// Said, or known without being said: once for the person, whatever
+    /// window it was in.
+    static let foldTold = "fold.told"
+    private static let foldLine = "fold"
+
+    /// The first time the tabs are put away, ever, a line says what brings
+    /// them back. ⌘S is Save everywhere else: pressed by mistake, it left a
+    /// window with no tabs and no buttons, launch after launch, and nothing
+    /// to say why (Search #2835, #1793). Not to someone whose window opens
+    /// folded: they know (Browser's launch). Longer up than most lines: this
+    /// one is read, not glanced at.
+    private func sayFolded() {
+        guard !isPopup, !frontFillsHere, !Store.settings.bool(forKey: Browser.foldTold) else { return }
+        Store.settings.set(true, forKey: Browser.foldTold)
+        announce(Browser.foldedLine(sidebar: sidebar, key: ShortcutStore.shared.key(for: "view.fold")),
+                 about: Browser.foldLine, stay: 4)
+    }
+
+    /// With the key as it is now, or where the menus have it with none.
+    static func foldedLine(sidebar: Bool, key: KeyCombo?) -> String {
+        sidebar ? "Sidebar hidden. \(key?.display ?? "View › Show Sidebar") brings it back"
+            : "Tabs hidden. \(key?.display ?? "View › Show Tab Bar") brings them back"
+    }
+
+    /// The layout already on, picked again in Settings: whoever looks for
+    /// their tabs there gets them back, as the reporter of Search #2835
+    /// tried to. Not a column Settings keeps out of sight.
+    static func showTabs() {
+        for browser in Browsers.all where browser.folded && !(browser.sidebar && browser.prefs.sideHides) {
+            browser.toggleFold()
+        }
     }
 
     /// The tabs brought back beside the page (`out`) or put away, by
@@ -177,8 +216,9 @@ extension Browser {
         // Going away, however the column or the strip moves, what a page
         // grows into is in its own colour until WebKit has drawn it there
         // (see cover). Called off, it shrinks back and the cover goes. Pages
-        // that go with the slide have their stage's own (PageRide).
-        if !out, !foldingAway, !ridesFold { Browser.cover(shownPages) }
+        // that go with the slide have their stage's own (PageRide), and so
+        // do those the column fades over (PinnedDrawing).
+        if !out, !foldingAway, !ridesFold, !(layout.sidebar && Motion.fadesColumn) { Browser.cover(shownPages) }
         let sliding = shownPages
         sliding.forEach { FoldCover.sliding.add($0) }
         let slid = foldTicket
@@ -195,19 +235,18 @@ extension Browser {
         // On glass, the column keeps it until it has gone (columnGlass).
         if layout.sidebar, glassy { leaveOnGlass(!out) }
         // Going away, the page grows with the column's slide (PageRide).
-        // Under Reduce
-        // Motion or Reduce animations, where the column goes at once, the
+        // Under Reduce Motion, where the column goes at once, the
         // page is given the column's room first, and the column goes only
         // once WebKit has drawn the page at that size: gone before the page
         // was drawn, its place was a flat band of the page's ground until
         // WebKit caught up (idea 1254). Not when it fades instead
-        // (Motion.fadesColumn), which gives the page its room at once and
-        // fades over it.
+        // (Motion.fadesColumn): the page has its room at once, and the
+        // column stands over it until it is drawn (moveColumn).
         let pages = shownPages
         if !out, layout.sidebar, Motion.reduced, !Motion.fadesColumn, !pages.isEmpty {
             let ticket = foldTicket
             foldingAway = true
-            Browser.drawn(pages, within: 0.12) { [weak self] in
+            Browser.drawn(pages, within: Browser.drawnWithin) { [weak self] in
                 guard let self, ticket == self.foldTicket, self.foldingAway else { return }
                 self.moveColumn(out: false) {
                     self.foldingAway = false
@@ -222,15 +261,16 @@ extension Browser {
         // on the quick spring it has over the page went 128 points in 95 ms.
         moveColumn(out: out, docking: true, change)
         if !out, leavingOnGlass {
-            leaveOnGlass(false, after: Motion.reduced || Motion.fadesColumn ? Motion.columnAway + 0.1 : Motion.foldRested(out: false))
+            // Fading, it may first have waited for the page.
+            leaveOnGlass(false, after: Motion.reduced ? Browser.drawnWithin + Motion.columnAway + 0.1 : Motion.foldRested(out: false))
         }
     }
 
     /// The column slides, and the pages beside it go with it (PageRide).
-    /// Not where it doesn't slide: Reduce Motion gives the page its room
-    /// first (`foldingAway`), and the fade gives it at once.
+    /// Not under Reduce Motion, where it fades and the page has its room at
+    /// once.
     private var ridesFold: Bool {
-        !Motion.reduced && !(layout.sidebar && Motion.fadesColumn) && prefs.splitView
+        !Motion.reduced && prefs.splitView
     }
 
     /// The window's stage held at one size while the column slides
@@ -239,7 +279,7 @@ extension Browser {
     /// coming back. The pages in it are placed and sized by the stage
     /// itself meanwhile, each at the pace WebKit draws it (PageRide).
     func holdPage(out: Bool, whole: Bool = false) {
-        guard !Motion.reduced, !(layout.sidebar && Motion.fadesColumn) else { return }
+        guard !Motion.reduced else { return }
         holdTicket += 1
         let ticket = holdTicket
         var still = Transaction()
@@ -252,13 +292,18 @@ extension Browser {
     }
 
     /// `change`, which brings the column out (`out`) or puts it away, on
-    /// the column's motion: its slide (Motion.folding), nothing under
-    /// Reduce Motion, or with Slide the column in and out on under Reduce
+    /// the column's motion: its slide (Motion.folding), or under Reduce
     /// Motion a fade where it stands (Motion.fadesColumn). Fading, the
     /// column is held in its place (`fadeHeld`) while its opacity goes, and
     /// only then sent off the window's edge, where it waits for the next
     /// time; coming back, it is put in its place, still clear, a turn
     /// before it fades in.
+    ///
+    /// Nothing else moves: the page takes or gives its room at once. What
+    /// WebKit has yet to draw of it is then where the column stands
+    /// (PinnedDrawing), so the column stands there, whole, until the page
+    /// is drawn (`fadeWaits`), or for `drawnWithin`: fading sooner, it
+    /// showed a flat band of the page's ground in its place (idea 1254).
     /// `docking`: the slide that takes the page along (Motion.docking), not
     /// the column or the strip out over a page that stays.
     func moveColumn(out: Bool, docking: Bool = false, _ change: @escaping () -> Void) {
@@ -268,22 +313,62 @@ extension Browser {
         }
         fadeTicket += 1
         let ticket = fadeTicket
+        // Turned back halfway, or before it had begun: it stands there
+        // already, and goes on from how much of it shows.
+        let there = fadeHeld && fadesDocked == docking
         var still = Transaction()
         still.disablesAnimations = true
-        withTransaction(still) { fadeHeld = true }
-        // Nothing else moves, as under Reduce Motion: the page takes or
-        // gives its room at once. Only the column's opacity is animated, by
-        // its own modifier (see Fold).
-        if out {
-            DispatchQueue.main.async { withTransaction(Transaction()) { change() } }
-        } else {
-            withTransaction(Transaction()) { change() }
+        withTransaction(still) {
+            if !there {
+                fadeHeld = true
+                fadesDocked = docking
+            }
+            if !out { fadeWaits = true }
         }
+        // Only the column's opacity is animated, by its own modifier (see
+        // Fold), as `lightsOff` changes there: in a turn of its own, or it
+        // would go with the change above, which nothing may animate.
+        if out {
+            let come: () -> Void = { [weak self] in
+                withTransaction(Transaction()) {
+                    if self?.fadeWaits == true { self?.fadeWaits = false }
+                    change()
+                }
+            }
+            if there { come() } else { DispatchQueue.main.async { come() } }
+            fadeEnds(ticket)
+            return
+        }
+        let go: @MainActor () -> Void = { [weak self] in
+            guard let self, ticket == self.fadeTicket else { return }
+            withTransaction(Transaction()) { self.fadeWaits = false }
+            self.fadeEnds(ticket)
+        }
+        // Out over a page that keeps its room, there is nothing to wait for.
+        let pages = docking ? shownPages : []
+        if pages.isEmpty {
+            DispatchQueue.main.async { go() }
+        } else {
+            // Asked before the page is given its room: it goes by its size.
+            Browser.drawn(pages, within: Browser.drawnWithin, go)
+        }
+        withTransaction(Transaction()) { change() }
+    }
+
+    /// The column faded, `ticket`'s fade being the last asked for: let go
+    /// of, away or in its place as `folded` says.
+    private func fadeEnds(_ ticket: Int) {
         DispatchQueue.main.asyncAfter(deadline: .now() + Motion.fade + 0.05) { [weak self] in
             guard let self, ticket == self.fadeTicket else { return }
+            var still = Transaction()
+            still.disablesAnimations = true
             withTransaction(still) { self.fadeHeld = false }
         }
     }
+
+    /// How long the column waits for WebKit to draw the page at its new
+    /// size (`drawn`): a page busy for longer has it go all the same.
+    static let drawnWithin: TimeInterval = 0.12
 
     /// The pages on screen beside the column: the one in front, and its
     /// other half in Split View.
@@ -430,7 +515,20 @@ extension Browser {
         slideTabs(out: out, whole: true) { self.peeking = out }
     }
 
-    /// View › Peek at Sidebar: the folded column out from the
+    /// View › Hide Sidebar, as it reads now: the column, or the strip.
+    var foldTitle: String {
+        if layout.shrinks, !folded { return prefs.sideIcons ? "Show Sidebar Titles" : "Show Sidebar as Icons Only" }
+        return "\(folded ? "Show" : "Hide") \(sidebar ? "Sidebar" : "Tab Bar")"
+    }
+
+    /// View › Show Sidebar Briefly, right under it. Hide only while folded,
+    /// when the line above says Show: the two never read the same.
+    var peekColumnTitle: String {
+        let tabs = sidebar ? "Sidebar" : "Tab Bar"
+        return folded && peekHeld ? "Hide \(tabs)" : "Show \(tabs) Briefly"
+    }
+
+    /// View › Show Sidebar Briefly: the folded column out from the
     /// keyboard, as the pointer at the edge brings it, nothing docked — for
     /// a hand on the keys, or a Dock on the same edge (#301). The pointer
     /// leaving it is no reason for it to go, or it went at the first move
@@ -508,7 +606,7 @@ extension Browser {
         // What comes over the whole window: the ⌃Tab switcher, the hidden
         // elements' list and a site's style (a click beside either puts it
         // away), and Welcome.
-        if tabSwitcher.visible || boosting != nil || welcoming || iphoneAsking { return true }
+        if tabSwitcher.visible || boosting != nil || welcoming { return true }
         // The Find bar is a pill over one corner of the page: whatever a
         // click there would land on decides. Asking the window costs far more
         // than the flags above, so only while the bar is open.
@@ -790,7 +888,7 @@ struct Fold: View {
                     })
                         .frame(maxHeight: .infinity, alignment: .top)
                         .modifier(FoldShadow(x: onRight ? -4 : 4, behind: true,
-                                             strength: browser.tabsAway && browser.peeking ? 1 : 0,
+                                             strength: overPage ? 1 : 0,
                                              ground: browser.columnGround, corner: floating ? Metrics.cardRadius : 0))
                         // Folded away beside a page that is a card, the
                         // page has the whole window, and the column comes
@@ -798,8 +896,8 @@ struct Fold: View {
                         // clear of the window's edges, its corners round.
                         .padding(onRight ? .trailing : .leading, floating ? Metrics.cardGap : 0)
                         .padding(.vertical, floating ? Metrics.cardGap : 0)
-                        // Faded rather than slid under Reduce Motion with
-                        // Slide the column in and out on (Browser.moveColumn).
+                        // Faded rather than slid under Reduce Motion
+                        // (Browser.moveColumn).
                         .animation(Motion.columnFade) { column in
                             column.opacity(lightsOff && Motion.fadesColumn ? 0 : 1)
                         }
@@ -903,6 +1001,10 @@ struct Fold: View {
         .onChange(of: browser.bookmarksOpen) { _, open in
             if !open, !inside, browser.peeking { peek(false) }
         }
+        // And the Library, off its door in the column of icons.
+        .onReceive(browser.librarySlide.$hangs.dropFirst()) { hangs in
+            if !hangs, !inside, browser.peeking { peek(false) }
+        }
         // And the address bar, typed in and closed.
         .onChange(of: browser.editingInline) { _, open in
             if !open, !inside, browser.peeking, !holding { peek(false) }
@@ -910,12 +1012,13 @@ struct Fold: View {
     }
 
     /// A popover opened from a button in the column, still open: the
-    /// bookmarks list or the extensions menu. Folding the column would take
-    /// it along, so it holds the column out wherever the pointer has gone,
-    /// on the way to a bookmark over the page included (#88). The address
-    /// bar being typed in is the same: it stays until it is closed.
+    /// bookmarks list, the Library or the extensions menu. Folding the
+    /// column would take it along, so it holds the column out wherever the
+    /// pointer has gone, on the way to a bookmark over the page included
+    /// (#88). The address bar being typed in is the same: it stays until it
+    /// is closed.
     private var holding: Bool {
-        if browser.bookmarksOpen || browser.editingInline || browser.peekHeld { return true }
+        if browser.bookmarksOpen || browser.librarySlide.hangs || browser.editingInline || browser.peekHeld { return true }
         if #available(macOS 15.4, *), Extensions.of(browser.profileID).menuOpen { return true }
         return false
     }
@@ -925,8 +1028,16 @@ struct Fold: View {
         browser.folded && !browser.frontFillsHere
     }
 
+    /// The column gone, or going. Fading, it stands there whole until the
+    /// page under it is drawn (Browser.moveColumn).
     private var lightsOff: Bool {
-        browser.folded && !browser.peeking
+        browser.folded && !browser.peeking && !browser.fadeWaits
+    }
+
+    /// The column out over the page, its shadow on it: for a look, and
+    /// until it has faded where it fades, or the shadow was gone before it.
+    private var overPage: Bool {
+        browser.tabsAway && (browser.peeking || browser.fadeHeld && !browser.fadesDocked)
     }
 
     /// The window's buttons out of sight: gone with the column, and no row
@@ -1295,6 +1406,7 @@ struct Fold: View {
         }
         // The column fades where it stands, and in the row they stay.
         if browser.lightsInRow { return settleLights(bar, in: window) }
+        let traded = browser.lightsAtRow && tradesLights
         if browser.lightsAtRow {
             browser.lightsAtRow = false
             Lights.refreshIfMoved(window)
@@ -1302,7 +1414,7 @@ struct Fold: View {
         if layout.sidebar {
             // Ridden frame by frame with the column (LightsRide), unless it fades.
             if Motion.fadesColumn {
-                Fold.slide(bar, off: lightsOff, by: layout.columnWidth, right: onRight, inset: lightsInset)
+                Fold.slide(bar, off: lightsOff, by: layout.columnWidth, right: onRight, inset: lightsInset, anew: traded)
             } else {
                 LightsRide.place(bar, offset: columnOffset, inset: lightsInset, hidden: lightsOff)
             }
@@ -1311,13 +1423,20 @@ struct Fold: View {
         }
     }
 
-    /// The lights in the row above the page at once, nothing sliding.
+    /// The lights in the row above the page at once, nothing sliding. From
+    /// a corner they couldn't stay in (`tradesLights`), they fade in there
+    /// as the column fades out.
     private func settleLights(_ bar: NSView, in window: NSWindow) {
+        let traded = !browser.lightsAtRow && tradesLights
         if !browser.lightsAtRow {
             browser.lightsAtRow = true
             Lights.refreshIfMoved(window)
         }
-        Fold.reset(bar, inset: Fold.rowInset, hidden: false)
+        if traded, Motion.fadesColumn {
+            Fold.slide(bar, off: false, by: 0, inset: Fold.rowInset, anew: true)
+        } else {
+            Fold.reset(bar, inset: Fold.rowInset, hidden: false)
+        }
     }
 
     /// The window in front's title bar, for the bench.
@@ -1342,9 +1461,10 @@ struct Fold: View {
     /// gone. So they come in from the chosen edge and go back off it, on the
     /// column's own spring (Motion.fold, in Core Animation's terms) — from
     /// wherever they are, when the pointer turns back halfway. `up` sends
-    /// the strip's lights off the top edge.
+    /// the strip's lights off the top edge. `anew`: they were somewhere else
+    /// in the window until now, so a fade has them come from nothing.
     static func slide(_ bar: NSView, off: Bool, by width: CGFloat, up: Bool = false,
-                      right: Bool = false, inset: CGSize = .zero) {
+                      right: Bool = false, inset: CGSize = .zero, anew: Bool = false) {
         slides += 1
         let turn = slides
         guard let layer = bar.layer else {
@@ -1352,12 +1472,20 @@ struct Fold: View {
             return
         }
         LightsRide.position(bar, layer: layer, offset: 0, inset: inset)
-        // Faded in place with the column (Browser.moveColumn).
+        // Faded in place with the column (Browser.moveColumn), from how much
+        // of them shows, read before the fade they are on is let go of:
+        // turned back halfway, they blinked.
         if !up, Motion.fadesColumn {
+            let from = bar.isHidden || anew ? 0 : (layer.presentation()?.opacity ?? 1)
+            let to: Swift.Float = off ? 0 : 1
             layer.removeAnimation(forKey: "fold")
+            guard from != to else {
+                bar.isHidden = off
+                return
+            }
             let fade = CABasicAnimation(keyPath: "opacity")
-            fade.fromValue = bar.isHidden ? 0 : (layer.presentation()?.opacity ?? 1)
-            fade.toValue = off ? 0 : 1
+            fade.fromValue = from
+            fade.toValue = to
             fade.duration = Motion.fade
             fade.timingFunction = CAMediaTimingFunction(name: .easeInEaseOut)
             fade.fillMode = .forwards
@@ -1633,12 +1761,13 @@ class FoldCover: NSView {
 }
 
 /// The loading line (idea 269, #1650): a line along the page's top, as far
-/// as WebKit says the page has come, only while it is loading. First only
-/// with the tabs folded away, where the ring on the tab was out of sight;
-/// with the tabs in sight too since 98550e04. Off unless its switch is
-/// turned on (Settings › Appearance, 221e0ba7). Drawn by a layer watching
-/// the view, so the page's progress never makes SwiftUI lay anything out
-/// again.
+/// as WebKit says the page has come and slowly on between its steps
+/// (LoadingCourse), only until there is something to read (PageArrival):
+/// WebKit's own measure waits for the last image and tracker, and a page
+/// already there to read read as stuck. First only with the tabs folded
+/// away, where the ring on the tab was out of sight; with the tabs in sight
+/// too since 98550e04. Drawn by a layer watching the view, so the page's
+/// progress never makes SwiftUI lay anything out again.
 struct LoadingLine: NSViewRepresentable {
     let web: WKWebView?
     /// The space's colour (Palette.accent).
@@ -1655,9 +1784,14 @@ struct LoadingLine: NSViewRepresentable {
         private let line = CALayer()
         private var watched: [NSKeyValueObservation] = []
         private weak var web: WKWebView?
-        /// What the bench reads: shown, and how far along.
+        /// The page's load the line is of (PageView.loadNumber).
+        private var load = 0
+        private var course = LoadingCourse()
+        /// What the bench reads: shown, and how far along by WebKit's word.
         private(set) var shown = false
         private(set) var fraction: Double = 0
+        private static let across = "transform.scale.x"
+        private static let lit = 0.9
         var tint: Color? {
             didSet { if tint != oldValue { paint() } }
         }
@@ -1666,9 +1800,9 @@ struct LoadingLine: NSViewRepresentable {
             super.init(frame: frame)
             wantsLayer = true
             paint()
-            line.opacity = 0
             line.anchorPoint = .zero
             layer?.addSublayer(line)
+            draw()
         }
 
         required init?(coder: NSCoder) { nil }
@@ -1692,53 +1826,130 @@ struct LoadingLine: NSViewRepresentable {
 
         func watch(_ next: WKWebView?) {
             guard next !== web || (next == nil && !watched.isEmpty) else { return }
+            if shown { (web as? PageView)?.lineLeft = course.place(at: CACurrentMediaTime()) }
             watched = []
             web = next
-            guard let next else { show(false, 0, animated: false); return }
-            let changed: (WKWebView) -> Void = { [weak self] web in
-                MainActor.assumeIsolated { self?.show(web.isLoading, web.estimatedProgress, animated: true) }
-            }
+            shown = false
+            fraction = 0
+            course = LoadingCourse()
+            draw()
+            guard let next else { return }
+            let changed: @Sendable () -> Void = { [weak self] in MainActor.assumeIsolated { self?.follow() } }
             watched = [
-                next.observe(\.estimatedProgress, options: [.new]) { web, _ in changed(web) },
-                next.observe(\.isLoading, options: [.new]) { web, _ in changed(web) },
+                next.observe(\.estimatedProgress, options: [.new]) { _, _ in changed() },
+                next.observe(\.isLoading, options: [.new]) { _, _ in changed() },
             ]
-            show(next.isLoading, next.estimatedProgress, animated: false)
+            if let page = next as? PageView {
+                watched += [
+                    page.observe(\.readable, options: [.new]) { _, _ in changed() },
+                    page.observe(\.loadNumber, options: [.new]) { _, _ in changed() },
+                ]
+            }
+            // A tab gone to while it loads: as far as its page has come at
+            // once, not run there from the left.
+            follow(from: max((next as? PageView)?.lineLeft ?? 0, next.estimatedProgress))
         }
 
-        override func layout() {
-            super.layout()
-            place(animated: false)
+        /// What the page says now, taken up. A load that has just begun
+        /// starts from the left, or `from` where it was already under way.
+        private func follow(from place: Double? = nil) {
+            guard let web else { return }
+            let page = web as? PageView
+            guard web.isLoading, page?.readable != true else {
+                if shown { end() }
+                return
+            }
+            let number = page?.loadNumber ?? 0
+            let begins = !shown || number != load
+            if begins {
+                shown = true
+                load = number
+                if let place { course.start(at: place) } else { course.start(stale: web.estimatedProgress) }
+            }
+            let seen = inSight
+            let goes = course.step(web.estimatedProgress, now: CACurrentMediaTime(),
+                                   runs: seen ? Motion.lineRuns : 0, creeps: seen ? Motion.lineCreeps : 0)
+            fraction = course.reached
+            if begins || goes { draw() }
         }
 
-        private func show(_ loading: Bool, _ progress: Double, animated: Bool) {
-            let was = shown
-            fraction = loading ? max(0.08, progress) : (was ? 1 : 0)
-            shown = loading
+        /// Run to the end, then fade, as a line that just stopped halfway
+        /// reads as a page that didn't come.
+        private func end() {
+            shown = false
+            fraction = 1
+            let seen = inSight
+            course.finish(now: CACurrentMediaTime(), runs: seen ? Motion.lineRuns : 0)
+            draw()
+            guard seen, let fade = Motion.through("opacity", from: LineView.lit, [
+                .init(to: LineView.lit, takes: Motion.lineRuns), .init(to: 0, takes: Motion.lineFades),
+            ]) else { return }
+            line.add(fade, forKey: "fade")
+        }
+
+        /// The course handed to the layer, in place of the one before.
+        private func draw() {
             CATransaction.begin()
-            // A new load starts from the left at once, not run back to it.
-            CATransaction.setDisableActions(!animated || (loading && !was))
-            CATransaction.setAnimationDuration(Motion.lineRuns)
-            place(animated: animated)
-            if loading {
-                line.opacity = 0.9
-            } else if was {
-                // Run to the end, then fade, as a line that just stopped
-                // halfway reads as a page that didn't come.
-                CATransaction.setCompletionBlock { [weak self] in
-                    guard let self, !self.shown else { return }
-                    CATransaction.begin()
-                    CATransaction.setAnimationDuration(Motion.lineFades)
-                    self.line.opacity = 0
-                    CATransaction.commit()
-                }
-            } else {
-                line.opacity = 0
+            CATransaction.setDisableActions(true)
+            line.removeAllAnimations()
+            line.opacity = shown ? Swift.Float(LineView.lit) : 0
+            line.setValue(course.end, forKeyPath: LineView.across)
+            if let move = Motion.through(LineView.across, from: course.from, course.legs) {
+                move.beginTime = line.convertTime(course.began, from: nil)
+                line.add(move, forKey: "run")
             }
             CATransaction.commit()
         }
 
-        private func place(animated: Bool) {
-            line.frame = CGRect(x: 0, y: 0, width: bounds.width * fraction, height: Metrics.loadingLine)
+        /// As wide as the page and scaled to how far along it is, so a
+        /// window made wider or narrower leaves its move as it was.
+        override func layout() {
+            super.layout()
+            CATransaction.begin()
+            CATransaction.setDisableActions(true)
+            line.bounds = CGRect(x: 0, y: 0, width: bounds.width, height: Metrics.loadingLine)
+            CATransaction.commit()
+        }
+
+        // MARK: nothing runs where nobody sees it
+
+        private var inSight: Bool {
+            window?.occlusionState.contains(.visible) == true && !isHiddenOrHasHiddenAncestor
+        }
+
+        override func viewDidMoveToWindow() {
+            super.viewDidMoveToWindow()
+            let seen = NSWindow.didChangeOcclusionStateNotification
+            NotificationCenter.default.removeObserver(self, name: seen, object: nil)
+            if let window { NotificationCenter.default.addObserver(self, selector: #selector(sightChanged), name: seen, object: window) }
+            sightChanged()
+        }
+
+        override func viewDidHide() {
+            super.viewDidHide()
+            sightChanged()
+        }
+
+        override func viewDidUnhide() {
+            super.viewDidUnhide()
+            sightChanged()
+        }
+
+        @objc private func sightChanged() {
+            if inSight { return follow() }
+            course.rest(now: CACurrentMediaTime())
+            draw()
+        }
+
+        // MARK: what the bench reads
+
+        /// Where the line really is on screen, how much of it shows, and
+        /// whether anything moves it: the presentation's word, not the
+        /// course's.
+        var drawn: (at: Double, opacity: Double, moves: Bool) {
+            let layer = line.presentation() ?? line
+            return ((layer.value(forKeyPath: LineView.across) as? NSNumber)?.doubleValue ?? 0,
+                    Double(layer.opacity), line.animationKeys()?.isEmpty == false)
         }
     }
 }
@@ -1747,6 +1958,9 @@ struct LoadingLine: NSViewRepresentable {
 /// built, woken or let go.
 struct TabLoadingLine: View {
     @ObservedObject var tab: Tab
+    /// Not read: a view built or let go says nothing itself, and is always
+    /// followed by the load it was built for starting, or ending.
+    @ObservedObject var nav: Navigation
     var tint: Color? = nil
 
     var body: some View {

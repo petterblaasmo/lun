@@ -87,6 +87,39 @@ final class RowCarryTests: XCTestCase {
         XCTAssertNotNil(browser.split(for: t[1]), "the pair stays a pair")
     }
 
+    /// One tap for each place passed, on the way up and on the way back, and
+    /// none for the moves in between or for letting go.
+    func testARowCarriedTapsOnceForEachPlace() async throws {
+        let browser = makeBrowser()
+        // Without splits, which tell the hand things of their own.
+        browser.prefs.splitView = false
+        browser.select(browser.tabs[4])
+        let window = makeWindow(browser)
+        try await settle()
+        var taps: [Touch] = []
+        Touch.listener = { taps.append($0) }
+        defer { Touch.listener = nil }
+        // five 136–168: up two rows of 34, and back.
+        let grab: CGFloat = 152
+        let up = Array(stride(from: grab - 2, through: grab - 70, by: -2))
+        try await send(.leftMouseDown, at: point(y: grab, in: window), in: window)
+        for y in up { try await send(.leftMouseDragged, at: point(y: y, in: window), in: window) }
+        XCTAssertEqual(taps, [.notch, .notch], "past four and past three")
+        for y in up.reversed() + [grab, grab - 2, grab] {
+            try await send(.leftMouseDragged, at: point(y: y, in: window), in: window)
+        }
+        XCTAssertEqual(taps, [.notch, .notch, .notch, .notch], "and past them again on the way back")
+        for y in up { try await send(.leftMouseDragged, at: point(y: y, in: window), in: window) }
+        taps = []
+        let order = browser.tabs.map(\.id)
+        try await send(.leftMouseUp, at: point(y: grab - 70, in: window), in: window)
+        try await settle()
+        XCTAssertNotEqual(browser.tabs.map(\.id), order, "put down in its new place")
+        browser.moveDisplayedTab(browser.tabs[0], to: 3)
+        try await settle()
+        XCTAssertEqual(taps, [], "neither the row put down nor one moved without a hand taps")
+    }
+
     /// The column mid-carry, with a red line where the hand is, for looking
     /// at by eye: only when ROW_CARRY_SHOTS names a folder. "five" is
     /// carried up past "four", the pair and "one", and back down.
@@ -389,6 +422,26 @@ final class RowCarryTests: XCTestCase {
         XCTAssertEqual(Browsers.all.count, windowsBefore)
     }
 
+    /// Out over the page with the hand, a tab passes no other, however far
+    /// up or down it goes: let go there, it leaves the row.
+    func testATabCarriedOffItsRowTapsForNoPlace() async throws {
+        let browser = makeBrowser()
+        let (window, y) = try await liftOutOfTheColumn(browser)
+        var taps: [Touch] = []
+        Touch.listener = { taps.append($0) }
+        defer { Touch.listener = nil }
+        let x = browser.layout.columnWidth + 60
+        for down in stride(from: CGFloat(4), through: 80, by: 4) {
+            try await send(.leftMouseDragged, at: NSPoint(x: x, y: y - down), in: window)
+        }
+        XCTAssertEqual(taps, [])
+        // Back in the column before letting go: out there, it would leave
+        // for a window of its own.
+        try await send(.leftMouseDragged, at: NSPoint(x: 70, y: y), in: window)
+        try await send(.leftMouseUp, at: NSPoint(x: 70, y: y), in: window)
+        try await settle()
+    }
+
     /// A row of the column, carried out past its right edge and still held,
     /// with the hand over the window.
     private func liftOutOfTheColumn(_ browser: Browser) async throws -> (NSWindow, CGFloat) {
@@ -463,6 +516,46 @@ final class RowCarryTests: XCTestCase {
         try await send(.leftMouseUp, at: NSPoint(x: grab + 240, y: y), in: window)
         try await settle()
         XCTAssertNotEqual(browser.tabs.map(\.id), order, "moved")
+    }
+
+    /// Two tabs further along change places: this one keeps its own, and
+    /// every width is the same, so its slot is the one made before
+    /// (StripSlot). Carried past the next place it goes after the tab there
+    /// now, not the one there when the slot was made.
+    func testATabAcrossTheTopIsCarriedAlongTheRowAsItIsNow() async throws {
+        let browser = makeBrowser()
+        browser.prefs.splitView = false
+        browser.prefs.defaultSidebar = false
+        let t = browser.tabs
+        browser.select(t[0])
+        TabBar.drawnItems = [:]
+        defer { TabBar.drawnItems = [:] }
+        let window = NSWindow(contentRect: NSRect(x: -20_000, y: -20_000, width: 1100, height: Shared.prefs.defaultLayout.strip),
+                              styleMask: .borderless, backing: .buffered, defer: false)
+        window.isReleasedWhenClosed = false
+        window.contentView = NSHostingView(rootView: TabBar(browser: browser).environment(\.recordsBands, true))
+        window.orderFrontRegardless()
+        windows.append(window)
+        try await settle()
+        let second = try XCTUnwrap(TabBar.drawnItems[t[1].id]), third = try XCTUnwrap(TabBar.drawnItems[t[2].id])
+        let made = Bench.bodies["stripSlot", default: 0]
+        browser.moveDisplayedTab(t[3], to: 2)
+        XCTAssertEqual(browser.tabs.map(\.id), [t[0], t[1], t[3], t[2], t[4]].map(\.id))
+        try await Task.sleep(for: .milliseconds(800))
+        XCTAssertLessThan(Bench.bodies["stripSlot", default: 0] - made, t.count, "the ones that stayed were made again")
+
+        TabDrag.testPointer = NSPoint(x: window.frame.midX, y: window.frame.midY)
+        defer { TabDrag.testPointer = nil }
+        let y = Shared.prefs.defaultLayout.strip / 2
+        // From the left of the tab, clear of its cross, as far as one place on.
+        let grab = second.minX + 40, far = third.minX - second.minX
+        try await send(.leftMouseDown, at: NSPoint(x: grab, y: y), in: window)
+        for x in stride(from: grab + 4, through: grab + far, by: 4) {
+            try await send(.leftMouseDragged, at: NSPoint(x: x, y: y), in: window)
+        }
+        try await send(.leftMouseUp, at: NSPoint(x: grab + far, y: y), in: window)
+        try await settle()
+        XCTAssertEqual(browser.tabs.map(\.id), [t[0], t[3], t[1], t[2], t[4]].map(\.id), "after the tab there now")
     }
 
     private func shoot(_ view: NSView?, _ folder: String?, _ name: String) throws {

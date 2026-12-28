@@ -290,14 +290,12 @@ struct HistoryPanel: View {
         let act: () -> Void
 
         @ObservedObject private var icons = SiteIcons.shared
-        @Environment(\.asksSitesForIcons) private var allowed
 
         private var asks: URL? { URL(string: "https://" + host) }
 
         var body: some View {
             SideChoice(title: Address.withoutWWW(host), icon: icons.icon(host: host), globe: true, count: count, on: on, act: act)
-                .onAppear { if allowed { icons.want(asks) } }
-                .onDisappear { if allowed { icons.unwant(asks) } }
+                .asksForIcon(of: asks)
         }
     }
 
@@ -850,7 +848,22 @@ struct DownloadsPanel: View {
         }
 
         var body: some View {
-            if onPage { line } else { block }
+            Group {
+                if onPage { line } else { block }
+            }
+            .background { wash }
+        }
+
+        /// Asked for again while it comes in: this one. The wash the rows
+        /// under it have when they are chosen or pointed at (RowButton).
+        private var wash: some View {
+            // The downloads card keeps its rows in from its edge itself.
+            let onCard = side < 14
+            return RoundedRectangle(cornerRadius: onPage || onCard ? Radius.card : Radius.row, style: .continuous)
+                .fill(entry.lit ? (onPage ? Palette.wash : Palette.fillHover) : .clear)
+                .padding(.horizontal, onPage || onCard ? 0 : RowButton<EmptyView, EmptyView>.inset)
+                .padding(.vertical, onPage ? 0 : 2)
+                .animation(entry.lit ? Motion.quick : Motion.dissolve, value: entry.lit)
         }
 
         /// On the page: the file's icon, its name, how far it has come in
@@ -897,7 +910,7 @@ struct DownloadsPanel: View {
 
             var body: some View {
                 Capsule()
-                    .fill(Palette.hairline)
+                    .fill(Palette.undone)
                     .overlay(alignment: .leading) {
                         GeometryReader { room in
                             Capsule()
@@ -930,10 +943,10 @@ struct DownloadsPanel: View {
                         if let fraction = entry.fraction {
                             // Grey, as the ring in the chrome is.
                             Capsule()
-                                .fill(Palette.hairline)
+                                .fill(Palette.undone)
                                 .overlay(alignment: .leading) {
                                     Capsule()
-                                        .fill(Palette.ink.opacity(0.6))
+                                        .fill(Palette.done)
                                         .frame(width: 68 * min(1, max(0, fraction)))
                                 }
                                 .frame(width: 68, height: 3)
@@ -1149,8 +1162,10 @@ struct DownloadsPanel: View {
             } trailing: {
                 if hovering {
                     HStack(spacing: 12) {
-                        if keep.stillThere { Quick("Show in Finder", act: reveal) }
-                        Quick("Remove", tint: Palette.danger, act: forget)
+                        // Solid, the two alike: on the lit row over a
+                        // strong space's colour no red can be read.
+                        if keep.stillThere { Quick("Show in Finder", solid: true, act: reveal) }
+                        Quick("Remove", tint: Palette.danger, solid: true, act: forget)
                     }
                     .padding(.leading, 12)
                     .padding(.trailing, onCard ? 12 : 14)

@@ -86,6 +86,54 @@ final class PlayerTests: XCTestCase {
         browser.close(a)
         XCTAssertNil(browser.player, "A closed tab has nothing to show")
     }
+
+    /// Asked whether its video floats, a tab has no row until the answer is
+    /// in: it flashed up at the foot of the sidebar as the video left.
+    func testARowWaitsForTheAnswer() {
+        let a = tab("https://a.example"), b = tab("https://b.example"), c = tab("https://c.example")
+        browser.activeID = c.id
+        a.noisy = true
+        b.noisy = true
+        let first = browser.holdPlayers([a, nil])
+        XCTAssertEqual(browser.players.map(\.id), [b.id], "Only the row of the tab that was asked")
+        // Back and away again before the page has answered.
+        let second = browser.holdPlayers([a, b])
+        XCTAssertTrue(browser.players.isEmpty, "And of the other page of a pair")
+        browser.releasePlayers(first)
+        browser.releasePlayers(first)
+        browser.releasePlayers(nil)
+        XCTAssertTrue(browser.players.isEmpty, "The first answer, twice over, lets go of its own alone")
+        browser.releasePlayers(second)
+        XCTAssertEqual(browser.players.map(\.id), [b.id, a.id])
+    }
+
+    func testARowIsNotHeldByAPageThatNeverAnswers() async throws {
+        let a = tab("https://a.example"), b = tab("https://b.example")
+        browser.activeID = b.id
+        a.noisy = true
+        _ = browser.holdPlayers([a])
+        XCTAssertNil(browser.player)
+        for _ in 0..<100 where browser.player == nil { try await Task.sleep(nanoseconds: 50_000_000) }
+        XCTAssertTrue(browser.player === a, "Its row comes on its own")
+        // The tab closed meanwhile leaves nothing behind.
+        let ask = browser.holdPlayers([a])
+        browser.close(a)
+        browser.releasePlayers(ask)
+        XCTAssertFalse(browser.playerHolds.held(a.id))
+        XCTAssertNil(browser.player)
+    }
+
+    /// One in macOS's picture in picture has its pause there, whoever sent it.
+    func testNoRowForOneInPictureInPicture() {
+        let a = tab("https://a.example"), b = tab("https://b.example")
+        browser.activeID = b.id
+        a.noisy = true
+        browser.webView(a.web, hasVideoInPictureInPictureDidChange: true)
+        XCTAssertNil(browser.player)
+        browser.webView(a.web, hasVideoInPictureInPictureDidChange: false)
+        XCTAssertTrue(browser.player === a, "Out of it and still playing: its row is back")
+        XCTAssertTrue(browser.responds(to: NSSelectorFromString("_webView:hasVideoInPictureInPictureDidChange:")))
+    }
 }
 
 /// Several tabs playing at once, as in idea 1332 (music, two videos one of

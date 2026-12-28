@@ -285,7 +285,7 @@ struct AgentSummaryPanel: View {
             }
             HStack {
                 Spacer(minLength: 0)
-                CardButton(title: left.isEmpty ? "Put Away" : left.count == 1 ? "Close Its Page" : "Close Its \(left.count) Pages") {
+                CardButton(title: left.isEmpty ? "Dismiss" : left.count == 1 ? "Close Its Page" : "Close Its \(left.count) Pages") {
                     dones.close(done)
                 }
             }

@@ -390,6 +390,7 @@ extension Browser {
             seeking.takesKeys = seeking.hasKeys
             if let window { PaneStage.stages.object(forKey: window)?.findStands = true }
         }
+        page.errand.used = true
         // Kept from a grouped tab, it joins that group, as a link opened
         // from there does (see open).
         if prefs.usesTabGroups, !page.shy, let from { page.groupID = from.groupID }
@@ -548,14 +549,14 @@ struct PeekPanel: View {
             // Solid underneath, as the page in the window is (see
             // Stage): until the page draws its first frame, the
             // panel was only its border over the page behind.
-            Page(tab: tab)
+            Page(tab: tab, leans: false)
                 // For the glow at its foot until then (Hearth).
                 .environment(\.spaceTint, browser.washSpace.tint)
                 .background(Palette.ground)
                 .clipShape(shape)
                 .elevated(.overlay, in: shape, fill: Palette.ground, lift: growth == nil ? 1 : 0)
                 .overlay {
-                    shape.strokeBorder(Color(nsColor: .labelColor).opacity(CardEdge.edge), lineWidth: 1 / max(displayScale, 1))
+                    shape.strokeBorder(Palette.cardEdge, lineWidth: 1 / max(displayScale, 1))
                         .opacity(growth != nil && corner > 0 ? 1 : 0)
                         .allowsHitTesting(false)
                 }

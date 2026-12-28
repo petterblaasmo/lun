@@ -4,9 +4,9 @@ import XCTest
 @testable import Search
 
 /// The floating video's window under two fingers: a swipe too short to be a
-/// flick places it point for point, a pinch sizes it to where the fingers
-/// lift, and one that begins over it is its own whichever window has the
-/// keys.
+/// flick places it point for point, a flick sends it off at their speed and
+/// can be caught, a pinch sizes it to where the fingers lift, and one that
+/// begins over it is its own whichever window has the keys.
 ///
 /// Everything here is arithmetic and a window off every screen handed made-up
 /// events: what a trackpad sends, and how any of it feels, is by hand.
@@ -104,12 +104,338 @@ final class FloatGestureTests: XCTestCase {
         }
     }
 
+    /// Pulled far enough at the side that letting go puts it in there, the
+    /// hand is told, and told again if it comes back from there.
+    func testThePullAtASideTapsWhereItWouldGoIn() throws {
+        try withFloat(flicks: true) { _, panel, controls in
+            var taps: [Touch] = []
+            Touch.listener = { taps.append($0) }
+            defer { Touch.listener = nil }
+            panel.setFrameOrigin(NSPoint(x: screen.maxX - 12 - panel.frame.width, y: screen.midY))
+            let fingers = Fingers()
+            func go(_ dx: CGFloat, times: Int = 1) {
+                fingers.move(dx: dx, dy: 0)
+                for _ in 0..<times { controls.scrollWheel(with: fingers) }
+            }
+            fingers.part = .began
+            go(0)
+            fingers.part = .changed
+            go(8, times: 11)
+            XCTAssertEqual(taps, [], "88 points: not yet")
+            go(8, times: 3)
+            XCTAssertEqual(taps, [.latch], "once, at 90")
+            go(-8, times: 4)
+            XCTAssertEqual(taps, [.latch, .unlatch], "back from there")
+            fingers.part = .ended
+            go(0)
+            XCTAssertNil(controls.docked, "let go short of it")
+            XCTAssertEqual(taps, [.latch, .unlatch], "and springing back out says nothing")
+
+            taps = []
+            swipe(controls, by: CGVector(dx: 120, dy: 0), steps: 12)
+            XCTAssertEqual(controls.docked, .right)
+            XCTAssertEqual(taps, [.latch], "gone in: letting go is what it said")
+            swipe(controls, by: CGVector(dx: -60, dy: 0), steps: 6)
+            XCTAssertNil(controls.docked)
+            XCTAssertEqual(taps, [.latch], "brought out again by a swipe that waits for nothing")
+        }
+    }
+
     func testWithFlicksOffASwipeMovesItAsItDid() throws {
         try withFloat(flicks: false) { _, panel, controls in
             let from = panel.frame
             swipe(controls, by: CGVector(dx: 150, dy: -90), steps: 10)
             XCTAssertEqual(panel.frame.minX, from.minX + 150, accuracy: 0.01)
             XCTAssertEqual(panel.frame.minY, from.minY - 90, accuracy: 0.01)
+        }
+    }
+
+    // MARK: - on its way
+
+    /// How far from its corner a window flung `far` across at `speed` is,
+    /// `after` seconds in.
+    private func left(_ far: CGFloat, at speed: CGFloat, after: CFTimeInterval) -> CGFloat {
+        let flight = Float.Flight(to: NSPoint(x: far, y: 0), from: .zero, speed: CGVector(dx: speed, dy: 0), start: 0)
+        return far - flight.at(after).place.x
+    }
+
+    func testItSetsOffAtTheSpeedItIsGivenEachWayForItself() {
+        for bounces in [false, true] {
+            let flight = Float.Flight(to: NSPoint(x: 900, y: 400), from: NSPoint(x: 100, y: 100),
+                                      speed: CGVector(dx: 2400, dy: -300), start: 7, bounces: bounces)
+            let (place, speed, there) = flight.at(7)
+            XCTAssertEqual(place.x, 100, accuracy: 0.001)
+            XCTAssertEqual(place.y, 100, accuracy: 0.001)
+            XCTAssertEqual(speed.dx, 2400, accuracy: 0.001)
+            XCTAssertEqual(speed.dy, -300, accuracy: 0.001)
+            XCTAssertFalse(there)
+            let soon = flight.at(7.001).place
+            XCTAssertEqual(soon.x, 102.4, accuracy: 0.2)
+            XCTAssertEqual(soon.y, 99.7, accuracy: 0.2)
+            // Asked for a moment before it left, it hasn't yet.
+            XCTAssertEqual(flight.at(6.99).place.x, 100, accuracy: 0.001)
+        }
+        // From rest it goes as it always did, 56 % of the way left after a
+        // tenth of a second.
+        XCTAssertEqual(left(800, at: 0, after: 0.1), 446.3, accuracy: 0.1)
+    }
+
+    func testAHarderFlickIsNearerSooner() {
+        let away = [0, 1500, 4000, 9000].map { left(800, at: $0, after: 0.1) }
+        XCTAssertEqual(away, away.sorted(by: >))
+        XCTAssertLessThan(away[3], away[0] - 150)
+    }
+
+    /// Faster than its spring would have it, it stops in the corner.
+    func testHoweverHardItIsFlungItNeverPassesItsCorner() {
+        for speed in [2000, 12000, 40000] as [CGFloat] {
+            let flight = Float.Flight(to: NSPoint(x: 800, y: -400), from: .zero, speed: CGVector(dx: speed, dy: -speed), start: 0)
+            var last = NSPoint.zero
+            for frame in 0...150 {
+                let place = flight.at(Double(frame) / 120).place
+                XCTAssertGreaterThanOrEqual(place.x, last.x, "\(speed): turned back")
+                XCTAssertLessThanOrEqual(place.y, last.y, "\(speed): turned back")
+                XCTAssertLessThanOrEqual(place.x, 800, "\(speed): past it")
+                XCTAssertGreaterThanOrEqual(place.y, -400, "\(speed): past it")
+                last = place
+            }
+            XCTAssertEqual(last, NSPoint(x: 800, y: -400))
+        }
+    }
+
+    /// Over when it has settled, by itself and not by the time limit: no
+    /// step at the end that anybody could see, across the widest screens.
+    func testItIsOverWhenItHasSettled() {
+        let flights: [(far: CGFloat, speed: CGFloat, bounces: Bool)] = [
+            (30, 0, false), (800, 0, false), (800, 3000, false), (5000, 0, false), (5000, -8000, false), (-20, 400, false),
+            (430, 0, true), (600, 0, true), (-31, 1050, true), (-28, 0, true),
+        ]
+        for (far, speed, bounces) in flights {
+            let what = "\(far) points at \(speed)"
+            let flight = Float.Flight(to: NSPoint(x: far, y: 0), from: .zero, speed: CGVector(dx: speed, dy: 0), start: 0, bounces: bounces)
+            var frame = 0
+            var before = NSPoint.zero
+            while frame < 1000 {
+                let (place, _, there) = flight.at(Double(frame) / 120)
+                if there { break }
+                before = place
+                frame += 1
+            }
+            XCTAssertLessThan(CGFloat(frame) / 120, bounces ? Motion.flingBack.within : Motion.fling.within, what)
+            XCTAssertEqual(flight.at(Double(frame) / 120).place, flight.to, what)
+            XCTAssertEqual(before.x, far, accuracy: 1, what)
+        }
+    }
+
+    func testOnlyOneLetBackOutGoesPastItsPlace() {
+        func furthest(_ bounces: Bool) -> CGFloat {
+            let flight = Float.Flight(to: .zero, from: NSPoint(x: 430, y: 0), speed: .zero, start: 0, bounces: bounces)
+            return (0...120).map { flight.at(Double($0) / 120).place.x }.min() ?? 0
+        }
+        XCTAssertEqual(furthest(false), 0)
+        XCTAssertEqual(furthest(true), -70, accuracy: 1, "a sixth of the way, as it always did")
+    }
+
+    func testTurnedRoundOnItsWayItKeepsItsPlaceAndItsSpeed() {
+        let first = Float.Flight(to: NSPoint(x: 1000, y: 0), from: .zero, speed: CGVector(dx: 1200, dy: 0), start: 0)
+        let then = first.at(0.08)
+        let second = Float.Flight(to: .zero, from: then.place, speed: then.speed, start: 0.08)
+        XCTAssertEqual(second.at(0.08).place.x, then.place.x, accuracy: 0.001)
+        XCTAssertEqual(second.at(0.08).speed.dx, then.speed.dx, accuracy: 0.001)
+        XCTAssertGreaterThan(then.speed.dx, 1000)
+        XCTAssertGreaterThan(second.at(0.09).place.x, then.place.x, "on a little the way it was going, and then back")
+        XCTAssertEqual(second.at(2).place, .zero)
+    }
+
+    func testAFlickLeavesTheFingersAtTheirSpeed() throws {
+        try withFloat(flicks: true, moving: true) { _, panel, controls in
+            let from = panel.frame
+            // 20 across and 5 up every hundredth of a second, past 120
+            // points at the sixth move, the fingers still down.
+            swipe(controls, by: CGVector(dx: 160, dy: 40), steps: 8, every: 0.01)
+            let flight = try XCTUnwrap(controls.flight)
+            XCTAssertEqual(flight.speed.dx, 2000, accuracy: 1)
+            XCTAssertEqual(flight.speed.dy, 500, accuracy: 1)
+            XCTAssertEqual(flight.from.x, from.minX + 120, accuracy: 0.01, "from where the fingers had it")
+            XCTAssertEqual(flight.from.y, from.minY + 30, accuracy: 0.01)
+            XCTAssertEqual(flight.to, Float.corner(for: from, in: screen, toward: CGVector(dx: 160, dy: 40)))
+            controls.glideStep(at: flight.start + 0.05)
+            XCTAssertEqual(panel.frame.minX, flight.at(flight.start + 0.05).place.x, accuracy: 1)
+            controls.glideStep(at: flight.start + 2)
+            XCTAssertEqual(panel.frame.origin, flight.to)
+            XCTAssertNil(controls.flight)
+        }
+    }
+
+    /// Their speed as they lift, not what it was before they stopped.
+    func testFingersThatStoppedBeforeLiftingFlingItFromRest() throws {
+        try withFloat(flicks: true, moving: true) { _, _, controls in
+            swipe(controls, by: CGVector(dx: -60, dy: 0), steps: 3, every: 0.01, rest: 0.3)
+            XCTAssertEqual(try XCTUnwrap(controls.flight).speed, .zero)
+        }
+        try withFloat(flicks: true, moving: true) { _, _, controls in
+            swipe(controls, by: CGVector(dx: -60, dy: 0), steps: 3, every: 0.01)
+            XCTAssertEqual(try XCTUnwrap(controls.flight).speed.dx, -2000, accuracy: 1)
+        }
+    }
+
+    /// Flung, and `body` with it a twentieth of a second on its way.
+    private func inFlight(_ body: (Float.Flight, NSWindow, Float.Controls) throws -> Void) throws {
+        try withFloat(flicks: true, moving: true) { _, panel, controls in
+            swipe(controls, by: CGVector(dx: 150, dy: 0), steps: 5, every: 0.01)
+            let flight = try XCTUnwrap(controls.flight)
+            controls.glideStep(at: flight.start + 0.05)
+            XCTAssertNotNil(controls.flight)
+            XCTAssertGreaterThan(flight.to.x - panel.frame.minX, 100, "well short of its corner")
+            try body(flight, panel, controls)
+        }
+    }
+
+    func testFingersLaidOnItInFlightCatchItAndPlaceIt() throws {
+        // Two fingers most often rest a moment before they move. Quick ones
+        // don't.
+        for rested in [true, false] {
+            try inFlight { flight, panel, controls in
+                let caught = panel.frame.origin
+                let fingers = Fingers()
+                if rested {
+                    fingers.part = .mayBegin
+                    controls.scrollWheel(with: fingers)
+                    XCTAssertNil(controls.flight)
+                    controls.glideStep(at: flight.start + 0.2)
+                    XCTAssertEqual(panel.frame.origin, caught, "it stands still under them")
+                }
+                fingers.part = .began
+                controls.scrollWheel(with: fingers)
+                XCTAssertNil(controls.flight)
+                XCTAssertEqual(panel.frame.origin, caught)
+                fingers.part = .changed
+                fingers.move(dx: -9, dy: 6)
+                controls.scrollWheel(with: fingers)
+                fingers.part = .ended
+                fingers.move(dx: 0, dy: 0)
+                controls.scrollWheel(with: fingers)
+                XCTAssertNil(controls.flight, "placed, and left there")
+                XCTAssertEqual(panel.frame.minX, caught.x - 9, accuracy: 0.01)
+                XCTAssertEqual(panel.frame.minY, caught.y + 6, accuracy: 0.01)
+            }
+        }
+    }
+
+    func testFingersThatOnlyRestedOnItLetItGoOn() throws {
+        try inFlight { flight, panel, controls in
+            let fingers = Fingers()
+            fingers.part = .mayBegin
+            controls.scrollWheel(with: fingers)
+            fingers.part = .cancelled
+            controls.scrollWheel(with: fingers)
+            let on = try XCTUnwrap(controls.flight, "left halfway")
+            XCTAssertEqual(on.to, flight.to)
+            XCTAssertEqual(on.speed, .zero, "it had stopped")
+            controls.glideStep(at: on.start + 2)
+            XCTAssertEqual(panel.frame.origin, flight.to)
+            // Let be where it belongs, nothing sets it off again.
+            fingers.part = .mayBegin
+            controls.scrollWheel(with: fingers)
+            fingers.part = .cancelled
+            controls.scrollWheel(with: fingers)
+            XCTAssertNil(controls.flight)
+        }
+    }
+
+    func testCaughtItIsFlungOnFromWhereItWasCaught() throws {
+        try inFlight { _, panel, controls in
+            let caught = panel.frame
+            swipe(controls, by: CGVector(dx: -20, dy: 100), steps: 5, every: 0.01)
+            let back = try XCTUnwrap(controls.flight)
+            XCTAssertEqual(back.speed.dx, -400, accuracy: 1)
+            XCTAssertEqual(back.speed.dy, 2000, accuracy: 1)
+            XCTAssertEqual(back.from.x, caught.minX - 20, accuracy: 0.01)
+            XCTAssertEqual(back.to, Float.corner(for: caught, in: screen, toward: CGVector(dx: -20, dy: 100)))
+        }
+    }
+
+    /// The scroll two fingers begin is called off as they turn out to
+    /// pinch, which is not letting the window be.
+    func testCaughtByAPinchItDoesNotSetOffUnderIt() throws {
+        try inFlight { _, panel, controls in
+            let width = panel.frame.width
+            let fingers = Fingers()
+            fingers.part = .mayBegin
+            controls.scrollWheel(with: fingers)
+            fingers.part = .cancelled
+            controls.scrollWheel(with: fingers)
+            fingers.part = .began
+            fingers.pinch = 0.1
+            controls.magnify(with: fingers)
+            XCTAssertNil(controls.flight)
+            XCTAssertGreaterThan(panel.frame.width, width)
+        }
+    }
+
+    /// Let go of at a side it goes in, or springs back, at the window's own
+    /// speed under the pull. On its way in it isn't caught, and brought back
+    /// out it turns round without a stop.
+    func testAtASideItKeepsItsSpeedInAndOut() throws {
+        try withFloat(flicks: true, moving: true) { _, panel, controls in
+            panel.setFrameOrigin(NSPoint(x: screen.maxX - 12 - panel.frame.width, y: screen.midY))
+            let from = panel.frame.origin
+            swipe(controls, by: CGVector(dx: 100, dy: 0), steps: 10, every: 0.01)
+            XCTAssertEqual(controls.docked, .right)
+            let into = try XCTUnwrap(controls.flight)
+            XCTAssertEqual(into.speed.dx, 1000 * Float.Controls.give, accuracy: 1)
+            XCTAssertFalse(into.bounces)
+            controls.glideStep(at: into.start + 0.05)
+            let then = into.at(into.start + 0.05)
+
+            let fingers = Fingers()
+            fingers.part = .mayBegin
+            controls.scrollWheel(with: fingers)
+            fingers.part = .cancelled
+            controls.scrollWheel(with: fingers)
+            XCTAssertEqual(controls.flight?.start, into.start, "still on its way in")
+
+            swipe(controls, by: CGVector(dx: -30, dy: 0), steps: 3, every: 0.01)
+            XCTAssertNil(controls.docked)
+            let out = try XCTUnwrap(controls.flight)
+            XCTAssertTrue(out.bounces)
+            XCTAssertEqual(out.to, from)
+            XCTAssertEqual(out.from.x, then.place.x, accuracy: 1)
+            XCTAssertEqual(out.speed.dx, then.speed.dx, accuracy: 0.01, "on at the speed it had, and round")
+        }
+    }
+
+    /// Pulled at its side again before it is quite back: its place is the
+    /// one it was springing back to, not where the fingers caught it.
+    func testCaughtAsItSpringsBackItsPlaceIsStillItsOwn() throws {
+        try withFloat(flicks: true, moving: true) { _, panel, controls in
+            panel.setFrameOrigin(NSPoint(x: screen.maxX - 12 - panel.frame.width, y: screen.midY))
+            let from = panel.frame.origin
+            swipe(controls, by: CGVector(dx: 60, dy: 0), steps: 6, every: 0.01)
+            XCTAssertNil(controls.docked)
+            let back = try XCTUnwrap(controls.flight)
+            XCTAssertTrue(back.bounces)
+            XCTAssertEqual(back.to, from)
+            XCTAssertEqual(back.speed.dx, 1000 * Float.Controls.give, accuracy: 1)
+            controls.glideStep(at: back.start + 0.03)
+            XCTAssertGreaterThan(panel.frame.minX, from.x + 5)
+
+            swipe(controls, by: CGVector(dx: 60, dy: 0), steps: 6, every: 0.01)
+            let again = try XCTUnwrap(controls.flight)
+            XCTAssertEqual(again.to, from)
+            controls.glideStep(at: again.start + 0.03)
+            swipe(controls, by: CGVector(dx: 100, dy: 0), steps: 10, every: 0.01)
+            XCTAssertEqual(controls.docked, .right)
+            XCTAssertEqual(controls.dockedFrom, from)
+        }
+    }
+
+    func testUnderReduceMotionItIsSimplyThere() throws {
+        try withFloat(flicks: true) { _, panel, controls in
+            let from = panel.frame
+            swipe(controls, by: CGVector(dx: 160, dy: 40), steps: 8, every: 0.01)
+            XCTAssertNil(controls.flight)
+            XCTAssertEqual(panel.frame.origin, Float.corner(for: from, in: screen, toward: CGVector(dx: 160, dy: 40)))
         }
     }
 
@@ -520,6 +846,8 @@ final class FloatGestureTests: XCTestCase {
         var kind: NSEvent.EventType = .scrollWheel
         var part: NSEvent.Phase = []
         var pinch: CGFloat = 0
+        /// When, in seconds. Nought says nothing, as a made-up event does.
+        var when: TimeInterval = 0
         var host: NSWindow?
         var spot: NSPoint = .zero
         private var dx: CGFloat = 0
@@ -534,6 +862,7 @@ final class FloatGestureTests: XCTestCase {
         override var type: NSEvent.EventType { kind }
         override var phase: NSEvent.Phase { part }
         override var momentumPhase: NSEvent.Phase { [] }
+        override var timestamp: TimeInterval { when }
         override var isDirectionInvertedFromDevice: Bool { true }
         override var scrollingDeltaX: CGFloat { dx }
         override var scrollingDeltaY: CGFloat { dy }
@@ -542,23 +871,30 @@ final class FloatGestureTests: XCTestCase {
         override var locationInWindow: NSPoint { spot }
     }
 
-    /// Fingers down, `by` across and up the screen in `steps` moves, up.
-    private func swipe(_ controls: Float.Controls, by: CGVector, steps: Int) {
+    /// Fingers down, `by` across and up the screen in `steps` moves, up. One
+    /// move `every` so many seconds, for a speed, and `rest` before they lift.
+    private func swipe(_ controls: Float.Controls, by: CGVector, steps: Int, every: TimeInterval = 0, rest: TimeInterval = 0.01) {
         let fingers = Fingers()
+        if every > 0 { fingers.when = 100 }
         fingers.part = .began
         controls.scrollWheel(with: fingers)
         fingers.part = .changed
         fingers.move(dx: by.dx / CGFloat(steps), dy: by.dy / CGFloat(steps))
-        for _ in 0..<steps { controls.scrollWheel(with: fingers) }
+        for _ in 0..<steps {
+            fingers.when += every
+            controls.scrollWheel(with: fingers)
+        }
+        if every > 0 { fingers.when += rest }
         fingers.part = .ended
         fingers.move(dx: 0, dy: 0)
         controls.scrollWheel(with: fingers)
     }
 
     /// The floating window up in the middle of the made-up screen, where
-    /// nothing glides: under Reduce Motion it is simply where it goes.
+    /// nothing glides: under Reduce Motion it is simply where it goes. Or
+    /// `moving`, stepped by hand: its own clock waits for the test to end.
     private func withFloat(
-        flicks: Bool, page: NSView? = nil, picture: NSRect? = nil,
+        flicks: Bool, moving: Bool = false, page: NSView? = nil, picture: NSRect? = nil,
         _ body: (Float, NSWindow, Float.Controls) throws -> Void
     ) throws {
         _ = NSApplication.shared
@@ -568,7 +904,7 @@ final class FloatGestureTests: XCTestCase {
         Float.benchAway = middle
         Float.benchScreens = [screen]
         Float.flicks = flicks
-        Motion.testReduceMotion = true
+        Motion.testReduceMotion = !moving
         let floater = Float()
         defer {
             floater.drop()
@@ -578,6 +914,8 @@ final class FloatGestureTests: XCTestCase {
         floater.lift(page ?? NSView(frame: NSRect(x: 0, y: 0, width: 440, height: 247)), picture: picture)
         let panel = try XCTUnwrap(floater.benchWindow)
         let controls = try XCTUnwrap(panel.contentView?.subviews.compactMap { $0 as? Float.Controls }.first)
+        // Landed, so that its clock stops with the test.
+        defer { controls.glideStep(at: .infinity) }
         XCTAssertEqual(panel.frame, NSRect(origin: middle, size: NSSize(width: 440, height: 247)))
         XCTAssertFalse(NSScreen.screens.contains { $0.frame.intersects(panel.frame) }, "off every screen")
         try body(floater, panel, controls)

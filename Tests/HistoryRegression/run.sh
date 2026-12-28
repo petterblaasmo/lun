@@ -10,6 +10,7 @@ swiftc \
   -swift-version 5 \
   "$repo_root/Sources/Search/Address.swift" \
   "$repo_root/Sources/Search/History.swift" \
+  "$repo_root/Sources/Search/KnownSites.swift" \
   "$repo_root/Sources/Search/Fuzzy.swift" \
   "$repo_root/Sources/Search/AtRest.swift" \
   "$repo_root/Sources/Search/Registrable.swift" \

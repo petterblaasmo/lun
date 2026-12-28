@@ -153,6 +153,55 @@ final class PinFoldersTests: XCTestCase {
         XCTAssertEqual(PinTree.lines(pins: [], folders: [x, y, lost]).count, 3)
     }
 
+    func testRepeatedFolderIDsKeepTheFirstAndRowsStayInOrder() {
+        let work = folder("Work"), child = folder("Notes", in: work.id)
+        var duplicate = work
+        duplicate.name = "Other"
+        duplicate.collapsed = true
+        var live = folder("Feed")
+        live.feed = URL(string: "https://example.org/feed")
+        let a = UUID(), b = UUID(), c = UUID(), d = UUID(), e = UUID()
+        let rows: [(id: UUID, folder: UUID?)] = [
+            (a, live.id), (b, work.id), (c, UUID()), (d, child.id), (e, work.id)
+        ]
+        XCTAssertEqual(PinTree.lines(pins: rows, folders: [child, work, duplicate, live]), [
+            .folder(work, depth: 0), .folder(child, depth: 1), .pin(d, depth: 2),
+            .pin(b, depth: 1), .pin(e, depth: 1), .folder(live, depth: 0),
+            .pin(a, depth: 0), .pin(c, depth: 0)
+        ])
+        XCTAssertEqual(PinTree.lines(pins: rows, folders: []), rows.map { .pin($0.id, depth: 0) })
+        let levels = PinTree.levels(pins: rows, folders: [child, work, duplicate, live])
+        XCTAssertEqual(levels[nil], [.folder(work.id), .folder(live.id), .pin(a), .pin(c)])
+        XCTAssertEqual(levels[work.id], [.folder(child.id), .pin(b), .pin(e)])
+        XCTAssertEqual(levels[child.id], [.pin(d)])
+        XCTAssertNil(levels[live.id], "a live folder holds no level of its own")
+    }
+
+    /// Which folder of a ring is cut loose, and one outside it that only
+    /// leads into it, goes by the order they are in: as it did when every
+    /// step looked the whole list through.
+    func testARingIsCutWhereTheFirstFolderToMeetItStands() {
+        var a = folder("A"), b = folder("B"), c = folder("C")
+        a.parent = b.id
+        b.parent = c.id
+        c.parent = b.id
+        XCTAssertEqual(PinTree.sanitized([a, b, c]).map(\.parent), [nil, nil, b.id])
+        XCTAssertEqual(PinTree.sanitized([b, c, a]).map(\.parent), [nil, b.id, b.id])
+        XCTAssertEqual(PinTree.sanitized([c, a, b]).map(\.parent), [nil, b.id, c.id])
+    }
+
+    func testAFolderHundredsDeepStaysWhereItIsWhicheverComesFirst() {
+        let deep = chain(400)
+        XCTAssertEqual(PinTree.sanitized(deep), deep)
+        let upsideDown = Array(deep.reversed())
+        XCTAssertEqual(PinTree.sanitized(upsideDown), upsideDown)
+        XCTAssertEqual(PinTree.lines(pins: [], folders: upsideDown).map(\.depth), Array(0..<400))
+        // A ring at the very top of it takes only the ring apart.
+        var ring = deep
+        ring[0].parent = deep[1].id
+        XCTAssertEqual(PinTree.sanitized(ring), deep)
+    }
+
     /// Folders `count` deep, each inside the one before: 1 › 2 › 3 › …
     private func chain(_ count: Int) -> [PinFolder] {
         var out: [PinFolder] = []

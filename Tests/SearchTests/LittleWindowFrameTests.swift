@@ -111,14 +111,14 @@ final class LittleWindowFrameTests: XCTestCase {
         }
     }
 
-    /// Named for its page, then Little Lun, as Zen names Little Zen; it
+    /// Named for its page, then Small Window, as Zen names Little Zen; it
     /// grows in as an alert does, and can show over another app's full
     /// screen.
     func testItsNameAndHowItOpens() throws {
         let browser = Browser(record: WindowRecord())
         let (little, window) = try preview(for: browser)
         defer { little.close() }
-        XCTAssertTrue(window.title.hasSuffix("Little Lun"), window.title)
+        XCTAssertTrue(window.title.hasSuffix("Small Window"), window.title)
         XCTAssertEqual(window.animationBehavior, .alertPanel)
         XCTAssertTrue(window.collectionBehavior.contains(.fullScreenAuxiliary))
         XCTAssertEqual(window.minSize, NSSize(width: 400, height: 300))

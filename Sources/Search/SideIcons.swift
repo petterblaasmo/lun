@@ -81,7 +81,7 @@ enum IconTiles {
         if tab.shy { marks.append("Private") }
         if tab.recording { marks.append("Recording") }
         marks += CaptureSign.words(tab)
-        if !tab.loading && tab.muted { marks.append("Muted") } else if !tab.loading && tab.noisy { marks.append("Playing sound") }
+        if !tab.loading && tab.muted { marks.append(tab.sound.site == nil ? "Muted" : "Site muted") } else if !tab.loading && tab.noisy { marks.append("Playing sound") }
         if !marks.isEmpty { lines.append(marks.joined(separator: " · ")) }
         return lines.joined(separator: "\n")
     }
@@ -92,14 +92,13 @@ enum IconTiles {
 /// built again for a change none of them showed.
 struct IconTile: View, Equatable {
     @Environment(\.greys) private var greys
-    @Environment(\.tabShortcutNumbers) private var shortcutNumbers
     let browser: Browser
     /// Where this window has its tabs (#502).
     private var layout: TabLayout { browser.layout }
     @ObservedObject var prefs: Preferences
     @ObservedObject var tab: Tab
+    @ObservedObject var nav: Navigation
     let live: Bool
-    let pill: Namespace.ID
     let close: () -> Void
     var interactive = true
     /// Half of a pair: the pair's tile draws the ground and the edge.
@@ -114,13 +113,13 @@ struct IconTile: View, Equatable {
     /// rest of that is the tab's own, read as the tile is drawn.
     private let grouped: Bool
 
-    init(browser: Browser, prefs: Preferences, tab: Tab, live: Bool, pill: Namespace.ID,
+    init(browser: Browser, prefs: Preferences, tab: Tab, live: Bool,
          close: @escaping () -> Void, interactive: Bool = true, half: Bool = false) {
         self.browser = browser
         self.prefs = prefs
         self.tab = tab
+        nav = tab.nav
         self.live = live
-        self.pill = pill
         self.close = close
         self.interactive = interactive
         self.half = half
@@ -133,7 +132,7 @@ struct IconTile: View, Equatable {
     /// The close action is left out: it closes the same tab every time.
     static func == (a: IconTile, b: IconTile) -> Bool {
         a.browser === b.browser && a.prefs === b.prefs && a.tab === b.tab && a.live == b.live
-            && a.pill == b.pill && a.interactive == b.interactive && a.half == b.half
+            && a.interactive == b.interactive && a.half == b.half
             && a.selected == b.selected && a.pickedAmongOthers == b.pickedAmongOthers
             && a.peek === b.peek && a.grouped == b.grouped
     }
@@ -180,13 +179,20 @@ struct IconTile: View, Equatable {
 
     var body: some View {
         let _ = Bench.count("row")
+        if interactive {
+            controls(face)
+        } else {
+            // One of the map's: only its picture (see SideRow's body).
+            face.cornerSpeaker(tab).transition(.row(from: .center))
+        }
+    }
+
+    private var face: some View {
         ZStack {
             if middleCrossShows {
                 // The cross, drawn over this with what takes its press.
                 Color.clear
-            } else if interactive, let number = shortcutNumbers[tab.id] {
-                TabShortcutNumber(number: number)
-            } else if tab.loading {
+            } else if nav.loading {
                 Ring()
             } else if tab.isBlank {
                 Image(systemName: "plus.magnifyingglass")
@@ -200,6 +206,7 @@ struct IconTile: View, Equatable {
                     .stepsBack(pointsAtCross && crossShows)
             }
         }
+        .modifier(NumberInPlace(numbers: browser.tabNumbers, id: tab.id, on: interactive && !middleCrossShows))
         .frame(width: Metrics.iconTile, height: Metrics.iconTile)
         .overlay {
             if closable && middle {
@@ -227,9 +234,6 @@ struct IconTile: View, Equatable {
                 PeekBadge(page: page, size: 12).padding(1)
             }
         }
-        .overlay(alignment: .bottomTrailing) {
-            if speaker { CornerSpeaker(tab: tab) }
-        }
         .background { if !half { ground.animation(Motion.quick, value: live) } }
         .overlay {
             if selected {
@@ -238,9 +242,16 @@ struct IconTile: View, Equatable {
                     .allowsHitTesting(false)
             }
         }
+        .animation(Motion.quick, value: nav.loading)
+        .animation(Motion.quick, value: speaker)
+        .animation(Motion.quick, value: tab.recording)
+    }
+
+    private func controls(_ content: some View) -> some View {
+        content
         .modifier(Give(pressed: pressed && prefs.tabsGive))
         .contentShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
-        .modifier(TabPress(enabled: interactive && !pickedAmongOthers, active: live, selected: $selectedOnPress, pressing: $pressed) {
+        .modifier(TabPress(enabled: !pickedAmongOthers, active: live, selected: $selectedOnPress, pressing: $pressed) {
             browser.clearTabSelection()
             browser.select(tab)
         })
@@ -254,15 +265,16 @@ struct IconTile: View, Equatable {
             if closable && !middle && (live || awaitsCross) { cross }
         }
         .modifier(OneClick(double: live) {
-            guard interactive, !selectedOnPress, TabClick.flags.intersection([.command, .shift, .option]).isEmpty else { return }
+            guard !selectedOnPress, TabClick.flags.intersection([.command, .shift, .option]).isEmpty else { return }
             browser.clearTabSelection()
             // The tile you're on has no room for its address: a click opens
             // the field over the page, as ⌘L does in this column.
             if live { browser.beginTabEdit(tab) } else { browser.select(tab) }
         })
-        .modifier(ModifiedTabClick { if interactive { browser.extendTabSelection(to: tab, modifiers: $0) } })
-        .modifier(OptionClick { if interactive { browser.optionClick(tab) } })
-        .overlay { if interactive { MiddleClick(tap: true, act: close) } }
+        .modifier(ModifiedTabClick { browser.extendTabSelection(to: tab, modifiers: $0) })
+        .modifier(OptionClick { browser.optionClick(tab) })
+        .cornerSpeaker(tab)
+        .overlay { MiddleClick(tap: true, drop: prefs.splitView && !half ? (browser, tab) : nil, act: close) }
         .onHover { over in hovering = over }
         // Begun again for another tab in this tile, and for one just picked:
         // the second of two quick clicks must not meet its cross.
@@ -273,19 +285,16 @@ struct IconTile: View, Equatable {
             if !Task.isCancelled { dwelledOn = tab.id }
         }
         .onAppear {
-            guard interactive else { return }
             Bench.rowAppeared(tab.id, hover: { hovering = $0 })
             IconTiles.appeared(tab.id, tile: me)
         }
         .onDisappear {
-            guard interactive else { return }
             Bench.rowDisappeared(tab.id)
             IconTiles.gone(tab.id, tile: me)
         }
         // Another space's tab come into this tile (Browser.rowKey): the
         // tile is the same, where it is too, and now stands for that tab.
         .onChange(of: tab.id) { was, now in
-            guard interactive else { return }
             let frame = IconTiles.frame(of: me)
             Bench.rowDisappeared(was)
             IconTiles.gone(was, tile: me)
@@ -294,31 +303,22 @@ struct IconTile: View, Equatable {
             if let frame { IconTiles.seen(now, tile: me, frame: frame, tip: tip) }
         }
         .onGeometryChange(for: CGRect.self, of: { $0.frame(in: .global) }) { frame in
-            if interactive { IconTiles.seen(tab.id, tile: me, frame: frame, tip: tip) }
+            IconTiles.seen(tab.id, tile: me, frame: frame, tip: tip)
         }
         .onChange(of: tip) { _, tip in
-            if interactive, let frame = IconTiles.frame(of: me) { IconTiles.seen(tab.id, tile: me, frame: frame, tip: tip) }
+            if let frame = IconTiles.frame(of: me) { IconTiles.seen(tab.id, tile: me, frame: frame, tip: tip) }
         }
-        .contextMenu { if interactive { TabMenu(browser: browser, tab: tab, close: close) } }
         // A tile has no address to open: its card hangs from it (ideas 1081, 1118).
-        .modifier(SiteCardPanel.Square(id: tab.id, on: interactive))
-        .background {
-            if interactive && prefs.splitView && !half {
-                SplitDropZone(browser: browser, tab: tab, kind: .strip)
-            }
-        }
+        .modifier(SiteCardPanel.Square(id: tab.id))
         // The title, after the system's tooltip delay. Nothing else comes
         // out under the pointer: no title sliding out, no column widening.
         .help(tip)
-        .accessibilityElement(children: .ignore)
-        .accessibilityLabel(tip)
-        .accessibilityAddTraits(.isButton)
-        .accessibilityAction(named: "Close tab") { if interactive { close() } }
+        // The host as in the tooltip, there being no room to show it.
+        .modifier(SpokenTab(tab, in: browser, live: live, half: half, rest: AtRest.said(tab.restAddress, always: true),
+                            peeked: peek != nil, close: close))
+        .contextMenu { TabMenu(browser: browser, tab: tab, close: close) }
         .animation(nil, value: hovering)
         .animation(Motion.quick, value: crossShows)
-        .animation(Motion.quick, value: tab.loading)
-        .animation(Motion.quick, value: speaker)
-        .animation(Motion.quick, value: tab.recording)
         .transition(.row(from: .center))
     }
 
@@ -349,20 +349,35 @@ struct IconTile: View, Equatable {
     private var ground: some View {
         if live {
             LiveGround()
-                .modifier(LiveMatch(id: LivePill.id(browser), in: pill))
+                .modifier(LiveTurn())
         } else if selected {
-            RoundedRectangle(cornerRadius: 10, style: .continuous).fill(greys.wash)
+            RoundedRectangle(cornerRadius: 10, style: .continuous).fill(greys.wash).transition(.resting)
         } else if hovering {
-            RoundedRectangle(cornerRadius: 10, style: .continuous).fill(greys.hover)
+            RoundedRectangle(cornerRadius: 10, style: .continuous).fill(greys.hover).transition(.resting)
         }
     }
 }
 
+extension View {
+    /// `tab`'s speaker in the corner of its square or tile. Goes on after the
+    /// square's own gestures, as the tile's cross does: under them a press on
+    /// the speaker was the square's as well, and took you to the page.
+    /// `lift`: how far up the square's own corner is, in a taller view.
+    func cornerSpeaker(_ tab: Tab, shown: Bool = true, lift: CGFloat = 0) -> some View {
+        let shown = shown && CornerSpeaker.shows(for: tab)
+        return overlay(alignment: .bottomTrailing) { if shown { CornerSpeaker(tab: tab).padding(.bottom, lift) } }
+            .animation(Motion.quick, value: shown)
+    }
+}
+
 /// The speaker of a tile: small, in its bottom corner, on a disc of the
-/// column's ground so it reads over any mark. A press mutes or unmutes.
-/// A pinned square wears it too, in the column and across the top (idea 1328).
+/// column's ground so it reads over any mark. A press mutes or unmutes, and
+/// does nothing else: it answers the pointer itself, a button on a square
+/// that is one too. A pinned square wears it as well, in the column and
+/// across the top (idea 1328).
 struct CornerSpeaker: View {
     @ObservedObject var tab: Tab
+    @State private var hovering = false
 
     /// Whether a tile or a square of `tab` wears it: its page plays sound,
     /// or was muted, and isn't on its way (the ring has the place then).
@@ -372,8 +387,9 @@ struct CornerSpeaker: View {
         Button(action: tab.toggleMute) {
             Image(systemName: tab.muted ? "speaker.slash.fill" : "speaker.wave.2.fill")
                 .font(.system(size: 6.5))
-                .foregroundStyle(Palette.muted)
+                .foregroundStyle(hovering ? Palette.ink : Palette.muted)
                 .frame(width: 13, height: 13)
+                .background(hovering ? Palette.fillHover : .clear, in: Circle())
                 .background(Palette.ground, in: Circle())
                 .overlay(Circle().strokeBorder(Palette.hairline, lineWidth: 0.5))
                 .contentShape(Circle())
@@ -381,8 +397,9 @@ struct CornerSpeaker: View {
         // As small to land on as it is drawn: the tile around it is the
         // tab's own press.
         .buttonStyle(Gives(to: 0.85, dims: false))
-        .accessibilityLabel(tab.muted ? "Unmute Tab" : "Mute Tab")
-        .help(tab.muted ? "Unmute Tab" : "Mute Tab")
+        .hovers($hovering)
+        .accessibilityLabel(tab.sound.says)
+        .help(tab.sound.says)
         .offset(x: 3, y: 3)
     }
 }
@@ -398,7 +415,6 @@ struct IconPair: View {
     let live: Bool
     var focusedID: Tab.ID? = nil
     let interactive: Bool
-    let pill: Namespace.ID
 
     @Environment(\.greys) private var greys
     /// Carried and about to come apart: the half that stays dims.
@@ -416,8 +432,14 @@ struct IconPair: View {
         .background {
             // The split's own ground, lighter than the live grey that sits on
             // the half the keys go to.
-            RoundedRectangle(cornerRadius: 10, style: .continuous)
-                .fill(live ? greys.wash : greys.tile)
+            Group {
+                if live {
+                    RoundedRectangle(cornerRadius: 10, style: .continuous).fill(greys.wash).modifier(LiveTurn())
+                } else {
+                    RoundedRectangle(cornerRadius: 10, style: .continuous).fill(greys.tile).transition(.resting)
+                }
+            }
+            .animation(Motion.quick, value: live)
         }
         .overlay {
             RoundedRectangle(cornerRadius: 10, style: .continuous)
@@ -439,16 +461,19 @@ struct IconPair: View {
     }
 
     private func half(_ tab: Tab) -> some View {
-        IconTile(browser: browser, prefs: prefs, tab: tab, live: focused == tab.id, pill: pill,
+        IconTile(browser: browser, prefs: prefs, tab: tab, live: focused == tab.id,
                  close: { browser.closeTab(tab) }, interactive: interactive, half: true)
             .opacity(separation.leaving.map { leaving in leaving != tab.id && pages.contains { $0.id == leaving } } == true ? 0.35 : 1)
             .background {
-                if focused == tab.id {
-                    RoundedRectangle(cornerRadius: 10, style: .continuous)
-                        .fill(greys.pinLive)
-                        .padding(2)
-                        .modifier(LiveMatch(id: LivePill.id(browser), in: pill))
+                ZStack {
+                    if focused == tab.id {
+                        RoundedRectangle(cornerRadius: 10, style: .continuous)
+                            .fill(greys.pinLive)
+                            .padding(2)
+                            .modifier(LiveTurn())
+                    }
                 }
+                .animation(Motion.quick, value: focused)
             }
     }
 }
@@ -463,7 +488,7 @@ struct IconGroupBracket: View {
         // The bracket down the tiles' leading edge, from the heading to the
         // last of them: thin, the hairline's grey a little darker.
         Capsule()
-            .fill(Palette.ink.opacity(0.18))
+            .fill(Palette.bracket)
             .frame(width: 2)
             .opacity(folded ? 0 : 1)
             .allowsHitTesting(false)

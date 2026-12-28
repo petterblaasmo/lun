@@ -42,7 +42,7 @@ def run(t, sidebar, renames, keeps=False, icons=False):
     if not icons:
         sv.cmd({"do": "ui", "siteinfo": True}); time.sleep(0.9)
         info = state()
-        t.ok(f"{label}: Site Information… still shows the address and card", info["card"] and info["editing"] and not info["renaming"], info)
+        t.ok(f"{label}: Site Settings… still shows the address and card", info["card"] and info["editing"] and not info["renaming"], info)
         sv.cmd({"do": "ui", "finishedit": True}); time.sleep(0.5)
     sv.quit()
 
