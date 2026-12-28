@@ -19,8 +19,8 @@ click is made up for a button that its own press disables or takes away, nor
 for a page that answers the press itself. On a site you are asked about, the
 button isn't pressed before you say Submit, and never when you don't, and one
 yes sends a form that leaves its page. And of the bench's own presses, two
-watched for and one made is one click, and one only hovered before is left as
-WebKit has it.
+watched for and one made is one click, one that comes two seconds after it was
+watched for is one too, and one only hovered before is left as WebKit has it.
 """
 
 import json
@@ -164,10 +164,10 @@ def questions():
     return ac.agents().get("ask", {}).get("questions", [])
 
 
-def bench(hows):
+def bench(hows, wait=0.0):
     """With the bench's own page scripts, in a tab of yours: the message
     focused, the button touched in each of these ways, then pressed for real
-    once."""
+    once, so many seconds later."""
     tab = sv.sp("open", url=f"{BASE}/text")["resultID"]
     ac.until(lambda: sv.ev(tab, "document.readyState === 'complete' && typeof n === 'object'"))
     read = sv.cmd({"do": "page", "id": tab, "script": "read", "snap": 1})["value"]
@@ -175,6 +175,7 @@ def bench(hows):
     sv.ev(tab, "document.getElementById('msg').focus()")
     for how in hows:
         sv.cmd({"do": "page", "id": tab, "script": "touch", "snap": 1, "index": at, "how": how})
+    time.sleep(wait)
     sv.cmd({"do": "tap", "id": tab, "selector": "button"})
     time.sleep(0.7)
     return sv.ev(tab, "document.getElementById('said').textContent")
@@ -242,6 +243,9 @@ def main():
 
         seen = bench(["click", "click"])
         t.ok("two presses watched for, one made: one click", seen == ONE, seen)
+        # On a busy Mac the press can be this long in coming.
+        seen = bench(["click"], wait=2)
+        t.ok("a press two seconds after it was watched for: one click", seen == ONE, seen)
         lost = "presses 1, clicks 0, sent 0"
         seen = bench(["hover"])
         t.ok("only hovered before: the press is left as WebKit has it", seen == lost, seen)

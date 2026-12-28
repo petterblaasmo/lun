@@ -232,8 +232,9 @@ enum PageScripts {
         for (var type in heard) removeEventListener(type, heard[type], true);
       }
       for (var type in heard) addEventListener(type, heard[type], true);
-      // A press that never comes: its agent was stopped just then.
-      var late = setTimeout(done, 1000);
+      // A press that never comes: its agent was stopped just then. One on
+      // its way can be seconds behind this, on a busy Mac.
+      var late = setTimeout(done, 10000);
     }
 
     """#
