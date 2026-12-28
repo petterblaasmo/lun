@@ -2577,6 +2577,7 @@ final class Browser: NSObject, ObservableObject {
                 cleared.leave()
             }
         }
+        Backups.signedOut()
         // Pictures of pages as you were signed in to them.
         KeptPicture.clear()
         cleared.notify(queue: .main, execute: done)
@@ -2706,6 +2707,7 @@ final class Browser: NSObject, ObservableObject {
         Favicons.shared.forgetAll()
         SiteSearch.forget()
         Shared.forgetDownloadAddresses()
+        Backups.wipe(of: profileID, deleted: space.map { !Spaces.ownsStore($0) } ?? true)
         // Sleeping tabs' pictures show where you have been, and so does the
         // website kept since the side panel closed.
         KeptPicture.clear()
@@ -2725,6 +2727,7 @@ final class Browser: NSObject, ObservableObject {
         }
         forgetClosed(with: space, since: since)
         Shared.forgetDownloadAddresses(since: since)
+        Backups.wipe(of: profileID, since: since, deleted: space.map { !Spaces.ownsStore($0) } ?? true)
         // All of them, though some may be older: a tab wakes as well without.
         KeptPicture.clear()
         SidePanelPages.shared.forgetKept()
@@ -3931,8 +3934,9 @@ final class Browser: NSObject, ObservableObject {
         reopen()
     }
 
-    /// Groups closed with Close Group, kept while a tab they held can still
-    /// come back with ⌘⇧T: the first one back brings its group back too,
+    /// Groups closed with Close Group, or with every tab they held in some
+    /// other bulk close, kept while a tab they held can still come back
+    /// with ⌘⇧T: the first one back brings its group back too,
     /// named as it was and where it was among the others.
     private var closedGroups: [UUID: (group: TabGroup, at: Int)] = [:]
 
@@ -4359,6 +4363,7 @@ final class Browser: NSObject, ObservableObject {
             }
             // What a deleted space left behind, if WebKit wouldn't let it go then.
             Spaces.sweep()
+            Backups.tidy()
         }
         // Asked to stay out of the way: it starts that way (see Fold.swift).
         folded = sidebar && prefs.sideHides
@@ -4479,6 +4484,7 @@ final class Browser: NSObject, ObservableObject {
                     Session.write(now: true, space: space, row)
                 }
                 self.record.rows = [:]
+                ClosedWindows.shared.filesTaken(of: profile, showing: record.rows.isEmpty)
             }
         } else if prefs.usesSpaces, spaces.contains(where: { $0.id == shown }) {
             // The space you were in, when there are spaces (see Spaces.swift).
@@ -5865,7 +5871,7 @@ final class Browser: NSObject, ObservableObject {
                 // what it always was.
                 twinID: mirrors && twinnable(tab) ? tab.twinID : nil,
                 lifted: liftedIDs.contains(tab.id) ? tab.id : nil,
-                unseen: tab.pin != nil && !tab.looked && !visibleTabIDs.contains(tab.id) ? true : nil
+                unseen: tab.pin != nil && !tab.looked && !visible.contains(tab.id) ? true : nil
             ))
         }
         // The tab you were on isn't kept — a private one: the one kept just
@@ -5876,9 +5882,11 @@ final class Browser: NSObject, ObservableObject {
         if let id, let at = tabs.firstIndex(where: { $0.id == id }), indices[id] == nil {
             active = tabs[at].isBlank && !tabs[at].shy ? -1 : max(0, tabs[..<at].filter(kept).count - 1)
         }
-        let keptGroups = groups?.filter { group in
-            entries.contains { $0.groupID == group.id }
-        }
+        // Only a page written keeps its group, and the groups around that
+        // one: those can hold nothing but groups, and were gone after a
+        // relaunch, with their names.
+        let named = Set(entries.compactMap(\.groupID))
+        let keptGroups = groups.map { GroupTree.holding($0, named: named) }
         // The pages of a split that are in the file: an empty page, or a
         // private one, isn't written. Two or more left stay a split, their
         // shares made up between them; one alone comes back as a tab.
@@ -6008,7 +6016,7 @@ final class Browser: NSObject, ObservableObject {
             if !target.listed { setListed(target, true) }
         }
         leaveSplit(dragged)
-        if !joining { leaveSplit(target) }
+        if !joining { leaveSplit(target, inRow: true) }
         let oldGroup = dragged.groupID
         dragged.groupID = target.groupID
         var row = tabs.filter { $0.id != dragged.id }
@@ -6124,12 +6132,30 @@ final class Browser: NSObject, ObservableObject {
     /// One page out of its split, the others staying together; a split
     /// left with one page is no split, and that page is a tab again. Of a
     /// pair, the same as taking it apart.
-    func leaveSplit(_ tab: Tab) {
+    ///
+    /// `inRow`: the page stays in the row, where it stood (Remove from Split
+    /// View, ⌥-click, Put Away). One from between the others then goes after
+    /// the last of them: a split is written only while its pages stand next
+    /// to each other (see holds), and with this one left between them it
+    /// was on screen and gone after a relaunch, from pins.json too. The
+    /// first page out, or the last, moves nothing. Every other caller takes
+    /// the page out of the row, or puts it somewhere, itself.
+    func leaveSplit(_ tab: Tab, inRow: Bool = false) {
         guard let index = splits.firstIndex(where: { $0.contains(tab.id) }) else { return }
         var rest = splits[index]
+        // Not with Split View off, where the splits only wait and each page
+        // has a row of its own: nothing there moves for one put away.
+        let stood = inRow && prefs.splitView && Browser.holds(rest, in: tabs)
         if rest.remove(tab.id) {
             if rest.focused == nil, let id = activeID, rest.contains(id) { rest.focused = id }
             splits[index] = rest
+            if stood, !Browser.holds(rest, in: tabs) {
+                var row = tabs.filter { $0.id != tab.id }
+                if let last = row.lastIndex(where: { rest.contains($0.id) }) {
+                    row.insert(tab, at: last + 1)
+                    rearrangeTabs(row)
+                }
+            }
         } else {
             splits.remove(at: index)
         }
@@ -6210,7 +6236,7 @@ final class Browser: NSObject, ObservableObject {
         guard prefs.splitView, let current = active, tabs.contains(where: { $0.id == tab.id }) else { return select(tab) }
         if let pair = activeSplit, pair.contains(tab.id) {
             let other = pair.partner(of: tab.id).flatMap { id in tabs.first { $0.id == id } }
-            leaveSplit(tab)
+            leaveSplit(tab, inRow: true)
             if let other { select(other) }
             return
         }
@@ -6987,7 +7013,7 @@ final class Browser: NSObject, ObservableObject {
         guard tabs.contains(where: { $0.id == tab.id }) else { return }
         // Its page goes, and its peek, hidden or not, with it.
         if peekFrom == tab.id { closePeek() }
-        leaveSplit(tab)
+        leaveSplit(tab, inRow: true)
         heldDialogs.removeValue(forKey: tab.id)?.forEach { $0.dismiss() }
         dropQuestions(for: tab.id)
         dropCertificateAsks(for: tab.id)
@@ -7323,25 +7349,21 @@ final class Browser: NSObject, ObservableObject {
 
     /// Everything but this one. Pinned tabs are put down rather than removed —
     /// they are not open pages so much as places kept.
-    func closeOthers(but keep: Tab) {
-        select(keep)
-        // The list is read once: closing walks the row and can add to it.
-        let kept = split(for: keep)?.tabs ?? [keep.id]
-        for tab in tabs.filter({ !kept.contains($0.id) }) {
-            close(tab)
-        }
-        select(keep)
-    }
+    func closeOthers(but keep: Tab) { closeOthers(but: [keep]) }
 
     /// Everything but the tabs picked in the column, and the pages paired
-    /// with them, as Close Other Tabs leaves one.
+    /// with them, as Close Other Tabs leaves one. Remembered as one, as
+    /// Close Tabs Below is: one ⇧⌘T brings every tab back, in its group.
     func closeOthers(but keep: [Tab]) {
         guard let first = keep.first else { return }
         let kept = Set(keep.flatMap { split(for: $0)?.tabs ?? [$0.id] })
         let front = keep.first { $0.id == activeID } ?? first
-        select(front)
-        for tab in tabs.filter({ !kept.contains($0.id) }) {
-            close(tab)
+        closingTogether(.tabs) { _ in
+            // In here, so the tab you were on, if it goes, comes back in front.
+            select(front)
+            // The list is read once: closing walks the row and can add to
+            // it. From the bottom, as Close Tabs Below, for the way back.
+            for tab in tabs.filter({ !kept.contains($0.id) }).reversed() { close(tab) }
         }
         select(front)
     }
@@ -7364,13 +7386,7 @@ final class Browser: NSObject, ObservableObject {
             if going.contains(where: { $0.id == activeID }) { select(tab) }
             // Undo inserts in reverse closing order. Closing from the bottom
             // brings them back in order even if tabs above have since gone.
-            for page in going.reversed() {
-                // A whole group below goes too. Remember it just before its
-                // last member leaves, at its place among the groups still
-                // here, and each group around it that goes with it.
-                rememberGroupsEmptied(by: page)
-                close(page)
-            }
+            for page in going.reversed() { close(page) }
         }
     }
 
@@ -7478,8 +7494,12 @@ final class Browser: NSObject, ObservableObject {
     /// ⌘⇧T. Back into the row at the place it left.
     func reopen() {
         // A window closed after the last tab was: the window comes back, as
-        // in Safari and Chrome (see Windows.swift).
-        if let window = Browsers.lastClosedAt, window > (ghosts.last?.at ?? .distantPast), Browsers.reopenWindow() { return }
+        // in Safari and Chrome (see Windows.swift). With no tab closed since
+        // the launch, that is one closed in a run before.
+        let closed = ClosedWindows.shared
+        if ghosts.isEmpty { closed.load() }
+        if let window = closed.newest(for: profileID), window.at > (ghosts.last?.at ?? .distantPast),
+           Browsers.reopenWindow(window.id) { return }
         guard let ghost = ghosts.last else { return }
         reopen(ghost)
     }
@@ -7505,8 +7525,10 @@ final class Browser: NSObject, ObservableObject {
 
     /// What ⇧⌘T brings back: one bulk close, or the last tab or window.
     var reopenTitle: String {
-        guard let last = ghosts.last, last.batch != nil,
-              (Browsers.lastClosedAt ?? .distantPast) <= last.at else { return "Reopen Closed Tab" }
+        if let window = ClosedWindows.shared.newest(for: profileID), window.at > (ghosts.last?.at ?? .distantPast) {
+            return "Reopen Closed Window"
+        }
+        guard let last = ghosts.last, last.batch != nil else { return "Reopen Closed Tab" }
         return "Reopen \(closedTitle(for: last))"
     }
 
@@ -7645,6 +7667,10 @@ final class Browser: NSObject, ObservableObject {
     }
 
     private func remember(_ tab: Tab, at index: Int, partner: Tab.ID? = nil, onLeft: Bool = false) {
+        // Closed with others, whichever command closes them, a group left
+        // with nothing goes too: remembered as its last tab leaves, an empty
+        // one as well, at its place among the groups still here.
+        if batching != nil { rememberGroupsEmptied(by: tab) }
         // Search's own pages have no address, only their search:// one: kept
         // by that, so ⇧⌘T after closing History brings History back rather
         // than the tab closed before it.
@@ -8377,6 +8403,9 @@ final class Browser: NSObject, ObservableObject {
         // The window stays, on a new tab, when these were its only tabs.
         if !tabs.contains(where: { tab in tab.pin == nil && !going.contains { $0 === tab } }) { newTab() }
         var batch: UUID?
+        // Not for ⇧⌘T either: the groups are in the list's keeping, and a
+        // tab of one closed before it would bring that one back beside them.
+        let closed = closedGroups
         closingTogether(.group) { closing in
             batch = closing
             for tab in going where !visibleTabIDs.contains(tab.id) { close(tab) }
@@ -8386,6 +8415,7 @@ final class Browser: NSObject, ObservableObject {
         if let last = Browser.lastClose, !ghosts.contains(where: { $0.id == last.ghost }) { Browser.lastClose = nil }
         for member in inside.reversed() where tabGroups.contains(where: { $0.id == member }) { removeTabGroup(member) }
         removeEmptyGroup(group.parent)
+        closedGroups = closed
         dropClosedGroups()
         writeSession(now: true)
         announce("Put \(group.name) Away")
@@ -8424,9 +8454,9 @@ final class Browser: NSObject, ObservableObject {
         writeSession(now: true)
     }
 
-    /// Before a tab closes: its group, if this is its last tab, and each
-    /// group around that one left holding nothing, remembered for ⇧⌘T at
-    /// their places (closedGroups).
+    /// Before a tab closes with others: its group, if this is its last tab,
+    /// and each group around that one left holding nothing, remembered for
+    /// ⇧⌘T at their places (closedGroups).
     func rememberGroupsEmptied(by page: Tab) {
         var current = group(of: page)
         while let id = current, let at = tabGroups.firstIndex(where: { $0.id == id }) {
@@ -9640,8 +9670,7 @@ final class Browser: NSObject, ObservableObject {
         let title = tab.title.trimmingCharacters(in: .whitespacesAndNewlines)
         let stem = (title.isEmpty ? tab.pageAddress?.host() ?? "Page" : title)
             .replacingOccurrences(of: "/", with: "-")
-            .replacingOccurrences(of: ":", with: "-")
-        panel.nameFieldStringValue = stem.lowercased().hasSuffix(".\(ending)") ? stem : stem + ".\(ending)"
+        panel.nameFieldStringValue = DownloadNames.clean(stem.lowercased().hasSuffix(".\(ending)") ? stem : stem + ".\(ending)")
         panel.directoryURL = downloadsFolder
         panel.beginSheetModal(for: window) { answer in
             guard answer == .OK, let file = panel.url else { return }
@@ -9737,7 +9766,7 @@ final class Browser: NSObject, ObservableObject {
         // The page went on to a PDF while its name was being chosen.
         if tab.showsPDF {
             let name = file.deletingPathExtension().lastPathComponent + ".pdf"
-            return exportShownPDF(tab, to: Browser.free(name, in: file.deletingLastPathComponent()), finished: finished)
+            return exportShownPDF(tab, to: DownloadNames.free(name, in: file.deletingLastPathComponent()), finished: finished)
         }
         // Where it was saved from goes with the file, but not a private tab's.
         let page = tab.shy || !tab.web.configuration.websiteDataStore.isPersistent ? nil : tab.web.url
@@ -12755,7 +12784,7 @@ extension Browser: WKNavigationDelegate, WKUIDelegate {
             if !AgentControl.shared.keep(download, in: tab) { refuseAgentDownload(download) }
             return
         }
-        keep(download, from: webView)
+        keep(download, from: webView, byHand: true)
         if !LittleWindow.becameFile(webView, download) { dropEmpty(webView) }
     }
 
@@ -12768,7 +12797,7 @@ extension Browser: WKNavigationDelegate, WKUIDelegate {
             if !AgentControl.shared.keep(download, in: tab) { refuseAgentDownload(download) }
             return
         }
-        keep(download, from: webView)
+        keep(download, from: webView, byHand: true)
         if !LittleWindow.becameFile(webView, download) { dropEmpty(webView) }
     }
 
@@ -12785,7 +12814,7 @@ extension Browser: WKNavigationDelegate, WKUIDelegate {
     /// the public framework; unanswered, the file was fetched and went nowhere.
     @objc(_webView:contextMenuDidCreateDownload:)
     func webView(_ webView: WKWebView, contextMenuDidCreateDownload download: WKDownload) {
-        keep(download, from: webView)
+        keep(download, from: webView, byHand: true)
     }
 
     /// A tab that has shown nothing, and whose first page turned out to be a
@@ -12814,20 +12843,31 @@ extension Browser: WKNavigationDelegate, WKUIDelegate {
 
     /// Every download this window has going, heard from until it ends — and
     /// counted, so a tab still sending one to disk is never put to sleep.
+    /// `byHand`: a page asked for it, or you did in its menu, and not an
+    /// extension, or Lun again: a file on its way or here already isn't
+    /// fetched twice without a word (SameDownload.swift).
     func keep(
         _ download: WKDownload,
         from suppliedWebView: WKWebView? = nil,
         continuing entry: FetchEntry? = nil,
         operationID: UUID? = nil,
-        helper: WKWebView? = nil
+        helper: WKWebView? = nil,
+        byHand: Bool = false
     ) {
         let webView = suppliedWebView ?? download.webView
         // Find privacy before publishing the entry. A private transfer is
         // still tracked internally so its delegate and Finder progress clean
-        // up correctly, but it never enters the shared Downloads panel.
-        let isPrivate = entry == nil && webView.map {
+        // up correctly, but it never enters the shared Downloads panel. Asked
+        // for again, it is what it was the first time.
+        let isPrivate = entry.map { !$0.listed } ?? webView.map {
             !$0.configuration.websiteDataStore.isPersistent || anyTab(for: $0)?.shy == true
+        } ?? false
+        // Not a page a coding agent is working in, nor a small window that
+        // opened for this very file and waits for it.
+        let mayAsk = byHand && !isPrivate && webView.map {
+            popupTab(for: $0)?.agentWorking != true && LittleWindow.empty($0) == nil
         } == true
+        if mayAsk, let webView, showComingIn(insteadOf: download, from: webView) { return }
         download.delegate = self
         if !downloading.contains(where: { $0 === download }) { downloading.append(download) }
         if isPrivate { unlisted.insert(ObjectIdentifier(download)) }
@@ -12845,7 +12885,11 @@ extension Browser: WKNavigationDelegate, WKUIDelegate {
             download.cancel { _ in }
             return
         }
-        if entry == nil { launchFlight(for: download) }
+        if let made = fetches.entry(for: download) {
+            made.byHand = mayAsk
+            made.waitsToFly = mayAsk && SameDownload.isListed(made.request, in: loot.kept)
+        }
+        if entry == nil, fetches.entry(for: download)?.waitsToFly != true { launchFlight(for: download) }
         // A true resume may continue the preserved target without asking its
         // delegate for a destination again. Publish Finder progress as soon
         // as the resumed WKDownload is attached; `going` coalesces a later
@@ -12876,7 +12920,7 @@ extension Browser: WKNavigationDelegate, WKUIDelegate {
     /// it follows by itself, whose small window goes on with this one.
     func retryDownload(_ entry: FetchEntry, after ended: WKDownload? = nil) {
         let folder = entry.destination?.deletingLastPathComponent() ?? downloadsFolder
-        guard let operation = fetches.beginRetry(entry, destination: { Self.free(entry.retryName, in: folder) }),
+        guard let operation = fetches.beginRetry(entry, destination: { DownloadNames.free(entry.retryName, in: folder) }),
               let request = operation.request else { return }
         operation.webView.startDownload(using: request) { download in
             if let ended { LittleWindow.fileAskedAgain(ended, as: download) }
@@ -13726,9 +13770,20 @@ extension Browser: WKDownloadDelegate {
         suggestedFilename: String,
         completionHandler: @escaping (URL?) -> Void
     ) {
+        // Here already: let go before the question, not held until it is
+        // answered, which a server may not wait for.
+        if let ask = asksBeforeAgain(download, response, named: suggestedFilename) {
+            (fetches.destinationCancelled(download)?.owner ?? self).relinquish(download)
+            completionHandler(nil)
+            return ask()
+        }
+        if let entry = fetches.entry(for: download), entry.waitsToFly {
+            entry.waitsToFly = false
+            launchFlight(for: download)
+        }
         let asked = Browser.takeName(&namedDownloads, asked: download.originalRequest?.url, answered: response.url)
         let chosen = fetches.destination(for: download)
-        let name = Browser.fileName(asked ?? suggestedFilename)
+        let name = DownloadNames.clean(asked ?? suggestedFilename)
         let folders = asked.map(Browser.downloadFolders) ?? []
         let isPrivate = unlisted.contains(ObjectIdentifier(download))
         let entry = fetches.entry(for: download)
@@ -13839,7 +13894,7 @@ extension Browser: WKDownloadDelegate {
         // A private page's file is named once and listed nowhere, as in
         // `downloadDidFinish`: the list is written to disk and outlives it.
         let kept = webView.configuration.websiteDataStore.isPersistent && anyTab(for: webView)?.shy != true
-        guard let data, let file = whereToSave(suggestedFilename ?? "", isPrivate: !kept) else { return }
+        guard let data, let file = whereToSave(DownloadNames.clean(suggestedFilename), isPrivate: !kept) else { return }
         do {
             try data.write(to: file)
             Browser.markDownloaded(file, from: kept ? originatingURL : nil)
@@ -13887,12 +13942,12 @@ extension Browser: WKDownloadDelegate {
 
     /// Where a file goes: the downloads folder, or wherever you say when
     /// Settings says to ask. Nil when the question was cancelled. The name
-    /// comes from the page, so only its last part is taken: never a path
-    /// out of the folder. The question opens where the last file was saved,
-    /// and a folder picked from a private window isn't remembered.
+    /// comes from the page, so it is cleaned first (DownloadNames.clean):
+    /// never a path out of the folder. The question opens where the last file
+    /// was saved, and a folder picked from a private window isn't remembered.
     private func whereToSave(_ name: String, isPrivate: Bool) -> URL? {
-        let name = Browser.fileName(name), downloads = downloadsFolder
-        guard prefs.asksWhereToSave else { return Browser.free(name, in: downloads) }
+        let downloads = downloadsFolder
+        guard prefs.asksWhereToSave else { return DownloadNames.free(name, in: downloads) }
         guard let file = askWhere(name, in: prefs.panelFolder(for: downloads)) else { return nil }
         if !isPrivate { prefs.savedLast(in: file.deletingLastPathComponent(), for: downloads) }
         return file
@@ -13908,7 +13963,6 @@ extension Browser: WKDownloadDelegate {
 
     /// The save panel, opened at `folder`. Nil when cancelled.
     private func askWhere(_ name: String, in folder: URL) -> URL? {
-        let name = Browser.fileName(name)
         if let pick = Browser.picksForTest { return pick(name, folder) }
         let panel = NSSavePanel()
         panel.nameFieldStringValue = name
@@ -13924,15 +13978,18 @@ extension Browser: WKDownloadDelegate {
     /// again saved "Photo 1 2.jpg" beside the file meant to be replaced. The
     /// old file goes to the Trash first, where it can still be found; if it
     /// won't go, the new one takes a free name beside it instead of failing.
-    nonisolated static func makingWay(
+    /// So it does beside a file still coming in: that one is another
+    /// download's, half-written, and is never thrown away under it.
+    static func makingWay(
         for file: URL,
         remove: (URL) throws -> Void = { try FileManager.default.trashItem(at: $0, resultingItemURL: nil) }
     ) -> URL {
-        let files = FileManager.default
-        guard files.fileExists(atPath: file.path) else { return file }
-        try? remove(file)
-        if !files.fileExists(atPath: file.path) { return file }
-        return free(file.lastPathComponent, in: file.deletingLastPathComponent())
+        if !DownloadNames.isClaimed(file) {
+            guard DownloadNames.exists(file) else { return file }
+            try? remove(file)
+            if !DownloadNames.exists(file) { return file }
+        }
+        return DownloadNames.free(file.lastPathComponent, in: file.deletingLastPathComponent())
     }
 
     /// The folders in a name an extension asked for ("photos/2026/a.jpg"),
@@ -13944,7 +14001,7 @@ extension Browser: WKDownloadDelegate {
         guard parts.count > 1, !name.hasPrefix("/"), !name.hasPrefix("~") else { return [] }
         let folders = Array(parts.dropLast())
         guard folders.allSatisfy({ !$0.isEmpty && $0 != "." && $0 != ".." && !$0.contains(":") }) else { return [] }
-        return folders
+        return folders.map(DownloadNames.clean)
     }
 
     /// In those folders under Downloads, made if missing; Downloads itself
@@ -13953,13 +14010,8 @@ extension Browser: WKDownloadDelegate {
         let folder = folders.reduce(downloadsFolder) { $0.appendingPathComponent($1, isDirectory: true) }
         guard folder.standardizedFileURL.path.hasPrefix(downloadsFolder.standardizedFileURL.path + "/"),
               (try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)) != nil
-        else { return Browser.free(name, in: downloadsFolder) }
-        return Browser.free(name, in: folder)
-    }
-
-    private static func fileName(_ name: String) -> String {
-        let last = (name as NSString).lastPathComponent
-        return ["", ".", "..", "/"].contains(last) ? "download" : last
+        else { return DownloadNames.free(name, in: downloadsFolder) }
+        return DownloadNames.free(name, in: folder)
     }
 
     /// A file a page gave — a download, the PDF bar's, Save Page As… — marked
@@ -14035,6 +14087,14 @@ extension Browser: WKDownloadDelegate {
             DispatchQueue.main.async { self.retryDownload(entry, after: download) }
             return
         }
+        // Only its name was taken, by a file put there since it was given
+        // it: another name in the same folder, and nothing to ask (#1773).
+        if let entry, !entry.tookAnotherName, entry.canRetry, let place = entry.destination,
+           DownloadNames.wasTaken(place, received: entry.completedBytes, error) {
+            entry.tookAnotherName = true
+            DispatchQueue.main.async { self.retryDownload(entry, after: download) }
+            return
+        }
         LittleWindow.fileEnded(download, saved: nil)
         if let entry, Browser.movesAfterRefusal(entry, error) {
             entry.askedAfterRefusal = true
@@ -14076,20 +14136,9 @@ extension Browser: WKDownloadDelegate {
         guard entry.state == .failed, let refused = entry.destination?.deletingLastPathComponent() else { return }
         let target: URL
         if downloadsFolder.standardizedFileURL != refused.standardizedFileURL, Browser.canWrite(in: downloadsFolder) {
-            // Not a name another download is about to write: refused together,
-            // they all come here at once, before any file is made.
-            let taken = Set(fetches.entries.compactMap { $0 === entry ? nil : $0.destination?.standardizedFileURL.path })
-            var name = entry.retryName
-            var file = Self.free(name, in: downloadsFolder)
-            var n = 2
-            while taken.contains(file.standardizedFileURL.path) {
-                let stem = (entry.retryName as NSString).deletingPathExtension
-                let ext = (entry.retryName as NSString).pathExtension
-                name = ext.isEmpty ? "\(stem) \(n)" : "\(stem) \(n).\(ext)"
-                file = Self.free(name, in: downloadsFolder)
-                n += 1
-            }
-            target = file
+            // Refused together, they all come here at once, before any file
+            // is made: each is given a name of its own.
+            target = DownloadNames.free(entry.retryName, in: downloadsFolder)
         } else {
             // One question at a time: those that fail while it is up wait
             // for its answer, and follow the folder picked.
@@ -14140,21 +14189,6 @@ extension Browser: WKDownloadDelegate {
         guard files.createFile(atPath: probe.path, contents: nil) else { return false }
         try? files.removeItem(at: probe)
         return true
-    }
-
-    /// WebKit refuses to write over a file that is already there, so the name
-    /// gains a number rather than the download quietly failing.
-    nonisolated static func free(_ name: String, in folder: URL) -> URL {
-        let stem = (name as NSString).deletingPathExtension
-        let ext = (name as NSString).pathExtension
-        var candidate = folder.appendingPathComponent(name)
-        var n = 2
-        while FileManager.default.fileExists(atPath: candidate.path) {
-            let next = ext.isEmpty ? "\(stem) \(n)" : "\(stem) \(n).\(ext)"
-            candidate = folder.appendingPathComponent(next)
-            n += 1
-        }
-        return candidate
     }
 }
 

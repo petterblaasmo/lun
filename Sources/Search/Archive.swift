@@ -48,7 +48,7 @@ final class Archive: ObservableObject {
 
     init(file name: String) {
         file = Store.file(name)
-        let saved = (try? Data(contentsOf: file)).flatMap { try? Archive.decoder.decode([Archived].self, from: $0) }
+        let saved = Store.read(file) { try? Archive.decoder.decode([Archived].self, from: $0) }
         tabs = Archive.trimmed(saved ?? [], now: Date())
     }
 

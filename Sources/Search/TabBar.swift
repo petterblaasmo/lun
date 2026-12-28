@@ -2485,7 +2485,7 @@ struct TabMenu: View {
                 }
                 if pair.tabs.count > 2 {
                     // This page alone out of it; the others stay together.
-                    Button("Remove from Split View") { browser.leaveSplit(tab) }
+                    Button("Remove from Split View") { browser.leaveSplit(tab, inRow: true) }
                 }
                 Button("Separate Split Tabs") { browser.detachSplit(tab) }
                 Button(pair.tabs.count > 2 ? "Close All Pages" : "Close Both Pages") {
@@ -2596,7 +2596,7 @@ struct TabMenu: View {
         // ⌘⇧T, and the History menu's Recently Closed, where few think to
         // look for it: here too, where tabs are closed.
         Button(browser.reopenTitle) { browser.reopen() }
-            .disabled(browser.ghosts.isEmpty && Browsers.lastClosedAt == nil)
+            .disabled(!browser.hasClosed)
     }
 }
 

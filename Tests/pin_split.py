@@ -2,6 +2,9 @@
 """A split pinned as a split, from the right-click menu of one of its rows,
 in a hidden probe: both pages become pins, in their order, and stay one
 split; ⌘W puts it down whole and it is still one split after a relaunch.
+Remove from Split View on the middle page of a pinned split of three (what
+the tab's menu and the capsule over a page call) puts that pin after the
+other two, which stay one split, after a relaunch too.
 
 Build first (`./build.sh` or `./build.sh debug`), then
 `python3 Tests/pin_split.py`. It uses the split suite's harness in a world
@@ -84,6 +87,27 @@ try:
     t.ok("merged into a pinned pair, in their order, as rows",
          pins(st) == ["a", "b"] and rows(st) == ["a", "b"] and pairs(st) == [["a", "b"]],
          (pins(st), rows(st), pairs(st)))
+
+    # The middle page of a pinned split of three out: after the other two
+    # among the pins, so they stand side by side as pins.json has them.
+    # Left between them, the three came back after a relaunch as pins apart.
+    sv.quit()
+    sv.setup(sidebar=True, splitView=True, **{"pins.list": True}); sv.launch()
+    g = sv.page("g"); h = sv.page("h"); i = sv.page("i")
+    sv.sp("pair", id=h, **{"with": g}, side="right")
+    sv.sp("pair", id=i, **{"with": h}, side="right"); time.sleep(0.5)
+    sv.cmd({"do": "pin", "id": g}); time.sleep(0.5)
+    st = state()
+    t.ok("three pinned as one split", pins(st) == ["g", "h", "i"] and pairs(st) == [["g", "h", "i"]], (pins(st), pairs(st)))
+    sv.sp("leave", id=h); time.sleep(0.5)
+    st = state()
+    t.ok("Remove from Split View on the middle pin: still a pin, after the other two",
+         pins(st) == ["g", "i", "h"], pins(st))
+    t.ok("…the other two one split", pairs(st) == [["g", "i"]], pairs(st))
+    sv.sp("save"); sv.quit(); sv.launch(); time.sleep(0.5)
+    st = state()
+    t.ok("after a relaunch: the same pins, the other two still one split",
+         pins(st) == ["g", "i", "h"] and pairs(st) == [["g", "i"]], (pins(st), pairs(st)))
 finally:
     t.done()
     sv.finish()

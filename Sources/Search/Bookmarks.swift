@@ -785,11 +785,9 @@ final class Bookmarks {
     }
 
     private func load() {
-        guard let data = try? Data(contentsOf: file) else { return }
-        guard let list = try? JSONDecoder().decode([Bookmark].self, from: data) else {
-            Store.quarantine(file)
-            return
-        }
+        // There and not readable, it is set aside or left as it is, never
+        // taken for no bookmarks and written over by the next one added.
+        guard let list = Store.read(file, { try? JSONDecoder().decode([Bookmark].self, from: $0) }) else { return }
         roots = list
     }
 

@@ -1156,6 +1156,59 @@ final class Bench {
                 "started": browser.fetches.started,
             ])
 
+        case "downloads-again":
+            // A file asked for when it is here already (SameDownload.swift,
+            // Tests/download_twice.py). "answer": what the question gets
+            // from here on, "again", "show" or "cancel"; or "card": it goes
+            // up as the sheet it is, hidden with its window. "keep": a
+            // made-up file put in Downloads and listed, "name", "from",
+            // "address", "bytes" and "days" ago. "light": that row of what
+            // is coming in, lit. "path": the card that is up, drawn there;
+            // "press": "return", "escape" or "other" on it. Always the
+            // question that is up, those asked, the files Show in Finder
+            // would have shown, and which rows are lit. Hidden runs only.
+            guard Store.testing, NSApp.isHidden else { answer(["error": "downloads-again is for hidden test runs"]); return }
+            switch request["answer"] as? String {
+            case "card": SameDownload.asksInTest = { question, done in question.ask(over: browser.window, then: done) }
+            case "again": SameDownload.asksInTest = { question, done in question.pressOther(); done(true) }
+            case "show": SameDownload.asksInTest = { question, done in question.pressReturn(); done(true) }
+            case "cancel": SameDownload.asksInTest = nil
+            default: break
+            }
+            if let made = request["keep"] as? [String: Any], let name = made["name"] as? String, !name.isEmpty {
+                let file = browser.downloadsFolder.appendingPathComponent(name)
+                try? FileManager.default.createDirectory(at: browser.downloadsFolder, withIntermediateDirectories: true)
+                try? Data(count: made["bytes"] as? Int ?? 5).write(to: file)
+                browser.loot.add(Keep(name: name, from: made["from"] as? String ?? "", path: file.path,
+                                      date: Date(timeIntervalSinceNow: -86_400 * (made["days"] as? Double ?? 0)),
+                                      address: made["address"] as? String))
+            }
+            if let index = request["light"] as? Int, browser.fetches.entries.indices.contains(index) {
+                browser.fetches.entries[index].light()
+            }
+            var said: [String: Any] = ["up": false, "asked": Dialogs.askedInTest, "shown": SameDownload.shownInTest,
+                                       "lit": browser.fetches.entries.map(\.lit), "hanging": browser.downloadsHanging,
+                                       "line": browser.announcement ?? ""]
+            if let sheet = browser.window?.attachedSheet as? QuestionSheet, let card = sheet.contentView {
+                let question = sheet.question
+                said.merge(["up": true, "title": question.title, "detail": question.detail ?? "", "confirm": question.confirm,
+                            "other": question.other ?? "", "cancel": question.cancel ?? ""]) { _, new in new }
+                if let path = request["path"] as? String {
+                    sheet.appearance = browser.window?.effectiveAppearance
+                    card.layoutSubtreeIfNeeded()
+                    guard let drawn = card.bitmapImageRepForCachingDisplay(in: card.bounds) else { answer(["error": "nothing drawn"]); return }
+                    card.cacheDisplay(in: card.bounds, to: drawn)
+                    try? drawn.representation(using: .png, properties: [:])?.write(to: URL(fileURLWithPath: path))
+                }
+                switch request["press"] as? String {
+                case "return": question.pressReturn()
+                case "escape": question.pressEscape()
+                case "other": question.pressOther()
+                default: break
+                }
+            }
+            answer(said)
+
         case "downloads-hover":
             // The pointer resting on the downloads button and going onto its
             // card (DownloadsHover), as AppKit tells their views: a hidden
@@ -1557,7 +1610,12 @@ final class Bench {
             case "close":
                 guard let n, Browsers.all.indices.contains(n) else { answer(["error": "no window \((n ?? -1) + 1)"]); return }
                 Browsers.all[n].window?.close()
-            case "reopen": _ = Browsers.reopenWindow()
+            case "reopen": Browsers.reopenWindow()
+            case "reopen-closed":
+                // The Nth window of History › Recently Closed, picked there.
+                let lines = ClosedWindows.shared.lines(of: browser.profileID)
+                guard let n, lines.indices.contains(n) else { answer(["error": "no closed window \((n ?? -1) + 1)"]); return }
+                Browsers.reopenWindow(lines[n].id)
             case "front":
                 // The Nth window as if it had come to the front; a hidden
                 // probe's windows never become key on their own.
@@ -1604,6 +1662,7 @@ final class Bench {
                             .map { $0.shown.map { $0.browser === b ? "own" : "other" } } ?? [],
                     ]
                 }, "closedWindows": Browsers.lastClosedAt != nil, "keptAway": Browsers.keptAway,
+                   "closed": ClosedWindows.shared.lines(of: browser.profileID).map(\.title),
                    "sceneViewsAtOnce": SceneSlot.viewsAtOnce,
                    "littles": LittleWindow.all.map { $0.tab.address?.absoluteString ?? "" }])
             }
@@ -1836,6 +1895,10 @@ final class Bench {
                 "bookmarkCard": browser.bookmarkCard != nil,
                 "bookmarkCount": browser.bookmarks.count,
                 "import": browser.bringingIn != nil,
+                // The line at the foot while nothing can be saved (SavingLine).
+                "cantSave": SavingTrouble.shared.trouble?.words ?? "",
+                // "quit": what Quit would say is lost, which tries once more.
+                "quitLoses": request["quit"] as? Bool == true ? Disk.unsaved()?.loss ?? "" : "",
                 "field": browser.editing,
                 "suggesting": browser.suggesting != nil,
                 "offering": browser.offering != nil,
@@ -6523,6 +6586,19 @@ final class Bench {
                 case "fetching": updater.setStageForTest(.fetching(release))
                 default: updater.setStageForTest(.none)
                 }
+            case "question":
+                // What Restart asks when it would stop something, drawn off
+                // screen to "path" and never asked.
+                let question = RestartLoss(download: request["download"] as? Bool ?? true,
+                                           privateTabs: request["private"] as? Bool ?? false).question()
+                let host = NSHostingView(rootView: QuestionCard(question: question))
+                host.appearance = browser.window?.effectiveAppearance
+                host.setFrameSize(host.fittingSize)
+                host.layoutSubtreeIfNeeded()
+                guard let path = request["path"] as? String,
+                      let drawn = host.bitmapImageRepForCachingDisplay(in: host.bounds) else { answer(["error": "question needs a path"]); return }
+                host.cacheDisplay(in: host.bounds, to: drawn)
+                try? drawn.representation(using: .png, properties: [:])?.write(to: URL(fileURLWithPath: path))
             default: break
             }
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.2) {
@@ -7401,6 +7477,17 @@ final class Bench {
                     answer(["error": "no such space in the menu"]); return
                 }
                 menu.performActionForItem(at: at)
+            case "back":
+                // File › Bring Back a Space as it would open, or a line in
+                // it, by its title, chosen as a click would.
+                let file = NSApp.mainMenu?.items.first { $0.title == "File" }?.submenu
+                file?.update()
+                let back = file?.items.first { $0.title == "Bring Back a Space" }?.submenu
+                back?.update()
+                let titles = back?.items.map(\.title) ?? []
+                guard let title = request["title"] as? String else { answer(["there": back != nil, "titles": titles]); return }
+                guard let back, let at = titles.firstIndex(of: title) else { answer(["error": "no “\(title)” to bring back"]); return }
+                back.performActionForItem(at: at)
             default: break
             }
             let out: [String: Any] = [
@@ -8403,7 +8490,7 @@ final class Bench {
             // A tab menu's Remove from Split View: this page out, the
             // others together (of two, both apart).
             guard let page = tab() else { answer(["error": "split leave needs id"]); return }
-            browser.leaveSplit(page)
+            browser.leaveSplit(page, inRow: true)
             reply()
         case "sizes":
             guard let pair = request["split"] as? String, let id = UUID(uuidString: pair),

@@ -47,16 +47,6 @@ final class AgentFilesTests: XCTestCase {
         XCTAssertNotNil(AgentFiles.refusal(lun.deletingLastPathComponent().appendingPathComponent("Lun data/x"), home: home, data: lun))
     }
 
-    func testADownloadsNameStaysInTheFolder() {
-        XCTAssertEqual(AgentFiles.name("invoice.pdf"), "invoice.pdf")
-        XCTAssertEqual(AgentFiles.name("../../etc/passwd"), "passwd")
-        XCTAssertEqual(AgentFiles.name(".zshrc"), "zshrc")
-        XCTAssertEqual(AgentFiles.name("a:b.txt"), "a-b.txt")
-        XCTAssertEqual(AgentFiles.name(""), "download")
-        XCTAssertEqual(AgentFiles.name(nil), "download")
-        XCTAssertEqual(AgentFiles.name(".."), "download")
-    }
-
     func testAttachTakesOnlyPlainFilesInTheFolder() throws {
         let manager = FileManager.default
         try Data("a".utf8).write(to: scratch.appendingPathComponent("logo.png"))

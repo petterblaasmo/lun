@@ -31,11 +31,13 @@ enum AddressDragOut {
     }
 
     /// The page's title as a file's name, without its ".webloc": a colon is
-    /// a dash, as in Safari's own, and it is cut where a file's name can't
+    /// a dash, as in Safari's own, marks that don't show are shown, as in a
+    /// download's name (DownloadNames), and it is cut where a file's name can't
     /// go on (255 bytes) and where the promise cuts it (200 characters),
     /// the ending included; past either the name is lost for a generic one.
     static func fileName(_ title: String) -> String {
-        var name = title.split(whereSeparator: \.isNewline).joined(separator: " ").replacingOccurrences(of: ":", with: "-")
+        var name = DownloadNames.visible(title.split(whereSeparator: \.isNewline).joined(separator: " "))
+            .replacingOccurrences(of: ":", with: "-")
         while name.utf16.count > 193 || name.utf8.count > 248 { name.removeLast() }
         return name
     }

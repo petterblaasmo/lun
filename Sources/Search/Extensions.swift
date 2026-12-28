@@ -60,17 +60,15 @@ struct Installed: Codable, Identifiable, Equatable {
 /// as installed.unreadable-<stamp>.json (Store.read)
 /// before anything is saved: read as empty and written over at the next
 /// change, it took every extension with it, and nothing on the disk said
-/// which they had been. If it can't be set aside, it isn't written over.
+/// which they had been. While it can't be set aside, it isn't written over.
 enum InstalledList {
-    /// The extensions the file lists, and whether it may be written over.
-    /// No file (the first launch): none, and it may.
-    static func read(_ file: URL) -> (items: [Installed], writable: Bool) {
-        let items = Store.read(file) { try? JSONDecoder().decode([Installed].self, from: $0) }
-        return (items ?? [], !Store.held(file))
+    /// The extensions the file lists: none with no file (the first launch).
+    static func read(_ file: URL) -> [Installed] {
+        Store.read(file) { try? JSONDecoder().decode([Installed].self, from: $0) } ?? []
     }
 
-    static func write(_ items: [Installed], to file: URL, writable: Bool) {
-        guard writable else {
+    static func write(_ items: [Installed], to file: URL) {
+        guard Store.mayWrite(file) else {
             NSLog("Extensions: installed.json didn't read and couldn't be set aside; not written over")
             return
         }
@@ -383,19 +381,13 @@ final class Extensions: NSObject, ObservableObject {
         controllerMade = Date()
         super.init()
         controller.delegate = self
-        let read = InstalledList.read(list)
-        installed = read.items
-        listWritable = read.writable
+        installed = InstalledList.read(list)
         // An extension that held the proxy when Lun quit holds it again
         // from the first page, as in Chrome (ExtensionProxy.swift); its
         // worker is woken when a proxy asks it for a sign-in.
         if personal { ExtensionProxyAuth.wake = { [weak self] id in self?.contexts[id]?.loadBackgroundContent { _ in } } }
         BrowserProxy.shared.extensionsChanged(self)
     }
-
-    /// False when installed.json was there but didn't read and couldn't be
-    /// set aside: nothing is written over it then (see InstalledList).
-    private var listWritable = true
 
     // MARK: - starting
 
@@ -1296,7 +1288,7 @@ final class Extensions: NSObject, ObservableObject {
 
     private func save() {
         guard !retired else { return }
-        InstalledList.write(installed, to: list, writable: listWritable)
+        InstalledList.write(installed, to: list)
     }
 
     // MARK: - installing
