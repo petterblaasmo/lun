@@ -5032,15 +5032,15 @@ final class Browser: NSObject, ObservableObject {
             if tab.pinID == nil { tab.pinID = UUID() }
             Browser.settlePinTitle(tab)
             let pair = pinnedPair(of: tab)
-            // A pair every space shows carries its shape (see PinDef.size).
-            let shape = tab.everywhere ? pair : nil
+            // A pair every space shows carries its shares too (see PinDef.size).
+            let shared = tab.everywhere ? pair : nil
             return PinDef(id: tab.pinID ?? UUID(), letter: letter,
                           home: (tab.home ?? tab.pending ?? tab.address)?.absoluteString ?? "",
                           title: tab.pinTitle ?? tab.title, name: tab.name, listed: tab.listed ? true : nil,
                           folder: tab.listed && !tab.everywhere ? tab.pinFolder : nil,
                           pair: pair?.id,
-                          size: shape.flatMap { pair in pair.tabs.firstIndex(of: tab.id).map { pair.sizes[$0] } },
-                          stacked: shape?.axis == .vertical ? true : nil,
+                          size: shared.flatMap { pair in pair.tabs.firstIndex(of: tab.id).map { pair.sizes[$0] } },
+                          stacked: pair?.axis == .vertical ? true : nil,
                           titled: tab.pinTitle == nil ? nil : true,
                           pairName: pair?.name)
         }
@@ -5081,11 +5081,12 @@ final class Browser: NSObject, ObservableObject {
         return made
     }
 
-    /// A pinned pair under the name its pins carry (PinDef.pairName): given,
-    /// changed or taken away in another window or on another Mac. And one
-    /// every space shows, in the shape they carry (see PinDef.size): as it
-    /// was in the space it was shared from, and resized in one space, so in
-    /// the others. Any other pair as it is.
+    /// A pinned pair under the name its pins carry (PinDef.pairName), and
+    /// side by side or one above the other as they say (PinDef.stacked):
+    /// given, changed or taken away in another window or on another Mac. And
+    /// one every space shows, with the shares they carry (see PinDef.size):
+    /// as it was in the space it was shared from, and resized in one space,
+    /// so in the others. Any other pair as it is.
     static func shaped(_ pair: TabSplit, in row: [Tab], by defs: [PinDef]) -> TabSplit {
         // By the pins, not the pair's id: a split read back from a session
         // is given a new one.
@@ -5096,9 +5097,9 @@ final class Browser: NSObject, ObservableObject {
               let first = members.first?.pair, members.allSatisfy({ $0.pair == first }) else { return pair }
         var out = pair
         out.name = PinDef.splitName(members)
+        out.axis = members.contains { $0.stacked == true } ? .vertical : .horizontal
         let sizes = members.compactMap(\.size)
         guard sizes.count == members.count else { return out }
-        out.axis = members.contains { $0.stacked == true } ? .vertical : .horizontal
         out.sizes = TabSplit.clamp(sizes)
         return out
     }
@@ -5150,8 +5151,8 @@ final class Browser: NSObject, ObservableObject {
     /// Another window changed a space's pins: this window's row there follows.
     func pinsChanged(in space: UUID) {
         guard !isPopup, !isPrivate, !retired else { return }
-        // A pinned pair takes the name it has there now, and one every space
-        // shows its shape.
+        // A pinned pair takes the name it has there now and the way it lies,
+        // and one every space shows its shares.
         let defs = Pins.defs(space) + (prefs.showsSharedPins ? Pins.shared(profileID) : [])
         if space == spaceID {
             // Drawn again even when only a pin's letter or name changed.

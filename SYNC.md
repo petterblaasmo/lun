@@ -100,6 +100,9 @@ PinFolder     { id: UUID, name: String, parent: UUID?, feed: String?, pinsAbove:
 - `PinDef.pair` (optional, from the Mac): a split view pinned as a split.
   The iPhone keeps it untouched on write-back and opens the pin's `home`,
   the split's first page.
+- `PinDef.stacked` (optional, from the Mac): `true` on every pin of a split
+  whose pages lie one above the other, the first pin's on top. Left out,
+  they are side by side.
 - `PinDef.pairName` (optional, from the Mac): that split's own name, the
   same on every pin of it; without it the split has none. It counts only
   when all the pins sharing a `pair` carry the same one: a device that

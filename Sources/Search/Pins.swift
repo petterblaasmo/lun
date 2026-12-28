@@ -34,12 +34,15 @@ struct PinDef: Codable, Equatable {
     /// unchanged for anyone who never pins one.
     var pair: UUID? = nil
     /// A pair every space shows (see Browser.shareEverywhere): this page's
-    /// share of the stage, and one above the other rather than side by
-    /// side, so each space draws the split as the one it came from. Its
-    /// side is the pins' order. Written only for those: a space's own pair
-    /// is drawn by its session, and its pins.<space> record in iCloud
-    /// stays as it was.
+    /// share of the stage, so each space draws the split as the one it came
+    /// from. Its side is the pins' order. Written only for those: a space's
+    /// own pair has its shares from its session, a window's own.
     var size: Double? = nil
+    /// Its pair lies one above the other rather than side by side, on every
+    /// pin of it as `pair` is (TabSplit.axis). Written only for one that
+    /// does, so the file, and the pins.<space> record in iCloud, are
+    /// unchanged for any other. A Lun from before a split could be turned
+    /// passes it over, but for a pair every space shows.
     var stacked: Bool? = nil
     /// The title is the pin's own (Tab.pinTitle): kept wherever the pin
     /// goes, never the title of the last page it showed, as every pin's

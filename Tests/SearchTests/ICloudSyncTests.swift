@@ -324,7 +324,7 @@ final class ICloudSyncTests: XCTestCase {
             return Set(((object as? [String: Any]) ?? [:]).keys)
         }
         let pin = PinDef(id: UUID(), letter: "a", home: "h", title: "t", name: "n", listed: true, folder: UUID(), pair: UUID(),
-                         pairName: "s")
+                         stacked: true, pairName: "s")
         XCTAssertEqual(try keys(pin), ICloudMerge.known[.pins])
         let mark = Bookmark(title: "t", url: "u", children: [])
         XCTAssertEqual(try keys(mark), ICloudMerge.known[.bookmarks])
@@ -1915,9 +1915,9 @@ final class ICloudSyncTests: XCTestCase {
         (a.pair, b.pair) = (pair, pair)
         let mine = [a, b, pin("c", "https://c.example/")]
         var record = mine
-        for at in 0..<2 { record[at].pairName = "Invoices" }
+        for at in 0..<2 { (record[at].pairName, record[at].stacked) = ("Invoices", true) }
         // Left on a pin that is in no split here.
-        record[2].pairName = "Stale"
+        (record[2].pairName, record[2].stacked) = ("Stale", true)
         var old = ICloudLedger(folders: true)
         old.joined = true
         old.values[key] = ICloudMerge.canonical(json(record))
@@ -1936,9 +1936,11 @@ final class ICloudSyncTests: XCTestCase {
         sync.start()
         await until { sync.ledger.pairNames == true }
         XCTAssertEqual(mac.pins(first).map(\.pairName), ["Invoices", "Invoices", nil])
-        for at in 0..<2 { mac.pinList[first]![at].pairName = nil }
+        XCTAssertEqual(mac.pins(first).map(\.stacked), [true, true, nil], "and the way it lies there")
+        for at in 0..<2 { (mac.pinList[first]![at].pairName, mac.pinList[first]![at].stacked) = (nil, nil) }
         sync.publish()
         XCTAssertFalse(text(sync.outgoing(key)?.data).contains("Invoices"), "taken away here, and there")
+        XCTAssertFalse(text(sync.outgoing(key)?.data).contains("stacked"), "turned back here, and there")
         sync.turnOff()
     }
 
