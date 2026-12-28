@@ -257,6 +257,14 @@ final class AgentArrangeTests: XCTestCase {
         XCTAssertEqual(try settled(["archive": ["p1"]], ["p1": .init(stays: "pinned")]).nothing, "Nothing arranged: those tabs stay where they are")
     }
 
+    /// What PageDrafts has heard typed, against what the page has in it.
+    func testWordsTypedToSearchAreNothingToLose() {
+        XCTAssertTrue(AgentDrafts.held(drafts: false, .filled))
+        XCTAssertTrue(AgentDrafts.held(drafts: true, .nothing), "words this can't see")
+        XCTAssertFalse(AgentDrafts.held(drafts: true, .searched))
+        XCTAssertFalse(AgentDrafts.held(drafts: false, .nothing))
+    }
+
     // MARK: the tabs themselves
 
     func testWhyATabOfYoursStays() {

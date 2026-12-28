@@ -15,26 +15,45 @@ import WebKit
 // site you had searched would stay.
 @MainActor
 enum AgentDrafts {
+    /// `drafts`: something typed, as PageDrafts has heard it, and what the
+    /// page holds now. PageDrafts can't tell what a field is for: where the
+    /// only words on the page are in its search boxes, those are what it
+    /// heard.
+    static func held(drafts: Bool, _ found: Found) -> Bool {
+        found == .filled || (drafts && found != .searched)
+    }
+
+    enum Found {
+        case nothing
+        /// Words in a search box, and nowhere else.
+        case searched
+        case filled
+    }
+
     /// Asked in the page and every frame in it. A page that can't be asked
-    /// counts as one that holds something.
-    static func held(in web: PageView?, _ done: @escaping @MainActor (Bool) -> Void) {
-        guard let web, web.url != nil else { return done(false) }
+    /// counts as one with something in it.
+    static func look(in web: PageView?, _ done: @escaping @MainActor (Found) -> Void) {
+        guard let web, web.url != nil else { return done(.nothing) }
         frames(of: web) { frames in
             let asked = DispatchGroup()
-            var held = false
+            var said = Set<String>()
             for frame in frames {
                 asked.enter()
                 web.evaluateJavaScript(script, in: frame, in: Web.world) { result in
                     MainActor.assumeIsolated {
                         defer { asked.leave() }
                         switch result {
-                        case .success(let answer): if answer as? Bool != false { held = true }
-                        case .failure(let error): if keeps(error, in: frame, of: web) { held = true }
+                        case .success(let answer): said.insert(answer as? String ?? "filled")
+                        case .failure(let error): if keeps(error, in: frame, of: web) { said.insert("filled") }
                         }
                     }
                 }
             }
-            asked.notify(queue: .main) { MainActor.assumeIsolated { done(held) } }
+            asked.notify(queue: .main) {
+                MainActor.assumeIsolated {
+                    done(said.contains("filled") ? .filled : said.contains("searched") && !said.contains("words") ? .searched : .nothing)
+                }
+            }
         }
     }
 
@@ -78,14 +97,14 @@ enum AgentDrafts {
     static let script = """
     (() => {
       const changed = ':user-valid, :user-invalid';
-      const words = /search|s[øoö]k|suche|recherch|busca|cerca|zoek|haku|szukaj|поиск|検索|搜索|검색/i;
+      const finds = /search|s[øoö]k|suche|recherch|busca|cerca|zoek|haku|szukaj|поиск|検索|搜索|검색/i;
       // Up through the components it sits in too.
       function searches(el) {
         for (let at = el; at; at = at.getRootNode().host)
           if (at.closest('[type=search], [role=searchbox], [role=search], search')) return true;
         if (el.getAttribute('role') !== 'combobox') return false;
         return el.enterKeyHint === 'search' || /^(q|s|k|query|keywords?)$/i.test(el.name || '') ||
-          words.test([el.name, el.id, el.placeholder, el.title, el.getAttribute('aria-label')].join(' '));
+          finds.test([el.name, el.id, el.placeholder, el.title, el.getAttribute('aria-label')].join(' '));
       }
       const choice = el => el.localName === 'select' || el.type === 'checkbox' || el.type === 'radio';
       const isText = el => el.localName === 'textarea' || (el.localName === 'input' && !choice(el) &&
@@ -108,7 +127,7 @@ enum AgentDrafts {
         for (const hint of el.querySelectorAll('[data-slate-placeholder]')) text = text.replace(hint.textContent, '');
         return !!text.replace(/[\\s\\u200B\\u2060\\uFEFF]/g, '');
       }
-      function holds(root, own) {
+      function holds([root, own]) {
         for (const el of root.querySelectorAll(changed)) if (filled(el) && !searches(el)) return true;
         const at = root.activeElement;
         if (at && at !== root.body || at?.isContentEditable) {
@@ -121,16 +140,22 @@ enum AgentDrafts {
           // Half a date is no change yet, and only a person writes one.
           if (el.localName === 'input' && el.validity.badInput && !searches(el)) return true;
           if (own && el.isContentEditable && el.hasAttribute('contenteditable') && written(el) && !searches(el)) return true;
-          if (el.shadowRoot && holds(el.shadowRoot, true)) return true;
-          if (el.localName === 'iframe' || el.localName === 'frame') {
-            let inside = null;
-            try { inside = el.contentDocument; } catch {}
-            if (inside && holds(inside, false)) return true;
-          }
         }
         return false;
       }
-      return holds(document, false);
+      // The page, each component's tree in it, and the frames of its own
+      // site: one that runs no script of its own can be asked from here.
+      const roots = [[document, false]];
+      for (const [root] of roots) for (const el of root.querySelectorAll('*')) {
+        if (el.shadowRoot) roots.push([el.shadowRoot, true]);
+        if (el.localName !== 'iframe' && el.localName !== 'frame') continue;
+        try { if (el.contentDocument) roots.push([el.contentDocument, false]); } catch {}
+      }
+      if (roots.some(holds)) return 'filled';
+      // Words the page hasn't said are yours (PageDrafts may have).
+      const words = roots.flatMap(([root]) => [root.body, ...root.querySelectorAll('input, textarea, [contenteditable]')])
+        .filter(el => el && (el.isContentEditable ? written(el) : isText(el) && el.value.trim() && el.value !== el.defaultValue));
+      return !words.length ? 'nothing' : words.every(searches) ? 'searched' : 'words';
     })()
     """
 }

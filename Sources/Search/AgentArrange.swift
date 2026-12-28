@@ -351,17 +351,15 @@ final class AgentArrange: ObservableObject {
         guard !tabs.isEmpty else { return finish() }
         for tab in tabs {
             let id = tab.id
-            var said = 0
-            // Typed as Lun has heard it, and what the page has in it now.
-            func hear(_ filled: Bool) {
-                said += 1
-                if filled { held[id] = "something in it is filled in" }
-                guard filled || said == 2 else { return }
+            var drafts: Bool?, found: AgentDrafts.Found?
+            func hear() {
+                guard let found, let drafts else { return }
                 silent.remove(id)
+                if AgentDrafts.held(drafts: drafts, found) { held[id] = "something in it is filled in" }
                 if silent.isEmpty { finish() }
             }
-            tab.unsaved(hear)
-            AgentDrafts.held(in: tab.built, hear)
+            tab.unsaved { drafts = $0; hear() }
+            AgentDrafts.look(in: tab.built) { found = $0; hear() }
         }
         if !told { DispatchQueue.main.asyncAfter(deadline: .now() + within) { finish() } }
     }

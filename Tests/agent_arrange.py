@@ -58,7 +58,11 @@ FIELDS = {
     "comment": "<x-box id=box></x-box><script>customElements.define('x-box', class extends HTMLElement { constructor() { super(); "
                "this.attachShadow({mode: 'open'}).innerHTML = '<textarea id=field></textarea>' } })</script>",
     "seats": "<form><select id=field><option>One seat<option>Two seats</select></form>",
-    "parcel": "<iframe id=field style='width:600px;height:200px' src='http://localhost:PORT/form'></iframe>",
+    # Another site's frame: it says what is in it, which nobody else can read.
+    "parcel": "<iframe id=field style='width:600px;height:200px' src='http://localhost:PORT/slip'></iframe>"
+              "<script>addEventListener('message', event => { window.heard = event.data })</script>",
+    "slip": "<textarea id=field style='position:fixed;inset:0;width:100%;height:100%'></textarea>"
+            "<script>field.addEventListener('input', () => parent.postMessage(field.value, '*'))</script>",
     "library": "<form role=search><input id=field name=find></form>",
 }
 FILLED = "something in it is filled in"
@@ -248,8 +252,9 @@ def half_filled(a):
     front(rows()["notes"])
     held = {name: sv.ev(ids[name], f"{deep if name == 'comment' else plain}.{key}") for name, key in
             (("report", "value"), ("comment", "value"), ("seats", "value"), ("library", "value"))}
-    t.ok("filled in by hand", held == {"report": "The lamp by the ferry quay is out", "comment": "We stayed here in May",
-                                       "seats": "Two seats", "library": "lighthouses"}, held)
+    held["parcel"] = sv.ev(ids["parcel"], "window.heard")
+    t.ok("filled in by hand", held == {"report": "The lamp by the ferry quay is out", "comment": "We stayed here in May", "seats": "Two seats",
+                                       "parcel": "Leave it with the neighbour", "library": "lighthouses"}, held)
     t.ok("and one the page has as its default already", sv.ev(ids["report"], f"{plain}.defaultValue") == held["report"], held)
     page, by = handles(a)
     for name, what in (("report", "a field React keeps as its default"), ("comment", "a field in a shadow root"),
@@ -388,7 +393,9 @@ def taken_back_later(a):
     made = opened("later")
     sv.sp("close", id=gone)
     sv.cmd({"do": "space", "action": "new", "name": "Elsewhere"})
+    sv.cmd({"do": "space", "action": "go", "index": 2})
     time.sleep(1)
+    t.ok("over in another space", look()["groups"] == [], look()["groups"])
     t.ok("in another space, ⌘Z has nothing of it", not look()["canUndo"], look())
     cmd_z()
     sv.cmd({"do": "space", "action": "go", "index": 1})
@@ -405,8 +412,9 @@ def taken_back_later(a):
     sv.cmd({"do": "key", "id": row["form"], "text": "Ingrid"})
     time.sleep(0.4)
     pressed = cmd_z()
-    typed = sv.ev(row["form"], "document.getElementById('who').value")
-    t.ok("with words just typed, ⌘Z is the page's", pressed["firstPass"] == "page" and typed != "Ingrid" and look()["canUndo"], [pressed, typed])
+    # The page's own undo is the Edit menu's, which a hidden window never
+    # reaches: that the plan is still there is what can be told.
+    t.ok("with words just typed, ⌘Z is the page's", pressed["firstPass"] == "page" and look()["canUndo"], pressed)
     sv.ev(row["form"], "document.activeElement.blur(); true")
     front(row["notes"])
     cmd_z()
@@ -474,7 +482,7 @@ def two_agents(clients, a):
     look(press="yes")
     heard(a, n)
     q = question()
-    t.ok("then the other's, with what the first one did", q["client"] == "Codex" and q["shown"] and q["what"] == ["Your group, new colour"]
+    t.ok("then the other's, with what the first one did", q["client"] == "Codex" and q["shown"] and q["what"] == ["Your group, new colour and order"]
          and q["tabs"] == [[second["bread"], second["invoice"]]] and q["archive"] == [], q)
     picture("second-agent")
     look(press="no")
@@ -587,6 +595,9 @@ def main():
         ac.until(asked)
         sv.cmd({"do": "select", "id": ids["lamp"]})
         time.sleep(0.6)
+        q = question()
+        t.ok("the card follows: that one stays, and the one left may be renamed", q["left"] == [page["lamp"], page["form"], page["mail"]]
+             and q["rename"] == ["Invoice 1043", "Mine"], q)
         picture("arrange-stays")
         awake = {x["id"]: x["built"] for x in sv.sp("state")["tabs"]}
         look(press="yes")
@@ -598,7 +609,7 @@ def main():
         t.ok("in the plan's colour, yours kept, and the one left empty gone",
              [(g["name"], g["colour"]) for g in now["groups"]] == [("Tallgrass", 2), ("Trip to Skarvholmen", 1)], now["groups"])
         t.ok("a folded group stays folded", now["groups"][0]["collapsed"] is True, now["groups"])
-        t.ok("renamed", where["invoice"]["name"] == "Invoice 1043" and where["notes"]["name"] == "", now["row"])
+        t.ok("renamed, also the tab no longer in front", where["invoice"]["name"] == "Invoice 1043" and where["notes"]["name"] == "Mine", now["row"])
         t.ok("archived, and in the archive", "bread" not in where and "old" not in where
              and now["archived"] == [f"{BASE}/{x}" for x in ("old", "bread")], now["archived"])
         t.ok("the tab that became the one in front stays, and so do the pin and the form", now["front"] == ids["lamp"]
@@ -607,7 +618,7 @@ def main():
         t.ok("no page woke", all(awake.get(id) or not on for id, on in built.items()), [awake, built])
         left = {x["page"]: x["why"] for x in out.get("left", [])}
         t.ok("the agent is told what was done", out.get("arranged") and [g["name"] for g in out["groups"]] == ["Trip to Skarvholmen", "Tallgrass"]
-             and [g["new"] for g in out["groups"]] == [True, False] and out["renamed"] == [{"page": page["invoice"], "name": "Invoice 1043"}]
+             and [g["new"] for g in out["groups"]] == [True, False] and [x["page"] for x in out["renamed"]] == [page["invoice"], page["notes"]]
              and out["archived"] == [page["bread"], page["old"]], out)
         t.ok("and what was left, with why", left.get(page["lamp"]) == "in front" and left.get(page["mail"]) == "pinned"
              and left.get(page["form"]) == FILLED, left)
