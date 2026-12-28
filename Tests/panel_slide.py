@@ -11,8 +11,11 @@ panel faded in beside it over a fifth of a second. Now the panel comes from
 its edge on ⌘S's motion and the page gives it the room as it comes, both one
 motion: the space between them is the card's gap, or the hairline of a page
 edge to edge, at every frame. A page that does 120 ms of work on every
-resize is laid out once, not at every width on the way, and the panel's own
-page never changes size.
+resize is laid out at its new size once, after at most one try a few points
+off that tells it is slow (PageRide, as under ⌘S), and the panel's own page
+never changes size. Such a page making room for itself shows its own colour
+where it hasn't drawn yet, as under ⌘S, so only a quick one is asked to fill
+its card all the way.
 """
 import os, sys, time, json, threading
 from pathlib import Path
@@ -78,10 +81,10 @@ def smooth(name, p, right=False, gap=8, busy=True, opening=True):
     t.ok(f"{name}: never more than a point apart from the panel", not apart, apart[:6])
     sizes = {tuple(f["panelSize"]) for f in track if f.get("panelSize")}
     t.ok(f"{name}: the panel's own page keeps its size", len(sizes) == 1, sizes)
-    if busy: t.ok(f"{name}: the heavy page is laid out once", len(p["pageWidths"]) <= 2, p["pageWidths"])
+    if busy: t.ok(f"{name}: the heavy page is laid out once, after one try", len(p["pageWidths"]) <= 3, p["pageWidths"])
     bare = [(f["t"], f["drawing"], f["slot"]) for f in track if f.get("drawing") and f.get("slot")
             and (f["drawing"][0] > f["slot"][0] + 3 or f["drawing"][1] < f["slot"][0] + f["slot"][2] - 3)]
-    t.ok(f"{name}: no bare strip in the page's card", len(bare) <= 2, bare[:3])
+    if opening or not busy: t.ok(f"{name}: no bare strip in the page's card", len(bare) <= 2, bare[:3])
     print(f"      page's edge {page[0]} to {page[-1]} over {len(widths)} places, first moved at {p['firstMs']} ms, last at {p['lastMs']} ms")
 
 
@@ -119,7 +122,8 @@ try:
     # ⌘S while the panel is on its way, then the panel edge to edge.
     a = press(["panel+fold"])[0]
     pairs = [edges(f, False) for f in a["track"] if edges(f, False)]
-    apart = [round(q - e, 1) for e, q in pairs if not 0 <= q - e <= 9]
+    # The gap goes from the card's 8 to a hairline on ⌘S's own curve.
+    apart = [round(q - e, 1) for e, q in pairs if not 0 <= q - e <= 10]
     t.ok("⌘S on the way: the page never runs into the panel or away from it", len(pairs) >= 10 and not apart, apart[:6])
     end = [f for f in a["track"] if f.get("slots")][-1]
     t.ok("…and both rest where they belong", abs(end["slots"][0][0]) <= 1 and abs(edges(end, False)[1] - edges(end, False)[0] - 1) <= 1, end["slots"])

@@ -984,6 +984,9 @@ struct ContentView: View {
             ZStack {
                 if panelUp || hold.closing != nil { sidePanel }
             }
+            // As wide as the window empty too: with the column on the right it
+            // stood at that edge, and came across the window as it filled.
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
             .transaction(value: panelUp) { if Motion.reduced { $0.animation = Motion.dissolve } }
             .modifier(PixelOffset(offset: panelUp || Motion.reduced ? .zero
                                     : CGSize(width: sideOnRight ? -panelTakes : panelTakes, height: 0),
