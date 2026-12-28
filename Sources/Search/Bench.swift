@@ -1357,6 +1357,7 @@ final class Bench {
                 }
             }
             let tab = browser.player
+            if let on = request["hover"] as? Bool, let tab { PlayerRow.hovers[tab.id]?(on) }
             answer(["tab": tab.map { Bench.short($0) } ?? "", "tabs": browser.players.map { Bench.short($0) },
                     "stilled": tab?.stilled ?? false,
                     "noisy": tab?.noisy ?? false, "sounding": browser.sounding.count,

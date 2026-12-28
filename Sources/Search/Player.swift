@@ -166,6 +166,8 @@ struct PlayerRow: View {
     @ObservedObject private var track: PlayerTrack
 
     @State private var hovering = false
+    /// Each row's answer to the pointer, on a test run.
+    static var hovers: [Tab.ID: (Bool) -> Void] = [:]
 
     init(browser: Browser, prefs: Preferences, tab: Tab) {
         self.browser = browser
@@ -231,8 +233,15 @@ struct PlayerRow: View {
         .animation(Motion.quick, value: tab.stilled)
         // Read as the row comes, and again when the tab gives a sign of
         // another track. The page's own word comes by itself.
-        .onAppear { track.shown() }
-        .onDisappear { track.gone() }
+        .onAppear {
+            track.shown()
+            // A hidden probe has no pointer (bench `player`, "hover").
+            if Store.testing { PlayerRow.hovers[tab.id] = { hovering = $0 } }
+        }
+        .onDisappear {
+            track.gone()
+            if Store.testing { PlayerRow.hovers[tab.id] = nil }
+        }
         .onChange(of: tab.title) { track.read() }
         .onChange(of: tab.noisy) { track.read() }
     }
