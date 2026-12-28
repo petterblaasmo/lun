@@ -424,6 +424,31 @@ final class BringBackSpaceTests: XCTestCase {
         XCTAssertEqual(Backups.own.deletedSpaces(), [])
     }
 
+    /// With no room for the copy it is brought back from, a space stays, and
+    /// all that is in it. One deleted on another Mac goes.
+    func testASpaceThatCantBeKeptIsNotDeleted() throws {
+        let (first, other) = fill(work)
+        let before = (first.spaces, sites(first), Pins.defs(work.id).map(\.id), PinFolders.folders(work.id).map(\.id))
+        try files.createDirectory(at: Backups.own.folder, withIntermediateDirectories: true)
+        for name in ["deleted", "removed"] {
+            // A file where the folder should be: nothing can be made in it.
+            try? files.removeItem(at: Backups.own.folder.appendingPathComponent(name))
+            try Data().write(to: Backups.own.folder.appendingPathComponent(name))
+        }
+        defer { for name in ["deleted", "removed"] { try? files.removeItem(at: Backups.own.folder.appendingPathComponent(name)) } }
+        first.deleteSpace(work.id)
+        XCTAssertEqual(first.announcement?.contains("wasn't deleted"), true)
+        XCTAssertEqual(first.spaceID, work.id)
+        XCTAssertEqual(first.spaces, before.0)
+        XCTAssertEqual(other.spaces, before.0)
+        XCTAssertEqual(sites(first), before.1)
+        XCTAssertEqual(Pins.defs(work.id).map(\.id), before.2)
+        XCTAssertEqual(PinFolders.folders(work.id).map(\.id), before.3)
+        XCTAssertTrue(Spaces.read().contains { $0.id == work.id })
+        first.deleteSpace(work.id, bySync: true)
+        XCTAssertFalse(first.spaces.contains { $0.id == work.id })
+    }
+
     /// Another profile's isn't this window's to bring back, and with Spaces
     /// off there is nowhere to see it.
     func testItIsOnlyBroughtBackWhereItBelongs() throws {
@@ -504,11 +529,13 @@ final class BringBackSpaceTests: XCTestCase {
         XCTAssertEqual(Backups.own.deletedSpaces().map(\.profile), [profile])
     }
 
-    func testSigningOutOfEverythingTakesThem() {
+    /// The question says that cookies go, and nothing of these.
+    func testSigningOutOfEverythingLeavesThem() {
         let browser = open(Browser(record: nil))
         XCTAssertTrue(Backups.own.keep(deletedSpace(), bySync: false))
+        XCTAssertTrue(Backups.own.keep(deletedSpace(), bySync: true))
         browser.clearSites()
-        XCTAssertEqual(Backups.own.deletedSpaces(), [])
+        XCTAssertEqual(Set(Backups.own.deletedSpaces().map(\.bySync)), [false, true])
     }
 
     // MARK: - what is said

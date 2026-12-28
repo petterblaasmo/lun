@@ -1319,8 +1319,12 @@ extension Browser {
     /// BringBackSpace.swift). `bySync`: it was deleted on another Mac.
     func deleteSpace(_ id: UUID, bySync: Bool = false) {
         guard canDeleteSpace(id) else { return }
-        // First of all, with everything still in it.
-        if let space = spaces.first(where: { $0.id == id }) { DeletedSpace.keep(space, asked: self, bySync: bySync) }
+        // First of all, with everything still in it. Not to be kept, it isn't
+        // deleted: the question said it could be brought back. One deleted
+        // on another Mac goes all the same.
+        if let space = spaces.first(where: { $0.id == id }), !DeletedSpace.keep(space, asked: self, bySync: bySync), !bySync {
+            return announce("“\(space.name)” wasn't deleted: a copy of it couldn't be saved")
+        }
         // Asked before the list changes: whether its store is its own or
         // the profile's, which stays.
         let shared = !Spaces.ownsStore(id)
