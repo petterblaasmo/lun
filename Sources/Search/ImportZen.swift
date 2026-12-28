@@ -82,8 +82,8 @@ enum Zen {
         return ArcSidebar(favorites: essentials, favoritesByProfile: ["Default": essentials], spaces: spaces)
     }
 
-    static func counts(in source: Mozilla.Source, profile: String?) -> (spaces: Int, pinned: Int)? {
-        sidebar(in: source, profile: profile).map { ($0.spaces.count, $0.pinnedCount + $0.favorites.count) }
+    static func counts(in source: Mozilla.Source, profile: String?) -> SidebarCount? {
+        sidebar(in: source, profile: profile).map { SidebarCount($0) }
     }
 
     /// Zen's own session file since window sync, else its newest good

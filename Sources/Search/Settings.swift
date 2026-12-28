@@ -492,7 +492,7 @@ struct SettingsPanel: View {
     private func groups(of page: SettingsPanel.Page) -> some View {
         // A group whose every row is left out (SettingsIndex.offered) has
         // no heading either.
-        let every = SettingsIndex.groups(of: page).filter { !SettingsIndex.items(in: $0.id).isEmpty }
+        let every = SettingsIndex.groups(of: page).filter { !SettingsIndex.items(in: $0.id, prefs).isEmpty }
         let groups = every.filter { $0.id != SettingsIndex.developer }
         // The space's colour, first on its page in a card with no heading.
         let first = groups.flatMap { SettingsIndex.items(in: $0.id).filter { $0.id == SettingsPanel.spaceColour } }.filter(shown)
@@ -524,7 +524,7 @@ struct SettingsPanel: View {
     /// either.
     private func blocks(_ groups: [SettingsGroup]) -> some View {
         ForEach(groups) { group in
-            let items = SettingsIndex.items(in: group.id).filter(shown).filter(listed)
+            let items = SettingsIndex.items(in: group.id, prefs).filter(shown).filter(listed)
             if !items.isEmpty {
                 GroupBlock(title: group.untitled ? "" : group.title, icon: group.icon) {
                     Card { rows(items, searched: false) }

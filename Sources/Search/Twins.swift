@@ -1,6 +1,7 @@
 import Foundation
 
-// Same tabs in every window: Settings › Tabs › Windows, off unless asked for.
+// Same tabs in every window: off until Set Up Like Arc turns it on, or its
+// row in Settings' find field, which stands under Windows while it is on.
 // Arc's sidebar is the same in every window; a user asked for it ("tabs
 // reflecting across windows (like arc)").
 //

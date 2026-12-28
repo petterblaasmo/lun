@@ -33,6 +33,7 @@ final class LikeArcTests: XCTestCase {
         prefs.peekClick = .optionCommand
         prefs.peeksLinks = false
         prefs.sendsLinksToSpaces = false
+        prefs.mirrorsTabs = false
         XCTAssertFalse(prefs.looksLikeArc)
     }
 
@@ -45,6 +46,7 @@ final class LikeArcTests: XCTestCase {
         XCTAssertTrue(prefs.swipeBackCloses, line: line)
         XCTAssertEqual(prefs.peekChoice, .shift, "Arc's Shift-click", line: line)
         XCTAssertTrue(prefs.sendsLinksToSpaces, "Air Traffic Control", line: line)
+        XCTAssertTrue(prefs.mirrorsTabs, "one sidebar, whichever window", line: line)
     }
 
     private func assertUnlike(_ prefs: Preferences, _ line: UInt = #line) {
@@ -59,6 +61,7 @@ final class LikeArcTests: XCTestCase {
         XCTAssertFalse(prefs.peeksLinks, line: line)
         XCTAssertEqual(prefs.peekClick, .optionCommand, "the click chosen before", line: line)
         XCTAssertFalse(prefs.sendsLinksToSpaces, line: line)
+        XCTAssertFalse(prefs.mirrorsTabs, line: line)
     }
 
     func testSetUpNamesEveryChangeAndUndoPutsItBack() {
@@ -70,7 +73,8 @@ final class LikeArcTests: XCTestCase {
         assertArc(prefs)
         XCTAssertEqual(changed, ["tabs on the left", "Spaces", "pinned rows", "Favorites", "pins keep their site", "the floating new tab",
                                  "tabs close after 12 hours", "the video floats on its own",
-                                 "swipe back closes a link's tab", "Shift-click peeks at a link", "links sent to their space"])
+                                 "swipe back closes a link's tab", "Shift-click peeks at a link", "links sent to their space",
+                                 "the same tabs in every window"])
         XCTAssertTrue(LikeArc.shared.undoable(prefs))
         LikeArc.shared.undo(prefs)
         assertUnlike(prefs)
@@ -92,6 +96,24 @@ final class LikeArcTests: XCTestCase {
         XCTAssertEqual(prefs.peekChoice, .optionShift)
         XCTAssertFalse(changed.contains("tabs close after 12 hours") || changed.contains("Shift-click peeks at a link"))
         LikeArc.shared.undo(prefs)
+        unlike(prefs)
+    }
+
+    /// A second window with only the pins in it reads as lost tabs: with
+    /// everything else as Arc has it already, as after its spaces came, it
+    /// is still offered.
+    func testItIsOfferedForTheSameTabsInEveryWindowAlone() {
+        let browser = Browser(record: WindowRecord())
+        defer { browser.closeAll() }
+        let prefs = browser.prefs
+        unlike(prefs)
+        prefs.setUpLikeArc()
+        prefs.mirrorsTabs = false
+        XCTAssertFalse(prefs.looksLikeArc)
+        XCTAssertEqual(LikeArc.shared.setUp(prefs), ["the same tabs in every window"])
+        XCTAssertTrue(prefs.looksLikeArc)
+        LikeArc.shared.undo(prefs)
+        XCTAssertFalse(prefs.mirrorsTabs)
         unlike(prefs)
     }
 

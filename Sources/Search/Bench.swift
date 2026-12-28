@@ -3580,15 +3580,21 @@ final class Bench {
             }
             if what.contains("spaces") {
                 if let sidebar = source.arcSidebar(profile: profile) {
-                    let (spaces, pins, tabs) = browser.takeArc(sidebar, from: source, profile: profile)
-                    ImportRecords.note(source.name, spaces: spaces, pinned: pins + tabs)
-                    out["arc"] = ["spaces": spaces, "pins": pins, "tabs": tabs,
+                    let took = browser.takeArc(sidebar, from: source, profile: profile)
+                    ImportRecords.note(source.name, took: took)
+                    out["arc"] = ["spaces": took.spaces, "pins": took.pins, "tabs": took.tabs,
+                                  "open": took.open, "archived": took.archived,
                                   "names": browser.spaces.map(\.name), "usesSpaces": browser.prefs.usesSpaces,
                                   "colours": browser.spaces.map(\.colour), "icons": browser.spaces.map(\.symbol),
                                   "gradients": browser.spaces.map { $0.gradient?.colours ?? [] }]
                 } else {
                     out["arc"] = "no Arc sidebar"
                 }
+            }
+            if what.contains("boosts"), source.keepsBoosts {
+                let took = browser.takeBoosts(ArcBoosts.read())
+                out["boosts"] = ["brought": took.brought, "kept": took.kept, "scripts": took.scripts, "left": took.left,
+                                 "unreadable": took.unreadable, "said": took.line ?? ""]
             }
             if what.contains("tabs") {
                 // Its open tabs and groups, read as the sheet counts them,
@@ -3647,11 +3653,14 @@ final class Bench {
 
         case "import-file":
             // A file another browser exported, through the same call the
-            // File… buttons make after their chooser. Only on a SEARCH_PROBE run.
+            // File… buttons make after their chooser. "as" answers what to
+            // make of a list of spaces ("spaces", "bookmarks", "nothing");
+            // without it the question is asked. Only on a SEARCH_PROBE run.
             guard Store.testing else { answer(["error": "import-file only works on a --test run"]); return }
             guard let path = request["path"] as? String else { answer(["error": "import-file needs a path"]); return }
+            let asked = (request["as"] as? String).flatMap(MarkdownFile.Answer.init)
             Task { @MainActor in
-                let took = await browser.takeFile(URL(fileURLWithPath: path))
+                let took = await browser.takeFile(URL(fileURLWithPath: path), as: asked)
                 answer(["said": took.said, "bookmarks": took.bookmarks, "already": took.already, "places": took.places,
                         "kept": took.kept, "skipped": took.skipped, "cancelled": took.cancelled,
                         "total": browser.bookmarks.count, "top": browser.bookmarks.roots.map(\.title), "saved": browser.saved.count])
@@ -7551,13 +7560,13 @@ final class Bench {
             // The welcome as VoiceOver meets it: every element's role, label
             // and value, in order, and with "press" one of its buttons
             // pressed by its label, as VoiceOver presses it (a hidden
-            // window's SwiftUI takes no click). Never the default browser's:
-            // that one asks macOS on the real screen, whatever world this is.
+            // window's SwiftUI takes no click). The default browser's asks a
+            // made-up Mac (DefaultBrowserStandIn, told by "week"), as any
+            // button does in a test world.
             guard Store.testing else { answer(["error": "welcome only works on a --test run"]); return }
             guard browser.welcoming, let root = browser.window?.contentView else { answer(["error": "the welcome isn't up"]); return }
             // "return": ⏎ as a key window hands it to its views, which a
-            // hidden one never is. Not for the page about the default
-            // browser, where it would ask macOS.
+            // hidden one never is.
             if request["return"] as? Bool == true, let window = browser.window,
                let event = NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime,
                                             windowNumber: window.windowNumber, context: nil, characters: "\r",
@@ -7591,11 +7600,44 @@ final class Bench {
                 }
                 walk(root, 0)
                 guard let label = request["press"] as? String else { answer(["heard": heard]); return }
-                guard label != "Make Lun the Default" else { answer(["error": "that would ask macOS on the real screen"]); return }
                 guard let button = pressable[label] else { answer(["error": "no button “\(label)”", "heard": heard]); return }
                 button.perform(NSSelectorFromString("accessibilityPerformPress"))
                 answer(["pressed": label])
             }
+
+        case "week":
+            // A week as the default browser (DefaultForAWeek), on this
+            // world's made-up Mac. "had": a browser by name, links opening in
+            // it now; "lun": the default as changed by hand, to Lun or back
+            // to that browser; "gone": that browser deleted; "agrees": what
+            // macOS's dialog is answered, null to leave it up, and "answer"
+            // to answer it then.
+            // "days" sets the note's date back, "settled" puts the launch
+            // behind, "press" is an answer on the card, "keep" or "back".
+            // Always where it all stands, by window, the oldest first.
+            let week = DefaultForAWeek.shared
+            guard Store.testing, let mac = week.mac as? DefaultBrowserStandIn else {
+                answer(["error": "week only works on a --test run"]); return
+            }
+            if let name = request["had"] as? String {
+                mac.had(.init(id: "com.example.\(name.lowercased())", path: "/Applications/\(name).app", name: name))
+            }
+            if let ours = request["lun"] as? Bool { mac.opens = ours ? DefaultBrowserStandIn.lun : mac.installed.first }
+            if request.keys.contains("agrees") { mac.agrees = request["agrees"] as? Bool }
+            if let yes = request["answer"] as? Bool { mac.answer(yes) }
+            if request["gone"] as? Bool == true { mac.installed = [] }
+            if let days = request["days"] as? Double { week.note?.since.addTimeInterval(-days * 86_400) }
+            if request["settled"] as? Bool == true { week.launched = .distantPast }
+            week.look()
+            switch request["press"] as? String {
+            case "keep": week.keep()
+            case "back": week.goBack(in: browser)
+            default: break
+            }
+            answer(["had": week.note?.had.name ?? "", "over": week.over, "due": week.card != nil,
+                    "shown": Browsers.all.map { week.shown(in: $0)?.name ?? "" },
+                    "opens": mac.opens?.name ?? "", "asked": mac.asked.map(\.lastPathComponent),
+                    "announced": browser.announcement ?? ""])
 
         case "ui":
             // Open or close the app's own panels, to reproduce what a person
