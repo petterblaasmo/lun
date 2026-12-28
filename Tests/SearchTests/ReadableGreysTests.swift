@@ -35,6 +35,32 @@ final class ReadableGreysTests: XCTestCase {
         }
     }
 
+    // MARK: the red
+
+    /// Delete…, Remove, Continue Anyway and the words of a refusal, on each
+    /// ground they are drawn on, a pill's at rest and under the pointer.
+    func testTheRedReadsWhereverItIsWritten() {
+        let red = NSColor(Palette.danger)
+        for dark in [false, true] {
+            let raised: [Ground] = [("a panel", paint(Palette.NS.raised, dark: dark))]
+            let popover: [Ground] = [("a popover", paint(Palette.NS.ground, dark: dark))]
+            let page = hinted(Palette.NS.deep, "a page", dark: dark)
+            // The field's card wears the space's hint in a dark window alone (FieldTint).
+            let field = dark ? hinted(Palette.NS.raised, "a new tab's field", dark: dark) : raised
+            let card = page.map { on($0, Palette.NS.fill, "a card on ", dark: dark) }
+            // Find with nothing found, the link chooser's space that is
+            // gone, an address a new tab's site can't have, the launcher's
+            // key refused.
+            for ground in [raised, field, card].joined() { assertReads(red, on: ground, dark: dark) }
+            // Every question's button; a bookmark's, a new tab's site's, a
+            // password's and a profile's own.
+            for ground in [raised, popover, field, page, card].joined() {
+                assertReads(red, on: on(ground, Palette.NS.fill, "a pill on ", dark: dark), dark: dark)
+                assertReads(red, on: on(ground, Palette.NS.fillHover, "a pill under the pointer on ", dark: dark), dark: dark)
+            }
+        }
+    }
+
     // MARK: Reading Mode
 
     /// A caption and the line that says which site it is, on the reading
@@ -99,6 +125,27 @@ final class ReadableGreysTests: XCTestCase {
 
     /// The dial from Subtle to its top, the steps among them.
     private static let dial = stride(from: 0.0, through: 1, by: 0.125).map { SpaceStrength($0) }
+
+    /// GROUND with COLOUR let through on it.
+    private func on(_ ground: Ground, _ colour: NSColor, _ said: String, dark: Bool) -> Ground {
+        (said + ground.name, ground.paint.under(paint(colour, dark: dark)))
+    }
+
+    /// BASE bare, and under the hint of a space's colour a page of Lun's own
+    /// wears (SpaceWash, hint): a share of the wash, no further up the dial
+    /// than Spaces.pageMost.
+    private func hinted(_ base: NSColor, _ name: String, dark: Bool) -> [Ground] {
+        let bare = paint(base, dark: dark)
+        var out: [Ground] = [(name, bare)]
+        for strength in Self.dial where strength.level <= Spaces.pageMost.level {
+            for wash in washes(strength, dark: dark) {
+                var hint = wash.paint
+                hint.a *= Spaces.pageShare
+                out.append(("\(name), \(wash.name) at \(strength.name)", bare.under(hint)))
+            }
+        }
+        return out
+    }
 
     /// What every colour Lun has for a space washes the ground with at
     /// STRENGTH: the plain ones, and each gradient along its run.

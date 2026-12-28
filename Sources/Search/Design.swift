@@ -59,8 +59,9 @@ enum Palette {
 
     /// What takes something away for good, in its own words (Remove,
     /// Delete…), and the words of a refusal: the Mac's red, eased to sit
-    /// with the greys.
-    static let danger = Color.red.opacity(0.8)
+    /// with the greys, and a pair as `safe` and `unsafe` are, since it is
+    /// words: deep in a light window, light in a dark one.
+    static let danger = Color(nsColor: NS.danger)
     /// Round a field that refused what was typed: the address field, the
     /// launcher, Find with nothing found.
     static let dangerRing = Color.red.opacity(0.35)
@@ -176,6 +177,11 @@ enum Palette {
         static let resting = pair(0.80, 0.30)
         static let safe = tint(light: (0.08, 0.50, 0.24), dark: (0.29, 0.87, 0.50))
         static let unsafe = tint(light: (0.71, 0.33, 0.04), dark: (0.98, 0.75, 0.14))
+        /// As far from the Mac's red as 4.5:1 asks for and no further, on the
+        /// ground that asks most: under the pointer (`fillHover`), on a card
+        /// of a page or in a new tab's field that wears a space's colour
+        /// (ReadableGreysTests). At 80% the Mac's own was 2:1 there.
+        static let danger = tint(light: (0.69, 0.02, 0.07), dark: (1.0, 0.605, 0.55))
         // #A8521B and #F0A46E, the site's.
         static let eyebrow = tint(light: (168.0 / 255, 82.0 / 255, 27.0 / 255), dark: (240.0 / 255, 164.0 / 255, 110.0 / 255))
 
