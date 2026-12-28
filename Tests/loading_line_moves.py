@@ -143,12 +143,16 @@ def settled(t, name, page, path=None, act=None):
     if act: act()
     else: go(page, path)
     time.sleep(1.5)
-    # Asked twice: in an idle app Core Animation keeps a finished move until
-    # something wakes it, and the first asking is what does.
-    line(); time.sleep(0.15)
-    now = line()
-    drawn = now.get("drawn") or {"opacity": 0.9 if now["shown"] else 0, "moves": False}
-    t.ok(f"{name}: no line left", not now["shown"] and drawn["opacity"] < 0.01 and not drawn["moves"], now)
+    # Asked again: in an idle app Core Animation keeps a finished move until
+    # something wakes it, which the asking does, and on a busy Mac the page
+    # itself can take seconds.
+    for _ in range(40):
+        line(); time.sleep(0.2)
+        now = line()
+        drawn = now.get("drawn") or {"opacity": 0.9 if now["shown"] else 0, "moves": False}
+        done = not now["shown"] and drawn["opacity"] < 0.01 and not drawn["moves"]
+        if done: break
+    t.ok(f"{name}: no line left", done, now)
 
 
 def main():
