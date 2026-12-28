@@ -187,9 +187,13 @@ enum ScrolledPast {
           if (videosIn(document).some(function (o) { return o.webkitPresentationMode === 'picture-in-picture'; })) return 'none';
           if (!v.webkitSupportsPresentationMode || !v.webkitSupportsPresentationMode('picture-in-picture')) return 'refused';
           var back = (\(inSight))(v);
+          // Each trip lands once: the wait below, left from one before, would
+          // have cut this one short.
+          var over = false;
           me.flying = true;
           function landed() {
-            if (!me.flying) return;
+            if (over) return;
+            over = true;
             me.flying = false;
             back();
             // The page looks again a moment after the video is where it was,
