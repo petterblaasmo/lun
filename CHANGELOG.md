@@ -33,6 +33,7 @@
 - Previous Visited Tab and Next Visited Tab go back and forward through the tabs you were on. Give them a key in Settings › Shortcuts. ⌃⇧↑ and ⌃⇧↓ move pins as well as tabs.
 - When a link opens another app, such as Zoom or Figma, the page it leaves behind closes by itself. ⇧⌘T brings it back.
 - With Lun behind another app, the window's red, yellow and green buttons no longer have grey over them as you point at them.
+- The tabs under a coloured group no longer jump as you go to another space, one press of Escape puts ⌘T's empty field away, and Site Settings… works at once on a pin you just made in the column of icons.
 
 ### Peek, small windows and the side panel
 
@@ -83,6 +84,7 @@
 - Saved logins are offered on Norwegian, Danish and Swedish sign-in pages. Lun can remember the name and password of a site that asks before it shows anything, such as a staging server or a router.
 - The certificate warning says what is wrong with the certificate and lets you look at it. A page's alert, sign-in or certificate question goes when its tab is closed.
 - In a space with its own proxy, live folders, icons and extensions' requests go through it too.
+- A call's page stays awake while you are in another tab, so your picture shouldn't freeze for the others. With the tabs across the top, closing another tab no longer pulls a playing video out of its page.
 - Text you typed in more kinds of boxes keeps its tab awake, and turning the blocker off on a site asks before it reloads a half-filled form.
 - Select an address on a page and right-click to go to it. The address field forgives a typo in words with æ, ø, å or é, and Return that picks a word in Chinese or Japanese no longer sends the message.
 
@@ -92,6 +94,7 @@
 - Extensions keep the extra permissions you gave them after a relaunch, are ready sooner when you open Lun, and can no longer turn each other off without a press from you.
 - React Developer Tools no longer makes Lun's memory grow while tabs sit open, and Settings › Extensions says when an extension holds a lot of memory.
 - Proton Pass's popup is no longer blank when you open it after a while, and Bitwarden's opens with its full layout. Extensions that save files, such as SingleFile, are no longer told that a finished download failed.
+- An extension's window opens at its button again after you move the tabs.
 
 ### Coming from another browser
 
