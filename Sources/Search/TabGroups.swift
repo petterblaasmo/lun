@@ -171,7 +171,8 @@ struct GroupHeading: View {
         .onTapGesture { withAnimation(Motion.settle) { browser.toggleTabGroup(group.id) } }
         .modifier(GroupHeadingShared(browser: browser, group: group, dragSpace: dragSpace, dropping: $dropping,
                                      height: Self.compactHeight))
-        .hovers($hovering)
+        .onHover { hovering = $0 }
+        .hoverGround(hovering)
         .help(group.collapsed ? "\(group.name) — folded" : group.name)
         .accessibilityLabel(group.name)
         // Rename Group: no room for the name here, so it is typed beside.
@@ -235,7 +236,8 @@ struct GroupHeading: View {
         .onTapGesture { if !editing { withAnimation(Motion.settle) { browser.toggleTabGroup(group.id) } } }
         .modifier(GroupHeadingShared(browser: browser, group: group, dragSpace: dragSpace, dropping: $dropping,
                                      horizontal: horizontal, height: horizontal ? 28 : Self.height))
-        .hovers($hovering)
+        .onHover { hovering = $0 }
+        .hoverGround(hovering)
         .onChange(of: editing) { _, now in
             if now {
                 draft = group.name

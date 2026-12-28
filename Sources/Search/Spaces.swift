@@ -1635,7 +1635,7 @@ struct SpaceDot: View {
             .contentShape(Rectangle())
         }
         .buttonStyle(Gives(to: 0.88))
-        .hovers($hovering)
+        .onHover { hovering = $0 }
         .animation(Motion.quick, value: space.look)
         .help("\(browser.space.name) — \(KeyCombo.spacesOnCommand ? "⌘1–⌘9" : "⌃1–⌃9"), or two fingers \(browser.sidebar ? "sideways" : "up or down") over the tabs, to switch")
         .onChange(of: key) { _, now in
@@ -1668,7 +1668,7 @@ struct SpaceDot: View {
                     .transition(.row(from: browser.sidebar ? .bottomLeading : .leading))
             }
         }
-        .animation(Motion.quick, value: hovering)
+        .hoverGround(hovering)
         .animation(Motion.quick, value: named)
     }
 
@@ -1733,7 +1733,7 @@ struct SpaceName: View {
         }
         .buttonStyle(Gives(to: 0.98))
         .onHover { hovering = $0 }
-        .animation(Motion.quick, value: hovering)
+        .hoverGround(hovering)
         .help("\(browser.space.name) — \(KeyCombo.spacesOnCommand ? "⌘1–⌘9" : "⌃1–⌃9"), or two fingers up or down over the tabs, to switch")
         .accessibilityLabel("Space: \(space.name)")
     }
@@ -2101,7 +2101,7 @@ struct NewSpaceButton: View {
         }
         .onDisappear { if Store.testing { SpaceButtons.drawnNew = nil } }
         .onHover { hovering = $0 }
-        .animation(Motion.quick, value: hovering)
+        .hoverGround(hovering)
         .help("New\u{2026}")
         .accessibilityLabel("New")
         .accessibilityHint("A space, a folder or a tab")
@@ -2172,7 +2172,7 @@ private struct SpaceButton: View {
             }
         }
         .onHover { hovering = $0 }
-        .animation(Motion.quick, value: hovering)
+        .hoverGround(hovering)
         .animation(Motion.quick, value: dropping)
         // Its name and its key as it stands: ⌃N, ⌘N with ⌘1–⌘9 on spaces,
         // or one of yours. The one you're in says its click opens the menu.

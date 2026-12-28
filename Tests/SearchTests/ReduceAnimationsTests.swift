@@ -152,6 +152,19 @@ final class ReduceAnimationsTests: XCTestCase {
         }
     }
 
+    /// The column's one rule for hover: lit at once, dark again softly, and
+    /// nothing fading where nothing should move.
+    func testTheColumnLightsAtOnceAndGoesDarkSoftly() {
+        XCTAssertNil(Motion.hover(true))
+        XCTAssertNotNil(Motion.hover(false))
+        XCTAssertEqual(Motion.hover(false), Motion.quick)
+        Motion.testReduceMotion = true
+        XCTAssertNil(Motion.hover(false))
+        Motion.testReduceMotion = false
+        Motion.instant = true
+        XCTAssertNil(Motion.hover(false))
+    }
+
     /// The window's buttons go with the column on the column's own numbers.
     func testTheWindowsButtonsMoveOnTheColumnsSpring() throws {
         let slides = Store.settings.object(forKey: Motion.slidesKey)

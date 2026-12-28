@@ -330,7 +330,7 @@ struct ProfileBadge: View {
         .onHover { hovering = $0 }
         .help("Profile: \(name)")
         .accessibilityLabel("Profile \(name)")
-        .animation(Motion.quick, value: hovering)
+        .hoverGround(hovering)
     }
 }
 

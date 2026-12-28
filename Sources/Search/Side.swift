@@ -4096,7 +4096,7 @@ struct Quiet: View {
         }
         .buttonStyle(Gives(to: 0.98))
         .onHover { hovering = $0 }
-        .animation(Motion.quick, value: hovering)
+        .hoverGround(hovering)
     }
 }
 
@@ -4255,7 +4255,7 @@ struct Door: View {
         .overlay { if let held { RightClick(menu: held, door: shortcut) } }
         .onHover { hovering = $0 }
         .shortcutHelp(help, shortcut)
-        .animation(Motion.quick, value: hovering)
+        .hoverGround(hovering)
         .animation(Motion.quick, value: on)
     }
 }

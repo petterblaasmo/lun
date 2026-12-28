@@ -835,6 +835,12 @@ enum Motion {
         reduced ? nil : .easeOut(duration: 0.14)
     }
 
+    /// Lit under the pointer in the column (View.hoverGround): at once as
+    /// it comes, over `quick` as it goes.
+    static func hover(_ on: Bool) -> Animation? {
+        on ? nil : quick
+    }
+
     // MARK: the rest of the vocabulary
     //
     // quick, settle and glide move things. The rest are for what they
@@ -1508,6 +1514,15 @@ extension View {
     func hovers(_ hovering: Binding<Bool>) -> some View {
         onHover { hovering.wrappedValue = $0 }
             .animation(Motion.quick, value: hovering.wrappedValue)
+    }
+
+    /// The one rule for hover in the column: what stands among its tabs and
+    /// at its foot (New Tab, the headings, the doors, the spaces) lights the
+    /// moment the pointer is on it, as a tab does, and goes dark softly.
+    /// Eased both ways, they lagged behind the tabs in one move down the
+    /// column. The tabs' own rows go dark at once too (Search #803).
+    func hoverGround(_ hovering: Bool) -> some View {
+        animation(Motion.hover(hovering), value: hovering)
     }
 
     /// A symbol bumped once when `value` changes, "something just arrived
