@@ -177,6 +177,48 @@ final class LongHistoryTests: XCTestCase {
         again.retire()
     }
 
+    /// The file the last quit left is all in here, and isn't gone through at
+    /// the next launch; any other is. Told by a place taken out from beside:
+    /// only a file gone through brings it back.
+    func testOnlyAFileItHasntTakenInIsGoneThrough() async throws {
+        try await written(50)
+        let gone = page(20).absoluteString
+        func out() throws { try sql("DELETE FROM places WHERE key = '\(gone)'") }
+        func launched() async -> [String] {
+            let history = history()
+            let keys = await every(history).map(\.key)
+            history.long.close()
+            return keys
+        }
+        try out()
+        let skipped = await launched()
+        XCTAssertEqual(skipped.count, 49, "the same file: nothing to take in")
+
+        // One byte more, as any other Lun would leave it.
+        try (Data(contentsOf: small) + Data(" ".utf8)).write(to: small)
+        let taken = await launched()
+        XCTAssertEqual(taken.count, 50, "another file: gone through")
+        XCTAssertTrue(taken.contains(gone))
+
+        try out()
+        try sql("DELETE FROM about WHERE name = 'holds'")
+        let unsure = await launched()
+        XCTAssertEqual(unsure.count, 50, "not said to be here: gone through")
+    }
+
+    /// Dead before its last visits were in the long file, with history.json
+    /// written: what that says it holds is an older one.
+    func testAFileWrittenBeforeItsVisitsWereInIsGoneThrough() async throws {
+        try await written(50)
+        let before = try Data(contentsOf: long)
+        try await written(3, days: 10, and: "late")
+        for part in ["-wal", "-shm"] { try? files.removeItem(atPath: long.path + part) }
+        try before.write(to: long)
+        let all = await every(history())
+        XCTAssertTrue(all.contains { $0.title == "late" })
+        XCTAssertEqual(all.first?.title, "late")
+    }
+
     func testTwoHistoriesKeepApart() async throws {
         let one = history(), other = History(file: stem + "-other.json")
         for i in 0..<2_600 { one.record(page(i), title: "Mine \(i)", at: ago(10).addingTimeInterval(Double(i))) }
