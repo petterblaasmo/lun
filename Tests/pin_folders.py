@@ -20,7 +20,9 @@ def pf(**f): return sv.cmd({"do": "pinfolder", **f})
 
 
 try:
-    sv.setup(sidebar=True); sv.launch()
+    # Pinned rows from the start, so that a relaunch finds them whether or
+    # not the choice made below reached the disk before it.
+    sv.setup(sidebar=True, **{"pins.list": True}); sv.launch()
     a = sv.page("a"); b = sv.page("b"); c = sv.page("c"); sv.page("front")
     st = pf(action="state")
     # On unless turned off, since 911c5932 ("turn upstream's logical
