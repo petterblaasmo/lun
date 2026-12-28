@@ -1875,7 +1875,8 @@ final class Bench {
         case "snap":
             // Capture… (Snap.swift). start, stop and state work the layer as
             // the menu does; area X Y W H, element X Y and page choose as a
-            // drag, a click or Whole Page would, the picture going to `path`
+            // drag, a click or Whole Page would, with Frame lit for "framed":
+            // true (then page is what is in sight), the picture going to `path`
             // and to a pasteboard of the bench's own, never the Mac's.
             guard Store.testing else { answer(["error": "snap only works on a --test run"]); return }
             guard let tab = find(request, in: browser) else { answer(missing(request)); return }
@@ -1905,8 +1906,8 @@ final class Bench {
                     ?? NSTemporaryDirectory() + "search-bench-snap-\(Bench.short(tab)).png"
                 let choose = mode == "area" ? "window.__officeCapture.area(x, y, w, h);"
                     : mode == "element" ? "window.__officeCapture.element(x, y);" : "window.__officeCapture.page();"
-                tab.web.callInSearch(SnapGeometry.script + "\nreturn await new Promise(function (answer) { window.__officeCapture.on(answer); \(choose) });",
-                                     arguments: ["x": number("x"), "y": number("y"), "w": number("w"), "h": number("h")]) { value in
+                tab.web.callInSearch(SnapGeometry.script + "\nreturn await new Promise(function (answer) { window.__officeCapture.on(answer); window.__officeCapture.frame(framed); \(choose) });",
+                                     arguments: ["framed": request["framed"] as? Bool ?? false, "x": number("x"), "y": number("y"), "w": number("w"), "h": number("h")]) { value in
                     guard let choice = SnapGeometry.Choice(value) else { answer(["error": "nothing chosen"]); return }
                     browser.snap(choice, in: tab, to: URL(fileURLWithPath: path),
                                  board: NSPasteboard(name: NSPasteboard.Name("search.bench.snap")), finished: answer)
