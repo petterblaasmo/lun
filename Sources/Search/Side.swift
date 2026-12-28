@@ -593,9 +593,9 @@ struct SideBar: View {
         .environment(\.spaceTint, browser.washSpace.tint)
         .frame(width: width)
         // What the edge gives past the limits is margin, drawn and not laid
-        // out: wider, the rows stay at the window's side; narrower, they
-        // stand in the middle, where their own margins take it up.
-        .frame(width: width + give, alignment: give < 0 ? .center : onRight ? .trailing : .leading)
+        // out: wider, the rows stay at the window's side; narrower, their
+        // icons stay whole and what is cut is past the titles' ends.
+        .frame(width: width + give, alignment: give > 0 && onRight ? .trailing : .leading)
         .frame(maxHeight: .infinity)
         // ⌘S to icons only while the edge is held takes the edge away, and
         // its gesture ends without onEnded: let go of the held width too.

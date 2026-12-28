@@ -48,8 +48,9 @@ def held(start, end, steps=24):
 def follows(drawn):
     """The page's near side as far from the edge at the last held step as
     at the first after the hold's layout: the first step is drawn a frame
-    late, before the page is laid out once for the hold (see held)."""
-    return abs((drawn[-2]["minX"] - drawn[-2]["edge"]) - (drawn[1]["minX"] - drawn[1]["edge"])) <= 1
+    late, before the page is laid out once for the hold (see held), and
+    now and then the second too, after a leap to where the hold starts."""
+    return abs((drawn[-2]["minX"] - drawn[-2]["edge"]) - (drawn[2]["minX"] - drawn[2]["edge"])) <= 1
 
 
 def kept(w, within=4):
@@ -120,6 +121,14 @@ try:
     t.ok(f"held past the least: the edge stands {GIVES} points on",
          abs(LEAST - (drawn[-2]["minX"] - inset) - GIVES) <= 1, drawn[-2])
     t.ok("held past the least: nothing bare on the page's far side", drawn[-2]["maxX"] >= drawn[-1]["maxX"] - 1, drawn[-2:])
+    # The page takes its new width and its new place in one pass: as every
+    # pass ends, which is what is drawn, its far side reaches the window's.
+    far = drawn[-1]["maxX"]
+    bare = []
+    for _ in range(4):
+        passes = sv.cmd({"do": "edgetime", "from": LEAST, "to": LEAST - 60, "steps": 6, "held": True})["passes"]
+        bare += [(p["at"], p["page"]) for p in passes if p["page"][1] < far - 1]
+    t.ok("let go past the least: the page's far side never bare on the way back", not bare, bare)
     st = kept(LEAST)
     t.ok("let go past the least: the least kept", st["sideWidth"] == LEAST and st["columnWidth"] == LEAST, st)
 finally:

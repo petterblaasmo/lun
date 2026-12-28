@@ -9286,6 +9286,11 @@ extension Bench {
             if let browser { pass["shown"] = browser.spaceSwipe == 0 }
             // The space the column has taken by the end of the pass.
             if let browser { pass["space"] = browser.space.name }
+            // From where to where the page in front stands in its window.
+            if let web = browser?.active?.web, web.window != nil {
+                let frame = web.convert(web.bounds, to: nil)
+                pass["page"] = [Double(frame.minX), Double(frame.maxX)]
+            }
             passes.append(pass)
             rows = built
             woke = 0
