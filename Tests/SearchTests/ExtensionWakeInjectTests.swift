@@ -161,6 +161,46 @@ final class ExtensionWakeInjectTests: XCTestCase {
         XCTAssertEqual(sent(), #"[{"frames":[0],"files":"search-guard.js,content/bootstrap-autofill-overlay.js"}]"#)
     }
 
+    /// Every copy stays in memory until the page is gone, so a frame says
+    /// when it was given a big one, and only then (ExtensionCosts).
+    func testAFrameGivenBigFilesSaysSo() throws {
+        pages.evaluateScript(#"""
+        var said = [];
+        var bridge = (id) => ({ webkit: { messageHandlers: { searchWorkerRecovery: { postMessage: (m) => { said.push(id + " " + m.files.join(",")); return Promise.resolve(); } } } } });
+        for (const id of [0, 7]) frames[id].world = bridge(id);
+        """#)
+        let js = try worker()
+        js.evaluateScript(#"""
+        const others = chrome.runtime.sendNativeMessage;
+        let questions = 0;
+        chrome.runtime.sendNativeMessage = (app, message) => {
+          if (message.api !== "scripting.big") return others(app, message);
+          questions++;
+          return Promise.resolve({ value: !message.args[0].includes("small.js") });
+        };
+        const put = (files, world) => chrome.scripting.executeScript({ target: { tabId: 1, allFrames: true }, files, world });
+        put(["small.js"]);
+        """#)
+        drain(js)
+        func said() -> String { pages.evaluateScript("said.splice(0).join(' | ')")?.toString() ?? "" }
+        XCTAssertEqual(said(), "")
+        js.evaluateScript("inject({ tabId: 1, allFrames: true })")
+        drain(js)
+        XCTAssertEqual(said(), "0 content/bootstrap-autofill-overlay.js | 7 content/bootstrap-autofill-overlay.js", "a copy for each frame")
+        XCTAssertEqual(js.evaluateScript("answer")?.toString(),
+                       #"[{"frameId":0,"result":"ran content/bootstrap-autofill-overlay.js"},{"frameId":7,"result":"ran content/bootstrap-autofill-overlay.js"}]"#,
+                       "what the extension hears is as before")
+        // Skipped there, as those documents ran it: no copy more.
+        js.evaluateScript("inject({ tabId: 1, allFrames: true })")
+        drain(js)
+        XCTAssertEqual(said(), "")
+        // Past the first half minute it goes in again, and so into the page's own world.
+        js.evaluateScript("fixture.now += 31000; inject({ tabId: 1, frameIds: [7] }); put(['main.js'], 'MAIN');")
+        drain(js)
+        XCTAssertEqual(said(), "7 content/bootstrap-autofill-overlay.js | 0 main.js | 7 main.js")
+        XCTAssertEqual(js.evaluateScript("questions")?.toInt32(), 3, "asked once for each list of files")
+    }
+
     func testOnlyFilesBigEnoughTogetherAreWorthSkipping() throws {
         let folder = FileManager.default.temporaryDirectory.appendingPathComponent("worth-\(UUID().uuidString)")
         try FileManager.default.createDirectory(at: folder.appendingPathComponent("content"), withIntermediateDirectories: true)
