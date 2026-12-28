@@ -81,7 +81,8 @@ final class PullToRefreshTests: XCTestCase {
             let asked = server.requests.count
             stand.pull()
             try await until("the spinner stopped") { stand.ended == 1 }
-            XCTAssertEqual(server.requests.count, asked)
+            // The page alone: WebKit may still be asking for its icon.
+            XCTAssertFalse(server.requests.dropFirst(asked).contains("/page"))
         }
     }
 
