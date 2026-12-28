@@ -162,6 +162,25 @@ final class WakeLatencyTests: XCTestCase {
         let ranOut = arrived.map { gone - $0 > 0.4 } ?? false
         XCTAssertTrue(gone >= first || ranOut, "Not before there is a page to see")
     }
+
+    /// The view the tab had before it slept can say it has drawn after it is
+    /// let go of. That is not the page coming back.
+    func testTheViewBeforeItSleptTakesNoPictureOff() throws {
+        let tab = browser.benchOpen(server.url("/page"))
+        attach(tab)
+        let old = try XCTUnwrap(tab.built)
+        spin(for: 10) { old.isLoading == false && old.url?.path == "/page" }
+        let rep = try XCTUnwrap(NSBitmapImageRep(
+            bitmapDataPlanes: nil, pixelsWide: 40, pixelsHigh: 30, bitsPerSample: 8, samplesPerPixel: 4,
+            hasAlpha: true, isPlanar: false, colorSpaceName: .deviceRGB, bytesPerRow: 0, bitsPerPixel: 0))
+        tab.sleep(picture: rep.representation(using: .jpeg, properties: [:]))
+        // No window for the new view: nothing is loaded in it for a second.
+        tab.wake()
+        XCTAssertNotNil(tab.cover)
+        old.onFirstFrame?()
+        spin(for: 0.3) { tab.cover == nil }
+        XCTAssertNotNil(tab.cover, "The picture went for a page that is gone")
+    }
 }
 
 /// A loopback origin that can stop partway through a page: it sends what it
