@@ -85,7 +85,7 @@ final class PanelSitesTests: XCTestCase {
         XCTAssertEqual(PanelSites.name(for: site("a"), title: "  Notes\nof mine "), "Notes of mine")
         XCTAssertEqual(PanelSites.name(for: site("www.a"), title: " "), "a.invalid")
         let long = PanelSites.name(for: site("a"), title: String(repeating: "x", count: 200))
-        XCTAssertEqual(long.count, TileName.most)
+        XCTAssertEqual(long.count, PanelSites.longest)
         XCTAssertTrue(long.hasSuffix("…"))
     }
 

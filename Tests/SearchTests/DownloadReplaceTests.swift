@@ -16,7 +16,7 @@ final class DownloadReplaceTests: XCTestCase {
         try? FileManager.default.removeItem(at: folder)
     }
 
-    func testANameNothingHasIsKeptAndNothingIsRemoved() {
+    @MainActor func testANameNothingHasIsKeptAndNothingIsRemoved() {
         let file = folder.appendingPathComponent("Photo 1.jpg")
         var removed: [URL] = []
 
@@ -25,7 +25,7 @@ final class DownloadReplaceTests: XCTestCase {
         XCTAssertEqual(removed, [])
     }
 
-    func testTheFileBeingReplacedGoesAndItsNameIsKept() throws {
+    @MainActor func testTheFileBeingReplacedGoesAndItsNameIsKept() throws {
         let file = folder.appendingPathComponent("Photo 1.jpg")
         try Data("old".utf8).write(to: file)
 
@@ -35,7 +35,7 @@ final class DownloadReplaceTests: XCTestCase {
         XCTAssertFalse(FileManager.default.fileExists(atPath: file.path))
     }
 
-    func testAFileThatWillNotGoIsLeftAndTheDownloadTakesAFreeName() throws {
+    @MainActor func testAFileThatWillNotGoIsLeftAndTheDownloadTakesAFreeName() throws {
         let file = folder.appendingPathComponent("Photo 1.jpg")
         try Data("old".utf8).write(to: file)
 
@@ -47,7 +47,7 @@ final class DownloadReplaceTests: XCTestCase {
 
     /// A remover that says it worked while the file is still there is not
     /// taken at its word: WebKit would fail on the name all the same.
-    func testAFileStillThereAfterRemovingTakesAFreeNameToo() throws {
+    @MainActor func testAFileStillThereAfterRemovingTakesAFreeNameToo() throws {
         let file = folder.appendingPathComponent("Photo 1.jpg")
         try Data("old".utf8).write(to: file)
 

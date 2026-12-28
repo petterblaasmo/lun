@@ -582,7 +582,7 @@ struct SettingsPanel: View {
         var detail: String {
             switch self {
             case .choices: return "Each site will ask again before it uses the camera, the microphone or your location, or sends notifications."
-            case .history: return "The addresses you went to in that time, in every space, and the tabs Lun archived then. Cookies and sign-ins stay. This can't be undone."
+            case .history: return "The addresses you went to in that time, in every space, with the tabs Lun archived, the tabs and windows you closed and the spaces you deleted then. Cookies and sign-ins stay. This can't be undone."
             case .cookies: return "Cookies and everything sites keep on this Mac are removed. Your saved passwords stay."
             case .cache: return "Only what was fetched to draw pages. You stay signed in, and pages take a little longer the first time."
             }
@@ -759,17 +759,13 @@ struct SettingsPanel: View {
     /// so a row keeps its control whichever page it is moved to.
     @ViewBuilder
     private func control(_ item: SettingsItem) -> some View {
-        if item.id == "home.theme" {
-            ThemesPage(prefs: prefs, layout: browser.layout)
-        } else {
-            generalControl(item.id)
-            appearanceControl(item.id)
-            tabsControl(item.id)
-            browsingControl(item.id)
-            spacesControl(item.id)
-            keptControl(item.id)
-            otherControl(item.id)
-        }
+        generalControl(item.id)
+        appearanceControl(item.id)
+        tabsControl(item.id)
+        browsingControl(item.id)
+        spacesControl(item.id)
+        keptControl(item.id)
+        otherControl(item.id)
     }
 
     @ViewBuilder
@@ -887,7 +883,10 @@ struct SettingsPanel: View {
             Segmented(options: TabsLayout.offered(keeping: browser.layout.tabsLayout).map { ($0, $0.title) },
                       selection: Binding(
                         get: { browser.layout.tabsLayout },
-                        set: { layout in withAnimation(Motion.glide) { prefs.tabsLayout = layout } }
+                        set: { layout in
+                            if layout == browser.layout.tabsLayout { Browser.showTabs() }
+                            withAnimation(Motion.glide) { prefs.tabsLayout = layout }
+                        }
                       ))
         case "sidebar.hides": Switch(on: $prefs.sideHides)
         case "sidebar.slides": Switch(on: $prefs.slidesColumn)
@@ -981,7 +980,6 @@ struct SettingsPanel: View {
                 set: { on in withAnimation(Motion.glide) { prefs.bookmarksInSidebar = on } }
             ))
         case "motion.light": Switch(on: $prefs.lightMotion)
-        case "motion.instant": Switch(on: $prefs.instantMotion)
         case "motion.downloads": Switch(on: $prefs.animatesDownloads)
         case "note.split": Always()
         default: EmptyView()
@@ -1002,8 +1000,6 @@ struct SettingsPanel: View {
         case "tabs.closeWindow": Switch(on: $prefs.closesWindowWithLast)
         case "tabs.closeGoesBack": Switch(on: $prefs.closeGoesBack)
         case "field.closesTab": Switch(on: $prefs.closesTabUnderField)
-        case "home.grid": Switch(on: $prefs.homeGrid)
-        case "home.tiles": Switch(on: $prefs.homeTiles)
         case "tabs.undoReopens": Switch(on: $prefs.undoReopensTab)
         case "tabs.switcherBehindFirst": Switch(on: $prefs.switcherBehindFirst)
         case "tabs.switcherLeavesOutPins": Switch(on: $prefs.switcherLeavesOutPins)
@@ -1142,7 +1138,6 @@ struct SettingsPanel: View {
         case "pins.keep": Switch(on: $prefs.pinsKeepSite)
         case "pins.list": Switch(on: $prefs.listsPins)
         case "pins.favorites": Switch(on: $prefs.favorites)
-        case "pins.preview": Switch(on: $prefs.pinPreviews)
         case "pins.colour": Switch(on: $prefs.pinColours)
         case "pins.folders": Switch(on: $prefs.pinFolders)
         case "pins.folderPeek": Switch(on: $prefs.pinFolderPeek)
@@ -1266,8 +1261,6 @@ struct SettingsPanel: View {
         case "bench": Switch(on: $prefs.bench)
         case "sites.scripts": Switch(on: $prefs.userScripts)
         case "agents": Switch(on: Binding(get: { prefs.agents }, set: { turnAgents($0) }))
-        case "news.updates": OptInSettingsField(betaOnly: false) { _ = browser.open($0, foreground: true) }
-        case "news.iphone": OptInSettingsField(betaOnly: true) { _ = browser.open($0, foreground: true) }
         default: EmptyView()
         }
     }
@@ -1329,8 +1322,9 @@ struct SettingsPanel: View {
                 .padding(.leading, SettingsPanel.iconColumn + SettingsPanel.iconGap)
             }
         case "icloud":
-            // Delete Lun's data from iCloud: an action under Sync.
-            if icloud.on {
+            // Delete Lun's data from iCloud: an action under Sync. Still
+            // there after a try that didn't reach iCloud.
+            if icloud.on || icloud.eraseDue {
                 Rule()
                 Line("Delete Lun's data from iCloud", "For every device. What is on each one stays, and sync turns off here") {
                     generalControl("icloud.erase")
@@ -1719,8 +1713,8 @@ struct SettingsPanel: View {
     private var versionDetail: String {
         switch updater.stage {
         case .none:
-            return updater.lastChecked.map { "Checked \($0.formatted(.relative(presentation: .named))), every hour on its own" }
-                ?? "Checked every hour on its own"
+            return updater.lastChecked.map { "Checked \($0.formatted(.relative(presentation: .named))), \(Updater.pace) on its own" }
+                ?? "Checked \(Updater.pace) on its own"
         case .fetching(let next):
             return next.notes ?? "Quietly, in the background. Nothing you have set is touched"
         case .ready(let next):

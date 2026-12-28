@@ -48,6 +48,8 @@ final class LinkChooserPanel: ObservableObject {
         let hidden: Bool
         /// It brought Search in front.
         let forward: Bool
+        /// The app it was clicked in, for a small window over it.
+        let over: StayBehind.Over?
         /// One of the links opened from the panel.
         var opened = false
     }
@@ -116,7 +118,8 @@ final class LinkChooserPanel: ObservableObject {
     private func start() {
         guard let current = queue.current else { return }
         if batch == nil {
-            batch = Batch(pid: current.pid, hidden: Links.cameWhileHidden, forward: Links.broughtForward)
+            batch = Batch(pid: current.pid, hidden: Links.cameWhileHidden, forward: Links.broughtForward,
+                          over: StayBehind.over)
         }
         let prefs = Shared.prefs
         let pruned = LinkChooser.pruned(prefs.linkChoices, known: Set(Spaces.known.keys))
@@ -209,6 +212,8 @@ final class LinkChooserPanel: ObservableObject {
         return LauncherPanel(size: view.fittingSize, content: view)
     }
 
+    /// At once, though it fades in: as the Launcher's, it has the keys until
+    /// it is off the screen, and a fade would have had what is typed next.
     private func putAway() {
         panel?.orderOut(nil)
         watching.forEach(NSEvent.removeMonitor)
@@ -252,7 +257,8 @@ final class LinkChooserPanel: ObservableObject {
     /// once it opened: a space that went must not be kept for the site.
     private func open(_ row: LinkChooser.Row) {
         guard let url = link else { return }
-        guard Links.open(url, in: row.space, little: !makesRule && Shared.prefs.littleLinks) else { return lost() }
+        guard Links.open(url, in: row.space, little: !makesRule && Shared.prefs.littleLinks,
+                         over: batch?.over) else { return lost() }
         remember(row.space)
         batch?.opened = true
         next()

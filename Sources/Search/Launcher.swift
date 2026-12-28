@@ -224,6 +224,10 @@ final class Launcher: NSObject, ObservableObject, NSWindowDelegate {
         offers = []
         ending = nil
         picked = nil
+        // At once, though it fades in. It is the key window over an app that
+        // is still the one in front, and macOS gives the keys back to that
+        // app only as the panel is taken off the screen: nothing lets go of
+        // them sooner. Faded first, it would have had what is typed next.
         panel?.orderOut(nil)
         if let clicks { NSEvent.removeMonitor(clicks) }
         clicks = nil
@@ -454,7 +458,7 @@ final class Launcher: NSObject, ObservableObject, NSWindowDelegate {
             // lower than the open pages reach: that tab, not a second one.
             go(to: open.id, in: open.owner)
         } else {
-            Links.land(url)
+            Links.land(url, typed: true)
         }
         comeForward()
     }

@@ -11,7 +11,7 @@ You will get an answer within a week. Once a fix is released, the report is cred
 ## What is in scope
 
 - Lun itself: the browser, its updater, its handling of passwords, extensions, and its own pages.
-- The release files on the Releases page.
+- The release files on the Releases page. [How Lun is built](docs/BUILD.md) says what they are made from and how to check one.
 
 Problems in WebKit belong to [Apple](https://support.apple.com/102549) or [WebKit](https://webkit.org/security-policy/); problems in an extension belong to its author.
 

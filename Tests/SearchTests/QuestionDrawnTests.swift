@@ -95,6 +95,36 @@ final class QuestionDrawnTests: XCTestCase {
         XCTAssertEqual(answers, [false])
     }
 
+    /// Looked at, and still to be answered; answered, what was opened from
+    /// it goes too.
+    func testLookingAtSomethingLeavesTheQuestionUp() async throws {
+        _ = NSApplication.shared
+        let window = parent()
+        var opened: NSWindow?
+        let question = Question("staging.example can't prove who it is", confirm: "Continue Anyway", cancel: "Go Back",
+                                destructive: true, returnCancels: true,
+                                aside: .init(title: "Show Certificate") { sheet in
+                                    let shown = NSPanel(contentRect: NSRect(x: 0, y: 0, width: 200, height: 100),
+                                                        styleMask: .borderless, backing: .buffered, defer: false)
+                                    shown.isReleasedWhenClosed = false
+                                    opened = shown
+                                    sheet.beginSheet(shown) { _ in }
+                                })
+        var answers: [Bool] = []
+        question.ask(over: window) { answers.append($0) }
+        let sheet = try await sheet(on: window)
+        question.aside?.show(sheet)
+        for _ in 0..<100 where sheet.attachedSheet == nil { try await Task.sleep(for: .milliseconds(20)) }
+        XCTAssertTrue(sheet.attachedSheet === opened)
+        XCTAssertNil(question.answered)
+        XCTAssertTrue(answers.isEmpty)
+        question.dismiss()
+        for _ in 0..<100 where window.attachedSheet != nil { try await Task.sleep(for: .milliseconds(20)) }
+        XCTAssertNil(window.attachedSheet)
+        XCTAssertNil(opened?.sheetParent)
+        XCTAssertEqual(answers, [false])
+    }
+
     /// Each kind the app asks, drawn on the window's own grey.
     func testDrawnLightAndDark() async throws {
         _ = NSApplication.shared
@@ -108,11 +138,20 @@ final class QuestionDrawnTests: XCTestCase {
                                    check: "Start signed out, with its own cookies")),
             ("sign-in", Question("staging.example asks you to sign in", detail: "“Fjord staging”", confirm: "Sign In",
                                  fields: [.init(placeholder: "Name"), .init(placeholder: "Password", secret: true)])),
+            ("feedback", Feedback.question()),
+            ("certificate", Question("staging.example can't prove who it is",
+                                     detail: CertificateTrouble.selfMade.says + " Someone could be reading what you send. Continue only if you know why it looks like this.",
+                                     confirm: "Continue Anyway", cancel: "Go Back", destructive: true, returnCancels: true,
+                                     aside: .init(title: "Show Certificate") { _ in })),
+            ("download-again", SameDownload.question(about: Keep(name: "fjordkart-2026.pdf", from: "kart.example",
+                                                                 path: "/made-up/Downloads/fjordkart-2026.pdf",
+                                                                 date: Date(timeIntervalSinceNow: -90_000)))),
             ("page-alert", Question("kart.example", detail: "Your changes are saved.", confirm: "OK", cancel: nil)),
         ]
         for dark in [false, true] {
             for (name, question) in asked {
                 let host = NSHostingView(rootView: QuestionCard(question: question).background(Palette.frame))
+                XCTAssertLessThanOrEqual(host.fittingSize.width, QuestionCard.reading + 2 * QuestionSheet.shadowRoom, "\(name): its buttons fit the card")
                 let window = NSWindow(contentRect: NSRect(x: -20_000, y: -20_000, width: 420, height: 300),
                                       styleMask: .borderless, backing: .buffered, defer: false)
                 window.isReleasedWhenClosed = false

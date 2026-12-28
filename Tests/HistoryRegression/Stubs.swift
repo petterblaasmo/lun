@@ -51,8 +51,11 @@ enum Store {
         folder.appendingPathComponent(name)
     }
 
-    static func quarantine(_ url: URL) {
+    static func read<T>(_ url: URL, _ decode: (Data) -> T?, from open: (URL) throws -> Data) -> T? {
+        guard let data = try? open(url) else { return nil }
+        if let kept = decode(data) { return kept }
         try? FileManager.default.moveItem(at: url, to: url.appendingPathExtension("corrupt"))
+        return nil
     }
 }
 

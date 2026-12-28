@@ -71,9 +71,12 @@ try:
     pf(action="fold", name="Work")
     st = pf(action="state"); flat2 = [str(x) for x in st.get("lines") or []]
     t.ok("folded: fewer rows drawn", len(flat2) < len(flat), (flat, flat2))
-    pf(action="open", name="Work")
+    # Work was let go below every row: c is above it, and stays there.
+    left = [x[:3] for x in pf(action="open", name="Work")["lines"]]
+    t.ok("c above Work, where it was let go", left[:2] == [["pin", 0, "c"], ["folder", 0, "Work"]], left)
     sv.quit(); sv.launch(); time.sleep(1)
     st = pf(action="state")
+    t.ok("relaunch: the rows in the order they were left", [x[:3] for x in st["lines"]] == left, st["lines"])
     names = [f["name"] for f in st.get("folders", [])]
     t.ok("relaunch: folders kept", "Work" in names and "Docs" in names, names)
     pf(action="delete", name="Docs")

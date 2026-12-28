@@ -136,7 +136,6 @@ private struct LoadedHistory: Sendable {
     var weights: [String: Double] = [:]
     var visitedHosts: Set<String> = []
     var cleaned = false
-    var corrupt = false
 }
 
 // Quitting may need the result before the main queue gets its turn. The work
@@ -730,6 +729,15 @@ final class History: ObservableObject {
         return findable.withUTF8 { text in words.allSatisfy { Fuzzy.startsWord($0, in: text) } ? 2 : 1 }
     }
 
+    /// Whether you have been to this very host, www. or not.
+    func hasBeen(to host: String) -> Bool { visitedHosts.contains(History.stripped(host)) }
+
+    /// The hosts of the pages visited since then, www. or not.
+    func hosts(since: Date) -> Set<String> {
+        settleLoad()
+        return Set(visits.values.lazy.filter { $0.last >= since }.compactMap { self.pageText[$0.key]?.host }.filter { !$0.isEmpty })
+    }
+
     /// How often each site has been visited, for site search to weigh one
     /// against another (SiteSearch.match): every page on its host and the
     /// host's subdomains, or under its path for one like google.com/maps —
@@ -829,11 +837,10 @@ final class History: ObservableObject {
 
     nonisolated private static func read(_ file: URL, epoch: Date, mostVisits: Int, read: (URL) -> Data?) -> LoadedHistory {
         var result = LoadedHistory()
-        guard let data = read(file) else { return result }
-        guard let list = try? JSONDecoder().decode([Visit].self, from: data) else {
-            result.corrupt = true
-            return result
-        }
+        // There and not readable, it is set aside or held (Store.read), not
+        // taken for no history and written over at the next visit.
+        guard let list = Store.read(file, { try? JSONDecoder().decode([Visit].self, from: $0) },
+                                    from: { try read($0) ?? Data(contentsOf: $0) }) else { return result }
         // Keys written by an older Search can meet under the new rule:
         // they are merged, never trusted to be unique.
         var loaded = Dictionary(list.map { saved in
@@ -870,7 +877,6 @@ final class History: ObservableObject {
         let result = job.result()
         loading = nil
         guard !retired else { duringLoad = []; return }
-        if result.corrupt { Store.quarantine(file) }
         publishingLoad = true
         pageText = result.pageText
         weights = result.weights

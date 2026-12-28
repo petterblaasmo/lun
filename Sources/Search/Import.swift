@@ -1537,7 +1537,7 @@ enum ImportSource: Identifiable, Hashable {
         var out = ["bookmarks", "history"]
         if importsPasswords { out.append("passwords") }
         switch self {
-        case .chromium(let s) where s.name == "Arc": out.append("spaces & pins")
+        case .chromium(let s) where s.name == "Arc": out += ["spaces & pins", "Boosts"]
         case .mozilla(let s) where s.keepsSpaces: out.append("spaces & pins")
         case .chromium where keepsMoreSpaces: out.append("spaces & pins")
         default: break
@@ -1558,6 +1558,11 @@ enum ImportSource: Identifiable, Hashable {
     var canBringLine: String {
         let line = ImportSource.listed(canBring)
         return line.prefix(1).uppercased() + line.dropFirst()
+    }
+
+    /// "3 spaces and 24 pins", of the kinds there are any of.
+    static func tally(_ parts: [(n: Int, one: String)]) -> String {
+        listed(parts.filter { $0.n > 0 }.map { $0.n == 1 ? "1 \($0.one)" : "\($0.n.formatted()) \($0.one)s" })
     }
 
     /// A WebKit browser's passwords are the Mac's own, in the Passwords app.
@@ -1588,28 +1593,43 @@ enum ImportSource: Identifiable, Hashable {
         switch self {
         case .chromium(let s):
             let names = sidebarProfileNames.merging(s.localState.names) { own, _ in own }
+            return profileIDs.map { Profile(id: $0, name: names[$0] ?? ($0 == s.root.lastPathComponent ? s.name : $0)) }
+        case .mozilla(let s):
+            let names = s.ini.names
+            return profileIDs.map { Profile(id: $0, name: names[$0] ?? $0) }
+        case .webkit(let s):
+            let names = s.names
+            return profileIDs.map { Profile(id: $0, name: names[$0] ?? ($0 == "Defaults" ? "Default" : $0)) }
+        }
+    }
+
+    /// The same by their folders alone, with none of what their names are
+    /// read from.
+    var profileIDs: [String] {
+        switch self {
+        case .chromium(let s):
             return s.profiles.map(\.lastPathComponent)
                 .filter { !["Guest Profile", "System Profile"].contains($0) }
                 .sorted { $0.localizedStandardCompare($1) == .orderedAscending }
-                .map { Profile(id: $0, name: names[$0] ?? ($0 == s.root.lastPathComponent ? s.name : $0)) }
         case .mozilla(let s):
-            let names = s.ini.names
             var seen = Set<String>()
             return s.files.map { $0.deletingLastPathComponent().lastPathComponent }
                 .filter { seen.insert($0).inserted }
-                .map { Profile(id: $0, name: names[$0] ?? $0) }
         case .webkit(let s):
-            let names = s.names
             return s.profiles.map(\.lastPathComponent)
-                .map { Profile(id: $0, name: names[$0] ?? ($0 == "Defaults" ? "Default" : $0)) }
         }
     }
+
+    /// The profile it starts with: "Default" for a Chromium browser, or the
+    /// one used most where there is none of that name, as in Dia, whose
+    /// first can be "Profile 1".
+    var firstProfile: String? { profileIDs.contains("Default") ? "Default" : usual }
 
     /// The profile used most recently, which is the one brought in unless
     /// another is chosen: what the browser itself says it used last, or
     /// else the profile whose files changed last.
     var usual: String? {
-        let ids = profiles.map(\.id)
+        let ids = profileIDs
         switch self {
         case .chromium(let s):
             if let last = s.localState.last.first(where: ids.contains) { return last }

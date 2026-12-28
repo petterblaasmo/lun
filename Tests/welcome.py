@@ -137,13 +137,8 @@ def main():
         film("3-again", lambda: press("Continue")); time.sleep(0.8)
         s = sv.cmd({"do": "icloud"})
         t.ok("nothing synced or handed off yet", (s["on"], s["handoff"]) == (False, False), s)
-        # A fifth page, for news by email, only where that is offered (OptIn).
-        early = has("Page 4 of 5")
+        t.ok("the fourth page is the last", has("Page 4 of 4"), labels())
         film("4-out", lambda: press("Not now")); time.sleep(0.8)
-        if early:
-            t.ok("the email page, to be skipped", pages(5), labels())
-            shot("5-early")
-            press("Start Browsing"); time.sleep(0.8)
         s = sv.cmd({"do": "icloud"})
         t.ok("left: sync and Handoff as they stood", (s["on"], s["handoff"], s["welcoming"]) == (starts["sync"], starts["handoff"], False), (starts, s))
     finally:

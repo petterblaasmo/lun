@@ -15,7 +15,7 @@ the keys taken from the field about half a second after it has them, by a
 page in the window or a view that isn't typed into, as macOS 27.2 did to a
 plain new tab's field, which doesn't move here (#356;
 test.fieldKeysTakenUnasked). Floating field on and off, the field in the
-middle of the window, Reduce animations on and off.
+middle of the window, the Mac's Reduce Motion on and off.
 
 Idea 1061 too: what was typed in ⌘T's field and put away comes back
 selected, so the next key types over it.
@@ -59,16 +59,16 @@ def write(key, on):
 
 try:
     for drop in ("", "window", "view"):
-        for instant in (False, True):
+        for still in (False, True):
             for floating, centred in ((True, False), (True, True), (False, False)):
                 sv.setup()
                 write("newtab.floating", floating); write("field.window", centred)
-                write("motion.instant", instant)
                 write("test.fieldDropsKeysOnMove", drop == "window"); write("test.fieldKeysTakenUnasked", drop == "view")
                 sv.launch()
+                sv.cmd({"do": "ui", "reduceMotion": still})
                 tab = sv.sp("open", url=f"{sv.BASE}/plain")["resultID"]; time.sleep(1.5)
                 mode = ("floating" if floating else "plain") + (", centred" if centred else "") \
-                    + (", reduce animations" if instant else "") + {"": "", "window": ", move drops the keys", "view": ", keys taken unasked"}[drop]
+                    + (", Reduce Motion" if still else "") + {"": "", "window": ", move drops the keys", "view": ", keys taken unasked"}[drop]
                 for name, code, chars in (("⌘T", 17, "t"), ("⌘L", 37, "l")):
                     press(code, chars, cmd=True)
                     seen, start = [], time.time()

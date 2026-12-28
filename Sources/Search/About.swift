@@ -62,9 +62,6 @@ struct AboutView: View {
                 .help(AboutView.versionLine)
             Pill("What's New", action: whatsNew)
                 .padding(.top, 12)
-            // For now: the iPhone beta's waitlist (IPhoneAsk.swift).
-            IPhoneAskLine(spot: .about, centred: true)
-                .padding(.top, 16)
         }
         .padding(.top, 34)
         .padding(.bottom, 20)

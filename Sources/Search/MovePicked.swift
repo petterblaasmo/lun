@@ -177,15 +177,19 @@ extension Browser {
             // Never into a live folder: what it holds is its feed's.
             let folder = folder.flatMap { id in pinFolders.contains { $0.id == id && !$0.isLive } ? id : nil }
             objectWillChange.send()
-            let placed = PinTree.placing(moving.map(\.id), at: PinTree.Place(folder: folder, anchor: anchor, after: after),
-                                         pins: pinRowPlaces, folders: pinFolders)
+            // The folders go by the pins' own ids, this by their tabs'.
+            let keys = pinRowKeys
+            let key = { (tab: Tab.ID) in keys[tab] ?? tab }
+            let placed = PinTree.placing(moving.map { key($0.id) },
+                                         at: PinTree.Place(folder: folder, anchor: anchor.map(key), after: after),
+                                         pins: pinRowPlaces(keys), folders: pinFolders)
             for tab in moving { tab.pinFolder = folder }
             if !isPrivate, placed.folders != pinFolders { PinFolders.set(spaceID, placed.folders, from: self) }
             // The rows' places in the row, filled in their new order.
             let order = Dictionary(placed.pins.enumerated().map { ($0.element, $0.offset) }, uniquingKeysWith: { a, _ in a })
-            let rows = tabs.filter { order[$0.id] != nil }.sorted { order[$0.id] ?? 0 < order[$1.id] ?? 0 }
+            let rows = tabs.filter { order[key($0.id)] != nil }.sorted { order[key($0.id)] ?? 0 < order[key($1.id)] ?? 0 }
             var next = rows.makeIterator()
-            rearrangeTabs(tabs.map { order[$0.id] == nil ? $0 : next.next() ?? $0 })
+            rearrangeTabs(tabs.map { order[key($0.id)] == nil ? $0 : next.next() ?? $0 })
             arrangePinFolders()
             writeSession(now: true)
         }

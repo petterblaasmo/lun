@@ -7,17 +7,16 @@ import XCTest
 @MainActor
 final class LensPanesTests: XCTestCase {
     private var reduce: Bool?
-    private var instant = false
     private let up = CGRect(x: 0, y: 0, width: 200, height: 36)
     private let down = CGRect(x: 0, y: 111, width: 200, height: 36)
 
     override func setUp() async throws {
-        (reduce, instant) = (Motion.testReduceMotion, Motion.instant)
-        (Motion.testReduceMotion, Motion.instant) = (false, false)
+        reduce = Motion.testReduceMotion
+        Motion.testReduceMotion = false
     }
 
     override func tearDown() async throws {
-        (Motion.testReduceMotion, Motion.instant) = (reduce, instant)
+        Motion.testReduceMotion = reduce
     }
 
     func testTheTabPickedGetsAPaneFromTheLastTabsSide() async throws {

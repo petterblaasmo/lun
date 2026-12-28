@@ -406,7 +406,7 @@ final class FavoritesTileTests: XCTestCase {
 }
 
 /// A favourite's tile shows no title: its name is said where you point at
-/// it, by the glance's card or the tooltip, and at the head of its menu.
+/// it, in its tooltip, and at the head of its menu.
 @MainActor
 final class FavoritesNameTests: XCTestCase {
     override class func setUp() {
@@ -418,12 +418,12 @@ final class FavoritesNameTests: XCTestCase {
         let tab = Search.Tab()
         defer { tab.close() }
         tab.restore(url: URL(string: "about:blank#favourite-name")!, title: "Inbox (3) - Mail", name: nil)
-        XCTAssertEqual(PinPreviewCard.heading(tab), "Inbox (3) - Mail", "no name: the page's title")
+        XCTAssertEqual(TabMenu.heading(tab), "Inbox (3) - Mail", "no name: the page's title")
         tab.name = "Work mail"
-        XCTAssertEqual(PinPreviewCard.heading(tab), "Work mail")
-        XCTAssertEqual(tab.label, "Work mail", "the tooltip, with the glance off")
+        XCTAssertEqual(TabMenu.heading(tab), "Work mail")
+        XCTAssertEqual(tab.label, "Work mail", "the tooltip")
         tab.name = "  "
-        XCTAssertEqual(PinPreviewCard.heading(tab), "Inbox (3) - Mail", "a blank name is none")
+        XCTAssertEqual(TabMenu.heading(tab), "Inbox (3) - Mail", "a blank name is none")
     }
 }
 
@@ -509,10 +509,10 @@ final class FavoritesDrawnTests: XCTestCase {
         NSApp.setActivationPolicy(.prohibited)
         let prefs = Shared.prefs
         let was = (prefs.defaultSidebar, prefs.sideIcons, prefs.favorites, prefs.listsPins, prefs.usesSpaces,
-                   prefs.usesTabGroups, prefs.pinPreviews, prefs.sideWidth)
+                   prefs.usesTabGroups, prefs.sideWidth)
         restore = {
             (prefs.defaultSidebar, prefs.sideIcons, prefs.favorites, prefs.listsPins, prefs.usesSpaces,
-             prefs.usesTabGroups, prefs.pinPreviews, prefs.sideWidth) = was
+             prefs.usesTabGroups, prefs.sideWidth) = was
         }
         prefs.defaultSidebar = true
         prefs.sideIcons = false

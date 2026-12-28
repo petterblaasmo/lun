@@ -1,17 +1,19 @@
 #!/usr/bin/env python3
-"""A space landing on an empty tab keeps its Home theme on every frame (#1301).
+"""A space landing on an empty tab keeps its ground on every frame (#1301).
 
 Build first (`./build.sh`), then `python3 Tests/space_land_flash.py`
 (needs Pillow). A hidden probe in a world of its own (split_view.py's
-harness): two spaces, each on an empty tab, with a Home theme drawn as the
-empty tab's wall. Bench "layershot" stages the window off every screen and
-pictures its layers frame after frame through six swipes, back and forth.
+harness): two spaces with no colour, each on an empty tab, in a dark window,
+where an empty tab's ground (Palette.deep) is some sixteen levels under the
+stage's grey (Palette.ground); in a light one both are white. Bench
+"layershot" stages the window off every screen and pictures its layers frame
+after frame through six swipes, back and forth.
 
 The stage tells a new page's frame a run-loop turn late (PaneStage), and
-SplitStage drew a page's wall only once it had a frame of its own: for one
+SplitStage drew a page's ground only once it had a frame of its own: for one
 frame as each swipe landed, the page area showed the stage's flat grey, then
-the theme came back. Checked: on no frame of a swipe does the middle of the
-page area stray from the theme.
+the ground came back. Checked: on no frame of a swipe does the middle of the
+page area stray from the ground by half of that step.
 """
 import subprocess
 import sys
@@ -31,7 +33,7 @@ t = sv.T()
 OUT = Path(sv.SUPPORT) / "frames"
 try:
     sv.setup(**{"spaces": True, "start.fresh": False, "sidebar": True})
-    subprocess.run(["defaults", "write", sv.SUITE, "home.theme", "-string", "solid"])
+    subprocess.run(["defaults", "write", sv.SUITE, "look", "-string", "dark"])
     sv.launch()
     sv.cmd({"do": "resize", "width": 1100, "height": 820, "steps": 1})
     sv.sp("newTab"); time.sleep(0.5)
@@ -53,8 +55,11 @@ try:
             im = Image.open(fr["file"]).convert("RGB"); w, h = im.size
             seq.append(im.getpixel((int(w * 0.7), int(h * 0.6))))
         ref = seq[0] if seq else None
-        off = [i for i, p in enumerate(seq) if max(abs(a - b) for a, b in zip(p, ref)) > 30]
-        t.ok(f"swipe {n}: the theme on all {len(seq)} frames", seq and not off, [(i, seq[i]) for i in off][:4])
+        # Dark enough to be the deep ground: on the stage's grey, or in a
+        # light window, there would be no step to see.
+        t.ok(f"swipe {n}: starts on the deep ground", ref and max(ref) < 18, ref)
+        off = [i for i, p in enumerate(seq) if max(abs(a - b) for a, b in zip(p, ref)) > 8]
+        t.ok(f"swipe {n}: the ground on all {len(seq)} frames", seq and not off, [(i, seq[i]) for i in off][:4])
         time.sleep(1.2)
     t.done()
 finally:

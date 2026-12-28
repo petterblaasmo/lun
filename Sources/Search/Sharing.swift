@@ -111,7 +111,6 @@ struct LinkCode: View {
         let popover = NSPopover()
         popover.contentViewController = host
         popover.behavior = .transient
-        popover.animates = Motion.popovers
         popover.show(relativeTo: rect, of: view, preferredEdge: edge)
     }
 

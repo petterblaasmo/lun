@@ -72,15 +72,25 @@ struct PinFolderHeading: View {
     private var shut: Bool { folder.collapsed || browser.foldingPinFolders.contains(folder.id) }
 
     var body: some View {
-        Group {
-            if compact { short } else { long }
+        if interactive {
+            controls(Group { if compact { short } else { long } }.background(ground))
+        } else {
+            // One of the map's: only its picture (see SideRow's body).
+            Group { if compact { shortFace } else { longFace } }.background(ground)
         }
-        .background(RoundedRectangle(cornerRadius: compact ? 6 : 9, style: .continuous)
-            .fill(target ? greys.wash : (hovering ? (compact ? greys.tileHover : greys.hover) : (compact ? greys.tile : .clear))))
+    }
+
+    private var ground: some View {
+        RoundedRectangle(cornerRadius: compact ? 6 : 9, style: .continuous)
+            .fill(target ? greys.wash : (hovering ? (compact ? greys.tileHover : greys.hover) : (compact ? greys.tile : .clear)))
+    }
+
+    private func controls(_ content: some View) -> some View {
+        content
         .contentShape(RoundedRectangle(cornerRadius: compact ? 6 : 9, style: .continuous))
-        .onTapGesture { if interactive && !editing { Self.fold(folder.id, in: browser) } }
+        .onTapGesture { if !editing { Self.fold(folder.id, in: browser) } }
         .onHover { on in
-            hovering = interactive && on
+            hovering = on
             // A look inside, folded, when it is asked for (FolderPeek.swift).
             if measured { FolderPeek.hover(on, folder: folder.id, view: spot.view, in: browser) }
         }
@@ -88,12 +98,12 @@ struct PinFolderHeading: View {
         // Only while it can open: off, the heading is what it always was.
         .background { if measured { FolderPeek.Holder(spot: spot) } }
         .onDisappear { if measured { FolderPeek.gone(folder.id, from: browser) } }
-        .contextMenu { if interactive { menu } }
+        .contextMenu { menu }
         .accessibilityLabel(folder.name)
         .accessibilityHint(folder.collapsed ? "Folded folder" : "Folder")
     }
 
-    private var short: some View {
+    private var shortFace: some View {
         HStack(spacing: 2) {
             Text(folder.name.first.map { String($0).uppercased() } ?? "•")
                 .font(.system(size: 9.5, weight: .semibold))
@@ -104,6 +114,10 @@ struct PinFolderHeading: View {
         .foregroundStyle(titleColour(hovering: hovering))
         .frame(maxWidth: .infinity)
         .frame(height: GroupHeading.compactHeight)
+    }
+
+    private var short: some View {
+        shortFace
         // The peek says its name, and more.
         .help(peeks ? "" : folder.collapsed ? "\(folder.name) — folded" : (tip.isEmpty ? folder.name : "\(folder.name) — \(tip)"))
         .popover(isPresented: Binding(get: { editing }, set: { if !$0 { browser.editingPinFolder = nil } }),
@@ -118,7 +132,7 @@ struct PinFolderHeading: View {
         }
     }
 
-    private var long: some View {
+    private var longFace: some View {
         HStack(spacing: 6) {
             Image(systemName: "chevron.right")
                 .font(.system(size: prefs.roomyTabs ? 9.5 : 8.5, weight: .semibold))
@@ -149,6 +163,10 @@ struct PinFolderHeading: View {
         .padding(.leading, Metrics.nestInset(depth))
         .frame(height: Self.height(layout, compact: false))
         .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    private var long: some View {
+        longFace
         .help(tip)
         .onChange(of: editing) { _, now in
             if now {
@@ -276,6 +294,22 @@ struct FeedItemRow: View {
     @State private var hovering = false
 
     var body: some View {
+        if interactive {
+            face
+                .contentShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+                .pressed { browser.openFeedItem(item) }
+                .onHover { hovering = $0 }
+                .help(compact ? item.title : item.link.absoluteString)
+                .accessibilityElement(children: .ignore)
+                .accessibilityLabel(item.title)
+                .accessibilityAddTraits(.isLink)
+        } else {
+            // One of the map's: only its picture (see SideRow's body).
+            face
+        }
+    }
+
+    private var face: some View {
         Group {
             if compact {
                 Image(systemName: "doc.text")
@@ -300,13 +334,6 @@ struct FeedItemRow: View {
         }
         .foregroundStyle(prefs.highContrastText || hovering ? Palette.ink : Palette.soft)
         .background(RoundedRectangle(cornerRadius: 10, style: .continuous).fill(hovering ? greys.hover : .clear))
-        .contentShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
-        .pressed { if interactive { browser.openFeedItem(item) } }
-        .onHover { hovering = interactive && $0 }
-        .help(compact ? item.title : item.link.absoluteString)
-        .accessibilityElement(children: .ignore)
-        .accessibilityLabel(item.title)
-        .accessibilityAddTraits(.isLink)
     }
 }
 

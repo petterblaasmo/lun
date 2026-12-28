@@ -177,8 +177,8 @@ enum SnapGeometry {
 
     /// Where a capture is saved in `folder`: nowhere with Copy captures
     /// only on, when the clipboard is all it goes to.
-    static func file(copyOnly: Bool, in folder: URL, at date: Date = Date()) -> URL? {
-        copyOnly ? nil : Browser.free(fileName(date), in: folder)
+    @MainActor static func file(copyOnly: Bool, in folder: URL, at date: Date = Date()) -> URL? {
+        copyOnly ? nil : DownloadNames.free(fileName(date), in: folder)
     }
 
     /// The picture as a PNG at its full resolution, tagged with its size in

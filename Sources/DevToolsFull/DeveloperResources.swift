@@ -1,4 +1,5 @@
 import Foundation
+import WebKit
 
 // Chrome DevTools' Developer resources (More tools › Developer resources):
 // the files DevTools itself loaded for the page rather than the page for
@@ -130,9 +131,10 @@ enum DeveloperResourceRequest {
     /// as it arrives, not after it filled memory (DeveloperSourceMaps.byteLimit).
     static let byteLimit = 64 << 20
 
+    /// `web`: the page it is read for, whose way out it takes.
     @MainActor
-    static func data(for request: URLRequest, sameOriginRedirects: Bool = false) async throws -> (Data, URLResponse) {
-        guard let session = DevHost.host?.ephemeralSession() else { throw URLError(.cancelled) }
+    static func data(for request: URLRequest, on web: WKWebView?, sameOriginRedirects: Bool = false) async throws -> (Data, URLResponse) {
+        guard let session = DevHost.session(for: web) else { throw URLError(.cancelled) }
         return try await read(request, from: session, sameOriginRedirects: sameOriginRedirects)
     }
 

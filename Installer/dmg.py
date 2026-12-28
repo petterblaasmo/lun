@@ -10,7 +10,10 @@ import os.path
 app = defines["app"]
 name = os.path.basename(app)
 
-format = "UDZO"
+# LZMA: 10.1 MB for 0.6.14, where the older zlib (UDZO) gave 14.4. It opens on
+# macOS 10.15 and later, and copying the app out takes a quarter of a second
+# longer.
+format = "ULMO"
 files = [app]
 symlinks = {"Applications": "/Applications"}
 icon = defines["icon"]                  # the mounted volume wears the app's icon

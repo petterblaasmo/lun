@@ -59,7 +59,7 @@ struct Omnibox: View {
     /// Spotlight's, with room under it for the list.
     static func top(in page: CGSize) -> CGFloat { max(20, page.height * 0.24) }
     /// Where the field ends, for what hangs under it on an empty tab
-    /// (HomeGrid, a pair's open tabs).
+    /// (a pair's open tabs).
     static func under(in page: CGSize) -> CGFloat { top(in: page) + fieldHeight }
     /// ⌘K lists every open tab (Browser.openPages): past this many rows they
     /// scroll, with half of the next one showing to say there are more, so
@@ -91,13 +91,9 @@ struct Omnibox: View {
     var corner: CGFloat = 0
     var squareTop = false
 
-    /// The site chips' editor open, for a picture in a test (HomeTilesTests).
-    var tilesEditorForTest: HomeTiles.Editing?
-
     init(browser: Browser, over: Bool, fitted: Bool = false, tab: Tab.ID? = nil, listOnly: CGFloat? = nil, high: Bool = false,
          column: (width: CGFloat, far: CGFloat, onRight: Bool) = (0, 0, false),
-         corner: CGFloat = 0, squareTop: Bool = false, tilesEditorForTest: HomeTiles.Editing? = nil) {
-        self.tilesEditorForTest = tilesEditorForTest
+         corner: CGFloat = 0, squareTop: Bool = false) {
         self.high = high
         self.column = column
         self.corner = corner
@@ -195,8 +191,8 @@ struct Omnibox: View {
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
     }
 
-    /// The field, and under a rule the places it thinks you mean, or a
-    /// blank tab's site chips before anything is typed, on one ground.
+    /// The field, and under a rule the places it thinks you mean, on one
+    /// ground.
     private var card: some View {
         let shape = RoundedRectangle(cornerRadius: Radius.middle, style: .continuous)
         return VStack(spacing: 0) {
@@ -208,10 +204,6 @@ struct Omnibox: View {
                 rows(large: true)
                     .padding(8)
                     .transition(.opacity)
-            } else if !over {
-                // A blank tab's site chips, where the rows would be
-                // (Settings › Site tiles on a new tab, HomeTiles.swift).
-                CardTiles(browser: browser, editorForTest: tilesEditorForTest)
             }
         }
             .background {
@@ -219,10 +211,8 @@ struct Omnibox: View {
                     // A slow, almost invisible breath under the field. It is
                     // the only thing on an empty tab, and a thing that never
                     // moves at all reads as a picture of an app rather than
-                    // an app. Not over a theme (Settings › Themes): the wall
-                    // moves the eye already, and the ink's haze lay over a
-                    // picture as a white or dark smudge (idea 952).
-                    UnlessThemed(over: over) { Breath() }
+                    // an app.
+                    Breath()
 
                     FieldTint(browser: browser)
                         .clipShape(shape)
@@ -571,39 +561,6 @@ private struct FieldTint: View {
         ZStack {
             Color.clear
             if scheme == .dark { SpaceWash(browser, hint: true) }
-        }
-    }
-}
-
-/// Its content only where no theme is behind the field: over a page (⌘L) or
-/// on a plain blank tab. A view of its own, so only it watches the settings.
-private struct UnlessThemed<Content: View>: View {
-    let over: Bool
-    @ViewBuilder let content: () -> Content
-    @ObservedObject private var prefs = Shared.prefs
-
-    var body: some View {
-        if over || !themed { content() }
-    }
-
-    private var themed: Bool { HomeBackground.behind(prefs) }
-}
-
-/// Under the Home grid's tiles when a theme is behind them (Settings ›
-/// Themes): the ground the field's card lies on over a theme, raised with
-/// its hairline, so their ink reads on any picture. On their own they were
-/// all but gone wherever the picture was as light, or as dark, as the ink:
-/// a light picture with the Mac in dark mode (idea 881). The site chips
-/// need none: they are on the card (CardTiles). Lifted rather than
-/// floating as the card does: sixteen of them under it, each with the
-/// card's deep shadow, stood as high as the card itself.
-struct WallBacking<S: InsettableShape>: View {
-    let shape: S
-    @ObservedObject private var prefs = Shared.prefs
-
-    var body: some View {
-        if HomeBackground.behind(prefs) {
-            Color.clear.elevated(.lift, in: shape)
         }
     }
 }
@@ -1251,12 +1208,6 @@ struct AddressField: NSViewRepresentable {
                 return true
             case #selector(NSResponder.moveUp(_:)):
                 browser.walk(-1)
-                return true
-            case #selector(NSResponder.insertTab(_:)) where textView.string.isEmpty && HomeTiles.showing(browser)
-                && HomeTiles.count(browser) > 0:
-                // Tab from a new tab's empty field: to its first site tile
-                // (HomeTiles.swift), the way down to them by keys.
-                NotificationCenter.default.post(name: HomeTiles.focusFirst, object: browser)
                 return true
             case #selector(NSResponder.deleteWordBackward(_:)),
                  #selector(NSResponder.deleteToBeginningOfLine(_:)):

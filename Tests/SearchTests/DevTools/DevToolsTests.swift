@@ -323,6 +323,8 @@ final class DevToolsTests: XCTestCase {
             (try? await tab.web.evaluateJavaScript("getComputedStyle(document.documentElement).filter")) as? String == "url(\"#search-developer-vision\")"
         }
         XCTAssertTrue(DevToolsPackages.busy(tab), "kept awake while open")
+        // What the clock and the ceiling (PageLimit) ask before a tab sleeps.
+        XCTAssertEqual(browser.busy(tab), "a developer tool is open")
 
         _ = try await perform("close", [:], tab)
         try await waitUntil {

@@ -84,6 +84,7 @@ enum SettingsFile {
         bool("tabs.clearKeepsFront", \.clearKeepsFront),
         choice(TabKeyPins.key, \.tabKeyPins),
         choice("tabs.newPlace", \.newTabPlace),
+        bool("tabs.mirror", \.mirrorsTabs),
         // Spaces, profiles and pins.
         bool("spaces", \.usesSpaces),
         bool("profiles.oneWindow", \.profilesInOneWindow),
@@ -145,11 +146,10 @@ enum SettingsFile {
         // answers to Which Space, the sites last put in the side panel (a
         // list of where you have been), the folders files were last saved in.
         "sidebar.narrowed", "sidebar.width", "sidepanel.width", "links.ask.last", "panel.recent", "downloads.last",
-        // This Mac's own: the downloads folder, the picture behind new tabs
-        // (a copy in Lun's folder), and the rules that send links to spaces,
-        // which name this Mac's spaces by their ids, with the sites whose
-        // offer of one was answered Not Now.
-        "downloads", "home.theme.image", SpaceRoutes.rulesKey, SpaceRoutes.otherKey, SpaceRoutes.declinedKey,
+        // This Mac's own: the downloads folder, and the rules that send
+        // links to spaces, which name this Mac's spaces by their ids, with
+        // the sites whose offer of one was answered Not Now.
+        "downloads", SpaceRoutes.rulesKey, SpaceRoutes.otherKey, SpaceRoutes.declinedKey,
         // The AI add-on's, which Lun doesn't have: left behind in a file
         // from Search, and never read.
         "ai", "ai.provider", "ai.models",

@@ -32,7 +32,7 @@ def write(key, kind, value):
 def export(t):
     sv.use("settings-export")
     try:
-        sv.setup(sidebar=True, **{"home.shuffle": True})
+        sv.setup(sidebar=True, **{"tabs.clearKeepsFront": True})
         write("search.engine", "-string", "kagi")
         write("tabs.awakeSites", "-array", "music.example.com")
         sv.launch()
@@ -44,8 +44,8 @@ def export(t):
     settings = top.get("settings", {})
     t.ok("the file says what it is", top.get("format") == "lun-settings", top.get("format"))
     t.ok("…with the world's settings", settings.get("sidebar") is True and settings.get("search.engine") == "kagi"
-         and settings.get("tabs.awakeSites") == ["music.example.com"] and settings.get("home.shuffle") is True,
-         {k: settings.get(k) for k in ["sidebar", "search.engine", "tabs.awakeSites", "home.shuffle"]})
+         and settings.get("tabs.awakeSites") == ["music.example.com"] and settings.get("tabs.clearKeepsFront") is True,
+         {k: settings.get(k) for k in ["sidebar", "search.engine", "tabs.awakeSites", "tabs.clearKeepsFront"]})
     t.ok("…and the shortcuts", isinstance(top.get("shortcuts"), dict), top.get("shortcuts"))
     t.ok("…but not what lets the bench in, nor the welcome's note",
          not {"bench", "agents", "welcomed", "downloads"} & settings.keys(), sorted(settings.keys()))
@@ -57,7 +57,7 @@ def bring_in(t):
         sv.setup(sidebar=False)
         sv.launch()
         read = sv.cmd({"do": "settings-file", "import": str(FILE)})
-        wanted = {"sidebar", "search.engine", "tabs.awakeSites", "home.shuffle"}
+        wanted = {"sidebar", "search.engine", "tabs.awakeSites", "tabs.clearKeepsFront"}
         t.ok("it says what would change", wanted <= set(read["changes"]), read["changes"])
         t.ok("…passes nothing over", read["ignored"] == [], read["ignored"])
         t.ok("…and changes nothing yet", read["sidebar"] is False and read["engine"] != "kagi", read)

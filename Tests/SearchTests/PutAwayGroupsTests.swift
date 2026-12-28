@@ -61,6 +61,20 @@ final class PutAwayGroupsTests: XCTestCase {
         }
     }
 
+    /// A tab closed before its group was put away comes back on its own: the
+    /// group is in the list, not here a second time.
+    func testATabClosedBeforeItsGroupWasPutAwayComesBackLoose() throws {
+        try withBrowser { browser, tabs in
+            let (outer, _) = nest(browser, tabs)
+            browser.select(tabs[4])
+            browser.close(tabs[0])
+            browser.putGroupAway(outer)
+            browser.reopen()
+            XCTAssertTrue(browser.tabGroups.isEmpty)
+            XCTAssertEqual(browser.tabs.first { $0.address == tabs[0].address }.map { $0.groupID == nil }, true)
+        }
+    }
+
     func testAGroupBroughtBackIsWholeAsleepAndOffTheList() throws {
         try withBrowser { browser, tabs in
             let (outer, inner) = nest(browser, tabs)

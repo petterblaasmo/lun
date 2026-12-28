@@ -39,10 +39,32 @@ extension Browser {
     /// they always were.
     var showsPinFolderRows: Bool { layout.showsPinFolders && !pinFolders.isEmpty }
 
-    /// The pinned rows as the folders count them: each with the folder
-    /// it is in, a pin every space shows at the top.
-    var pinRowPlaces: [(id: UUID, folder: UUID?)] {
-        listedPins.map { ($0.id, $0.everywhere ? nil : $0.pinFolder) }
+    /// What the folders know each of `rows` by (PinFolder.pinsAbove, on
+    /// disk): the pin's own id, the same in every window and at every
+    /// launch. A tab's is new each time, and by those the pins above a
+    /// folder were under it at the next launch, and straight after an
+    /// import (#1152). A row with no id of its own yet, or another row's,
+    /// goes by its tab's.
+    static func pinKeys(_ rows: [Tab]) -> [UUID] {
+        var taken = Set<UUID>()
+        return rows.map { tab in
+            guard let id = tab.pinID, taken.insert(id).inserted else { return tab.id }
+            return id
+        }
+    }
+
+    /// The same for the pinned rows here, by tab, for a change that is
+    /// written down: a pin made just now is given its id first.
+    var pinRowKeys: [Tab.ID: UUID] {
+        let rows = listedPins
+        for tab in rows where tab.pinID == nil { tab.pinID = UUID() }
+        return Dictionary(zip(rows.map(\.id), Browser.pinKeys(rows)), uniquingKeysWith: { a, _ in a })
+    }
+
+    /// The pinned rows as the folders count them, by those ids: each with
+    /// the folder it is in, a pin every space shows at the top.
+    func pinRowPlaces(_ keys: [Tab.ID: UUID]) -> [(id: UUID, folder: UUID?)] {
+        listedPins.map { (keys[$0.id] ?? $0.id, $0.everywhere ? nil : $0.pinFolder) }
     }
 
     /// A folded folder's pages as its peek lists them (PinTree.peek), none
@@ -70,10 +92,11 @@ extension Browser {
     /// is every pin holding its page; one at rest (put down with ⌘W, or not
     /// opened since launch) folds away with its folder.
     static func pinRowLines(_ rows: [Tab], folders: [PinFolder], showing: Tab.ID?) -> [PinRowLine] {
-        let byID = Dictionary(rows.map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
-        return PinTree.lines(pins: rows.map { ($0.id, $0.everywhere ? nil : $0.pinFolder) },
-                             folders: folders, showing: showing,
-                             open: Set(rows.filter { !$0.asleep }.map(\.id)))
+        let keyed = Array(zip(pinKeys(rows), rows))
+        let byID = Dictionary(keyed, uniquingKeysWith: { a, _ in a })
+        return PinTree.lines(pins: keyed.map { ($0, $1.everywhere ? nil : $1.pinFolder) },
+                             folders: folders, showing: keyed.first { $1.id == showing }?.0,
+                             open: Set(keyed.filter { !$1.asleep }.map(\.0)))
             .compactMap { line -> PinRowLine? in
                 switch line {
                 case .folder(let folder, let depth): return .folder(folder, depth: depth)
@@ -91,8 +114,9 @@ extension Browser {
         let loose = row.filter { $0.pin == nil || $0.shy }
         let rows = pinned.filter(\.listed)
         let own = rows.filter { !$0.everywhere }
-        let byID = Dictionary(own.map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
-        let ordered = PinTree.orderedIDs(own.map { ($0.id, $0.pinFolder) }, folders: folders).compactMap { byID[$0] }
+        let keyed = Array(zip(pinKeys(own), own))
+        let byID = Dictionary(keyed, uniquingKeysWith: { a, _ in a })
+        let ordered = PinTree.orderedIDs(keyed.map { ($0, $1.pinFolder) }, folders: folders).compactMap { byID[$0] }
         return pinned.filter { !$0.listed } + rows.filter(\.everywhere) + ordered + loose
     }
 
@@ -261,7 +285,7 @@ extension Browser {
         guard deletingPins else {
             if editingPinFolder == id { editingPinFolder = nil }
             LiveFolders.forget(id)
-            savePinFolders(PinTree.dissolving(id, pins: pinRowPlaces, folders: folders))
+            savePinFolders(PinTree.dissolving(id, pins: pinRowPlaces(pinRowKeys), folders: folders))
             for tab in tabs where tab.pinFolder == id { tab.pinFolder = gone.parent }
             arrangePinFolders()
             writeSession(now: true)
@@ -299,7 +323,11 @@ extension Browser {
     func movePinFolder(_ id: UUID, to place: PinTree.FolderPlace) {
         let folders = pinFolders
         guard PinTree.canMove(id, into: place.parent, in: folders) else { return }
-        let moved = PinTree.moving(id, to: place, in: folders, pins: pinRowPlaces)
+        // The column says which row by its tab.
+        let keys = pinRowKeys
+        var place = place
+        place.anchor = place.anchor.map { keys[$0] ?? $0 }
+        let moved = PinTree.moving(id, to: place, in: folders, pins: pinRowPlaces(keys))
         guard moved != folders else { return }
         savePinFolders(moved)
         arrangePinFolders()

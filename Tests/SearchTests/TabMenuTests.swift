@@ -24,13 +24,13 @@ final class TabMenuTests: XCTestCase {
         // As Lun arrives.
         let prefs = Shared.prefs
         let saved = (prefs.usesSpaces, prefs.usesTabGroups, prefs.splitView, prefs.favorites,
-                     prefs.listsPins, prefs.homeTiles, prefs.sitesInPanel, prefs.defaultSidebar)
+                     prefs.listsPins, prefs.sitesInPanel, prefs.defaultSidebar)
         restorePreferences = {
             (prefs.usesSpaces, prefs.usesTabGroups, prefs.splitView, prefs.favorites,
-             prefs.listsPins, prefs.homeTiles, prefs.sitesInPanel, prefs.defaultSidebar) = saved
+             prefs.listsPins, prefs.sitesInPanel, prefs.defaultSidebar) = saved
         }
         (prefs.usesSpaces, prefs.usesTabGroups, prefs.splitView, prefs.favorites) = (false, true, true, false)
-        (prefs.listsPins, prefs.homeTiles, prefs.sitesInPanel, prefs.defaultSidebar) = (true, false, true, true)
+        (prefs.listsPins, prefs.sitesInPanel, prefs.defaultSidebar) = (true, true, true)
         browser = Browser(record: WindowRecord())
         browser.closeAll()
     }

@@ -653,8 +653,14 @@ final class DevToolsHostBridge: NSObject, SearchDevToolsHost {
         isolatedWorld = WKContentWorld.world(name: "Search Developer \(id)")
     }
 
-    func ephemeralSession() -> URLSession {
-        ProxyNetwork.kept("devtools-\(id)") {
+    func ephemeralSession() -> URLSession { session(route: nil) }
+
+    func ephemeralSession(for webView: WKWebView) -> URLSession {
+        session(route: BrowserProxy.shared.route(of: webView.configuration.websiteDataStore))
+    }
+
+    private func session(route: String?) -> URLSession {
+        ProxyNetwork.kept("devtools-\(id)", route: route) {
             let configuration = URLSessionConfiguration.ephemeral
             configuration.httpCookieStorage = nil
             configuration.httpShouldSetCookies = false
@@ -662,7 +668,7 @@ final class DevToolsHostBridge: NSObject, SearchDevToolsHost {
             configuration.urlCredentialStorage = nil
             configuration.timeoutIntervalForRequest = 10
             configuration.timeoutIntervalForResource = 60
-            ProxyNetwork.stamp(configuration)
+            ProxyNetwork.stamp(configuration, route: route)
             return URLSession(configuration: configuration, delegate: DevToolsRedirects.shared, delegateQueue: nil)
         }
     }
@@ -706,10 +712,11 @@ final class DevToolsHostBridge: NSObject, SearchDevToolsHost {
 
     func invalidate() { DevToolsPackages.shared.invalidate() }
 
-    /// The two switches of Motion, so the panels hold still when the rest
-    /// of the window does.
+    /// Motion's own answer, so the panels hold still when the rest of the
+    /// window does, and whether the Mac is short of power, so they go over
+    /// to its short fades with it.
     var reducesMotion: Bool { Motion.reduced }
-    var stillsMotion: Bool { Motion.instant }
+    var lightensMotion: Bool { Motion.light }
 
     private func tab(_ web: WKWebView) -> Tab? { DevToolsPackages.shared.tab(for: web) }
 }

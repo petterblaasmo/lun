@@ -396,6 +396,7 @@ struct LibraryPanel: View {
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
         .accessibilityElement(children: .contain)
         .accessibilityLabel("Library")
+        .asksSitesForIcons(in: browser)
         .onExitCommand(perform: close)
         .task(id: loot.kept.map(\.path) + [browser.downloadsFolder.path]) {
             let kept = loot.kept

@@ -205,6 +205,9 @@ private struct SplitTabHalf: View {
     }
     private var atRest: Bool { rest != nil }
     private var dim: Bool { prefs.dimsSleepingTabs && tab.asleep && !focused && !hovering }
+    /// The peek opened from it, up or waiting: at its line's end in the
+    /// column, under the cross, and on its mark across the top.
+    private var peek: Tab? { browser.peek(of: tab) }
 
     private var laidOut: some View {
         row
@@ -217,53 +220,53 @@ private struct SplitTabHalf: View {
             .contentShape(Rectangle())
     }
 
+    /// Picked with ⌘ or ⇧: its edge.
+    private func ringed(_ content: some View) -> some View {
+        content.overlay {
+            if browser.selectedTabIDs.contains(tab.id) {
+                RoundedRectangle(cornerRadius: 10, style: .continuous)
+                    .strokeBorder(Palette.ring, lineWidth: 1)
+                    .allowsHitTesting(false)
+            }
+        }
+    }
+
     private var handled: some View {
-        laidOut
+        ringed(laidOut
             .modifier(OneClick(double: false) {
-                guard interactive, !stacked || !selectedOnPress, TabClick.flags.intersection([.command, .shift, .option]).isEmpty else { return }
+                guard !stacked || !selectedOnPress, TabClick.flags.intersection([.command, .shift, .option]).isEmpty else { return }
                 browser.clearTabSelection()
                 if focused { browser.beginTabEdit(tab) }
                 else { browser.focusPane(tab) }
             })
             .modifier(ModifiedTabClick {
-                if interactive && !editing { browser.extendTabSelection(to: tab, modifiers: $0) }
+                if !editing { browser.extendTabSelection(to: tab, modifiers: $0) }
             })
-            .modifier(OptionClick { if interactive && !editing { browser.optionClick(tab) } })
-            .overlay {
-                if browser.selectedTabIDs.contains(tab.id) {
-                    RoundedRectangle(cornerRadius: 10, style: .continuous)
-                        .strokeBorder(Palette.ring, lineWidth: 1)
-                        .allowsHitTesting(false)
-                }
-            }
-            .overlay {
-                if interactive { MiddleClick(tap: true) { browser.closeTab(tab) } }
-            }
+            .modifier(OptionClick { if !editing { browser.optionClick(tab) } }))
+            .overlay { MiddleClick(tap: true, drop: browser.prefs.splitView ? (browser, tab) : nil) { browser.closeTab(tab) } }
             .onHover { over in
                 if over { hovered = tab.id }
                 // In the column each line is on its own; across the top the
                 // item clears it, so a half keeps its cross till another takes it.
                 else if stacked, hovered == tab.id { hovered = nil }
             }
-            .contextMenu {
-                if interactive { TabMenu(browser: browser, tab: tab, close: { browser.closeTab(tab) }) }
-            }
-            .background {
-                if interactive && browser.prefs.splitView {
-                    SplitDropZone(browser: browser, tab: tab, kind: .strip)
-                }
-            }
+            .contextMenu { TabMenu(browser: browser, tab: tab, close: { browser.closeTab(tab) }) }
     }
 
     var body: some View {
-        handled
-            .accessibilityElement(children: editing ? .contain : .ignore)
-            .accessibilityLabel(title)
-            .accessibilityValue(focused ? "Focused page" : "")
-            .accessibilityHint(interactive ? "Click to focus this page; right-click for tab actions" : "")
-            .accessibilityAction(named: "Focus page") { browser.focusPane(tab) }
-            .accessibilityAction(named: "Close tab") { if interactive { browser.closeTab(tab) } }
-            .help(title)
+        if interactive {
+            handled
+                .accessibilityElement(children: editing ? .contain : .ignore)
+                .accessibilityLabel(title)
+                .accessibilityValue(focused ? "Focused page" : "")
+                .accessibilityHint("Click to focus this page; right-click for tab actions")
+                .accessibilityAction(named: "Focus page") { browser.focusPane(tab) }
+                .accessibilityAction(named: "Close tab") { browser.closeTab(tab) }
+                .help(title)
+        } else {
+            // One of the map's: only its picture (see SideRow's body).
+            ringed(laidOut)
+        }
     }
 
     /// The grey's shape: round, but square on the side it shares with the
@@ -321,7 +324,12 @@ private struct SplitTabHalf: View {
                 // one under the other. Across the top the half under the
                 // pointer has its own, taking its place from the title, as a
                 // tab's does (#1030).
-                if interactive && stacked { closeButton }
+                if interactive && stacked {
+                    closeButton
+                        .overlay(alignment: .trailing) {
+                            if let peek { PeekBadge(page: peek, size: 16).opacity(hovering ? 0 : 1).allowsHitTesting(false) }
+                        }
+                }
                 else if interactive && hovering && browser.editingTab == nil {
                     closeButton
                         .help(first ? "Close the left page" : last ? "Close the right page" : "Close this page")
@@ -341,6 +349,9 @@ private struct SplitTabHalf: View {
                 if prefs.glyph == .icons || !tab.isBlank || narrow {
                     Mark(icon: prefs.glyph == .icons ? tab.icon : nil, letter: tab.monogram, size: stacked ? 16 : 13, dim: dim, globe: prefs.glyph == .icons)
                         .frame(width: stacked ? 15 : 13, height: stacked ? 15 : 13)
+                        .overlay(alignment: .topTrailing) {
+                            if !stacked, let peek { PeekBadge(page: peek, size: 11).offset(x: 5, y: -4) }
+                        }
                 }
                 if tab.shy {
                     Image(systemName: "eye.slash")
@@ -348,8 +359,8 @@ private struct SplitTabHalf: View {
                         .foregroundStyle(greys.muted)
                 }
                 if !narrow {
-                    PopupSign(browser: browser, tab: tab)
-                    TranslateSign(tab: tab)
+                    if !tab.blockedPopups.isEmpty { PopupSign(browser: browser, tab: tab) }
+                    if tab.translation != nil { TranslateSign(tab: tab) }
                 }
                 // The page is asking something, over its half of the stage.
                 if browser.paneQuestions.contains(where: { $0.tab == tab.id }) {
