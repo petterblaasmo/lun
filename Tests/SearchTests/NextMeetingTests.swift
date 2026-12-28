@@ -287,7 +287,7 @@ final class NextMeetingTests: XCTestCase {
     // MARK: - on the pin
 
     func testTheWordReadsOnEverySpacesColour() throws {
-        for (name, colour) in zip(0..., Spaces.colours).compactMap({ at, colour in (colour as Color?).map { (at, $0) } }) {
+        for (name, colour) in Spaces.colours.enumerated() {
             let own = try XCTUnwrap(NSColor(colour).usingColorSpace(.sRGB)), ink = try XCTUnwrap(NSColor(PinBadge.ink(on: colour)).usingColorSpace(.sRGB))
             let contrast = PageColour(red: own.redComponent, green: own.greenComponent, blue: own.blueComponent)
                 .contrast(PageColour(red: ink.redComponent, green: ink.greenComponent, blue: ink.blueComponent))
