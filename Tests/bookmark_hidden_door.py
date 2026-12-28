@@ -23,7 +23,9 @@ t = sv.T()
 
 
 def bookmark():
-    sv.cmd({"do": "press", "code": 2, "chars": "d", "mods": ["cmd"]}); time.sleep(0.8)
+    # The page has the keyboard and is given ⌘D first (keyeq): a hidden
+    # window is never the key one, so a posted press doesn't reach the page.
+    sv.cmd({"do": "keyeq", "code": 2, "chars": "d"}); time.sleep(0.8)
 
 
 def bookmark_second():
