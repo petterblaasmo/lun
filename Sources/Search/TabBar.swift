@@ -1150,9 +1150,9 @@ private struct TabPill: View, Equatable {
         return said.warns || titleRoom - AtRestLine.besideName(said, size: 12.5) >= Metrics.tabTitleRoom ? said : nil
     }
     private var atRest: Bool { rest != nil }
-    /// A grouped tab's page let go (Browser.putAway), or asleep: dimmed
-    /// whatever Dim sleeping tabs says, as its row in the column is, so a
-    /// press on its minus is seen to have done something (idea 950).
+    /// A grouped tab's page let go (Browser.putAway), or asleep: its icon
+    /// dimmed whatever Dim sleeping tabs says, as its row's in the column
+    /// is, so a press on its minus is seen to have done something (idea 950).
     private var dim: Bool {
         (prefs.dimsSleepingTabs || browser.group(of: tab) != nil) && tab.asleep && !live && !hovering
     }
@@ -1352,7 +1352,7 @@ private struct TabPill: View, Equatable {
                     // The page is translated (Translate.swift).
                     TranslateSign(tab: tab, colour: colour)
                     TitleAtRest(label: tab.label, rest: rest, shown: atRest, hovering: hovering,
-                                size: 13, colour: colour, roomy: false, dim: dim, live: live, record: tab.id)
+                                size: 13, colour: colour, roomy: false, live: live, record: tab.id)
                 }
                 .stepsBack(overCross)
             }
