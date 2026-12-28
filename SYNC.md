@@ -120,8 +120,10 @@ SharedSettings { engine: String?, custom: String?, suggest: String?, look: Strin
   is written as JSON `null`, read as absent: with the last row made a square
   the list would otherwise say nothing. Left out of a pin that never had them.
 - `PinDef.pair` (optional, from the Mac): the pins of one split view, pinned
-  as a split, have the same `pair`. The iPhone keeps it untouched and shows
-  each as a pin of its own.
+  as a split, have the same `pair`. Only which pins share one counts: a Mac's
+  windows give a split new ids, so a record keeps the one it has while the
+  same pins are in it. The iPhone keeps it untouched and shows each as a pin
+  of its own.
 - A pin's `title` is the one it was pinned with; a device doesn't rewrite it
   from the page's current title. `titled` (optional, from the Mac) says it is
   the pin's own; without it the Mac takes the title once more from the page
@@ -245,6 +247,8 @@ hold rows and other folders. Which folder a pin is in is the pin's own
     the Mac's, and the Mac's list goes up again, stamped after the one that
     came. One space missing was deleted, also when that leaves `…0001`
     alone.
+  - **Two deletions never leave none.** With one deleted on each Mac, and no
+    other, the list would be empty: both stay, on both, with their pins.
   - The price: two spaces deleted while another Mac was away, or faster than
     it reads, come back from that Mac. They are deleted again one at a time.
   - **`…0001`, deleted on one Mac, comes back from another.** Deleting it
@@ -266,10 +270,11 @@ hold rows and other folders. Which folder a pin is in is the pin's own
   - Of a pin, each of these is a change of its own: its page (`home` with
     `title`; another `home` beats a new title for the old one), its
     `letter`, its `name`, where it is (`listed` with `folder`), its split
-    (`pair`). Of a folder: its `name`, its `parent`, its `feed`, its
-    `pinsAbove`. One changed on both sides is the newer list's. The order is
-    the newer list's, unless only the other side moved things about; the
-    other side's new ones come after the one they follow there.
+    (which pins share its `pair`, never the id alone). Of a folder: its
+    `name`, its `parent`, its `feed`, its `pinsAbove`. One changed on both
+    sides is the newer list's. The order is the newer list's, unless only the
+    other side moved things about; the other side's new ones come after the
+    one they follow there.
   - The same page pinned on both sides since the base is one pin, the one
     from iCloud: one for one, so a page pinned twice on one side stays twice.
     An open tab of the other goes over to it.
@@ -397,7 +402,8 @@ hold rows and other folders. Which folder a pin is in is the pin's own
   an older list doesn't settle a newer one written meanwhile.
 - **A version a device can't read isn't written over (Mac; the iPhone
   should).** A `spaces`, `pins.<space>`, `pinfolders.<space>`, `bookmarks` or
-  `settings` record whose JSON the app can't decode came from a newer one.
+  `settings` record whose JSON the app can't decode, or with no `data`, came
+  from a newer one.
   The Mac applies nothing from it, keeps its own version unsent, and says so
   in Settings. It sends again once it has read a version it understands: a
   later one, or that same one after an update.
@@ -415,10 +421,11 @@ hold rows and other folders. Which folder a pin is in is the pin's own
   can put the deleted data back. It must not, and should follow the rest of
   this as the Mac does:
   - **Only a device new to that iCloud makes the zone**: one that has never
-    read or written a record there, once its first fetch has succeeded. Any
-    other takes back a zone still waiting to be made, in the state kept
-    from an earlier run. After another account is signed in to, the device
-    is new again.
+    read or written a record there, once its first fetch has succeeded. When
+    iCloud won't make it, `zoneNotFound` doesn't mean deleted: sync stays on,
+    says why, and asks again as for a refused record. Any other device takes
+    back a zone still waiting to be made, in the state kept from an earlier
+    run. After another account is signed in to, the device is new again.
   - **Gone** is `zoneNotFound`, and `userDeletedZone` (deleted in iCloud's
     own settings).
   - **Deleted, and made again by another device** while this one was away is
@@ -435,9 +442,11 @@ hold rows and other folders. Which folder a pin is in is the pin's own
 - **Spaces.** A space deleted on the Mac leaves `spaces`. Its `pins.<space>`
   and `pinfolders.<space>` may stay in iCloud; they're ignored. An iPhone
   showing a space that's gone falls back to the first in `spaces`.
-- **Mac only, not in this contract:** pins shown in every space (shared
-  pins), the folder sync (mutually exclusive with this one), a space's
-  downloads folder.
+- **Pins shown in every space stay on each Mac.** One moved there from a
+  space stays in that space's record, by its `id` or as the same `home`, so
+  the other devices keep it. It leaves the record when it is unpinned there.
+- **Mac only, not in this contract:** the shared pins themselves (above), the
+  folder sync (mutually exclusive with this one), a space's downloads folder.
 - **A space's proxy stays on this Mac.** It is kept in the Mac's own
   settings and keychain, never on `Space`: nothing of it is in `spaces`.
 - **Passwords, site data, private tabs, and history beyond each device's

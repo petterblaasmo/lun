@@ -65,7 +65,10 @@ final class SyncCasesTests: XCTestCase {
         try run("pins", merge: { one, theirs, ours, base in
             let theirs = ICloudMerge.carryRows(theirs, raw: one.theirs, local: ours)
             return ICloudMerge.merge(pins: theirs, ours: ours, base: base, theirsNewer: one.theirsNewer)
-        }, join: { ICloudMerge.union(pins: $0, $1) }, up: { ICloudMerge.outgoing($1, over: ICloudMerge.together($0.ours, $0.theirs), shape: .pins) })
+        }, join: { ICloudMerge.union(pins: $0, $1) }, up: { one, met in
+            let over = ICloudMerge.together(one.ours, one.theirs)
+            return ICloudMerge.outgoing(ICloudMerge.forCloud(met, over: over), over: over, shape: .pins)
+        })
     }
 
     func testPinFolders() throws {
