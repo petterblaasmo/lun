@@ -397,8 +397,8 @@ final class LittleWindow: NSObject, NSWindowDelegate {
             MainActor.assumeIsolated { self?.retitle() }
         }
         greying = Publishers.Merge4(
-            tab.$address.map { $0 != nil }.removeDuplicates(), tab.$canGoBack.removeDuplicates(),
-            tab.$canGoForward.removeDuplicates(), tab.$dusked.removeDuplicates()
+            tab.$address.map { $0 != nil }.removeDuplicates(), tab.nav.$canGoBack.removeDuplicates(),
+            tab.nav.$canGoForward.removeDuplicates(), tab.$dusked.removeDuplicates()
         ).receive(on: RunLoop.main).sink { [weak self] _ in
             MainActor.assumeIsolated {
                 guard let self, self.window.isKeyWindow else { return }
@@ -918,7 +918,7 @@ struct LittleView: View {
     /// Little Lun: the page a card on the window's ground, under its line.
     private func little(keep: @escaping () -> Void, openIn: LittleOpenIn) -> some View {
         VStack(spacing: 0) {
-            LittleBar(tab: tab, site: site, openIn: openIn, keep: keep, keepIn: keepIn ?? { _ in },
+            LittleBar(tab: tab, nav: tab.nav, site: site, openIn: openIn, keep: keep, keepIn: keepIn ?? { _ in },
                       copy: { note?.say($0) })
             page(corner: Radius.card)
                 // The page's card before WebKit has drawn into it, as
@@ -1172,6 +1172,7 @@ struct LittleBar: View {
     static let gap: CGFloat = 6
 
     @ObservedObject var tab: Tab
+    @ObservedObject var nav: Navigation
     let site: String
     @ObservedObject var openIn: LittleOpenIn
     let keep: () -> Void
@@ -1181,11 +1182,11 @@ struct LittleBar: View {
     var body: some View {
         HStack(spacing: Self.gap) {
             Spacer().frame(width: Metrics.sideLights - Self.gap)
-            if tab.canGoBack {
+            if nav.canGoBack {
                 IconButton("chevron.left", label: "Back", glyph: 13, size: 28, hit: Self.field) { tab.back() }
                     .transition(.opacity)
             }
-            LittleField(tab: tab, site: site, copy: copy)
+            LittleField(tab: tab, nav: nav, site: site, copy: copy)
             // A window the page was refused is said here, as beside a tab's
             // title: a link that does nothing looked broken.
             if let browser = tab.delegate as? Browser {
@@ -1201,7 +1202,7 @@ struct LittleBar: View {
         // the clicks a title bar would have had, and a double-click did
         // nothing (#2104). Back, Copy and Open in are still their own.
         .background(DragStrip())
-        .animation(Motion.quick, value: tab.canGoBack)
+        .animation(Motion.quick, value: nav.canGoBack)
     }
 }
 
@@ -1213,6 +1214,8 @@ private struct LittleField: View {
     static let copyRun: CGFloat = 32
 
     @ObservedObject var tab: Tab
+    /// Its line follows the page's view, which comes with a load.
+    @ObservedObject var nav: Navigation
     let site: String
     let copy: (String) -> Void
     @State private var hovering = false
@@ -1226,8 +1229,8 @@ private struct LittleField: View {
                 // The end of a long name is the part that counts.
                 .truncationMode(.head)
                 .padding(.horizontal, 34)
-                .offset(y: tab.loading ? -3 : 0)
-                .animation(Motion.quick, value: tab.loading)
+                .offset(y: nav.loading ? -3 : 0)
+                .animation(Motion.quick, value: nav.loading)
             HStack {
                 Spacer(minLength: 0)
                 IconButton("link", label: "Copy Address", glyph: 11, size: 24, tip: "Copy Address") {

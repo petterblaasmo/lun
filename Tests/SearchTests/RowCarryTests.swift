@@ -465,6 +465,46 @@ final class RowCarryTests: XCTestCase {
         XCTAssertNotEqual(browser.tabs.map(\.id), order, "moved")
     }
 
+    /// Two tabs further along change places: this one keeps its own, and
+    /// every width is the same, so its slot is the one made before
+    /// (StripSlot). Carried past the next place it goes after the tab there
+    /// now, not the one there when the slot was made.
+    func testATabAcrossTheTopIsCarriedAlongTheRowAsItIsNow() async throws {
+        let browser = makeBrowser()
+        browser.prefs.splitView = false
+        browser.prefs.defaultSidebar = false
+        let t = browser.tabs
+        browser.select(t[0])
+        TabBar.drawnItems = [:]
+        defer { TabBar.drawnItems = [:] }
+        let window = NSWindow(contentRect: NSRect(x: -20_000, y: -20_000, width: 1100, height: Shared.prefs.defaultLayout.strip),
+                              styleMask: .borderless, backing: .buffered, defer: false)
+        window.isReleasedWhenClosed = false
+        window.contentView = NSHostingView(rootView: TabBar(browser: browser).environment(\.recordsBands, true))
+        window.orderFrontRegardless()
+        windows.append(window)
+        try await settle()
+        let second = try XCTUnwrap(TabBar.drawnItems[t[1].id]), third = try XCTUnwrap(TabBar.drawnItems[t[2].id])
+        let made = Bench.bodies["stripSlot", default: 0]
+        browser.moveDisplayedTab(t[3], to: 2)
+        XCTAssertEqual(browser.tabs.map(\.id), [t[0], t[1], t[3], t[2], t[4]].map(\.id))
+        try await Task.sleep(for: .milliseconds(800))
+        XCTAssertLessThan(Bench.bodies["stripSlot", default: 0] - made, t.count, "the ones that stayed were made again")
+
+        TabDrag.testPointer = NSPoint(x: window.frame.midX, y: window.frame.midY)
+        defer { TabDrag.testPointer = nil }
+        let y = Shared.prefs.defaultLayout.strip / 2
+        // From the left of the tab, clear of its cross, as far as one place on.
+        let grab = second.minX + 40, far = third.minX - second.minX
+        try await send(.leftMouseDown, at: NSPoint(x: grab, y: y), in: window)
+        for x in stride(from: grab + 4, through: grab + far, by: 4) {
+            try await send(.leftMouseDragged, at: NSPoint(x: x, y: y), in: window)
+        }
+        try await send(.leftMouseUp, at: NSPoint(x: grab + far, y: y), in: window)
+        try await settle()
+        XCTAssertEqual(browser.tabs.map(\.id), [t[0], t[3], t[1], t[2], t[4]].map(\.id), "after the tab there now")
+    }
+
     private func shoot(_ view: NSView?, _ folder: String?, _ name: String) throws {
         guard let view, let folder, let rep = view.bitmapImageRepForCachingDisplay(in: view.bounds) else { return }
         view.cacheDisplay(in: view.bounds, to: rep)

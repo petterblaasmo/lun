@@ -67,6 +67,17 @@ final class SmallWindowCommandTests: XCTestCase {
         XCTAssertNil(LittleWindow.handle(press))
     }
 
+    /// Share and Copy Clean Link are its own too: the key never gets to an
+    /// item in the menu bar, which could be grey still. Boost is about the
+    /// browser's tab, and does. Its page here is empty, so nothing is shared
+    /// or copied.
+    func testItTakesShareAndCopyCleanLinkItself() throws {
+        let (_, window) = try little(Tab(configuration: Web.configuration(space: browser.spaceID)))
+        XCTAssertNil(try press("i", 34, [.command, .shift], in: window), "⇧⌘I")
+        XCTAssertNil(try press("c", 8, [.command, .shift, .option], in: window), "⇧⌥⌘C")
+        XCTAssertNotNil(try press("b", 11, [.command, .option], in: window), "⌥⌘B is the menu bar's")
+    }
+
     /// A key pressed in a small window. Nil: the window took it. Anything
     /// else goes on to the menus, whose items wear the same keys.
     private func press(_ chars: String, _ code: UInt16, _ flags: NSEvent.ModifierFlags, in window: NSWindow) throws -> NSEvent? {

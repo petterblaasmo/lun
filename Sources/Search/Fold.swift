@@ -1747,6 +1747,9 @@ struct LoadingLine: NSViewRepresentable {
 /// built, woken or let go.
 struct TabLoadingLine: View {
     @ObservedObject var tab: Tab
+    /// Not read: a view built or let go says nothing itself, and is always
+    /// followed by the load it was built for starting, or ending.
+    @ObservedObject var nav: Navigation
     var tint: Color? = nil
 
     var body: some View {

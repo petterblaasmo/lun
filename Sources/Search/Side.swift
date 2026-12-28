@@ -3366,13 +3366,13 @@ extension EnvironmentValues {
 /// With Favorites on, a larger tile of the same greys (Metrics.favoriteTile).
 private struct PinSquare: View, Equatable {
     @Environment(\.greys) private var greys
-    @Environment(\.tabShortcutNumbers) private var shortcutNumbers
     /// Drawn in the map of every space's rows, not the column (see SideRow's
     /// editing): its letter is never changed there.
     @Environment(\.inSpaceMap) private var inMap
     let browser: Browser
     @ObservedObject var prefs: Preferences
     @ObservedObject var tab: Tab
+    @ObservedObject var nav: Navigation
     let live: Bool
     let pill: Namespace.ID
     var width: CGFloat = 32
@@ -3393,6 +3393,7 @@ private struct PinSquare: View, Equatable {
         self.browser = browser
         self.prefs = prefs
         self.tab = tab
+        nav = tab.nav
         self.live = live
         self.pill = pill
         self.width = width
@@ -3450,9 +3451,7 @@ private struct PinSquare: View, Equatable {
         Group {
             if lettering, !inMap {
                 PinField(browser: browser, tab: tab)
-            } else if let number = shortcutNumbers[tab.id] {
-                TabShortcutNumber(number: number)
-            } else if tab.loading {
+            } else if nav.loading {
                 // Its page on the way, as a row's ring says.
                 Ring(size: glyph * 11 / 16)
             } else if prefs.glyph == .icons, let icon = tab.icon {
@@ -3463,11 +3462,12 @@ private struct PinSquare: View, Equatable {
                     .foregroundStyle(pinLetter)
             }
         }
+        .modifier(NumberInPlace(numbers: browser.tabNumbers, id: tab.id, on: !lettering || inMap))
         .frame(width: glyph, height: glyph)
         // What its page counts as waiting, as a row's title would have said
         // it: from the icon, not the square (UnreadBadge).
-        .unreadBadge(prefs.showsPinCounts && peek == nil && !lettering && shortcutNumbers[tab.id] == nil ? tab.unread : nil,
-                     icon: glyph, ring: squareGround)
+        .unreadBadge(prefs.showsPinCounts && peek == nil && !lettering ? tab.unread : nil,
+                     icon: glyph, ring: squareGround, under: browser.tabNumbers, of: tab.id)
         .frame(width: width, height: height)
         .background {
             Group {
@@ -3584,12 +3584,12 @@ enum PutAwayDim {
 private struct SideRow: View, Equatable {
     @Environment(\.liquidTabs) private var liquid
     @Environment(\.greys) private var greys
-    @Environment(\.tabShortcutNumbers) private var shortcutNumbers
     let browser: Browser
     /// Where this window has its tabs (#502).
     private var layout: TabLayout { browser.layout }
     @ObservedObject var prefs: Preferences
     @ObservedObject var tab: Tab
+    @ObservedObject var nav: Navigation
     let live: Bool
     let pill: Namespace.ID
     let close: () -> Void
@@ -3616,6 +3616,7 @@ private struct SideRow: View, Equatable {
         self.browser = browser
         self.prefs = prefs
         self.tab = tab
+        nav = tab.nav
         self.live = live
         self.pill = pill
         self.close = close
@@ -3654,10 +3655,10 @@ private struct SideRow: View, Equatable {
     /// The ring or the speaker, which stay for as long as the page loads or
     /// plays (or is muted) and so keep a place of their own at the end of the
     /// row. The cross is only there under the pointer, and takes none.
-    private var status: Bool { !editing && (tab.loading || speaker) }
+    private var status: Bool { !editing && (nav.loading || speaker) }
     /// The speaker, which can be pressed, and so steps in beside the cross
     /// under the pointer rather than hiding beneath it as the ring does.
-    private var speaker: Bool { !tab.loading && (tab.noisy || tab.muted) }
+    private var speaker: Bool { !nav.loading && (tab.noisy || tab.muted) }
     /// A pinned row with a peek opened from it: the peek's icon at its end,
     /// as on a square's corner.
     private var peeking: Bool { !editing && tab.pin != nil && peek != nil }
@@ -3783,14 +3784,13 @@ private struct SideRow: View, Equatable {
                     .opacity(hovering && !status ? 0 : 1)
             }
 
-            if interactive, !editing, let number = shortcutNumbers[tab.id] {
-                TabShortcutNumber(number: number)
-                    .padding(.trailing, status ? 0 : 28)
+            if interactive, !editing {
+                TabNumber(numbers: browser.tabNumbers, id: tab.id, trailing: status ? 0 : 28)
             }
 
             if status {
                 ZStack {
-                    if tab.loading {
+                    if nav.loading {
                         Ring().transition(.opacity)
                     } else {
                         Speaker(tab: tab).transition(.opacity)
@@ -3853,7 +3853,7 @@ private struct SideRow: View, Equatable {
     /// Its ground and how it changes: the column's and the map's alike.
     private func appearance(_ content: some View) -> some View {
         content
-        .animation(Motion.quick, value: tab.loading)
+        .animation(Motion.quick, value: nav.loading)
         .animation(Motion.quick, value: speaker)
         .animation(Motion.quick, value: tab.blockedPopups.isEmpty)
         .animation(Motion.quick, value: tab.translation == nil)

@@ -92,12 +92,12 @@ enum IconTiles {
 /// built again for a change none of them showed.
 struct IconTile: View, Equatable {
     @Environment(\.greys) private var greys
-    @Environment(\.tabShortcutNumbers) private var shortcutNumbers
     let browser: Browser
     /// Where this window has its tabs (#502).
     private var layout: TabLayout { browser.layout }
     @ObservedObject var prefs: Preferences
     @ObservedObject var tab: Tab
+    @ObservedObject var nav: Navigation
     let live: Bool
     let pill: Namespace.ID
     let close: () -> Void
@@ -119,6 +119,7 @@ struct IconTile: View, Equatable {
         self.browser = browser
         self.prefs = prefs
         self.tab = tab
+        nav = tab.nav
         self.live = live
         self.pill = pill
         self.close = close
@@ -193,9 +194,7 @@ struct IconTile: View, Equatable {
             if middleCrossShows {
                 // The cross, drawn over this with what takes its press.
                 Color.clear
-            } else if interactive, let number = shortcutNumbers[tab.id] {
-                TabShortcutNumber(number: number)
-            } else if tab.loading {
+            } else if nav.loading {
                 Ring()
             } else if tab.isBlank {
                 Image(systemName: "plus.magnifyingglass")
@@ -209,6 +208,7 @@ struct IconTile: View, Equatable {
                     .stepsBack(pointsAtCross && crossShows)
             }
         }
+        .modifier(NumberInPlace(numbers: browser.tabNumbers, id: tab.id, on: interactive && !middleCrossShows))
         .frame(width: Metrics.iconTile, height: Metrics.iconTile)
         .overlay {
             if closable && middle {
@@ -247,7 +247,7 @@ struct IconTile: View, Equatable {
                     .allowsHitTesting(false)
             }
         }
-        .animation(Motion.quick, value: tab.loading)
+        .animation(Motion.quick, value: nav.loading)
         .animation(Motion.quick, value: speaker)
         .animation(Motion.quick, value: tab.recording)
     }
