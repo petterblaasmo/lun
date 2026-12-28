@@ -294,6 +294,8 @@ struct Command: Identifiable {
         // the menus read as a different character on many keyboards.
         Command("view.capture", "Capture…", .view, nil) { $0.toggleSnap() },
         Command("view.hide", "Hide Elements…", .view, KeyCombo("h", shift: true)) { $0.toggleHiding() },
+        // No key until you give one: a page's own menu has it (PageWatch.swift).
+        Command("view.watch", "Watch Part of This Page…", .view, nil) { WatchPicker.start(in: $0) },
         // Boost (BoostPanel.swift). Its id is Edit Site Style's, which it
         // took the place of, so a key given to that one stays.
         Command("view.style", "Boost This Site…", .view, KeyCombo("b", option: true)) { $0.toggleBoost() },

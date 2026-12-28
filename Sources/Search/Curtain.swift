@@ -851,6 +851,8 @@ enum Veiling {
           });
         },
         off: off,
+        // What names an element on the page's next visit too (WatchPicker).
+        named: selectorFor,
         // Show one hidden thing for as long as the pointer rests on its row.
         // The stylesheet is rebuilt without that one selector rather than
         // fighting it with another rule, so the element comes back with the

@@ -3780,6 +3780,8 @@ final class PageView: WKWebView {
             menu.insertItem(clean, at: index + 1)
         }
         HighlightLink.place(in: menu, for: self)
+        // Watch This… (PageWatch.swift).
+        PageWatches.offer(in: menu, at: convert(event.locationInWindow, from: nil), for: self)
         // Send to Agent and Copy for Agent (AgentPicks), above Inspect
         // Element, set apart.
         if let items = agentItems?(), !items.isEmpty {

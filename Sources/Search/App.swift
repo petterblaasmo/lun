@@ -335,6 +335,7 @@ struct SearchApp: App {
                 }
                 Button("Hide Elements…") { browser.toggleHiding() }
                     .shortcut("view.hide")
+                WatchMenu(browser: browser)
                 // Boost, and its list of what is hidden (BoostPanel.swift).
                 Button("Boost This Site…") { browser.toggleBoost() }
                     .shortcut("view.style")

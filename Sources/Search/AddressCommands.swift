@@ -151,14 +151,14 @@ enum AddressCommand: Equatable {
     private static let needsPage: Set<String> = [
         "file.share", "file.savePage", "file.exportPDF", "file.print", "edit.copyCleanLink", "view.reader",
         "tabs.duplicate", "tabs.copyMarkdown", "tabs.copyPage", "bookmarks.add",
-        "view.style", "view.developerMode", "view.agentNotes", "view.agentCompare",
+        "view.style", "view.developerMode", "view.agentNotes", "view.agentCompare", "view.watch",
     ]
     /// More words for a few, the ones other browsers use.
     private static let alsoCalled: [String: String] = [
         "view.reader": "reader view", "tabs.mute": "mute", "view.float": "picture in picture pip",
         "view.inspector": "devtools developer tools", "bookmarks.add": "bookmark", "view.hide": "zapper",
         "view.style": "boost css", "view.developerMode": "dev localhost cache inspector",
-        "view.agentNotes": "point comment feedback claude code",
+        "view.agentNotes": "point comment feedback claude code", "view.watch": "notify monitor track changes price",
         "view.clearSiteData": "cookies storage reset", "view.look": "light theme appearance",
         // Its name until it opened a window (#352).
         "file.newPrivateTab": "tab incognito",

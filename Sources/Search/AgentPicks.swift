@@ -553,8 +553,10 @@ extension AgentPicks {
         }
     }
 
-    private static let picker = #"""
-    (function (words, fresh) {
+    /// `plain`: a colour, for a picker that is no agent's (WatchPicker): the
+    /// outline in it, saying what the element says rather than what it is.
+    static let picker = #"""
+    (function (words, fresh, plain) {
       if (window.__lunPicker) window.__lunPicker.stop('replaced');
       var host = document.createElement('div');
       host.style.cssText = 'position:fixed;inset:0;pointer-events:none;z-index:2147483647';
@@ -570,6 +572,8 @@ extension AgentPicks {
         '.bar b{font-weight:600}.bar span{opacity:.7;margin-left:10px}' +
         '.bar button{all:unset;margin-left:12px;padding:3px 10px;border-radius:6px;background:rgba(255,255,255,.16);' +
         'font:500 12px -apple-system,system-ui,sans-serif;color:#fff;cursor:default}';
+      if (plain) style.textContent += '.box{border-color:' + plain + ';background:color-mix(in srgb,' + plain + ' 12%,transparent)}' +
+        '.tag{background:' + plain + ';font-size:12px;top:-24px;max-width:40vw;overflow:hidden;text-overflow:ellipsis}';
       var box = document.createElement('div'); box.className = 'box';
       var tag = document.createElement('div'); tag.className = 'tag'; box.appendChild(tag);
       var bar = document.createElement('div'); bar.className = 'bar';
@@ -597,8 +601,9 @@ extension AgentPicks {
         box.style.width = Math.max(r.width, 2) + 'px'; box.style.height = Math.max(r.height, 2) + 'px';
         var name = el.tagName.toLowerCase() + (el.id ? '#' + el.id : '');
         if (typeof el.className === 'string' && el.className.trim()) name += '.' + el.className.trim().split(/\s+/).slice(0, 2).join('.');
-        tag.textContent = name + '  ' + Math.round(r.width) + ' × ' + Math.round(r.height);
-        tag.style.top = r.top < 24 ? (Math.max(r.height, 2) + 2) + 'px' : '-22px';
+        tag.textContent = plain ? String(el.innerText || '').replace(/\s+/g, ' ').trim().slice(0, 80) || 'No words here'
+          : name + '  ' + Math.round(r.width) + ' × ' + Math.round(r.height);
+        tag.style.top = r.top < 26 ? (Math.max(r.height, 2) + 2) + 'px' : plain ? '-24px' : '-22px';
       }
       function moved(e) {
         if (!e.isTrusted) return;
