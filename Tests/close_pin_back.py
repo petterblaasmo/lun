@@ -35,7 +35,8 @@ def run(goes_back):
     sv.setup(**{"tabs.closeGoesBack": goes_back, "tabs.groups": True, "sidebar": True})
     sv.launch()
     try:
-        blank = st()["activeID"]
+        # A page, not the empty tab Lun starts on: that one goes once left.
+        blank = sv.page("first")
         a, b = sv.page("pin-a"), sv.page("pin-b")
         pin(a); pin(b)
         # Two pins: A then B, B closed.
