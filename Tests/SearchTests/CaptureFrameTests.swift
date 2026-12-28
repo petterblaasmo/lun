@@ -17,9 +17,14 @@ final class CaptureFrameTests: XCTestCase {
         return NSImage(cgImage: context.makeImage()!, size: size)
     }
 
-    private func pixel(_ image: NSImage, _ x: Int, _ y: Int) -> NSColor {
-        let rep = NSBitmapImageRep(cgImage: image.cgImage(forProposedRect: nil, context: nil, hints: nil)!)
-        return rep.colorAt(x: x, y: y)!.usingColorSpace(.sRGB)!
+    /// A pixel's own values, sRGB in both the picture taken and the framed
+    /// one. `colorAt` calls them Generic RGB whatever the picture is in, and
+    /// converted from that the picture taken read 0.93 for its own 0.9.
+    private func pixel(_ image: NSImage, _ x: Int, _ y: Int) throws -> NSColor {
+        let cg = try XCTUnwrap(image.cgImage(forProposedRect: nil, context: nil, hints: nil))
+        XCTAssertEqual(cg.colorSpace?.name, CGColorSpace.sRGB)
+        let read = try XCTUnwrap(NSBitmapImageRep(cgImage: cg).colorAt(x: x, y: y))
+        return NSColor(srgbRed: read.redComponent, green: read.greenComponent, blue: read.blueComponent, alpha: read.alphaComponent)
     }
 
     func testTheSpacesColourComesBeforeTheSites() {
@@ -57,11 +62,11 @@ final class CaptureFrameTests: XCTestCase {
         let cg = try XCTUnwrap(framed.cgImage(forProposedRect: nil, context: nil, hints: nil))
         XCTAssertEqual(cg.width, Int(framed.size.width * 2), "as sharp as it was")
         // Its middle is the picture, its own corner and the frame's the wash.
-        let middle = pixel(framed, cg.width / 2, cg.height / 2)
+        let middle = try pixel(framed, cg.width / 2, cg.height / 2)
         XCTAssertEqual(middle.redComponent, 0.9, accuracy: 0.02)
         XCTAssertEqual(middle.blueComponent, 0.1, accuracy: 0.02)
         for (x, y) in [(2, 2), (cg.width - 3, cg.height - 3), (Int(margin * 2) + 1, Int(margin * 2) + 1)] {
-            let ground = pixel(framed, x, y)
+            let ground = try pixel(framed, x, y)
             XCTAssertGreaterThan(ground.blueComponent, ground.redComponent, "blue at \(x), \(y)")
         }
     }
