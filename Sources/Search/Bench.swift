@@ -7637,36 +7637,58 @@ final class Bench {
                 answer(["taken": window.performKeyEquivalent(with: event)])
                 return
             }
-            // SwiftUI makes its elements only once something listens, and
-            // they answer by name without saying they are NSAccessibility.
-            let listening = NSSelectorFromString("accessibilitySetValue:forAttribute:")
-            if NSApp.responds(to: listening) { NSApp.perform(listening, with: true as NSNumber, with: "AXEnhancedUserInterface") }
+            Heard.listen()
             DispatchQueue.main.asyncAfter(deadline: .now() + (request["press"] == nil ? 0.3 : 0)) {
-                var heard: [[String: String]] = []
-                var pressable: [String: NSObject] = [:]
-                func ask(_ one: NSObject, _ name: String) -> Any? {
-                    one.responds(to: NSSelectorFromString(name)) ? one.value(forKey: name) : nil
-                }
-                func walk(_ one: NSObject, _ depth: Int) {
-                    guard depth < 60 else { return }
-                    let role = (ask(one, "accessibilityRole") as? String) ?? ""
-                    let label = [ask(one, "accessibilityLabel"), ask(one, "accessibilityTitle")].compactMap { $0 as? String }.first { !$0.isEmpty } ?? ""
-                    let value = ask(one, "accessibilityValue").map { "\($0)" } ?? ""
-                    if !label.isEmpty || !value.isEmpty {
-                        let on = one.responds(to: NSSelectorFromString("isAccessibilityEnabled")) ? one.value(forKey: "accessibilityEnabled") as? Bool ?? true : true
-                        heard.append(["role": role, "label": label, "value": value, "enabled": on ? "yes" : "no"])
-                        // The last by a name: the window's own Back is
-                        // under the welcome, and comes first.
-                        if role == "AXButton" || role == "AXCheckBox" { pressable[label] = one }
-                    }
-                    for child in ask(one, "accessibilityChildren") as? [NSObject] ?? [] { walk(child, depth + 1) }
-                }
-                walk(root, 0)
+                let elements = Heard.under(root)
+                let heard = elements.map { ["role": $0.role, "label": $0.label, "value": $0.value, "enabled": $0.enabled ? "yes" : "no"] }
                 guard let label = request["press"] as? String else { answer(["heard": heard]); return }
                 guard label != "Make Lun the Default" else { answer(["error": "that would ask macOS on the real screen"]); return }
-                guard let button = pressable[label] else { answer(["error": "no button “\(label)”", "heard": heard]); return }
-                button.perform(NSSelectorFromString("accessibilityPerformPress"))
+                // The last by a name: the window's own Back is under the
+                // welcome, and comes first.
+                guard let button = elements.last(where: { $0.label == label && ($0.role == "AXButton" || $0.role == "AXCheckBox") })
+                else { answer(["error": "no button “\(label)”", "heard": heard]); return }
+                button.press()
                 answer(["pressed": label])
+            }
+
+        case "spoken":
+            // The whole window as VoiceOver meets it: every element with
+            // something to say, in order, with whether it is selected, what
+            // it can be asked to do and where it is. With "press" the first
+            // button by that label is pressed, and with "action" too, that
+            // one of its own actions is done instead.
+            guard Store.testing else { answer(["error": "spoken only works on a --test run"]); return }
+            guard let window = browser.window, let root = window.contentView else { answer(["error": "no window"]); return }
+            let wanted = request["press"] as? String
+            let action = request["action"] as? String
+            guard wanted != "Make Lun the Default", wanted != "Make Default" else {
+                answer(["error": "that would ask macOS on the real screen"]); return
+            }
+            // Press has no name here, and Show Menu would open a real menu,
+            // on the screen, and wait in it.
+            guard action?.hasPrefix("AX") != true else { answer(["error": "only an element's own actions, by name"]); return }
+            Heard.listen()
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) {
+                let elements = Heard.under(root)
+                guard let wanted else {
+                    answer(["heard": elements.map { one -> [String: Any] in
+                        ["role": one.role, "subrole": one.subrole, "label": one.label, "value": one.value, "selected": one.selected,
+                         "enabled": one.enabled, "actions": one.actions, "frame": one.frame(in: window)]
+                    }])
+                    return
+                }
+                let named = elements.filter { $0.label == wanted }
+                guard let one = named.first(where: { $0.role == "AXButton" }) ?? named.first else {
+                    answer(["error": "nothing says “\(wanted)”", "labels": elements.map { $0.label }]); return
+                }
+                guard let action else {
+                    one.press()
+                    answer(["pressed": wanted])
+                    return
+                }
+                let offered = one.actions
+                guard one.act(action) else { answer(["error": "“\(wanted)” has no “\(action)”", "actions": offered]); return }
+                answer(["pressed": wanted, "action": action])
             }
 
         case "ui":
@@ -8021,9 +8043,9 @@ final class Bench {
 
         default:
             answer(["error": "unknown command “\(verb)”", "commands": [
-                "tabs", "open", "cookies", "go", "openmark", "tiles", "close", "wait", "sleep", "weigh", "select", "text", "nowplaying", "front", "agent", "kept", "eval", "picturemenu", "click", "type", "submit", "shot", "snap", "probe", "key", "textcheck", "resize", "hit", "pointer", "film", "float", "window", "pages", "picture", "pdf", "place", "group", "tospace", "field", "bookmark", "marks", "menu", "keyeq", "fill", "pin", "middle", "windows", "alive", "quit", "towindow", "news", "pull", "magnify", "wheel", "notches", "space", "split", "strip", "column", "fold", "consent", "devtools", "update", "site", "little", "ui", "import", "import-preview", "import-file", "import-file-start", "import-file-status", "import-file-cancel", "remove-folder", "passwords", "accounts", "welcome", "find", "answer", "visible", "seam", "notifications", "popups", "suggest", "translate", "profile", "settings",
+                "tabs", "open", "cookies", "go", "openmark", "tiles", "close", "wait", "sleep", "weigh", "select", "text", "nowplaying", "front", "agent", "kept", "eval", "picturemenu", "click", "type", "submit", "shot", "snap", "probe", "key", "textcheck", "resize", "hit", "pointer", "film", "float", "window", "pages", "picture", "pdf", "place", "group", "tospace", "field", "bookmark", "marks", "menu", "keyeq", "fill", "pin", "middle", "windows", "alive", "quit", "towindow", "news", "pull", "magnify", "wheel", "notches", "space", "split", "strip", "column", "fold", "consent", "devtools", "update", "site", "little", "ui", "import", "import-preview", "import-file", "import-file-start", "import-file-status", "import-file-cancel", "remove-folder", "passwords", "accounts", "welcome", "spoken", "find", "answer", "visible", "seam", "notifications", "popups", "suggest", "translate", "profile", "settings",
 
-                "tabs", "open", "cookies", "go", "openmark", "tiles", "close", "wait", "sleep", "weigh", "select", "text", "nowplaying", "front", "player", "agent", "eval", "click", "type", "submit", "shot", "snap", "probe", "key", "textcheck", "resize", "hit", "cross", "pointer", "film", "float", "window", "pages", "picture", "pdf", "place", "group", "tospace", "field", "bookmark", "marks", "menu", "keyeq", "fill", "pin", "middle", "windows", "alive", "quit", "towindow", "news", "pull", "magnify", "wheel", "notches", "space", "split", "strip", "column", "fold", "consent", "devtools", "update", "site", "little", "ui", "import", "import-preview", "import-file", "import-file-start", "import-file-status", "import-file-cancel", "remove-folder", "passwords", "accounts", "welcome", "find", "answer", "visible", "seam", "notifications", "popups", "suggest", "translate", "profile", "settings",
+                "tabs", "open", "cookies", "go", "openmark", "tiles", "close", "wait", "sleep", "weigh", "select", "text", "nowplaying", "front", "player", "agent", "eval", "click", "type", "submit", "shot", "snap", "probe", "key", "textcheck", "resize", "hit", "cross", "pointer", "film", "float", "window", "pages", "picture", "pdf", "place", "group", "tospace", "field", "bookmark", "marks", "menu", "keyeq", "fill", "pin", "middle", "windows", "alive", "quit", "towindow", "news", "pull", "magnify", "wheel", "notches", "space", "split", "strip", "column", "fold", "consent", "devtools", "update", "site", "little", "ui", "import", "import-preview", "import-file", "import-file-start", "import-file-status", "import-file-cancel", "remove-folder", "passwords", "accounts", "welcome", "spoken", "find", "answer", "visible", "seam", "notifications", "popups", "suggest", "translate", "profile", "settings",
             ]])
         }
     }
