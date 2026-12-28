@@ -73,7 +73,7 @@ On screen there are the tabs and the page, and nothing else. Lun runs on WebKit,
         <source media="(prefers-color-scheme: dark)" srcset="docs/images/top-dark.png">
         <img src="docs/images/top-light.png" alt="The same window with the tabs across the top">
       </picture>
-      <p><strong>Tabs where you want them.</strong><br>Down the left, down the right, across the top, or as a narrow strip of icons. ⌘S puts them away.</p>
+      <p><strong>Tabs where you want them.</strong><br>Down the left, down the right, across the top, or as a narrow strip of icons. ⌘S hides them.</p>
     </td>
     <td width="50%" valign="top">
       <p><strong>And the rest</strong></p>

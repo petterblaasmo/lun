@@ -129,7 +129,7 @@ struct SideBar: View {
     private var stripUp: Bool { strip && prefs.doorsUp }
     /// The foot's doors one above the other, and the margin under them.
     private var stackedDoors: CGFloat {
-        let counted = CGFloat(SideFoot.doors(layout, browser.fetches, hanging: browser.downloadsHanging, spaces: SpaceButtons.count(prefs, browser.everySpace))) * 28 + 8
+        let counted = CGFloat(SideFoot.doors(layout, spaces: SpaceButtons.count(prefs, browser.everySpace))) * 28 + 8
         // With pinned extensions stacked over the puzzle (#1045), what
         // the foot measures is the more.
         return max(counted, layout.toolbar ? 0 : stackedFoot)
@@ -2985,13 +2985,15 @@ struct SideFoot: View {
                 // An agent connected in this window: a click on it is Stop.
                 AgentStatus(browser: browser, style: .icon)
                 AgentDoneStatus(browser: browser, style: .icon)
-                if layout.footDownloads { FetchDoor(browser: browser, fetches: fetches, arrowEdge: prefs.sidePosition == .right ? .leading : .trailing, live: live) }
-                if !layout.toolbar { ExtensionSlot(browser: browser, edge: prefs.sidePosition == .right ? .leading : .trailing, puzzle: !prefs.hidesExtensionsDoor, live: live, vertical: true) }
-                if !prefs.hidesBookmarksDoor { BookmarkDoor(browser: browser, arrowEdge: prefs.sidePosition == .right ? .leading : .trailing) }
+                if !layout.toolbar { ExtensionSlot(browser: browser, edge: outward, puzzle: !prefs.hidesExtensionsDoor, live: live, vertical: true) }
                 SpaceButtons(browser: browser, vertical: true)
                 if browser.isPrivate { PrivateMark() } else if prefs.usesSpaces && !prefs.showsSpaceButtons { SpaceDot(browser: browser) }
-                // Under the spaces, over the profile: the corner the row has it in.
-                LibraryDoor(browser: browser).modifier(LibraryHang(browser: browser, edge: outward))
+                // Under the spaces, over the profile: the corner the row has
+                // it in. As there, it stands for the downloads and the
+                // bookmarks too, which had a button each here.
+                LibraryDoor(browser: browser, fetches: layout.footDownloads ? fetches : nil, arrowEdge: outward, live: live)
+                    .modifier(BookmarkHang(browser: browser, edge: outward))
+                    .modifier(LibraryHang(browser: browser, edge: outward))
                 if prefs.showsProfileDoor { ProfileBadge(browser: browser) }
             }
             .frame(maxWidth: .infinity)
@@ -3100,13 +3102,11 @@ struct SideFoot: View {
     }
 
     /// How many doors the foot has, stacked: what the rows stop short of.
-    @MainActor static func doors(_ prefs: TabLayout, _ fetches: Fetches, hanging: Bool = false, spaces: Int = 0) -> Int {
+    @MainActor static func doors(_ prefs: TabLayout, spaces: Int = 0) -> Int {
         var kept = spaces + 1  // a button per space (SpaceButtons), and the Library
         if prefs.footPuzzle { kept += 1 }  // the puzzle
-        if !prefs.hidesBookmarksDoor { kept += 1 }
         if prefs.usesSpaces && !prefs.showsSpaceButtons { kept += 1 }  // the dot
         if prefs.showsProfileDoor { kept += 1 }
-        if prefs.footDownloads, FetchDoor.shows(fetches, prefs.prefs, hanging: hanging) { kept += 1 }
         return kept
     }
 
