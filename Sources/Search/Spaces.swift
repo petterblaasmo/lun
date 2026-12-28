@@ -740,8 +740,15 @@ extension Browser {
     }
 
     /// The tabs the column draws loose, out of any group (SideBar.looseTabs).
+    /// With groups on, from the row already split up by them: asked of each
+    /// tab, its group was looked up among all of them, for every tab, each
+    /// time the column was measured.
     var looseRow: [Tab] {
-        displayedTabs.filter { $0.pin == nil && (!prefs.usesTabGroups || group(of: $0) == nil) }
+        guard prefs.usesTabGroups else { return displayedTabs.filter { $0.pin == nil } }
+        let loose = tabs(in: nil)
+        guard prefs.splitView, !splits.isEmpty else { return loose }
+        let off = pairedOff
+        return loose.filter { !off.contains($0.id) }
     }
 
     /// The rows of `leaving`, the loose tabs of the space gone, for the
