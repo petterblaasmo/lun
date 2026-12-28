@@ -1120,7 +1120,7 @@ final class Extensions: NSObject, ObservableObject {
         let generation = recovery.generation(for: item.id)
         try? await Task.detached(priority: .userInitiated) { try ExtensionShims.prepare(folder, workerGeneration: generation) }.value
         do {
-            let found = try await WKWebExtension(resourceBaseURL: package(item.id))
+            let found = try await WKWebExtension.read(package(item.id))
             // Switched off, removed, or loaded again while this one waited
             // (or before its task began): unload had nothing to take away
             // yet, so this one stands down.
@@ -1437,7 +1437,7 @@ final class Extensions: NSObject, ObservableObject {
                 }
             }
             let resource = staged ?? target
-            let found = try? await WKWebExtension(resourceBaseURL: resource)
+            let found = try? await WKWebExtension.read(resource)
             if found == nil, staged != nil {
                 browser?.announce("\(original.name) wasn't reloaded — its manifest couldn't be read")
                 return
@@ -1899,7 +1899,7 @@ final class Extensions: NSObject, ObservableObject {
     /// loads it. On no, nothing is left behind.
     private func admit(_ staged: URL, as id: String, fromStore: Bool, finalFolder: URL, confirm: Bool = true, source: URL? = nil, fromApp: String? = nil) async throws {
         guard !Crx.isTheme(staged) else { throw Crx.Refused.theme }
-        let found = try await WKWebExtension(resourceBaseURL: staged)
+        let found = try await WKWebExtension.read(staged)
         let name = found.displayName ?? id
         let wants = Extensions.describe(found, in: staged)
         guard !retired else { return }
@@ -2029,7 +2029,7 @@ final class Extensions: NSObject, ObservableObject {
         do {
             try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
             try Data(#"{"manifest_version": 3, "name": "Lun", "version": "1"}"#.utf8).write(to: folder.appendingPathComponent("manifest.json"))
-            let standIn = WKWebExtensionContext(for: try await WKWebExtension(resourceBaseURL: folder))
+            let standIn = WKWebExtensionContext(for: try await WKWebExtension.read(folder))
             standIn.uniqueIdentifier = id
             standIn.baseURL = base
             try controller.take(standIn)
@@ -2276,7 +2276,7 @@ final class Extensions: NSObject, ObservableObject {
             let zip = try Crx.verifiedZip(try await Crx.fetch(item.id), id: item.id)
             try Crx.unpack(zip, into: staged)
             try ExtensionShims.prepare(staged, fresh: true)
-            let found = try await WKWebExtension(resourceBaseURL: staged)
+            let found = try await WKWebExtension.read(staged)
             guard let current = installed.first(where: { $0.id == item.id }), current.fromStore,
                   current.version == item.version else { return true }
             // What came, by its own manifest: the store's word for it isn't
@@ -3319,10 +3319,37 @@ extension Extensions: WKWebExtensionControllerDelegate {
     }
 }
 
-/// Loading and unloading without WebKit's own error. On macOS 26.7 the one it
-/// hands back when it refuses is already gone, and whatever it was asked ended
-/// Lun (a bad pointer, 0x4). So WebKit is given nowhere to put one, and why it
-/// refused is worked out here.
+/// Reading, loading and unloading without WebKit's own error. On macOS 26.7
+/// the one it hands back when it refuses can't be used, on Intel Macs at
+/// least: whatever it was asked ended Lun (a bad pointer, 0x4). So it is never
+/// touched, and why WebKit refused is worked out here.
+@available(macOS 15.4, *)
+extension WKWebExtension {
+    /// The extension in a folder.
+    static func read(_ folder: URL) async throws -> WKWebExtension {
+        // The error is a bare address here: Swift would hold on to an NSError.
+        typealias Done = @convention(block) (WKWebExtension?, UnsafeRawPointer?) -> Void
+        typealias Ask = @convention(c) (AnyObject, Selector, NSURL, @escaping Done) -> Void
+        let selector = NSSelectorFromString("extensionWithResourceBaseURL:completionHandler:")
+        let found: WKWebExtension? = await withCheckedContinuation { given in
+            unsafeBitCast(method(for: selector), to: Ask.self)(self, selector, folder as NSURL) { found, _ in given.resume(returning: found) }
+        }
+        guard let found else { throw WKWebExtensionController.Refused(why: whyNot(folder)) }
+        return found
+    }
+
+    /// What is wrong with a manifest WebKit wouldn't read.
+    private static func whyNot(_ folder: URL) -> String {
+        guard let data = try? Data(contentsOf: folder.appendingPathComponent("manifest.json")) else { return "It has no manifest.json that can be read." }
+        do {
+            return try JSONSerialization.jsonObject(with: data) is [String: Any] ? "WebKit couldn't read its manifest.json." : "Its manifest.json isn't a JSON object."
+        } catch {
+            let place = (error as NSError).userInfo[NSDebugDescriptionErrorKey] as? String
+            return ["Its manifest.json isn't valid JSON.", place].compactMap { $0 }.joined(separator: " ")
+        }
+    }
+}
+
 @available(macOS 15.4, *)
 extension WKWebExtensionController {
     struct Refused: LocalizedError {

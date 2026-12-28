@@ -7232,7 +7232,7 @@ enum ExtensionShims {
     private static func managementInfo(_ id: String, owner: Extensions) async -> [String: Any] {
         let item = owner.installed.first { $0.id == id }
         var found = owner.contexts[id]?.webExtension
-        if found == nil { found = try? await WKWebExtension(resourceBaseURL: owner.package(id)) }
+        if found == nil { found = try? await WKWebExtension.read(owner.package(id)) }
         let manifest = found?.manifest ?? [:]
         let strings = { (key: String) in (manifest[key] as? [Any] ?? []).compactMap { $0 as? String } }
         let hosts = strings("host_permissions") + (manifest["manifest_version"] as? Int == 2
