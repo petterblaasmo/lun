@@ -859,6 +859,8 @@ private final class PinchGlide: NSObject {
                 self.go(at: CACurrentMediaTime())
             }
         }
+        // Where the page is goes by the clock, not by how many steps it took.
+        watch.tolerance = 0.002
         RunLoop.main.add(watch, forMode: .common)
         self.watch = watch
     }
