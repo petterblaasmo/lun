@@ -176,6 +176,21 @@ final class DiskFailureTests: XCTestCase {
         XCTAssertEqual(text(file), "today")
     }
 
+    /// Before a quit: what failed is tried once more, and only what fails
+    /// again is something to ask about.
+    func testWhatIsUnsavedIsAskedAfterOneMoreTry() throws {
+        XCTAssertNil(Disk.unsaved())
+        let file = try file("row.json")
+        shut(folder)
+        Disk.write(file) { Data("today".utf8) }
+        Disk.settle(file)
+        XCTAssertNil(Disk.trouble, "not said yet, and lost all the same")
+        XCTAssertEqual(Disk.unsaved(), .other)
+        reopen(folder)
+        XCTAssertNil(Disk.unsaved())
+        XCTAssertEqual(text(file), "today")
+    }
+
     func testAFileRemovedWhileItsSaveWaitsStaysGone() throws {
         Disk.pace = 0.01
         let file = try file("row.json")
