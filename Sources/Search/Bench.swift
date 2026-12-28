@@ -71,6 +71,26 @@ final class Bench {
         if browser.prefs.highContrastText != on { browser.prefs.highContrastText = on }
         return nil
     }
+    /// How far across what a page has yet to draw is in sight as a flat band
+    /// of its colour (`covers`): beside the column, and in the column's own
+    /// place, which only shows once the column has begun to go (idea 1254).
+    static func band(_ web: WKWebView, in browser: Browser) -> (beside: Double, under: Double) {
+        guard let stage = web.superview, let size = web.window?.contentView?.bounds.size else { return (0, 0) }
+        let seen = stage.convert(stage.bounds, to: nil).intersection(CGRect(origin: .zero, size: size))
+        let wide = browser.layout.columnWidth
+        let left = browser.prefs.sidePosition == .right ? size.width - wide : 0
+        var beside = 0.0, under = 0.0
+        for cover in web.subviews + stage.subviews where cover is FoldCover && !(cover is PageGhost) {
+            let rect = cover.convert(cover.bounds, to: nil).intersection(seen)
+            // A foot or a hairline is not a band down the page.
+            guard !rect.isNull, rect.width > 0, rect.height > seen.height / 2 else { continue }
+            let shared = max(0, min(rect.maxX, left + wide) - max(rect.minX, left))
+            under = max(under, Double(shared))
+            beside = max(beside, Double(rect.width - shared))
+        }
+        return (beside, under)
+    }
+
     /// "icloudpair": Sync with iCloud over a stand-in, test runs only.
     static var pair: (sync: ICloudSync, engine: ICloudFolderEngine)?
 
@@ -2401,6 +2421,17 @@ final class Bench {
                 guard let frame else { return NSNull() }
                 return catches(in: frame).map { Double($0.convert($0.bounds, to: nil).minX) }.min() ?? NSNull()
             }
+            // How much of the column shows, from 1 to 0, as it fades (Reduce
+            // Motion): what the layers over one of its rows leave of it.
+            func columnShows() -> Any {
+                guard let frame, var layer = catches(in: frame).first?.layer else { return NSNull() }
+                var shows = Double(layer.opacity)
+                while let up = layer.superlayer, up !== frame.layer {
+                    shows *= Double(up.opacity)
+                    layer = up
+                }
+                return (shows * 1000).rounded() / 1000
+            }
             let pressed = CFAbsoluteTimeGetCurrent()
             let wake = CFRunLoopObserverCreateWithHandler(nil, CFRunLoopActivity.afterWaiting.rawValue, true, CFIndex.min) { _, _ in
                 woke = CFAbsoluteTimeGetCurrent()
@@ -2409,9 +2440,14 @@ final class Bench {
                 let now = CFAbsoluteTimeGetCurrent()
                 let start = woke > 0 ? woke : pressed
                 let built = Bench.bodies["row", default: 0]
+                let band = Self.band(web, in: browser)
+                let lightsGone = Fold.titlebar?.isHidden ?? true
                 passes.append(["at": ((start - pressed) * 1000).rounded(), "ms": ((now - start) * 10000).rounded() / 10,
                                "page": Double(web.frame.width), "rows": built - rows, "folded": browser.folded,
                                "away": browser.foldingAway, "peeking": browser.peeking, "column": columnX(), "held": browser.fadeHeld,
+                               "waits": browser.fadeWaits, "shows": columnShows(),
+                               "beside": band.beside, "under": band.under,
+                               "lightsHidden": lightsGone,
                                // Covers over what the page has yet to draw (Browser.cover).
                                "covered": Self.covers(web),
                                // Its own ground turned off (PaneStage.backPages).
@@ -2435,6 +2471,10 @@ final class Bench {
             browser.toggleFold()
             // "twice": ⌘S again at once, while the page takes its room.
             if request["twice"] as? Bool == true { browser.toggleFold() }
+            // "again": ⌘S once more that many seconds later, on its way.
+            if let again = request["again"] as? Double {
+                DispatchQueue.main.asyncAfter(deadline: .now() + again) { browser.toggleFold() }
+            }
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.7) {
                 for observer in [wake, sleep].compactMap({ $0 }) { CFRunLoopRemoveObserver(CFRunLoopGetMain(), observer, .commonModes) }
                 answer(["folded": browser.folded, "pageBefore": before, "passes": passes, "lights": lights ?? NSNull(),

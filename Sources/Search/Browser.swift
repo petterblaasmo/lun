@@ -583,9 +583,9 @@ final class Browser: NSObject, ObservableObject {
     /// Back, forward and the address down from the top edge while the
     /// column is folded away (EdgeBar.swift).
     let edgeBar = EdgeBarState()
-    /// ⌘S on its way to folding the column under Reduce Motion: the page
-    /// already has the room, the column has not moved yet (see
-    /// Browser.toggleFold).
+    /// ⌘S on its way to folding the column under Reduce animations, where
+    /// it goes at once: the page already has the room, the column has not
+    /// moved yet (see Browser.toggleFold). Fading, it is `fadeWaits`.
     @Published var foldingAway = false
     /// ⌘S sliding the column: the window's stage held at the larger of its
     /// two sizes, its pages going with the card in it (Browser.holdPage).
@@ -606,6 +606,12 @@ final class Browser: NSObject, ObservableObject {
     /// The column kept in its place while it fades out or in (see
     /// Browser.moveColumn and Motion.fadesColumn).
     @Published var fadeHeld = false
+    /// It fades beside the page, as ⌘S puts it away or brings it back,
+    /// rather than over it as a card (Browser.columnFloats).
+    @Published var fadesDocked = false
+    /// Folded already, the page having the room, and standing there whole
+    /// until WebKit has drawn the page under it: it fades then.
+    @Published var fadeWaits = false
     var fadeTicket = 0
     /// The window's buttons are laid out for the start of the row above the
     /// page now, not for the column (see LightsRide, which turns it half way
