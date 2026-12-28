@@ -352,7 +352,12 @@ final class Browser: NSObject, ObservableObject {
     }
     /// The dropdown off the button. One overlay at a time (see `sole`).
     @Published var bookmarksOpen = false {
-        didSet { if bookmarksOpen, !oldValue, !sole(.bookmarks) { bookmarksOpen = false } }
+        didSet {
+            guard bookmarksOpen, !oldValue else { return }
+            guard sole(.bookmarks) else { bookmarksOpen = false; return }
+            // In the column of icons both hang off the Library's door.
+            if librarySlide.hangs { librarySlide.hangs = false }
+        }
     }
     /// What hangs off the button instead of the list: the card for one
     /// bookmark, its name and folder, as ⇧⌘B opens it.
@@ -396,7 +401,12 @@ final class Browser: NSObject, ObservableObject {
             bookmark(url, title: url.host() ?? url.absoluteString)
             return
         }
-        guard let tab = active, let url = tab.address else { return }
+        if let tab = active { bookmark(tab) }
+    }
+
+    /// A tab's right-click menu: its page, the tab left where it is.
+    func bookmark(_ tab: Tab) {
+        guard let url = tab.address else { return }
         bookmark(url, title: tab.title)
     }
 
@@ -1111,9 +1121,10 @@ final class Browser: NSObject, ObservableObject {
         if veiling { stopHiding() }
         boostSection = section ?? .main
         boosting = host
+        FirstWeek.shared.used(.boost)
     }
 
-    /// View › Boost This Site…, ⌥⌘B: up, or put away.
+    /// View › Boost › Boost This Site…, ⌥⌘B: up, or put away.
     func toggleBoost(_ section: BoostPanel.Section? = nil) {
         guard boosting == nil else { boosting = nil; return }
         openBoost(section)
@@ -2346,7 +2357,7 @@ final class Browser: NSObject, ObservableObject {
         panel.prompt = "Bring In"
         panel.message = "A file another browser exported: bookmarks (.html), passwords (.csv), Arc's or Dia's Export Data or any list of links (.md), Safari's File › Export Browsing Data (.zip), or a Lun spaces file (.json)."
         guard panel.runModal() == .OK, let url = panel.url else { return }
-        // Lun's own spaces file (File › Export Spaces…): its spaces.
+        // Lun's own spaces file (File › Export › Spaces…): its spaces.
         if let said = takeSpacesFile(url) { announce(said); return }
         Task { announce((await takeFile(url)).said) }
     }
@@ -2604,7 +2615,7 @@ final class Browser: NSObject, ObservableObject {
         announce("Cache cleared")
     }
 
-    /// One site's cookies, storage and caches, from Site Information (#455):
+    /// One site's cookies, storage and caches, from Site Settings (#455):
     /// a sign-in gone wrong or a site stuck in a bad state needs a fresh
     /// start without signing out of every other site, as Clear Browsing
     /// Data does. Only the store the tab loads from, as another space keeps
@@ -2635,7 +2646,7 @@ final class Browser: NSObject, ObservableObject {
         return tab
     }
     var canClearSiteData: Bool { siteDataTab != nil }
-    /// As Site Information's Clear Cookies and Site Data, from a key.
+    /// As Site Settings' Clear Cookies and Site Data, from a key.
     func clearSiteData() {
         guard let tab = siteDataTab else { return }
         clearSiteData(of: tab)
@@ -2698,10 +2709,12 @@ final class Browser: NSObject, ObservableObject {
         let choices = LinkChooser.cleared(prefs.linkChoices, spaces: Set(forgotten))
         if choices != prefs.linkChoices { prefs.linkChoices = choices }
         // The sites' icons are a list of where you have been, too, and so
-        // are the searches learned from sites visited (SiteSearch.swift).
-        // Every space shares them, so they go whichever history does.
+        // are the searches learned from sites visited (SiteSearch.swift) and
+        // the sites last put in the side panel (PanelSites). Every space
+        // shares them, so they go whichever history does.
         Favicons.shared.forgetAll()
         SiteSearch.forget()
+        prefs.forgetPanelSites()
         Shared.forgetDownloadAddresses()
         Backups.wipe(of: profileID, deleted: space.map { !Spaces.ownsStore($0) } ?? true)
         // Sleeping tabs' pictures show where you have been, and so does the
@@ -2712,8 +2725,9 @@ final class Browser: NSObject, ObservableObject {
     }
 
     /// The part of the history from `since` on. Each place's icon goes with
-    /// it (History.forget(since:)); the link choices and learned searches
-    /// say nothing of when, so they stay for the whole clear.
+    /// it (History.forget(since:)); the link choices, the learned searches
+    /// and the side panel's sites say nothing of when, so they stay for the
+    /// whole clear.
     private func clearHistory(in space: UUID?, since: Date) {
         if let space {
             Spaces.history(for: space).forget(since: since)
@@ -3369,8 +3383,8 @@ final class Browser: NSObject, ObservableObject {
     }
 
     /// A tab's pin bits dropped; it stays where it is in the row, so a pair
-    /// taken out together keeps its order (see unpin).
-    private func clearPin(_ tab: Tab) {
+    /// taken out together keeps its order (see unpin, undoMove).
+    func clearPin(_ tab: Tab) {
         if editingPin == tab.id { editingPin = nil }
         if tab.everywhere, let id = tab.pinID {
             // One every space shows: out of them all, as unpinning in one
@@ -3497,7 +3511,7 @@ final class Browser: NSObject, ObservableObject {
     private var tabFinished: (text: String, place: URL)?
     /// Whether this edit brings the site card under the field: not for a
     /// click with Settings › "Clicking the tab you're on edits its address
-    /// only" on; always for Site Information… (SiteCardPanel.follow).
+    /// only" on; always for Site Settings… (SiteCardPanel.follow).
     private(set) var tabEditCard = true
 
     /// A click on the tab you're on does nothing: Settings' switch is on and
@@ -3518,7 +3532,7 @@ final class Browser: NSObject, ObservableObject {
         }
         // A click, with the address already in sight in its bar: the tab
         // keeps its name (Settings › Tabs › Clicking the tab you're on keeps
-        // its name). Site Information… and ⌘L still open it.
+        // its name). Site Settings… and ⌘L still open it.
         if card == nil, clickKeepsTabName { return }
         // The column of icons has no row to type in: the field over the
         // page, with the address in it, as ⌘L brings it.
@@ -6146,7 +6160,7 @@ final class Browser: NSObject, ObservableObject {
         rememberSession()
     }
 
-    /// Tabs › Add Page to Split View: with a split on screen that has
+    /// Tabs › Split View › Add Page: with a split on screen that has
     /// room, an empty page beside the one with the keys, to its right, as
     /// ⌥⌘N puts one beside a page alone.
     func addPaneToSplit() {
@@ -8391,6 +8405,7 @@ final class Browser: NSObject, ObservableObject {
         move(tab, toGroup: id)
         // A tab that can't be in a group (a pin, a private one) leaves none behind.
         removeEmptyGroup(id)
+        FirstWeek.shared.used(.groups)
         writeSession(now: true)
         return id
     }
@@ -8472,7 +8487,7 @@ final class Browser: NSObject, ObservableObject {
         writeSession(now: true)
     }
 
-    /// Put Group Away, in a group's menu (#1407): the group, the groups
+    /// Archive Group, in a group's menu (#1407): the group, the groups
     /// inside it and their tabs out of the row, every page let go, kept in
     /// PutAwayGroups until brought back. Not a close: nothing for ⇧⌘T, which
     /// would bring back a second copy of what the list still holds.
@@ -8507,7 +8522,7 @@ final class Browser: NSObject, ObservableObject {
         closedGroups = closed
         dropClosedGroups()
         writeSession(now: true)
-        announce("Put \(group.name) Away")
+        announce("Archived \(group.name)")
     }
 
     /// A group put away, back at the end of the row as it was, open, its
@@ -10824,6 +10839,8 @@ final class Browser: NSObject, ObservableObject {
             // From a private tab, the search is private too (see open(_:foreground:atEnd:from:)).
             self.open(url, foreground: true, from: tab)
         }
+        // A selected address, the same way: private from a private tab.
+        tab.onGoTo = { [weak self] tab, url in self?.open(url, foreground: true, from: tab) }
         tab.onStoreAdd = { [weak self] tab in self?.addFromStore(tab) }
         // The middle button on a link opens it beside the tab you are on, as
         // it does in every other browser (see MiddleRelay).
@@ -11036,6 +11053,9 @@ final class Browser: NSObject, ObservableObject {
     }
 
     private func guess() {
+        // Only ever under an empty field's places (see weekTip).
+        var tip: FirstWeek.Tip?
+        defer { if typing.tip != tip { typing.tip = tip } }
         // ⌘K asks nobody (see askEngine, at the end).
         if summoning || typed.trimmingCharacters(in: .whitespaces).isEmpty {
             suggester.stop()
@@ -11087,6 +11107,7 @@ final class Browser: NSObject, ObservableObject {
                 picked = 0
                 typing.pickedByTyping = true
             }
+            tip = weekTip()
             return
         }
         // "red": Reddit's search, a Tab away.
@@ -11923,9 +11944,10 @@ final class Browser: NSObject, ObservableObject {
         dusk(!tab.dusked, tab)
     }
 
-    /// With dark pages off, as Lun has them (RetiredSettings), ⇧⌘D did
-    /// nothing at all (#524). A site is darkened by its Boost then, so the
-    /// key turns the Boost's Dark on and off, whatever look Lun has.
+    /// With dark pages off, as Lun has them until someone turns them on
+    /// (DuskOffer), ⇧⌘D did nothing at all (#524). A site is darkened by its
+    /// Boost then, so the key turns the Boost's Dark on and off, whatever
+    /// look Lun has.
     private func darkenByBoost(_ tab: Tab?) {
         guard let host = BoostDoor.host(for: tab) else { return }
         say(SiteStyles.shared.toggleDark(on: host) ? "\(host) dark" : "\(host) as it is", of: tab, about: "dark")
@@ -12269,6 +12291,7 @@ extension Browser: WKNavigationDelegate, WKUIDelegate {
            let from = peekOpener(for: webView) {
             decisionHandler(.cancel)
             DispatchQueue.main.async { [weak self] in self?.peek(url, from: from) }
+            FirstWeek.shared.used(.peek)
             return
         }
         // ⌥ alone on a link, with Settings › Keyboard & Mouse saying so: the
@@ -13665,6 +13688,7 @@ extension Browser: WKNavigationDelegate, WKUIDelegate {
             }
         }
         guard let tab = anyTab(for: webView), let url = tab.address else { return }
+        DuskOffer.shared.pageFinished(tab, in: self)
         // Again, for a page whose top came in late.
         tab.tint.changed(tab.built)
         tab.notePDF()

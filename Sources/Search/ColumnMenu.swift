@@ -3,8 +3,8 @@ import AppKit
 /// A right-click on the column where there is no tab, pin or button of its
 /// own to answer it — the space under the tabs, the gaps between groups,
 /// the band at the top, the foot round its buttons — as Arc's sidebar
-/// answers one: a new tab, a new folder, what is on the clipboard, and the
-/// column's own settings. Right-clicks on a tab, a pin, a group or a
+/// answers one: a new tab, a new folder or space, what is on the clipboard,
+/// and the column's own settings. Right-clicks on a tab, a pin, a group or a
 /// folder keep their own menus. With the tabs across the top, the empty
 /// run after them answers with the same menu, less what only the column
 /// has (#1318, upstream Search #2293).
@@ -44,7 +44,7 @@ enum ColumnMenu {
         // there is no group to right-click, this is where one is looked for.
         let kept = browser.prefs.usesTabGroups && !browser.isPrivate ? PutAwayGroups.shared.kept(in: browser.spaceID) : []
         if !kept.isEmpty {
-            let item = NSMenuItem(title: "Put-Away Groups", action: nil, keyEquivalent: "")
+            let item = NSMenuItem(title: "Archived Groups", action: nil, keyEquivalent: "")
             let groups = NSMenu()
             for group in kept {
                 let back = NSMenuItem(title: group.name, action: #selector(Do.go), keyEquivalent: "")
@@ -63,12 +63,16 @@ enum ColumnMenu {
                 LiveFolders.ask(for: browser, in: nil)
             }
         }
+        if browser.canMakeSpace {
+            add("New Space…") { [weak browser] in browser?.askForSpace() }
+        }
         if let url = pasted(for: browser) {
             menu.addItem(.separator())
             add("Paste and Go") { [weak browser] in browser?.open(url, foreground: true) }
         }
         menu.addItem(.separator())
-        if !strip { add("Hide Sidebar") { [weak browser] in browser?.toggleFold() } }
+        // Out for a look, it stays: as the button at the column's top says it.
+        if !strip { add(browser.folded ? "Keep the Sidebar Out" : "Hide Sidebar") { [weak browser] in browser?.toggleFold() } }
         add(strip ? "Tab Settings…" : "Sidebar Settings…") { [weak browser] in
             browser?.settingsPage = .tabs
             browser?.tuning = true
@@ -82,7 +86,7 @@ enum ColumnMenu {
     static func making(for browser: Browser) -> NSMenu {
         let menu = NSMenu()
         menu.autoenablesItems = false
-        if browser.prefs.usesSpaces, !browser.isPrivate {
+        if browser.canMakeSpace {
             menu.addItem(item("New Space…") { [weak browser] in browser?.askForSpace() })
         }
         if browser.layout.showsPinFolders, !browser.isPrivate, !browser.websitePopup {

@@ -304,7 +304,7 @@ final class WelcomeSpacesTests: XCTestCase {
         XCTAssertEqual(WelcomeFind.lines([arc], alone: false).last, "2 more spaces in Arc's other profiles.")
         // Brought over, its tile and its pop-up are done with: where to go on.
         XCTAssertEqual(WelcomeFind.lines([arc], alone: true, took: SidebarTook(spaces: 3, pins: 24)),
-                       ["3 spaces and 24 pins.", "2 more spaces in its other profiles: File › Bring Things Over…"])
+                       ["3 spaces and 24 pins.", "2 more spaces in its other profiles: File › Import from Another Browser…"])
         XCTAssertEqual(arc.shows, "Most recent: Personal")
         XCTAssertEqual(arc.profile, "Default")
         arc.chosen = "Work"
@@ -329,7 +329,7 @@ final class WelcomeSpacesTests: XCTestCase {
         let dia = find("Dia", asksKey: true, profiles: ["Default", "Work"], counts: ["": .init(spaces: 2), "Default": .init(spaces: 1), "Work": .init(spaces: 1)])
         XCTAssertEqual(WelcomeFind.lines([dia], alone: true).last, "More spaces in its other profiles.")
         XCTAssertEqual(WelcomeFind.lines([dia], alone: true, took: SidebarTook(spaces: 1)).last,
-                       "More spaces in its other profiles: File › Bring Things Over…")
+                       "More spaces in its other profiles: File › Import from Another Browser…")
     }
 
     /// What the page reads of a made-up Arc: known at once from its files,

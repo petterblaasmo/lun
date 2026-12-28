@@ -85,7 +85,7 @@ enum AgentPhrases {
         case "list_profiles": return say("Checking your profiles", "Checked your profiles")
         case "open_tab": return place.isEmpty ? say("Opening a page", "Opened a page") : say("Opening \(place)", "Opened \(place)")
         case "show_tab": return say("Asking you to look", "Asked you to look")
-        case "hide_tab": return say("Putting a page away", "Put a page away")
+        case "hide_tab": return say("Hiding a page", "Hid a page")
         case "close_tab": return say("Closing a page", "Closed a page")
         case "navigate": return place.isEmpty ? say("Going to a page", "Went to a page") : say("Going to \(place)", "Went to \(place)")
         case "back": return say("Going back", "Went back")

@@ -16,7 +16,7 @@ struct SearchApp: App {
     @ObservedObject private var profiles = Profiles.shared
     /// Only for History's tabs on your other devices (Sync with iCloud).
     @ObservedObject private var icloud = ICloudSync.shared
-    /// Only for History's Put-Away Groups (PutAwayGroups.swift).
+    /// Only for History's Archived Groups (PutAwayGroups.swift).
     @ObservedObject private var putAway = PutAwayGroups.shared
     /// Only for the windows in History's Recently Closed, and File's Reopen
     /// Closed Window (ClosedWindows.swift).
@@ -151,24 +151,26 @@ struct SearchApp: App {
                     .shortcut("file.openFile")
                 Divider()
                 // Another browser's bookmarks, history, passwords and the
-                // rest, as Safari's File › Import From: the one sheet every
-                // other way in opens too.
-                Button("Bring Things Over…") { browser.bringingIn = "" }
+                // rest, as Safari's File › Import From: Bring Things Over,
+                // the one page every other way in opens too.
+                Button("Import from Another Browser…") { browser.bringingIn = "" }
                     .shortcut("file.import")
-                // Every space, its pins and its tabs, to a file any browser
-                // imports, or Search's own (SpacesExport.swift).
-                Button("Export Spaces…") { browser.exportSpaces() }
-                    .shortcut("file.exportSpaces")
-                // The profile's history, as Safari's history file, which
-                // Bring Things Over reads back (HistoryExport.swift).
-                Button("Export History…") { browser.exportHistory() }
-                    .shortcut("file.exportHistory")
-                // Every setting and your shortcuts, to a file, and back in
-                // on another Mac (SettingsFile.swift).
-                Button("Export Settings…") { browser.exportSettings() }
-                    .shortcut("file.exportSettings")
                 Button("Import Settings…") { browser.importSettings() }
                     .shortcut("file.importSettings")
+                Menu("Export") {
+                    // Every space, its pins and its tabs, to a file any browser
+                    // imports, or Search's own (SpacesExport.swift).
+                    Button("Spaces…") { browser.exportSpaces() }
+                        .shortcut("file.exportSpaces")
+                    // The profile's history, as Safari's history file, which
+                    // Bring Things Over reads back (HistoryExport.swift).
+                    Button("History…") { browser.exportHistory() }
+                        .shortcut("file.exportHistory")
+                    // Every setting and your shortcuts, to a file, and back in
+                    // on another Mac (SettingsFile.swift).
+                    Button("Settings…") { browser.exportSettings() }
+                        .shortcut("file.exportSettings")
+                }
                 Divider()
                 Button("Close Tab") { run("file.closeTab") }
                     .shortcut("file.closeTab")
@@ -250,29 +252,15 @@ struct SearchApp: App {
                 .shortcut("view.sidebar")
                 // Folded away, not moved (see Fold.swift) — the column, or the
                 // strip across the top.
-                Button(browser.layout.shrinks && !browser.folded
-                       ? (browser.prefs.sideIcons ? "Show Sidebar Titles" : "Show Sidebar as Icons Only")
-                       : browser.sidebar
-                       ? (browser.folded ? "Show Sidebar" : "Hide Sidebar")
-                       : (browser.folded ? "Show Tab Bar" : "Hide Tab Bar")) { browser.toggleFold() }
+                Button(browser.foldTitle) { browser.toggleFold() }
                     .shortcut("view.fold")
                 // Folded, a look at it over the page from the keyboard,
-                // put away by a click on the page, a tab, Esc or this again.
-                Button(browser.peekHeld
-                       ? (browser.sidebar ? "Put Sidebar Away" : "Put Tab Bar Away")
-                       : (browser.sidebar ? "Peek at Sidebar" : "Peek at Tab Bar")) { browser.peekColumn() }
+                // hidden by a click on the page, a tab, Esc or this again.
+                Button(browser.peekColumnTitle) { browser.peekColumn() }
                     .shortcut("view.peekColumn")
                     .disabled(!browser.canPeekColumn)
                 Button("Toggle Dark Mode") { browser.prefs.toggleLook() }
                     .shortcut("view.look")
-                Picker("Tabs Wear", selection: Binding(
-                    get: { browser.prefs.glyph },
-                    set: { browser.prefs.glyph = $0 }
-                )) {
-                    ForEach(Glyph.allCases) { glyph in
-                        Text(glyph.title).tag(glyph)
-                    }
-                }
                 // Every group of the space on screen, folded or opened at once.
                 Button("Fold All Groups") { browser.foldAllGroups(true) }
                     .shortcut("view.foldGroups")
@@ -298,38 +286,26 @@ struct SearchApp: App {
                     Menu("Side Panel") {
                         Button(browser.sidePanelShown ? "Close Side Panel" : "Show Side Panel") { browser.toggleSitePanel() }
                             .shortcut("view.sitePanel")
-                        Divider()
-                        ForEach(PanelSites.offered, id: \.name) { site in
-                            Button(site.name) { browser.showSiteInPanel(site.url, resuming: true) }
-                        }
-                        Divider()
+                            .disabled(!browser.canToggleSitePanel)
                         Button("This Page") { if let tab = browser.active { browser.openInSidePanel(tab) } }
-                            .disabled(!(browser.active?.isWeb ?? false) || (browser.active?.shy ?? true))
+                            .disabled(!browser.canPanelPage)
+                        // The last sites you put there (PanelSites), as
+                        // File › Open Recent has files in other apps.
+                        let sites = browser.prefs.panelSites
+                        if !sites.isEmpty {
+                            Divider()
+                            ForEach(sites, id: \.url) { site in
+                                Button {
+                                    browser.showSiteInPanel(site.url, resuming: true)
+                                } label: {
+                                    MenuLine(title: site.name, url: site.url)
+                                }
+                            }
+                            .disabled(browser.isPopup)
+                            Divider()
+                            Button("Clear List") { browser.prefs.forgetPanelSites() }
+                        }
                     }
-                }
-                // Dark pages, only once they are on (Settings › Appearance).
-                if browser.prefs.darkensPages {
-                    Divider()
-                    Toggle("Darken This Site", isOn: Binding(
-                        get: { browser.filed()?.dusked ?? false },
-                        set: { _ in run("view.dusk") }
-                    ))
-                    .shortcut("view.dusk")
-                    .disabled(!browser.canDusk(browser.filed()))
-                    Toggle("Pause Darkening", isOn: Binding(
-                        get: { Dusk.shared.paused },
-                        set: { _ in browser.pauseDusk() }
-                    ))
-                    .shortcut("view.duskPause")
-                } else {
-                    // Dark pages off: the site's Boost's Dark (#524).
-                    Divider()
-                    Toggle("Darken This Site", isOn: Binding(
-                        get: { BoostDoor.host(for: browser.filed()).map { SiteStyles.shared.darkens($0) } ?? false },
-                        set: { _ in run("view.dusk") }
-                    ))
-                    .shortcut("view.dusk")
-                    .disabled(BoostDoor.host(for: browser.filed()) == nil)
                 }
                 Divider()
                 // Only once it is on (Settings › Browsing › Pages).
@@ -338,15 +314,40 @@ struct SearchApp: App {
                         .shortcut("view.capture")
                         .disabled(!(browser.active?.isWeb ?? false))
                 }
-                Button("Hide Elements…") { browser.toggleHiding() }
-                    .shortcut("view.hide")
-                // Boost, and its list of what is hidden (BoostPanel.swift).
-                Button("Boost This Site…") { browser.toggleBoost() }
-                    .shortcut("view.style")
-                    .disabled(BoostDoor.host(for: browser.active) == nil)
-                Button("Hidden on This Site…") { browser.toggleHidden() }
-                    .shortcut("view.hidden")
-                    .disabled(BoostDoor.host(for: browser.active) == nil)
+                // How the site you are on looks: its Boost, dark, and what is
+                // hidden there (BoostPanel.swift).
+                Menu("Boost") {
+                    Button("Boost This Site…") { browser.toggleBoost() }
+                        .shortcut("view.style")
+                        .disabled(BoostDoor.host(for: browser.active) == nil)
+                    // Dark pages, once they are on (Settings › Appearance).
+                    if browser.prefs.darkensPages {
+                        Toggle("Darken This Site", isOn: Binding(
+                            get: { browser.filed()?.dusked ?? false },
+                            set: { _ in run("view.dusk") }
+                        ))
+                        .shortcut("view.dusk")
+                        .disabled(!browser.canDusk(browser.filed()))
+                        Toggle("Pause Darkening", isOn: Binding(
+                            get: { Dusk.shared.paused },
+                            set: { _ in browser.pauseDusk() }
+                        ))
+                        .shortcut("view.duskPause")
+                    } else {
+                        // Dark pages off: the site's Boost's Dark (#524).
+                        Toggle("Darken This Site", isOn: Binding(
+                            get: { BoostDoor.host(for: browser.filed()).map { SiteStyles.shared.darkens($0) } ?? false },
+                            set: { _ in run("view.dusk") }
+                        ))
+                        .shortcut("view.dusk")
+                        .disabled(BoostDoor.host(for: browser.filed()) == nil)
+                    }
+                    Button("Hide Elements…") { browser.toggleHiding() }
+                        .shortcut("view.hide")
+                    Button("Hidden on This Site…") { browser.toggleHidden() }
+                        .shortcut("view.hidden")
+                        .disabled(BoostDoor.host(for: browser.active) == nil)
+                }
                 Divider()
                 Button("Zoom In") { run("view.zoomIn") }
                     .shortcut("view.zoomIn")
@@ -355,38 +356,40 @@ struct SearchApp: App {
                 Button(browser.prefs.actualSizeTitle) { run("view.actualSize") }
                     .shortcut("view.actualSize")
                 Divider()
-                // The Web Inspector, on the keys Chrome and Arc use (see Inspector.swift).
-                // A developer tools package that inspects, when it is the one
-                // View › Developer uses, takes these three keys; Web
-                // Inspector stays here without them (DevToolsPackages.swift).
-                let taken = DevToolsPackages.shared.takenKeys
-                Button("Web Inspector") { browser.toggleWebInspector() }
-                    .shortcut(taken["devtools"] == nil ? "view.inspector" : nil)
-                Button("JavaScript Console") { browser.showWebConsole() }
-                    .shortcut(taken["console"] == nil ? "view.console" : nil)
-                Button("Inspect Element") { browser.inspectWebElement() }
-                    .shortcut(taken["pick"] == nil ? "view.inspect" : nil)
-                Button("Developer Mode") { browser.toggleDeveloperMode() }
-                    .shortcut("view.developerMode")
-                    .disabled(DevMode.host(of: browser.active?.pageAddress) == nil)
-                if browser.prefs.agents {
-                    Button("Notes for Agent") { browser.toggleNotes() }
-                        .shortcut("view.agentNotes")
-                        .disabled(!AgentNotes.can(browser.active))
-                    Button("Compare With Before") { browser.toggleBefore() }
-                        .shortcut("view.agentCompare")
-                        .disabled(browser.active.map { BeforeAfter.shared.can($0) } != true)
-                }
-                // Only with a developer tools package installed (Settings ›
-                // About › Developer, see DevToolsPackages.swift).
-                if let package = DevToolsPackages.shared.primary, DevToolsPackages.shared.usable(package.offer.id) {
-                    Menu("Developer") {
+                Menu("Developer") {
+                    // The Web Inspector, on the keys Chrome and Arc use (see Inspector.swift).
+                    // A developer tools package that inspects, when it is the one
+                    // whose lines are below, takes these three keys; Web
+                    // Inspector stays here without them (DevToolsPackages.swift).
+                    let taken = DevToolsPackages.shared.takenKeys
+                    Button("Web Inspector") { browser.toggleWebInspector() }
+                        .shortcut(taken["devtools"] == nil ? "view.inspector" : nil)
+                    Button("JavaScript Console") { browser.showWebConsole() }
+                        .shortcut(taken["console"] == nil ? "view.console" : nil)
+                    Button("Inspect Element") { browser.inspectWebElement() }
+                        .shortcut(taken["pick"] == nil ? "view.inspect" : nil)
+                    Button("Developer Mode") { browser.toggleDeveloperMode() }
+                        .shortcut("view.developerMode")
+                        .disabled(DevMode.host(of: browser.active?.pageAddress) == nil)
+                    if browser.prefs.agents {
+                        Divider()
+                        Button("Notes for Agent") { browser.toggleNotes() }
+                            .shortcut("view.agentNotes")
+                            .disabled(!AgentNotes.can(browser.active))
+                        Button("Compare With Before") { browser.toggleBefore() }
+                            .shortcut("view.agentCompare")
+                            .disabled(browser.active.map { BeforeAfter.shared.can($0) } != true)
+                    }
+                    // Only with a developer tools package installed (Settings ›
+                    // About › Developer, see DevToolsPackages.swift).
+                    if let package = DevToolsPackages.shared.primary, DevToolsPackages.shared.usable(package.offer.id) {
+                        Divider()
                         ForEach(package.offer.menu, id: \.self) { item in
                             Button(item.title) { DevToolsPackages.shared.open(item.id, in: browser) }
                                 .shortcut(taken[item.id])
                         }
+                        .disabled(!(browser.active?.isWeb ?? false) || browser.active?.page != nil)
                     }
-                    .disabled(!(browser.active?.isWeb ?? false) || browser.active?.page != nil)
                 }
                 // The system's own item, which replacing the toolbar group
                 // above took with it: ⌃⌘F did nothing (#1176). The key is
@@ -429,31 +432,34 @@ struct SearchApp: App {
                     }
                         .shortcut("tabs.split")
                         .disabled(browser.active == nil || browser.active?.bench == true)
-                    // On a split with room: one more page, empty, beside
-                    // the one with the keys (up to four).
-                    if browser.activeSplit != nil {
-                        Button("Add Page to Split View") { browser.addPaneToSplit() }
-                            .shortcut("tabs.addPane")
-                            .disabled(!browser.canAddPane)
-                    }
-                    Button("Focus Left Page") { browser.focusPane(onLeft: true) }
-                        .shortcut("tabs.focusLeftPane")
-                        .disabled(browser.activeSplit == nil)
-                    Button("Focus Right Page") { browser.focusPane(onLeft: false) }
-                        .shortcut("tabs.focusRightPane")
-                        .disabled(browser.activeSplit == nil)
-                    Button("Swap Pages") { browser.swapSplit() }
-                        .shortcut("tabs.swapSplit")
-                        .disabled(browser.activeSplit == nil)
-                    if browser.activeSplit == nil || browser.pickedSplit != nil {
-                        Button("Separate Split Tabs") {
-                            if let tab = browser.active { browser.detachSplit(tab) }
+                    // The rest a step in: greyed for anybody not in a split.
+                    Menu("Split View") {
+                        // On a split with room: one more page, empty, beside
+                        // the one with the keys (up to four).
+                        if browser.activeSplit != nil {
+                            Button("Add Page") { browser.addPaneToSplit() }
+                                .shortcut("tabs.addPane")
+                                .disabled(!browser.canAddPane)
                         }
-                        .shortcut("tabs.separateSplit")
-                        .disabled(browser.activeSplit == nil)
+                        Button("Focus Left Page") { browser.focusPane(onLeft: true) }
+                            .shortcut("tabs.focusLeftPane")
+                            .disabled(browser.activeSplit == nil)
+                        Button("Focus Right Page") { browser.focusPane(onLeft: false) }
+                            .shortcut("tabs.focusRightPane")
+                            .disabled(browser.activeSplit == nil)
+                        Button("Swap Pages") { browser.swapSplit() }
+                            .shortcut("tabs.swapSplit")
+                            .disabled(browser.activeSplit == nil)
+                        if browser.activeSplit == nil || browser.pickedSplit != nil {
+                            Button("Separate Split Tabs") {
+                                if let tab = browser.active { browser.detachSplit(tab) }
+                            }
+                            .shortcut("tabs.separateSplit")
+                            .disabled(browser.activeSplit == nil)
+                        }
+                        Button((browser.activeSplit?.tabs.count ?? 2) > 2 ? "Close All Pages" : "Close Both Pages") { browser.closeSplit() }
+                            .disabled(browser.activeSplit == nil)
                     }
-                    Button((browser.activeSplit?.tabs.count ?? 2) > 2 ? "Close All Pages" : "Close Both Pages") { browser.closeSplit() }
-                        .disabled(browser.activeSplit == nil)
                     Divider()
                 }
                 if let tab = browser.active {
@@ -564,7 +570,7 @@ struct SearchApp: App {
                 // Groups put away from the space in front (#1407).
                 let kept = browser.prefs.usesTabGroups && !browser.isPrivate ? putAway.kept(in: browser.spaceID) : []
                 if !kept.isEmpty {
-                    Section("Put-Away Groups") {
+                    Section("Archived Groups") {
                         ForEach(kept) { group in
                             Button(group.name) { browser.bringBack(group.id) }
                         }
@@ -618,7 +624,7 @@ struct SearchApp: App {
                 Button("Clear History…") { HistoryClearing.ask(in: browser) }
                     .shortcut("history.clear")
             }
-            // Search › About Search, our own window with a What's New button
+            // Lun › About Lun, our own window with a What's New button
             // (About.swift); then Check for Updates…, as in any Mac app, and
             // What's New…, this version's card again (idea 968).
             CommandGroup(replacing: .appInfo) {
@@ -665,6 +671,12 @@ private struct QuitAndHelp: Commands {
             .disabled(browser.fullScreen)
         }
         CommandGroup(replacing: .help) {
+            Button("Keyboard Shortcuts") { AddressCommand.page(.keyboard).run(on: browser) }
+            // The site's own list, in a tab, as What's New… is.
+            Button("What Lun Can Do") {
+                browser.open(URL(string: "https://lunbrowser.com/#features")!, foreground: true)
+            }
+            Divider()
             Button("Send Feedback…") { Links.writeFeedback() }
             Button("\(SlowPage.title)…") { SlowPage.ask() }
         }
@@ -1319,6 +1331,8 @@ struct ContentView: View {
             // After a tab was moved to another space: a rule to send its
             // site there (SpaceRoutes.offer).
             RuleOfferBar(browser: browser)
+            // The first page to stay bright in a dark Lun, once.
+            DuskOfferBar(browser: browser)
             if browser.veiling {
                 hint("Click anything to hide it   ⌥-click all like it   ↑↓ wider, narrower   ⌘Z undo   esc done")
                     .transition(.bar(.bottom))
@@ -2393,6 +2407,14 @@ struct ContentView: View {
         // there is its Cancel: taken here, it closed the panel under it and
         // left the question up, with Return still on its first button.
         if event.window?.sheetParent != nil || NSApp.modalWindow != nil { return false }
+        // File › Stop Agent, whichever window has the keys, here rather than
+        // left to the menu: its line is there only while an agent is let in,
+        // and a menu line that appears after launch doesn't take its key.
+        if AgentControl.shared.shownIn != nil, !ShortcutStore.shared.recording, let combo = KeyCombo(event: event),
+           combo == ShortcutStore.shared.key(for: "file.stopAgent") {
+            AgentControl.shared.stopSession()
+            return true
+        }
         // A small window's keys are its own monitor's (LittleWindow.watchKeys),
         // there with or without a browser window. Taken here too, ⌘[ was
         // gone before the page had it.

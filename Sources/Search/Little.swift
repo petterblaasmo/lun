@@ -19,7 +19,7 @@ import WebKit
 // as any other, and closed it hands the front back if it took it.
 //
 // On unless turned off, in Settings › Browsing (Links from other apps open
-// in Little Lun); off, a link from Mail opens as a tab in the browser's
+// in a small window); off, a link from Mail opens as a tab in the browser's
 // window.
 //
 // The page is a tab of its own, as a peek is (see Peek.swift), only in a
@@ -75,7 +75,7 @@ final class LittleWindow: NSObject, NSWindowDelegate {
     /// Its size until one is left by hand: Zen's.
     static let standard = NSSize(width: 1200, height: 800)
     /// Its name in the Window menu and Mission Control, after the page's.
-    static let name = "Little Lun"
+    static let name = "Small Window"
     /// The menu of spaces ⇧⌘O last made, on a test run, where it is never
     /// put up: the bench reads it and picks from it.
     static var spacesForTest: NSMenu?
@@ -528,7 +528,7 @@ final class LittleWindow: NSObject, NSWindowDelegate {
         }
     }
 
-    /// "Page — Little Lun", as Zen names its window: the Window menu, the
+    /// "Page — Small Window", as Zen names its window: the Window menu, the
     /// Dock's list and Mission Control tell it from the browser's.
     private func retitle() {
         let page = tab.label
@@ -1502,7 +1502,7 @@ struct LittleIntro: View {
             if !seen {
                 VStack(alignment: .leading, spacing: 4) {
                     HStack(alignment: .top) {
-                        (Text("Opened in ") + Text("Little Lun").italic())
+                        Text("Opened in a small window")
                             .font(.system(size: 14, weight: .semibold))
                         Spacer(minLength: 0)
                         Button { seen = true } label: {

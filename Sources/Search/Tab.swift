@@ -49,7 +49,7 @@ enum Web {
     @MainActor static func release(_ controller: WKUserContentController) {
         for name in [ScrollRelay.name, VeilRelay.name, FormRelay.name, ImageRelay.name, MediaKeys.name,
                      StoreRelay.name, PasskeyRelay.name, MiddleRelay.name, IconRelay.name, PopupGestureRelay.name, DuskRelay.name,
-                     TranslateRelay.name, PageDrafts.name, MeetPiPRelay.name, CardRelay.name, PlayerTrack.name] {
+                     TranslateRelay.name, PageDrafts.name, MeetPiPRelay.name, CardRelay.name, SelectionRelay.name, PlayerTrack.name] {
             controller.removeScriptMessageHandler(forName: name, contentWorld: world)
             controller.removeScriptMessageHandler(forName: name, contentWorld: .page)
         }
@@ -1138,6 +1138,8 @@ final class Tab: ObservableObject, Identifiable, HandsKeysBack {
     var imageFrame: WKFrameInfo? { images.frame }
     var searchName: (() -> String?)?
     var onSearch: ((Tab, String) -> Void)?
+    /// Go to a selected address, from the page's right-click menu.
+    var onGoTo: ((Tab, URL) -> Void)?
     /// "Add to Search" was pressed on the Chrome Web Store page this tab shows.
     var onStoreAdd: ((Tab) -> Void)?
     /// The middle button was let go over a link. The browser opens it in a
@@ -1691,6 +1693,7 @@ final class Tab: ObservableObject, Identifiable, HandsKeysBack {
             guard let self else { return }
             self.onSearch?(self, text)
         }
+        web.onGoTo = { [weak self] url in if let self { self.onGoTo?(self, url) } }
         web.onSeen = { [weak self] in self?.tint.refresh(self?.built) }
         web.onLook = { [weak self] in self?.tint.changesSoon(self?.built) }
         web.onFirstFrame = { [weak self] in
@@ -1737,6 +1740,7 @@ final class Tab: ObservableObject, Identifiable, HandsKeysBack {
         controller.add(relay, contentWorld: Web.world, name: ScrollRelay.name)
         controller.add(veils_, contentWorld: Web.world, name: VeilRelay.name)
         controller.add(images, contentWorld: Web.world, name: ImageRelay.name)
+        controller.add(SelectionRelay.shared, contentWorld: Web.world, name: SelectionRelay.name)
         controller.add(media, contentWorld: Web.world, name: MediaKeys.name)
         controller.add(shop, contentWorld: Web.world, name: StoreRelay.name)
         controller.add(iconChanges, contentWorld: Web.world, name: IconRelay.name)
@@ -1978,6 +1982,9 @@ final class Tab: ObservableObject, Identifiable, HandsKeysBack {
             add(ImageRelay.keepMenu, .atDocumentStart, mainFrameOnly: false, in: Web.world)
         }
         add(ImageRelay.watch, .atDocumentStart, mainFrameOnly: false, in: Web.world)
+        // Every frame: Go to a selected address (GoToSelection.swift) needs
+        // the selection as the menu opens, not as its item is chosen.
+        add(SelectionRelay.watch, .atDocumentStart, mainFrameOnly: false, in: Web.world)
         // The element under a right-click of yours, for Send to Agent.
         if Shared.prefs.agents {
             add(AgentPicks.watch, .atDocumentStart, mainFrameOnly: true, in: Web.world)
@@ -2013,6 +2020,9 @@ final class Tab: ObservableObject, Identifiable, HandsKeysBack {
         // Pages that wait for their fonts don't wait for the whole page too
         // (see EarlyFonts.swift).
         add(EarlyFonts.script, .atDocumentStart, mainFrameOnly: false, in: .page)
+        // The Return that picks a word in an input method isn't a page's
+        // "send" (see CompositionReturn.swift).
+        add(CompositionReturn.script, .atDocumentStart, mainFrameOnly: false, in: .page)
         // Only on Meet, with Settings › Videos › Google Meet's own mini
         // window on: Chrome's little window for a call (see MeetPiP.swift).
         if MeetPiP.applies(url ?? pageAddress) {
@@ -3647,6 +3657,7 @@ final class Tab: ObservableObject, Identifiable, HandsKeysBack {
         web.onImage = nil
         web.pictureItems = nil
         web.onSearch = nil
+        web.onGoTo = nil
         web.stopLoading()
         // Every handler below is an empty closure rather than nil: some WebKit
         // builds (seen on macOS 14 and 15) call the handler without checking it,
@@ -4054,6 +4065,7 @@ final class PageView: WKWebView, DraftHolder {
             clean.representedObject = url
             menu.insertItem(clean, at: index + 1)
         }
+        addGoTo(to: menu)
         // Send to Agent and Copy for Agent (AgentPicks), above Inspect
         // Element, set apart.
         if let items = agentItems?(), !items.isEmpty {
@@ -4128,6 +4140,10 @@ final class PageView: WKWebView, DraftHolder {
     var searchName: (() -> String?)?
     var onSearch: ((String) -> Void)?
     private var selection: String?
+    /// Go to a selected address (GoToSelection.swift), and the words the
+    /// page told were selected as the right-click came, with when.
+    var onGoTo: ((URL) -> Void)?
+    var told: (text: String, at: Date)?
 
     /// The words selected where the right-click was, read when the menu
     /// opens. The selection of a text field is its own, not the page's, so a

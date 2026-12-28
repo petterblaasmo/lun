@@ -223,7 +223,8 @@ struct Command: Identifiable {
     static func named(_ id: String) -> Command? { byID[id] }
     private static let byID = Dictionary(uniqueKeysWithValues: all.map { ($0.id, $0) })
 
-    /// The same commands, keys and order as the menus (see App.swift).
+    /// The same commands, keys and order as the menus (see App.swift), by
+    /// their whole names: a submenu says part of it there (Export › Spaces…).
     static let all: [Command] = [
         Command("app.settings", "Settings…", .app, KeyCombo(",")) { $0.tuning = true },
         Command("app.extensions", "Extensions…", .app, nil) { $0.showExtensions() },
@@ -239,7 +240,7 @@ struct Command: Identifiable {
         Command("file.openFile", "Open File…", .file, KeyCombo("o")) { $0.openFile() },
         Command("file.closeTab", "Close Tab", .file, KeyCombo("w")) { $0.closeFront() },
         Command("file.closeWindow", "Close Window", .file, KeyCombo("w", shift: true)) { $0.closeWindow() },
-        Command("file.import", "Bring Things Over…", .file, nil) { $0.bringingIn = "" },
+        Command("file.import", "Import from Another Browser…", .file, nil) { $0.bringingIn = "" },
         Command("file.exportSpaces", "Export Spaces…", .file, nil) { $0.exportSpaces() },
         Command("file.exportHistory", "Export History…", .file, nil) { $0.exportHistory() },
         Command("file.exportSettings", "Export Settings…", .file, nil) { $0.exportSettings() },
@@ -266,7 +267,7 @@ struct Command: Identifiable {
         Command("view.fold", "Hide Sidebar or Tab Bar", .view, KeyCombo("s")) { $0.toggleFold() },
         // Out as the pointer at the edge brings it, nothing docked (#301).
         // No key until you give one: ⌘S is the fold's.
-        Command("view.peekColumn", "Peek at Sidebar or Tab Bar", .view, nil) { $0.peekColumn() },
+        Command("view.peekColumn", "Show Sidebar or Tab Bar Briefly", .view, nil) { $0.peekColumn() },
         // Lun itself, light or dark (#1744); one website is Darken This
         // Site's. No key until you give one: the ⌘D keys are taken.
         Command("view.look", "Toggle Dark Mode", .view, nil) { $0.prefs.toggleLook() },

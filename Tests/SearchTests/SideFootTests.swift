@@ -14,7 +14,7 @@ final class SideFootTests: XCTestCase {
 
     private let keys = ["sidebar", "sidebar.icons", "sidebar.narrowIcons", "sidebar.narrowed", "sidebar.position",
                         "sidebar.foldButton", "address.shown", "address.place", "spaces", Preferences.spaceButtonsKey,
-                        "foot.extensions.hidden", "foot.bookmarks.hidden", "foot.profile.hidden",
+                        "foot.extensions.hidden", "foot.bookmarks.hidden", "foot.profile.hidden", "downloads.button",
                         "helm.back.hidden", "helm.forward.hidden", "helm.reload.hidden"]
     private var saved: [(String, Any?)] = []
 
@@ -137,6 +137,19 @@ final class SideFootTests: XCTestCase {
         let prefs = laidOut()
         prefs.sideIcons = true
         XCTAssertEqual(SideBar.extensionsPlace(prefs.defaultLayout, width: 248, fullScreen: false), .foot)
+    }
+
+    /// The column of icons has the Library's door, which stands for the
+    /// downloads and the bookmarks there too, as in the row.
+    func testTheColumnOfIconsMakesRoomForTheLibrarysDoor() {
+        let prefs = laidOut()
+        prefs.sideIcons = true
+        prefs.usesSpaces = false
+        prefs.alwaysShowsDownloads = true
+        prefs.hidesExtensionsDoor = true
+        prefs.hidesBookmarksDoor = false
+        XCTAssertEqual(SideFoot.doors(prefs.defaultLayout), 1, "it alone")
+        XCTAssertEqual(SideFoot.doors(prefs.defaultLayout, spaces: 3), 4, "and a button per space")
     }
 
     // MARK: - at the address

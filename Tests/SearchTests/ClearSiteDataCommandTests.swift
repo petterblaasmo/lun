@@ -2,7 +2,7 @@ import AppKit
 import XCTest
 @testable import Search
 
-/// View › Clear Site Data and Reload (#1302): Site Information's Clear
+/// View › Clear Site Data and Reload (#1302): Site Settings' Clear
 /// Cookies and Site Data from the menu, a key of your own or the address
 /// field. No key until you give one, and only with a web site in front.
 @MainActor

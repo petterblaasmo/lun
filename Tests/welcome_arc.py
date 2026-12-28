@@ -206,7 +206,7 @@ def main():
 
         press("Bring Over from Arc")
         t.ok("then what came", until(lambda: has("2 spaces, 12 pins, and 51 open tabs. 10 older in Archived Tabs for 30 days.")), labels())
-        t.ok("and where the other profile's space is to be had", has("1 more space in its other profiles: File › Bring Things Over…"), labels())
+        t.ok("and where the other profile's space is to be had", has("1 more space in its other profiles: File › Import from Another Browser…"), labels())
         t.ok("told to VoiceOver on the kind's own line", any(l.startswith("Spaces and pins, 2 spaces") for l in labels()), labels())
         t.ok("and no trouble with it", not has("nothing readable"), labels())
         t.ok("the Boosts came, and what Lun leaves out is said",
@@ -253,7 +253,7 @@ def main():
         built = sv.cmd({"do": "perfwatch", "seconds": 0.5})
         t.ok("all of them asleep: a page for the tab in front at most", built["built"] <= 1, built.get("built"))
 
-        # Again, from File › Bring Things Over…: nothing twice.
+        # Again, from File › Import from Another Browser…: nothing twice.
         again = sv.cmd({"do": "import", "from": "Arc", "what": ["spaces"]}).get("arc") or {}
         time.sleep(1); sv.sp("save"); time.sleep(0.5)
         t.ok("brought again, nothing is added", [again.get(k) for k in ("spaces", "pins", "tabs", "open", "archived")] == [0] * 5, again)

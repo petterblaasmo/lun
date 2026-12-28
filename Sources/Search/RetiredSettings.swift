@@ -38,8 +38,8 @@ enum RetiredSettings {
         "sidebar.roomy",
         // Said twice: the Mac's own setting, or another row, decides.
         "scrollbars.fade", "tabs.highContrast", "pins.linksNewTab", "launcher.little",
-        // Drawn inside another row now (Show the bookmarks bar, Bring
-        // things over, Open the address field from any app).
+        // Drawn inside another row now (Show the bookmarks bar, Import from
+        // another browser, Open the address field from any app).
         "bookmarks.side", "arc.import", "launcher.key",
         // From before.
         "address.width", "glyph",
@@ -65,9 +65,10 @@ enum RetiredSettings {
         // Sync with iCloud, Ask each time in Save downloads to.
         "mail.default", "icloud.erase", "downloads.ask",
         // Appearance, cut to its six choices (1 Dec 2026). At their
-        // default: pages left as they are, the page as a card, the New Tab
-        // row, titles only on the bookmarks bar.
-        "pages.dusk", "layout.cards", "sidebar.newTabRow", "bookmarks.iconsOnly",
+        // default: the page as a card, the New Tab row, titles only on the
+        // bookmarks bar. Darkening the pages that stay light came back (see
+        // `returned`).
+        "layout.cards", "sidebar.newTabRow", "bookmarks.iconsOnly",
         // Fixed on (see `fixed`): the loading line and animated downloads.
         "fold.loadingLine", "motion.downloads",
         // Drawn inside another choice: Address bar above the page in Address
@@ -191,7 +192,7 @@ enum RetiredSettings {
         // General (see `rows`).
         "quit.confirm", "downloads.screenshots", "start.fresh", "sync.folder",
         // Appearance (see `rows`).
-        "pages.dusk", "layout.cards", "sidebar.newTabRow", "bookmarks.iconsOnly",
+        "layout.cards", "sidebar.newTabRow", "bookmarks.iconsOnly",
         // Tabs & Spaces (see `rows`).
         "tabs.sleep", SleepPace.key, "tabs.switcherLeavesOutPins", "tabs.closeWindow",
         "field.closesTab", "spaces.commandNumbers",
@@ -220,6 +221,10 @@ enum RetiredSettings {
         // cut of 1 Dec 2026 (see `rows`). New tab position came back for
         // the New Tab row on Top (#2080), in the find field alone.
         ("tabs.newPlace", false),
+        // Darken pages that stay light (27 Dec 2026): what Always in the
+        // offer turns on (DuskOffer.swift). Off unless it does, and with a
+        // row of its own only while it is on (SettingsIndex.items).
+        ("pages.dusk", false),
         // The same tabs in every window (27 Dec 2026), as Arc had them: a
         // second window with only the pins in it reads as lost tabs. Off
         // unless Set Up Like Arc turns it on, and with a row of its own

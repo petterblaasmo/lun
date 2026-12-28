@@ -260,8 +260,10 @@ final class History: ObservableObject {
         Disk.remove(file)
     }
 
-    /// URL identity ignores fragments, normalizes only the scheme and host,
-    /// and keeps the spelling and encoding of the path and query intact.
+    /// URL identity ignores fragments and a path's last slash, normalizes
+    /// only the scheme and host, and keeps the spelling and encoding of the
+    /// rest of the path and the query intact. Never where a page is opened:
+    /// that is the address as visited, with its slash or without.
     nonisolated static func identity(for url: URL) -> String {
         guard var parts = URLComponents(url: url, resolvingAgainstBaseURL: false) else {
             return url.absoluteString
@@ -271,8 +273,16 @@ final class History: ObservableObject {
         parts.user = nil
         parts.password = nil
         parts.fragment = nil
-        // An absent path and a lone slash have always meant the same home page.
-        if parts.percentEncodedPath.isEmpty { parts.percentEncodedPath = "/" }
+        // An absent path and a lone slash have always meant the same home
+        // page, and team/api and team/api/ are one page too: two lines in
+        // History, and visits split between them in the field (`trail`
+        // already counts them as one).
+        let path = parts.percentEncodedPath
+        if path.isEmpty {
+            parts.percentEncodedPath = "/"
+        } else if path.count > 1, path.hasSuffix("/") {
+            parts.percentEncodedPath = String(path.dropLast())
+        }
         return parts.string ?? url.absoluteString
     }
 
@@ -464,7 +474,8 @@ final class History: ObservableObject {
             if last > seen.last { seen.last = last }
             if seen.title.isEmpty { seen.title = title }
             visits[key] = seen
-            remember(seen, url: url)
+            // By the address kept, which may differ from this one by a slash.
+            remember(seen)
         } else {
             let visit = Visit(url: url.absoluteString, key: key, title: title, count: min(max(count, 0), History.mostVisits), last: last)
             visits[key] = visit
@@ -968,34 +979,8 @@ final class History: ObservableObject {
         }
     }
 
-    /// Somewhere to start on the first day, before there is any history to go
-    /// on. Ranked below anything actually visited, and dropped from the list
-    /// the moment you have been there yourself.
-    private static let known: [(String, String)] = [
-        ("google.com", "Google"), ("mail.google.com", "Gmail"),
-        ("drive.google.com", "Google Drive"), ("calendar.google.com", "Google Calendar"),
-        ("maps.google.com", "Google Maps"), ("youtube.com", "YouTube"),
-        ("github.com", "GitHub"), ("figma.com", "Figma"), ("vercel.com", "Vercel"),
-        ("notion.so", "Notion"), ("linear.app", "Linear"), ("slack.com", "Slack"),
-        ("discord.com", "Discord"), ("x.com", "X"), ("linkedin.com", "LinkedIn"),
-        ("instagram.com", "Instagram"), ("reddit.com", "Reddit"),
-        ("news.ycombinator.com", "Hacker News"), ("stackoverflow.com", "Stack Overflow"),
-        ("claude.ai", "Claude"), ("chatgpt.com", "ChatGPT"),
-        ("dribbble.com", "Dribbble"), ("behance.net", "Behance"),
-        ("awwwards.com", "Awwwards"), ("mobbin.com", "Mobbin"),
-        ("siteinspire.com", "SiteInspire"), ("are.na", "Are.na"),
-        ("pinterest.com", "Pinterest"), ("framer.com", "Framer"),
-        ("webflow.com", "Webflow"), ("developer.apple.com", "Apple Developer"),
-        ("swift.org", "Swift"), ("npmjs.com", "npm"), ("supabase.com", "Supabase"),
-        ("stripe.com", "Stripe"), ("shopify.com", "Shopify"),
-        ("cloudflare.com", "Cloudflare"), ("netlify.com", "Netlify"),
-        ("apple.com", "Apple"), ("spotify.com", "Spotify"), ("netflix.com", "Netflix"),
-        ("wikipedia.org", "Wikipedia"), ("deepl.com", "DeepL"), ("loom.com", "Loom"),
-        ("amazon.fr", "Amazon"), ("leboncoin.fr", "leboncoin"), ("lemonde.fr", "Le Monde"),
-    ]
-
-    /// The same, prepared once for the looser search.
-    private static let knownText = known.map { host, title in
+    /// The well-known sites, prepared once for the looser search.
+    private static let knownText = KnownSites.list(in: Locale.current.region).map { host, title in
         (host: host, title: title, findable: title.lowercased() + " " + host)
     }
 }

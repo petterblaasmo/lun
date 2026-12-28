@@ -182,7 +182,7 @@ struct PinFolderHeading: View {
         }
     }
 
-    /// Peek into folded folders on, for a heading that is pressed: where it
+    /// List a folded folder's pages on, for a heading that is pressed: where it
     /// is, for its list (FolderPeek.swift).
     private var measured: Bool { interactive && prefs.pinFolderPeek }
 

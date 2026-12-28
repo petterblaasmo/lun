@@ -131,7 +131,7 @@ struct LaunchNoticeRow: View {
                     .foregroundStyle(Palette.soft)
                     .fixedSize(horizontal: false, vertical: true)
                     .frame(maxWidth: .infinity, alignment: .leading)
-                IconButton("xmark", label: "Put Away", glyph: 8, weight: .semibold, size: 15, hit: 22, round: true,
+                IconButton("xmark", label: "Dismiss", glyph: 8, weight: .semibold, size: 15, hit: 22, round: true,
                            wash: Palette.fill) { notice.putAway() }
             }
             ViewThatFits(in: .horizontal) {
@@ -150,7 +150,7 @@ struct LaunchNoticeRow: View {
 
     @ViewBuilder private func choices(_ shown: LaunchNotice.Kind) -> some View {
         Button(shown.button) { notice.act() }
-        Button("Put Away") { notice.putAway() }
+        Button("Dismiss") { notice.putAway() }
     }
 }
 
@@ -178,7 +178,7 @@ struct LaunchNoticePill: View {
                 .help(shown.tip)
                 .accessibilityLabel(shown.line)
                 .accessibilityHint(shown.button)
-                IconButton("xmark", label: "Put Away", glyph: 8, weight: .semibold, size: 15, hit: 22, round: true,
+                IconButton("xmark", label: "Dismiss", glyph: 8, weight: .semibold, size: 15, hit: 22, round: true,
                            wash: Palette.fill) { notice.putAway() }
                     .padding(.trailing, 4)
             }
@@ -187,7 +187,7 @@ struct LaunchNoticePill: View {
             .fixedSize()
             .contextMenu {
                 Button(shown.button) { notice.act() }
-                Button("Put Away") { notice.putAway() }
+                Button("Dismiss") { notice.putAway() }
             }
             .animation(Motion.quick, value: hovering)
         }

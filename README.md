@@ -25,7 +25,7 @@
 <p align="center"><sub>Apple silicon and Intel · macOS 14 or later · version 0.6.14 · MIT</sub></p>
 
 <p align="center">
-  <img src="docs/images/tour.webp" alt="Lun's window at work: a new tab opened by typing in its one card, two pages side by side in Split View, the tabs put away with ⌘S, and a second space with tabs of its own" width="100%">
+  <img src="docs/images/tour.webp" alt="Lun's window at work: a new tab opened by typing in its one card, two pages side by side in Split View, the tabs hidden with ⌘S, and a second space with tabs of its own" width="100%">
 </p>
 
 <p align="center"><sub>The window from <a href="https://lunbrowser.com">lunbrowser.com</a>, where you can use it yourself.</sub></p>
@@ -73,7 +73,7 @@ On screen there are the tabs and the page, and nothing else. Lun runs on WebKit,
         <source media="(prefers-color-scheme: dark)" srcset="docs/images/top-dark.png">
         <img src="docs/images/top-light.png" alt="The same window with the tabs across the top">
       </picture>
-      <p><strong>Tabs where you want them.</strong><br>Down the left, down the right, across the top, or as a narrow strip of icons. ⌘S puts them away.</p>
+      <p><strong>Tabs where you want them.</strong><br>Down the left, down the right, across the top, or as a narrow strip of icons. ⌘S hides them.</p>
     </td>
     <td width="50%" valign="top">
       <p><strong>And the rest</strong></p>
@@ -109,7 +109,7 @@ Or with [Homebrew](https://github.com/petterblaasmo/homebrew-tap), which picks t
 brew install petterblaasmo/tap/lun
 ```
 
-**Used Arc?** It closed on 22 December 2026, but its files are still on your Mac, and Lun reads them there without Arc having to open. The first launch offers Arc's spaces, with their pins and folders in Arc's order and their open tabs, its Boosts without their scripts, and its passwords, bookmarks and history. Past that already? File › Bring Things Over… has the same, and takes the file Arc's own export made. Set Up Like Arc, in both places, lays Lun out the way Arc was. [What comes over, and what does not yet](https://lunbrowser.com/arc).
+**Used Arc?** It closed on 22 December 2026, but its files are still on your Mac, and Lun reads them there without Arc having to open. The first launch offers Arc's spaces, with their pins and folders in Arc's order and their open tabs, its Boosts without their scripts, and its passwords, bookmarks and history. Past that already? File › Import from Another Browser… has the same, and takes the file Arc's own export made. Set Up Like Arc, in both places, lays Lun out the way Arc was. [What comes over, and what does not yet](https://lunbrowser.com/arc).
 
 What to know about version 0.6.14: passkeys and Apple Passwords wait on Apple, Sync with iCloud is new and still unproven between two Macs, and the Intel build has only been run translated. [What 1.0 waits for](https://lunbrowser.com/about#one) is a short list. If you find something else, [say so](https://github.com/petterblaasmo/lun/issues/new/choose).
 

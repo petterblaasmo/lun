@@ -431,7 +431,7 @@ final class SessionCookies: NSObject, WKHTTPCookieStoreObserver {
         shared.drop(Self.key(store))
     }
 
-    /// One site's data going from the store (Site Information), the live
+    /// One site's data going from the store (Site Settings), the live
     /// jar's by `clear`. The file's copy goes first: written again only once
     /// the jar was read, it brought the sign-in back when Lun ended in
     /// between (a crash, a quit).

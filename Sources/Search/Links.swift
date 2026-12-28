@@ -447,17 +447,36 @@ final class Links: NSObject, NSApplicationDelegate {
     /// tabs. Its session is written as it closes (see Browsers.closing).
     func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { false }
 
-    /// New Window in the Dock icon's menu, as every browser has it.
+    /// The Dock icon's menu: a window and a private one, as every browser has
+    /// them, and the last one closed while there is one to bring back.
     func applicationDockMenu(_ sender: NSApplication) -> NSMenu? {
         let menu = NSMenu()
-        let item = NSMenuItem(title: "New Window", action: #selector(newWindow), keyEquivalent: "")
-        item.target = self
-        menu.addItem(item)
+        func add(_ title: String, _ action: Selector) {
+            menu.addItem(withTitle: title, action: action, keyEquivalent: "").target = self
+        }
+        add("New Window", #selector(newWindow))
+        add("New Private Window", #selector(newPrivateWindow))
+        if MainActor.assumeIsolated({ Browsers.lastClosedAt != nil }) {
+            add("Reopen Closed Window", #selector(reopenClosedWindow))
+        }
         return menu
     }
 
     @objc private func newWindow() {
         MainActor.assumeIsolated { Browsers.newWindow() }
+    }
+
+    @objc private func newPrivateWindow() {
+        MainActor.assumeIsolated { _ = Browsers.newPrivateWindow() }
+    }
+
+    /// The window, whatever has been closed since: File's Reopen Closed Tab
+    /// weighs the two. Any kept out of sight come back first, as for a new one.
+    @objc private func reopenClosedWindow() {
+        MainActor.assumeIsolated {
+            Browsers.bringBack()
+            _ = Browsers.reopenWindow()
+        }
     }
 
     /// The browser, once it has a window. Anything that came earlier is
