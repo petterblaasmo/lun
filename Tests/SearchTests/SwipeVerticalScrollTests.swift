@@ -176,4 +176,44 @@ final class SwipeVerticalScrollTests: XCTestCase {
         XCTAssertEqual(on, 1, "once for the gesture")
         page.scrollWheel(with: try wheel(phase: 8))
     }
+
+    /// A frame says it is there as it loads, and is told of a sideways
+    /// gesture with the page: found first, it heard a flick once it was over.
+    func testAFrameIsToldWithThePage() async throws {
+        let configuration = WKWebViewConfiguration()
+        configuration.userContentController.add(ScrollRelay(), contentWorld: Web.world, name: ScrollRelay.name)
+        configuration.userContentController.addUserScript(
+            WKUserScript(source: Swipe.watch, injectionTime: .atDocumentStart, forMainFrameOnly: false, in: Web.world)
+        )
+        let page = PageView(frame: CGRect(x: 0, y: 0, width: 600, height: 400), configuration: configuration)
+        page.leave = {}
+        page.loadHTMLString("<iframe srcdoc='<p>one'></iframe><iframe id='two' srcdoc='<p>two'></iframe>", baseURL: nil)
+        func until(_ what: String, _ met: () async -> Bool) async throws {
+            let deadline = Date().addingTimeInterval(15)
+            while !(await met()), Date() < deadline { try await Task.sleep(for: .milliseconds(20)) }
+            let last = await met()
+            XCTAssertTrue(last, what)
+        }
+        try await until("both frames say so") { page.frames.count == 2 }
+        func times(_ frame: WKFrameInfo) async -> Int? {
+            try? await page.evaluateJavaScript("__officeSwipeArm.times", in: frame, contentWorld: Web.world) as? Int
+        }
+        page.scrollWheel(with: try wheel(phase: 1))
+        page.scrollWheel(with: try wheel(phase: 2, dx: 8, dy: 0))
+        for (info, _) in page.frames {
+            let told = await times(info)
+            XCTAssertEqual(told, 1)
+        }
+        page.scrollWheel(with: try wheel(phase: 8))
+
+        // Another document in one, and the other gone: each forgotten with
+        // the next gesture, and the new one told.
+        let old = Set(page.frames.map(\.id))
+        _ = try await page.evaluateJavaScript("document.querySelector('iframe').remove(); two.srcdoc = '<p>three'; 0")
+        try await until("the new document says so") { page.frames.contains { !old.contains($0.id) } }
+        page.scrollWheel(with: try wheel(phase: 1))
+        page.scrollWheel(with: try wheel(phase: 2, dx: 8, dy: 0))
+        try await until("only the one there is") { page.frames.count == 1 && !old.contains(page.frames[0].id) }
+        page.scrollWheel(with: try wheel(phase: 8))
+    }
 }

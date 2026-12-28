@@ -4509,6 +4509,11 @@ final class PageView: WKWebView {
     /// and where on it the fingers were then, in its own points.
     private var listening = false
     private var swipePoint = CGPoint.zero
+    private var swipeBegan = Date.distantPast
+    /// The frames that have said they are there, each with its name for the
+    /// document it had then (Swipe.watch). One that is gone, or has another
+    /// document, is dropped the next time it is told of a swipe.
+    private(set) var frames: [(info: WKFrameInfo, id: Double)] = []
     private var asked: Date?
     /// Already went somewhere, or was refused: nothing more this gesture.
     private var spent = false
@@ -4971,7 +4976,7 @@ final class PageView: WKWebView {
         // more, it answers after every wheel event it was sent, and says
         // which were its own. One that has said nothing at all, silent or
         // swiped before it could hear, is asked what is under the fingers.
-        heard(check: answered ? nil : swipePoint, deltaX: back ? -1 : 1, refuseOnTimeout: free == nil) { [weak self] taken in
+        heard(check: !answered, deltaX: back ? -1 : 1, refuseOnTimeout: free == nil) { [weak self] taken in
             guard let self, pulls == gesture else { return }
             // The page on its way can have come meanwhile: then back is back
             // to the one that was on screen. Anything else that changed, a
@@ -5067,52 +5072,78 @@ final class PageView: WKWebView {
     /// time.
     private func armSwipe(at point: CGPoint) {
         swipePoint = CGPoint(x: point.x / pageZoom, y: point.y / pageZoom)
-        let arm = "window.__officeSwipeArm && window.__officeSwipeArm(2000"
-        // The page itself at once, so it is told before the event reaches it;
-        // the frames in it once WebKit has said which they are.
-        evaluateJavaScript("\(arm), \(swipePoint.x), \(swipePoint.y)); 0", in: nil, in: Web.world) { _ in }
-        let pick = NSSelectorFromString("_frames:")
-        guard responds(to: pick) else { return }
-        typealias Frames = @convention(c) (AnyObject, Selector, @escaping @convention(block) (AnyObject?) -> Void) -> Void
-        unsafeBitCast(method(for: pick), to: Frames.self)(self, pick) { [weak self] root in
-            MainActor.assumeIsolated {
-                var nodes = [root].compactMap { $0 }, seen = 0
-                while let self, let node = nodes.popLast(), seen < 200 {
-                    seen += 1
-                    if let info = node.value(forKey: "info") as? WKFrameInfo, !info.isMainFrame {
-                        self.evaluateJavaScript("\(arm)); 0", in: info, in: Web.world) { _ in }
-                    }
-                    nodes += node.value(forKey: "childFrames") as? [AnyObject] ?? []
+        swipeBegan = Date()
+        let arm = "window.__officeSwipeArm && window.__officeSwipeArm"
+        // At once, so that the page and the frames in it are told before the
+        // event reaches them.
+        evaluateJavaScript("\(arm)(2000, \(swipePoint.x), \(swipePoint.y)); 0", in: nil, in: Web.world) { _ in }
+        for (info, id) in frames {
+            evaluateJavaScript("\(arm)(2000); \(arm).id || 0", in: info, in: Web.world) { [weak self] result in
+                let there = (try? result.get()) as? Double
+                MainActor.assumeIsolated {
+                    if there != id { self?.frames.removeAll { $0.id == id } }
                 }
             }
         }
     }
 
+    /// A frame has loaded a document, or had one back (Swipe.watch).
+    func met(_ frame: WKFrameInfo, id: Double) {
+        frames.removeAll { $0.id == id }
+        frames.append((frame, id))
+        // A page that keeps making new ones, and is never swiped.
+        if frames.count > 200 { frames.removeFirst() }
+    }
+
     /// Once the page has said all it has to about the wheel events it was
     /// sent: its answers come back in order, ahead of this one. A page that
     /// can't answer — a PDF, a page that failed — or that is stuck for a
-    /// second is not waited on longer. `check`: where the fingers were, for
-    /// a page that hasn't said a word. Then told whether the swipe is the
-    /// page's after all, which `refuseOnTimeout` says for one that is stuck.
-    private func heard(check point: CGPoint?, deltaX: Double, refuseOnTimeout: Bool, _ then: @escaping (Bool) -> Void) {
-        final class Once { var done = false }
-        let once = Once()
+    /// second is not waited on longer. `check`: the page hasn't said a word,
+    /// so what is under the fingers is looked at. Then told whether the swipe
+    /// is the page's after all, or a frame's in it, which `refuseOnTimeout`
+    /// says for one that is stuck.
+    private func heard(check: Bool, deltaX: Double, refuseOnTimeout: Bool, _ then: @escaping (Bool) -> Void) {
+        final class Word { var said = false, overFrame = false, slid = false, left = 0 }
+        let word = Word()
         let finish = { (taken: Bool) in
-            guard !once.done else { return }
-            once.done = true
+            guard !word.said else { return }
+            word.said = true
             then(taken)
+        }
+        // Over a frame: its own once one of them has moved something, free
+        // once none of them has.
+        let weigh = {
+            guard word.overFrame, word.slid || word.left == 0 else { return }
+            finish(word.slid)
         }
         // A page on its way takes the timers of the one on screen with it as
         // it comes: that one is asked at once, and what it says of the last
         // wheel events is waited for here.
         let waitsHere = pendingPage != nil
-        let asked: [String: Any] = ["check": point != nil, "x": Double(point?.x ?? 0), "y": Double(point?.y ?? 0), "dx": deltaX,
+        let asked: [String: Any] = ["check": check, "x": Double(swipePoint.x), "y": Double(swipePoint.y), "dx": deltaX,
                                     "waits": !waitsHere]
         callAsyncJavaScript(Swipe.heard, arguments: asked, in: nil, in: Web.world) { result in
-            let taken = (try? result.get()) as? Bool ?? false
+            let said = (try? result.get()) as? [String: Bool] ?? [:]
             MainActor.assumeIsolated {
-                guard waitsHere else { return finish(taken) }
-                DispatchQueue.main.asyncAfter(deadline: .now() + 0.08) { finish(taken) }
+                let listen = {
+                    guard said["taken"] != true, said["frame"] == true else { return finish(said["taken"] == true) }
+                    word.overFrame = true
+                    weigh()
+                }
+                guard waitsHere else { return listen() }
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.08) { listen() }
+            }
+        }
+        word.left = frames.count
+        let since: [String: Any] = ["since": swipeBegan.timeIntervalSince1970 * 1000, "waits": !waitsHere]
+        for (info, _) in frames {
+            callAsyncJavaScript(Swipe.slid, arguments: since, in: info, in: Web.world) { result in
+                let slid = (try? result.get()) as? Bool ?? false
+                MainActor.assumeIsolated {
+                    word.left -= 1
+                    word.slid = word.slid || slid
+                    weigh()
+                }
             }
         }
         DispatchQueue.main.asyncAfter(deadline: .now() + 1) { finish(refuseOnTimeout) }
@@ -5232,6 +5263,10 @@ final class ScrollRelay: NSObject, WKScriptMessageHandler {
         guard let body = message.body as? [String: Any] else { return }
         if let side = body["side"] as? String {
             MainActor.assumeIsolated {
+                if side == "here" {
+                    (message.webView as? PageView)?.met(message.frameInfo, id: body["id"] as? Double ?? 0)
+                    return
+                }
                 guard let page = tab?.built else { return }
                 // A frame in a page pinched in knows its own boxes, not how
                 // far the page can still be panned: it can keep a swipe,

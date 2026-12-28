@@ -238,6 +238,31 @@ final class SwipeWatchTests: XCTestCase {
         XCTAssertTrue((0..<5).contains(held), "\(held) of 20 boxes still held")
     }
 
+    /// A flick over a frame can be done before the frame has heard one event
+    /// of it. What moved in there meanwhile is asked for as the fingers lift,
+    /// and scrolling up and down is no such thing.
+    func testAFrameKnowsWhatHasSlidSinceTheSwipeBegan() throws {
+        let context = try page("""
+        var root = { nodeType: 1, parentElement: null, scrollWidth: 800, clientWidth: 800, scrollLeft: 0, nodeName: 'HTML' };
+        var box = { nodeType: 1, parentElement: root, scrollWidth: 1600, clientWidth: 800, scrollLeft: 60, nodeName: 'DIV' };
+        var tall = { nodeType: 1, parentElement: root, scrollWidth: 800, clientWidth: 800, scrollLeft: 0, nodeName: 'DIV' };
+        var there = box;
+        var document = { documentElement: root, body: null, elementFromPoint: function () { return there; } };
+        function getComputedStyle() { return { overflowX: 'visible', overscrollBehaviorX: 'auto', overscrollBehaviorY: 'auto' }; }
+        function scrolled(el) { now += 10; listeners.scroll.forEach(function (listener) { listener({ target: el }); }); }
+        """)
+        func yes(_ script: String) -> Bool { context.evaluateScript(script)?.toBool() ?? false }
+        context.evaluateScript("scrolled(box); now += 1000; var began = now; scrolled(tall)")
+        XCTAssertFalse(yes("__officeSwipeSlid(began)"), "up and down")
+        context.evaluateScript("box.scrollLeft = 0; scrolled(box)")
+        XCTAssertTrue(yes("__officeSwipeSlid(began)"), "carried to its edge")
+        XCTAssertFalse(yes("__officeSwipeSlid(now + 1)"), "not by the next swipe")
+
+        XCTAssertFalse(yes("__officeSwipeOver(10, 10)"))
+        XCTAssertTrue(yes("there = { nodeType: 1, parentElement: root, nodeName: 'IFRAME' }; __officeSwipeOver(10, 10)"))
+        XCTAssertTrue(yes("window.__officeSwipeArm.id === undefined"), "the page itself has no need to say it is there")
+    }
+
     /// What the watch asks of the page as it scrolls. The visual viewport's
     /// place and the page's width make WebKit lay the page out before it
     /// answers; `window.scrollX` at the left edge does not. Up and down at
