@@ -98,8 +98,47 @@ final class LiveTurnTests: XCTestCase {
         }
     }
 
+    /// A split's own ground, under both its halves, fades as a tab's does
+    /// once another tab is picked. It went in one frame, down the side, across
+    /// the top and in the column of icons.
+    func testASplitsGroundFadesToo() async throws {
+        let browser = filled()
+        let pages = Array(browser.tabs.prefix(2))
+        for (name, kind) in [("down the side", PairHost.Kind.side), ("across the top", .top), ("as icons", .icons)] {
+            let turn = PairTurn()
+            let host = NSHostingView(rootView: PairHost(turn: turn, kind: kind, browser: browser, pages: pages))
+            // Where the split's ground shows: on the half without the keys,
+            // by its far corner.
+            let spot = switch kind {
+            case .side: CGPoint(x: 180, y: 60)
+            case .top: CGPoint(x: 180, y: 9)
+            case .icons: CGPoint(x: 16, y: 61)
+            }
+            try await show(host)
+            let live = try lightness(of: host, at: spot)
+            // A busy Mac can be past the whole fade before it draws again.
+            var between = 0
+            for _ in 0..<5 where between == 0 {
+                turn.live = false
+                var film: [CGFloat] = []
+                for _ in 0..<30 {
+                    try await Task.sleep(for: .milliseconds(8))
+                    film.append(try lightness(of: host, at: spot))
+                }
+                try await Task.sleep(for: .milliseconds(400))
+                let resting = try lightness(of: host, at: spot)
+                XCTAssertGreaterThan(resting - live, 0.3, "\(name): the two grounds can be told apart")
+                between = film.filter { $0 > live + 0.05 && $0 < resting - 0.05 }.count
+                turn.live = true
+                try await Task.sleep(for: .milliseconds(400))
+            }
+            XCTAssertGreaterThan(between, 0, "\(name): the split's ground fades")
+        }
+    }
+
     /// What a pick still moves: the row a folded group, or a folded folder of
-    /// pins, shows the tab in front in.
+    /// pins, shows the tab in front in, and the rows of a group that opens
+    /// for it.
     func testOnlyAFoldedAwayTabMovesTheRows() throws {
         let prefs = Shared.prefs
         let groups = prefs.usesTabGroups
@@ -107,18 +146,23 @@ final class LiveTurnTests: XCTestCase {
         defer { prefs.usesTabGroups = groups }
         let browser = filled()
         let tabs = browser.tabs
-        XCTAssertNil(browser.frontFoldedAway, "a loose tab is always shown")
-
-        var group = TabGroup(id: UUID(), name: "Work", collapsed: false)
+        let group = TabGroup(id: UUID(), name: "Work", collapsed: false)
         browser.tabGroups = [group]
         tabs[1].groupID = group.id
-        browser.select(tabs[1])
-        XCTAssertNil(browser.frontFoldedAway, "an open group shows its tabs")
-        group.collapsed = true
-        browser.tabGroups = [group]
-        XCTAssertEqual(browser.frontFoldedAway, tabs[1].id, "a folded one shows it for being in front")
-        browser.select(tabs[2])
-        XCTAssertNil(browser.frontFoldedAway)
+        tabs[2].groupID = group.id
+
+        /// Whether the rows slide for something.
+        func slides(_ act: () -> Void) -> Bool {
+            let was = browser.rowsTurned
+            act()
+            return browser.rowsTurned != was
+        }
+        XCTAssertFalse(slides { browser.select(tabs[3]) }, "a loose tab is always shown")
+        XCTAssertFalse(slides { browser.select(tabs[1]) }, "and so is one in an open group")
+        XCTAssertFalse(slides { browser.toggleTabGroup(group.id) }, "folding has a motion of its own")
+        XCTAssertTrue(slides { browser.select(tabs[3]) }, "the row the folded group showed goes")
+        XCTAssertTrue(slides { browser.select(tabs[2]) }, "the group opens for the tab picked in it")
+        XCTAssertFalse(slides { browser.select(tabs[4]) }, "and is open from then on")
     }
 
     // MARK: -
@@ -148,9 +192,28 @@ final class LiveTurnTests: XCTestCase {
         return browser
     }
 
+    /// A view alone, in a window far off every screen.
+    private func show(_ host: NSView) async throws {
+        let window = NSWindow(contentRect: NSRect(x: -20_000, y: -20_000, width: 200, height: 120),
+                              styleMask: .borderless, backing: .buffered, defer: false)
+        window.isReleasedWhenClosed = false
+        window.appearance = NSAppearance(named: .aqua)
+        window.contentView = host
+        window.orderFrontRegardless()
+        windows.append(window)
+        try await Task.sleep(for: .milliseconds(500))
+    }
+
+    private func lightness(of host: NSView, at spot: CGPoint) throws -> CGFloat {
+        try XCTUnwrap(lightness(of: host, at: [spot]).first)
+    }
+
     /// How light the window is at each spot, 0 to 1, as it is drawn now.
     private func grounds(_ browser: Browser, _ spots: [CGPoint]) throws -> [CGFloat] {
-        let host = try XCTUnwrap(browser.window?.contentView)
+        try lightness(of: XCTUnwrap(browser.window?.contentView), at: spots)
+    }
+
+    private func lightness(of host: NSView, at spots: [CGPoint]) throws -> [CGFloat] {
         let rep = try XCTUnwrap(host.bitmapImageRepForCachingDisplay(in: host.bounds))
         host.cacheDisplay(in: host.bounds, to: rep)
         let scale = CGFloat(rep.pixelsWide) / host.bounds.width
@@ -158,5 +221,47 @@ final class LiveTurnTests: XCTestCase {
             let colour = try XCTUnwrap(rep.colorAt(x: Int(spot.x * scale), y: Int(spot.y * scale))?.usingColorSpace(.sRGB))
             return (colour.redComponent + colour.greenComponent + colour.blueComponent) / 3
         }
+    }
+}
+
+/// Whether a split is in front, for a view of it alone.
+@MainActor
+private final class PairTurn: ObservableObject {
+    @Published var live = true
+}
+
+/// A split as each layout draws it, on white, its two grounds further apart
+/// than they are in the window: there they are a few steps of grey from each
+/// other, with hardly room for a shade between.
+private struct PairHost: View {
+    enum Kind { case side, top, icons }
+
+    @ObservedObject var turn: PairTurn
+    let kind: Kind
+    let browser: Browser
+    let pages: [Search.Tab]
+
+    private static let greys: Greys = {
+        let clear = Color.clear, front = Color.black.opacity(0.6), rest = Color.black.opacity(0.1)
+        return Greys(wash: front, hover: clear, tile: rest, tileHover: rest, pinLive: clear,
+                     washOnTile: clear, hoverOnTile: clear, raised: front, lifts: false,
+                     muted: .black, faint: .black, hairlineOnTile: clear, hairlineOnRaised: clear)
+    }()
+
+    var body: some View {
+        Group {
+            switch kind {
+            case .side, .top:
+                SplitTabItem(browser: browser, prefs: browser.prefs, pages: pages,
+                             width: kind == .top ? 200 : nil, height: 36, live: turn.live,
+                             focusedID: pages.first?.id, interactive: false)
+            case .icons:
+                IconPair(browser: browser, prefs: browser.prefs, pages: pages, live: turn.live,
+                         focusedID: pages.first?.id, interactive: false)
+            }
+        }
+        .frame(width: 200, height: 120, alignment: .topLeading)
+        .environment(\.greys, Self.greys)
+        .background(Color.white)
     }
 }

@@ -95,6 +95,14 @@ final class Browser: NSObject, ObservableObject {
     /// it instead of being taken for a press on the tab already shown.
     var markedID: Tab.ID? { watchingAgent ? nil : activeID }
 
+    /// Counts the picks that put a row in or took one out: a folded group, or
+    /// a folded folder of pins, shows the tab in front alone, and a group
+    /// opens for the tab picked in it. The rows after it slide for those
+    /// (SideBar, TabBar); any other pick moves nothing. A count rather than
+    /// what is folded, since folding by the heading has a motion of its own.
+    /// Not published: the tab in front is.
+    private(set) var rowsTurned = 0
+
     @Published var activeID: Tab.ID? {
         didSet {
             // The tab just left is the tab just looked at. Whether a tab has
@@ -105,6 +113,7 @@ final class Browser: NSObject, ObservableObject {
                 DispatchQueue.main.async { held.forEach { $0.present() } }
             }
             guard oldValue != activeID else { return }
+            if foldedAway(oldValue) || foldedAway(activeID) { rowsTurned += 1 }
             // Last, once the tab just left has its words (see below).
             defer { leavePrivateWords() }
             // Another window's card may take the page this one just left
@@ -6751,6 +6760,7 @@ final class Browser: NSObject, ObservableObject {
         // A folded group opens for the tab you go to in it. With groups off,
         // they are kept as they were and nothing about them is saved.
         if unfoldGroup, prefs.usesTabGroups, let id = tab.groupID, self.unfoldGroup(id) {
+            rowsTurned += 1
             writeSession(now: true)
         }
         // A peek is over the tab it was opened from; another tab puts it
@@ -8582,22 +8592,22 @@ final class Browser: NSObject, ObservableObject {
         visible(group, among: tabs(in: group.id), off: pairedOff)
     }
 
-    /// The tab in front where only its being in front shows it: inside a
-    /// folded group, or a folded folder of pins. A pick then puts a row in
-    /// or takes one out, and the rows after it move; any other pick moves
-    /// nothing. Nil for a tab shown anyway.
-    var frontFoldedAway: Tab.ID? {
-        guard let front = activeSplit?.left ?? activeID,
-              let tab = tabs.first(where: { $0.id == front }) else { return nil }
+    /// Whether only being in front shows a tab: inside a folded group, or a
+    /// folded folder of pins.
+    private func foldedAway(_ id: Tab.ID?) -> Bool {
+        guard let id, let page = tabs.first(where: { $0.id == id }) else { return false }
+        // A split stands where its first page is.
+        let first = split(for: page)?.left
+        let tab = first.flatMap { first in tabs.first { $0.id == first } } ?? page
         if tab.pin != nil {
-            guard let folder = tab.pinFolder else { return nil }
+            guard let folder = tab.pinFolder else { return false }
             let folders = pinFolders
             let around = Set([folder] + PinTree.ancestors(of: folder, in: folders))
-            return folders.contains { $0.collapsed && around.contains($0.id) } ? front : nil
+            return folders.contains { $0.collapsed && around.contains($0.id) }
         }
-        guard prefs.usesTabGroups, let id = group(of: tab) else { return nil }
+        guard prefs.usesTabGroups, let id = group(of: tab) else { return false }
         let groups = tabGroups
-        return groups.contains { $0.id == id && $0.collapsed } || GroupTree.hidden(id, in: groups) ? front : nil
+        return groups.contains { $0.id == id && $0.collapsed } || GroupTree.hidden(id, in: groups)
     }
 
     /// Inside a folded group: nothing. A folded group shows the tab in

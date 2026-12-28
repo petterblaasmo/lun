@@ -418,8 +418,14 @@ struct IconPair: View {
         .background {
             // The split's own ground, lighter than the live grey that sits on
             // the half the keys go to.
-            RoundedRectangle(cornerRadius: 10, style: .continuous)
-                .fill(live ? greys.wash : greys.tile)
+            Group {
+                if live {
+                    RoundedRectangle(cornerRadius: 10, style: .continuous).fill(greys.wash).modifier(LiveTurn())
+                } else {
+                    RoundedRectangle(cornerRadius: 10, style: .continuous).fill(greys.tile).transition(.resting)
+                }
+            }
+            .animation(Motion.quick, value: live)
         }
         .overlay {
             RoundedRectangle(cornerRadius: 10, style: .continuous)

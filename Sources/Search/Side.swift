@@ -652,9 +652,9 @@ struct SideBar: View {
         }
         .animation(Motion.quick, value: landing)
         .animation(Motion.quick, value: browser.players.map(\.id))
-        // A pick moves nothing but the row a folded group or folder shows it
+        // A pick moves nothing but the rows a folded group or folder shows it
         // in: its ground is there at once (LiveTurn).
-        .animation(Motion.glide, value: browser.frontFoldedAway)
+        .animation(Motion.glide, value: browser.rowsTurned)
         .animation(Motion.glide, value: browser.editingTab)
         .animation(Motion.settle, value: browser.tabs.map(\.id))
         .animation(Motion.settle, value: browser.pinnedCount)

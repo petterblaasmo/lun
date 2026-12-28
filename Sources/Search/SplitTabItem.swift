@@ -89,19 +89,22 @@ struct SplitTabItem: View {
         .background {
             Group {
                 if live {
-                    LiveGround()
+                    LiveGround().modifier(LiveTurn())
                 } else {
                     RoundedRectangle(cornerRadius: 10, style: .continuous).fill(greys.tile)
+                        .transition(.resting)
                 }
             }
             .padding(.vertical, inset)
             .allowsHitTesting(false)
+            .animation(Motion.quick, value: live)
         }
         .overlay {
             RoundedRectangle(cornerRadius: 10, style: .continuous)
                 .strokeBorder(hairline, lineWidth: live && greys.lifts ? 0 : 1)
                 .padding(.vertical, inset)
                 .allowsHitTesting(false)
+                .animation(Motion.quick, value: live)
         }
         .contentShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
         .accessibilityElement(children: .contain)

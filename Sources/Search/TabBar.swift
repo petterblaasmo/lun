@@ -370,8 +370,8 @@ struct TabBar: View {
         }
         .animation(Motion.quick, value: landing)
         // As in the column: a pick moves the row only where a folded group
-        // shows the tab picked.
-        .animation(Motion.glide, value: browser.frontFoldedAway)
+        // shows the tab picked, or opens for it.
+        .animation(Motion.glide, value: browser.rowsTurned)
         // The row makes room for the field on the same spring as everything
         // else. Without this the widths changed between one frame and the next
         // and the tabs appeared to jump aside.
