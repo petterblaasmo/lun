@@ -903,13 +903,19 @@ struct Nothing: View {
 struct Quick: View {
     let title: String
     var tint: Color = Palette.ink
+    /// On the deep ground of a page of Lun's own rather than let through to
+    /// what it lies on: for a row lit under the pointer, where the row's
+    /// wash, the pill's and a space's colour together left a red word
+    /// under 3:1.
+    var solid = false
     let act: () -> Void
     @State private var hovering = false
     @Environment(\.isEnabled) private var enabled
 
-    init(_ title: String, tint: Color = Palette.ink, act: @escaping () -> Void) {
+    init(_ title: String, tint: Color = Palette.ink, solid: Bool = false, act: @escaping () -> Void) {
         self.title = title
         self.tint = tint
+        self.solid = solid
         self.act = act
     }
 
@@ -927,6 +933,7 @@ struct Quick: View {
                 // Not lit where it can't be pressed (Pausing…): dimmed
                 // and lit, it still looked ready.
                 .background(hovering && enabled ? Palette.fillHover : Palette.fill, in: Capsule())
+                .background(solid ? Palette.deep : .clear, in: Capsule())
                 // A point over and under to land on: 22 drawn, 24 pressed.
                 .padding(.vertical, 1)
                 .contentShape(Rectangle())

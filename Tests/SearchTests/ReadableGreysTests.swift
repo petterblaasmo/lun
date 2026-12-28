@@ -53,7 +53,8 @@ final class ReadableGreysTests: XCTestCase {
             // key refused.
             for ground in [raised, field, card].joined() { assertReads(red, on: ground, dark: dark) }
             // Every question's button; a bookmark's, a new tab's site's, a
-            // password's and a profile's own.
+            // password's and a profile's own; a download's, on a pill that
+            // brings the page's ground with it (Quick.solid).
             for ground in [raised, popover, field, page, card].joined() {
                 assertReads(red, on: on(ground, Palette.NS.fill, "a pill on ", dark: dark), dark: dark)
                 assertReads(red, on: on(ground, Palette.NS.fillHover, "a pill under the pointer on ", dark: dark), dark: dark)
