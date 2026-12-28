@@ -3052,6 +3052,10 @@ final class Bench {
             walk(root)
             answer(["lines": lines, "folded": browser.folded, "sidebar": browser.sidebar])
 
+        case "hearth":
+            // The glow under a page with nothing to show yet (HearthFrames).
+            answer(HearthFrames.run(browser, request))
+
         case "cross":
             // A tab's cross clicked as a hand clicks it (#308), the tab's own
             // gestures watching: the tabs across the top ("where": "strip")

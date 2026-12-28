@@ -1108,6 +1108,7 @@ struct LittleView: View {
             // the page's white while it loads: the stage's, not drawn behind
             // it, where a page leaning would leave a strip of it.
             WebStage(page: holds() ? tab.built ?? tab.web : nil, corner: corner, grounded: true)
+                .environment(\.spaceTint, tint)
             if let cards { CardsOverPage(browser: cards, tab: tab.id) }
             // A page that never came says so, with Try again, as in a tab.
             if let failure = tab.failure {
@@ -1122,6 +1123,13 @@ struct LittleView: View {
             Swiping(pulling: tab.pulling)
         }
         .animation(Motion.quick, value: tab.failure)
+    }
+
+    /// The colour of the space Open in names, as the button's intro wears
+    /// it; a pop-up's is its browser's.
+    private var tint: Color? {
+        guard let openIn else { return (tab.delegate as? Browser)?.washSpace.tint }
+        return openIn.current.flatMap { Spaces.known[$0]?.tint }
     }
 
     /// The page on screen — not one still on its way, which a page can

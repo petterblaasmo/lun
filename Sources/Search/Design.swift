@@ -115,6 +115,10 @@ enum Palette {
     /// carried row would land, an agent at work. The space's colour, as
     /// Settings' chosen row wears it; ink a step back where it has none.
     static func accent(_ space: Color?) -> Color { space ?? soft }
+    /// How much of that colour glows at the foot of a page with nothing to
+    /// show yet (Hearth.swift), where it is strongest. A dark ground
+    /// swallows more of a colour, so it takes a little more.
+    static let hearth: (light: CGFloat, dark: CGFloat) = (0.10, 0.14)
     /// What dims the window under a panel, and under a peek, which is a
     /// page over the page and wants the one behind further back.
     static let scrim = Color.black.opacity(0.10)
@@ -565,6 +569,11 @@ enum Metrics {
     /// The line along the page's top while it loads (LoadingLine): a
     /// hairline would be lost against a page's own top edge.
     static let loadingLine: CGFloat = 2
+    /// The glow at the foot of a page with nothing to show yet (Hearth), as
+    /// shares of the page's card: an ellipse a fifth wider than the card, so
+    /// its ends are never seen, and lying on the card's foot, so only its
+    /// upper half is.
+    static let hearth: (across: CGFloat, high: CGFloat) = (1.2, 0.64)
     /// Where the first tab starts. The traffic lights run from 19 to 79 —
     /// measured, not guessed — so this leaves them the same air on their right
     /// that the window gives them on their left.
@@ -1430,25 +1439,19 @@ enum Motion {
     enum Loop {
         /// The ring in a tab while its page loads.
         case spin
-        /// The light passing over a peeked page's bones.
-        case sweep
-        /// The glow under the address field.
+        /// The glow under the address field, and an empty page's (Hearth).
         case breathe
     }
 
     /// `animation` made to go round as `loop` does (how long, at what pace,
     /// and for the breath its way back), or nil where it should hold still.
     /// The ring turns whatever is asked: it says a page is still coming,
-    /// and a ring standing still says the page has stopped. The light and
-    /// the breath are only there to be looked at, and stop with the rest.
+    /// and a ring standing still says the page has stopped. The breath is
+    /// only there to be looked at, and stops with the rest.
     static func loop<Turn: CAAnimation>(_ loop: Loop, _ animation: Turn) -> Turn? {
         switch loop {
         case .spin:
             animation.duration = 0.85
-        case .sweep:
-            guard !reduced else { return nil }
-            animation.duration = 1.3
-            animation.timingFunction = CAMediaTimingFunction(name: .easeInEaseOut)
         case .breathe:
             guard !reduced else { return nil }
             animation.duration = 2.6
@@ -1464,11 +1467,16 @@ enum Motion {
     }
 
     /// How many breaths the glow under the field takes before it rests, at
-    /// the top of the last (Breath), until the window is looked at again.
+    /// the top of the last (Breath), until the window is looked at again;
+    /// an empty page's (Hearth) the same.
     /// Breathing for ever, it had the Mac's window server draw the window
     /// again 30 times a second for as long as an empty tab was in front,
     /// 40-50% of a core (#493). A test asks for fewer.
     nonisolated(unsafe) static var breaths = 3
+
+    /// How long a page shows nothing before the glow at its foot comes
+    /// (Hearth): most pages have drawn by then and never have one.
+    static let hearthAfter: TimeInterval = 0.25
 
     /// "Something just arrived here": how far a sign swells and how long it
     /// takes each way (the downloads door as a download starts). Under

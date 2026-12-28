@@ -47,6 +47,7 @@ struct PaneStageView: NSViewRepresentable {
         stage.joined = joined
         stage.barsAbove = barsAbove
         stage.immersedID = immersed
+        stage.tint = context.environment.spaceTint
         stage.onCommit = commit
         stage.onFocus = focus
         stage.onFrames = frames
@@ -85,6 +86,10 @@ final class PaneStage: NSView {
             for slot in slots { slot.joined = joined }
             needsLayout = true
         }
+    }
+    /// The space's colour (StageView.tint).
+    var tint: Color? {
+        didSet { if tint != oldValue { for slot in slots { slot.tint = tint } } }
     }
     /// A bar lies along the pages' top (StageView.barsAbove). Kept here and
     /// handed to each slot as it is made, as `joined` is.
@@ -473,6 +478,7 @@ final class PaneStage: NSView {
             let slot = StageView()
             slot.corner = corner
             slot.joined = joined
+            slot.tint = tint
             slot.barsAbove = barsAbove
             slot.onLeans = { [weak self] in self?.leansChanged() }
             addSubview(slot, positioned: .below, relativeTo: divider)
