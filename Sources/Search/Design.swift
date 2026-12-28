@@ -952,8 +952,7 @@ enum Motion {
     }
 
     /// The curve AppKit runs a kind on. A spring has no bezier; the one the
-    /// two springs get was fitted by eye to glide for the Split View's
-    /// panes (PaneStage), and reads the same.
+    /// two springs get was fitted by eye to glide, and reads the same.
     static func timing(_ kind: Kind) -> CAMediaTimingFunction {
         switch kind {
         case .quick, .dissolve, .reveal: return CAMediaTimingFunction(name: .easeOut)
@@ -1095,10 +1094,22 @@ enum Motion {
             return eased
         }
         let fold = fold(out: out)
+        return spring(response: fold.response, damping: fold.damping, keyPath: keyPath)
+    }
+
+    /// ⌘S's spring (docking) the same way, for the Split View's pages making
+    /// room for one more and taking it back (PaneStage.slide): one slide, at
+    /// the column's own pace. The window server runs it, so it needs no
+    /// shorter curve on a Mac short of power, as ⌘S has none.
+    static func docking(keyPath: String) -> CASpringAnimation {
+        spring(response: dockResponse, damping: 1, keyPath: keyPath)
+    }
+
+    private static func spring(response: Double, damping: Double, keyPath: String) -> CASpringAnimation {
         let spring = CASpringAnimation(keyPath: keyPath)
         spring.mass = 1
-        spring.stiffness = pow(2 * .pi / fold.response, 2)
-        spring.damping = 4 * .pi * fold.damping / fold.response
+        spring.stiffness = pow(2 * .pi / response, 2)
+        spring.damping = 4 * .pi * damping / response
         spring.duration = spring.settlingDuration
         return spring
     }
@@ -1134,10 +1145,11 @@ enum Motion {
         reduced ? 0 : 0.15
     }
 
-    /// The Split View's pages moving to their new places, on timing(.glide):
-    /// the curve was fitted to glide's spring at this length.
+    /// When the Split View's pages are as good as in their places on
+    /// docking's spring, 95% of the way: a page that made room gives way to
+    /// its new layout then, while it still moves, not once it has stopped.
     static var panes: TimeInterval {
-        reduced ? 0 : 0.32
+        reduced ? 0 : 0.2
     }
 
     /// A window's frame following what it holds (the downloads card as its

@@ -116,6 +116,10 @@ struct SplitStage: View {
                             .environment(\.spaceTint, browser.washSpace.tint)
                     }
                 }
+                // The pages as they were, while a page comes or goes.
+                PaneCurtainView()
+                    .allowsHitTesting(false)
+                    .accessibilityHidden(true)
                 // Move, take out or close the page under the pointer, with
                 // Settings › Browsing › Mouse and trackpad › Controls over a
                 // page in Split View on. Not while a tab is carried over the

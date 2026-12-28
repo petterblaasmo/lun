@@ -328,12 +328,16 @@ final class PaneStage: NSView {
     private var snapped = false
     /// Just let go of: the pair then told of it is no move to show.
     fileprivate var dragged = false
-    /// Which change is the latest: a picture that arrives for an older one
-    /// is let go.
+    /// Which change is the latest: what ends an older one leaves it alone.
     fileprivate var generation = 0
-    /// The pictures standing in for pages while they move.
-    fileprivate var pictures: [NSImageView] = []
-    fileprivate var motionLog: [(NSImageView, CGRect, CGRect)] = []
+    /// The pages as they were before a move, over them while they slide.
+    fileprivate var pictures: [NSView] = []
+    /// What slides now, where each started and where it is going.
+    fileprivate var motionLog: [(NSView, CGRect, CGRect)] = []
+    /// A move to show once the pages are laid out where they go.
+    private var pending: Pending?
+    /// The page of a tab just closed, as it was last drawn (keepClosing).
+    fileprivate var closing: [Tab.ID: PageGhost] = [:]
 
     override var isFlipped: Bool { true }
 
@@ -361,26 +365,23 @@ final class PaneStage: NSView {
         // one leaving, the two swapping, the divider moving by itself — is
         // shown moving (see `animate`). Anything else, a tab switch among
         // them, is a cut, as it always was.
+        defer { closing = [:] }
         guard let move = motion(to: tabs, split: split), window != nil else {
             // The same pages again — SwiftUI asking once more — leave a move
             // under way alone; different ones cut it short.
-            if tabs.map(\.id) != self.tabs.map(\.id) || split?.sizes != self.split?.sizes {
-                generation += 1
-                clearPictures()
-            }
+            if tabs.map(\.id) != self.tabs.map(\.id) || split?.sizes != self.split?.sizes { endMove() }
             return apply(tabs, split: split, focused: focused)
         }
-        let before = placed()
-        let leaving = self.tabs.filter { before[$0.id] != nil }
-        generation += 1
-        let ticket = generation
-        capture(leaving) { [weak self] pictures in
-            guard let self, ticket == self.generation else { return }
-            self.clearPictures()
-            self.apply(tabs, split: split, focused: focused)
-            self.layoutSubtreeIfNeeded()
-            self.animate(move, from: before, pictures: pictures)
-        }
+        // Where they are this moment, a move turned back half way included,
+        // and as they are drawn there. A change not laid out yet is still to
+        // be seen, and what is on screen is what it started from.
+        let before = pending?.before ?? placed()
+        let drawings = pending?.drawings ?? drawings(of: self.tabs.filter { before[$0.id] != nil })
+        endMove()
+        apply(tabs, split: split, focused: focused)
+        // Shown at the end of the layout that puts the pages in their new
+        // places, so the first frame of them is the first of the move.
+        pending = Pending(move: move, before: before, drawings: drawings)
     }
 
     private func apply(_ tabs: [Tab], split: TabSplit?, focused: Tab.ID?) {
@@ -434,6 +435,9 @@ final class PaneStage: NSView {
             let slot = StageView()
             slot.corner = corner
             slot.joined = joined
+            slot.losing = { [weak self, weak slot] page in
+                if let slot { self?.keepClosing(page, in: slot) }
+            }
             addSubview(slot, positioned: .below, relativeTo: divider)
             slots.append(slot)
             let shadow = CALayer()
@@ -647,6 +651,10 @@ final class PaneStage: NSView {
                 .flatMap { frames.indices.contains($0) ? frames[$0] : nil }
             host.isHidden = page == nil || page?.width == 0
             if let page, host.frame != page { host.frame = page }
+        }
+        if let pending {
+            self.pending = nil
+            animate(pending)
         }
         var now: [Tab.ID: CGRect] = [:]
         for (index, tab) in tabs.enumerated() where shown(index) { now[tab.id] = frames[index] }
@@ -1157,113 +1165,112 @@ extension PaneStage {
         return nil
     }
 
-    /// Where each page on screen is now.
+    /// A move worked out, waiting for the layout that shows it.
+    struct Pending {
+        let move: Move
+        /// Where each page was, and how it was drawn there.
+        let before: [Tab.ID: CGRect]
+        let drawings: [Tab.ID: PageGhost]
+    }
+
+    /// Where each page on screen is now: on its way, where it has come to.
     fileprivate func placed() -> [Tab.ID: CGRect] {
         var out: [Tab.ID: CGRect] = [:]
         for (index, tab) in tabs.enumerated() where index < slots.count && !slots[index].isHidden {
-            out[tab.id] = slots[index].frame
+            let slot = slots[index]
+            out[tab.id] = slot.slides ? slot.layer?.presentation().map { convertFromLayer($0.frame) } ?? slot.frame : slot.frame
         }
         return out
     }
 
-    /// Pictures of the pages on screen, as they are. WebKit takes them in a
-    /// frame or so; one slower than a twentieth of a second, and the change
-    /// is a cut instead of a wait. Under Reduce Motion they are still
-    /// taken, for the dissolve. A test run makes the move anyway, with
-    /// stand-ins for the pictures still to come: a page just arrived in a
-    /// window on no screen can keep WebKit waiting for seconds, and so can
-    /// a busy machine.
-    fileprivate func capture(_ pages: [Tab], _ done: @escaping ([Tab.ID: NSImage]) -> Void) {
-        var pictures: [Tab.ID: NSImage] = [:]
-        var sizes: [Tab.ID: NSSize] = [:]
-        var waiting = pages.count
-        var finished = false
-        func finish() {
-            guard !finished else { return }
-            finished = true
-            done(pictures)
+    /// The pages as WebKit last drew them: its layers copied (PageGhost),
+    /// there at once. A picture asked of WebKit took it a frame or three, or
+    /// more than the move was let wait, and then there was no move.
+    private func drawings(of pages: [Tab]) -> [Tab.ID: PageGhost] {
+        var out = closing
+        for tab in pages where out[tab.id] == nil {
+            if let web = tab.built, web.window === window, !web.isHidden { out[tab.id] = PaneStage.drawing(web) }
         }
-        guard waiting > 0 else { return finish() }
-        for tab in pages {
-            guard let web = tab.built, web.window === window, !web.isHidden else {
-                waiting -= 1
-                if waiting == 0 { finish() }
-                continue
-            }
-            let size = web.bounds.size
-            sizes[tab.id] = size
-            web.takeSnapshot(with: nil) { image, _ in
-                MainActor.assumeIsolated {
-                    // A test run's window is on no screen, and WebKit pictures
-                    // nothing there: a plain stand-in, so what moves can
-                    // still be followed (see Bench, split motion).
-                    if let image { pictures[tab.id] = image }
-                    else if Store.testing { pictures[tab.id] = PaneStage.standIn(size) }
-                    waiting -= 1
-                    if waiting == 0 { finish() }
-                }
-            }
-        }
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.05) {
-            if !finished {
-                if Store.testing {
-                    for (id, size) in sizes where pictures[id] == nil { pictures[id] = PaneStage.standIn(size) }
-                } else {
-                    pictures = [:]
-                }
-            }
-            finish()
-        }
+        return out
     }
 
-    private static func standIn(_ size: NSSize) -> NSImage {
-        let image = NSImage(size: size)
-        image.lockFocus()
-        Palette.NS.hairline.setFill()
-        NSRect(origin: .zero, size: size).fill()
-        image.unlockFocus()
-        return image
+    private static func drawing(_ web: WKWebView) -> PageGhost? {
+        web.layer.flatMap { PageGhost.make(of: $0, drawn: web.bounds.size, laid: web.bounds.width) }
     }
 
-    /// The pictures moved from where the pages were to where they are now,
-    /// over pages already laid out at their new size — laid out once, never
-    /// frame by frame — then faded to the live pages. Cropped, never
-    /// squashed: a picture keeps its size and shows what fits.
-    fileprivate func animate(_ move: Move, from before: [Tab.ID: CGRect], pictures: [Tab.ID: NSImage]) {
-        let after = placed()
+    /// A tab of the pair closed or put down: its page leaves the slot before
+    /// the stage hears of it, so how it was drawn is kept from here, for the
+    /// pages left to slide over. Not a page the stage itself moves from one
+    /// slot to another, which its tab still has.
+    fileprivate func keepClosing(_ page: NSView, in slot: StageView) {
+        guard paired, !slot.isHidden, let web = page as? WKWebView,
+              let index = slots.firstIndex(where: { $0 === slot }), index < tabs.count, tabs[index].built !== web else { return }
+        let id = tabs[index].id
+        closing[id] = PaneStage.drawing(web)
+        // Its turn comes with this one; not kept for a page that left alone.
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) { [weak self] in self?.closing[id] = nil }
+    }
+
+    /// The change shown as one move, on ⌘S's own spring (Motion.docking).
+    /// The pages are laid out once, where they go, never frame by frame, and
+    /// slide there from where they were, each cut to its card on the way: so
+    /// what arrives is the page itself, in its place, with nothing to jump
+    /// or give way at the end. Over it goes how it was drawn before, with
+    /// the same top left corner, and that fades as they move: at once where
+    /// the page grows, so it opens out with its own content, and near the
+    /// end where it makes room, or its far side would be bare all the way.
+    ///
+    /// Opening and closing are the same move either way. The page on screen
+    /// slides aside to uncover the one coming, already in its place, and
+    /// back over the one going, which stands still.
+    ///
+    /// Nothing here knows which way the pages lie: only where each was and is.
+    private func animate(_ pending: Pending) {
+        let before = pending.before, after = placed()
         let reduced = Motion.reduced
-        var moving: [(NSImageView, CGRect?)] = []
-        for (id, image) in pictures {
-            guard let start = before[id] else { continue }
-            let view = NSImageView(frame: start)
-            view.image = image
-            view.imageScaling = .scaleNone
-            view.imageAlignment = .alignTopLeft
-            view.wantsLayer = true
-            view.layer?.backgroundColor = Palette.NS.ground.cgColor
-            // Moving as a card, when the pages are cards.
-            view.layer?.cornerRadius = corner
-            // Its foot's corners alone, under rows in the pages' colour. An
-            // image view is the way up the stage isn't.
-            if joined { view.layer?.maskedCorners = [.layerMinXMinYCorner, .layerMaxXMinYCorner] }
-            view.layer?.cornerCurve = .continuous
-            view.layer?.masksToBounds = corner > 0
-            addSubview(view, positioned: .below, relativeTo: divider)
-            self.pictures.append(view)
-            moving.append((view, after[id]))
+        let ticket = generation
+        // Over what SwiftUI draws in the pages' places, a new tab's empty
+        // page above all: that is uncovered as any other page is.
+        let host: NSView = window.flatMap { PaneCurtain.all.object(forKey: $0) } ?? self
+        var sliding: [(slot: StageView, start: CGRect)] = []
+        for (index, tab) in tabs.enumerated() where index < slots.count {
+            if let start = before[tab.id], after[tab.id] != nil, page(tab) != nil { sliding.append((slots[index], start)) }
         }
-        motionLog = moving.map { view, end in (view, view.frame, end ?? view.frame) }
-        // The page arriving comes up under the one making room for it.
-        if case .enter(let id) = move, let index = tabs.firstIndex(where: { $0.id == id }), index < slots.count {
-            let slot = slots[index]
-            slot.alphaValue = 0
+        for (id, drawing) in pending.drawings {
+            guard let start = before[id] else { continue }
+            let end = after[id]
+            // The one going stays under those that take its room, and over
+            // the dividers: a divider is uncovered with its page.
+            let under = end == nil && !reduced
+            let into = under ? self : host
+            let old = OldPage(drawing, in: into.convert(reduced ? start : end ?? start, from: self),
+                              like: slots.first?.layer)
+            if under { addSubview(old, positioned: .above, relativeTo: dividers.last) } else { into.addSubview(old) }
+            pictures.append(old)
+            if !reduced, end != nil { slide(old, from: into.convert(start, from: self)) }
+            let fade = { [weak self, weak old] (wait: TimeInterval) in
+                guard let old else { return }
+                self?.fade(old, after: wait)
+            }
+            let began = CACurrentMediaTime()
+            if let end, !reduced, let web = tabs.first(where: { $0.id == id }).flatMap({ page($0) as? WKWebView }) {
+                let grows = end.width > start.width + 0.5 || end.height > start.height + 0.5
+                // Not before WebKit has drawn it, or it came in tile by tile.
+                whenDrawn(web, at: end.size) { fade(grows ? 0 : max(0, began + Motion.panes - CACurrentMediaTime())) }
+            } else {
+                fade(Motion.panes)
+            }
+        }
+        if case .enter(let id) = pending.move, let index = tabs.firstIndex(where: { $0.id == id }), index < slots.count,
+           reduced || sliding.isEmpty {
+            // Nothing slides aside for it: under Reduce Motion, or beside a
+            // page SwiftUI draws, which is in its new place at once.
+            slots[index].alphaValue = 0
             NSAnimationContext.runAnimationGroup { context in
                 context.duration = reduced ? Motion.duration(.reveal) : Motion.duration(.settle)
                 context.timingFunction = CAMediaTimingFunction(name: .easeOut)
-                slot.animator().alphaValue = 1
+                slots[index].animator().alphaValue = 1
             }
-        }
-        if case .enter = move {
             for line in dividers where !line.isHidden {
                 line.alphaValue = 0
                 NSAnimationContext.runAnimationGroup { context in
@@ -1272,41 +1279,131 @@ extension PaneStage {
                 }
             }
         }
-        let fade = { [weak self] in
-            NSAnimationContext.runAnimationGroup({ context in
-                context.duration = Motion.duration(.reveal)
-                for (view, _) in moving { view.animator().alphaValue = 0 }
-            }, completionHandler: { [weak self] in
-                MainActor.assumeIsolated {
-                    for (view, _) in moving { view.removeFromSuperview() }
-                    self?.pictures.removeAll { view in moving.contains { $0.0 === view } }
-                }
-            })
-        }
-        // Under Reduce Motion nothing travels: the old pictures dissolve
-        // into the new layout. With Reduce animations, not even that.
-        guard !reduced else { return fade() }
-        NSAnimationContext.runAnimationGroup({ context in
-            // Search's glide, as near as a curve comes to its spring:
-            // quick away, settling without a bounce, in about 0.3 s.
-            context.duration = Motion.panes
-            context.timingFunction = Motion.timing(.glide)
-            context.allowsImplicitAnimation = true
-            for (view, end) in moving {
-                if let end {
-                    view.animator().frame = end
-                } else {
-                    // Leaving: a little smaller as it fades.
-                    view.animator().frame = view.frame.insetBy(dx: view.frame.width * 0.01, dy: view.frame.height * 0.01)
-                    view.animator().alphaValue = 0
-                }
+        guard !reduced, !sliding.isEmpty else { return }
+        for (index, tab) in tabs.enumerated() where index < slots.count && slots[index].layer?.backgroundColor == nil {
+            // Where WebKit has yet to draw, the page's own colour (backPages).
+            guard let web = page(tab) as? WKWebView else { continue }
+            effectiveAppearance.performAsCurrentDrawingAppearance {
+                slots[index].layer?.backgroundColor = web.underPageBackgroundColor.cgColor
             }
-        }, completionHandler: { MainActor.assumeIsolated { fade() } })
+        }
+        // Over the page they uncover or cover, and what hangs over a page
+        // over them all.
+        for card in [findBar, accountList, pairingCard] as [NSView?] { card?.layer?.zPosition = 2 }
+        CATransaction.begin()
+        CATransaction.setCompletionBlock { [weak self] in
+            MainActor.assumeIsolated { if let self, ticket == self.generation { self.endMove() } }
+        }
+        for (slot, start) in sliding {
+            slot.slides = true
+            slot.layer?.zPosition = 1
+            motionLog.append((slot, start, slot.frame))
+            slide(slot, from: start)
+        }
+        CATransaction.commit()
     }
 
-    fileprivate func clearPictures() {
+    /// `view`, in its place already, shown sliding there from `start`: its
+    /// edges on the way, and what is in it kept to its top left corner. Added
+    /// to where it is laid out, which may change meanwhile.
+    private func slide(_ view: NSView, from start: CGRect) {
+        guard let layer = view.layer, let stage = view.superview else { return }
+        let from = stage.convertToLayer(start), to = stage.convertToLayer(view.frame)
+        let all = view.convertToLayer(view.bounds)
+        let seen = view.convertToLayer(CGRect(x: 0, y: view.isFlipped ? 0 : view.bounds.height - start.height,
+                                              width: start.width, height: start.height))
+        let anchor = layer.anchorPoint
+        let place = Motion.docking(keyPath: "position")
+        place.fromValue = NSValue(point: CGPoint(x: from.minX - to.minX + anchor.x * (from.width - to.width),
+                                                 y: from.minY - to.minY + anchor.y * (from.height - to.height)))
+        place.toValue = NSValue(point: .zero)
+        // The corner and the size on their own, never "bounds" whole: a page
+        // that grows starts out smaller than it is, and the window server
+        // turns a rectangle of less than no width over, with its far side as
+        // the corner. The page came in from half a window away.
+        let corner = Motion.docking(keyPath: "bounds.origin"), room = Motion.docking(keyPath: "bounds.size")
+        corner.fromValue = NSValue(point: CGPoint(x: seen.minX - all.minX, y: seen.minY - all.minY))
+        corner.toValue = NSValue(point: .zero)
+        room.fromValue = NSValue(size: CGSize(width: seen.width - all.width, height: seen.height - all.height))
+        room.toValue = NSValue(size: .zero)
+        for (key, animation) in [("place", place), ("corner", corner), ("room", room)] {
+            animation.isAdditive = true
+            // Where it was until it sets off, never a glimpse of the end.
+            animation.fillMode = .backwards
+            animation.preferredFrameRateRange = CAFrameRateRange(minimum: 80, maximum: 120, preferred: 120)
+            layer.add(animation, forKey: "slide.\(key)")
+        }
+    }
+
+    /// A page's old drawing faded out over the page, and gone after it.
+    private func fade(_ old: NSView, after wait: TimeInterval) {
+        guard old.superview != nil, let layer = old.layer else { return }
+        let gone = { [weak self, weak old] in
+            old?.removeFromSuperview()
+            self?.pictures.removeAll { $0 === old }
+        }
+        let length = Motion.duration(.reveal)
+        guard length > 0 else { return gone() }
+        CATransaction.begin()
+        CATransaction.setCompletionBlock { MainActor.assumeIsolated { gone() } }
+        let fade = CABasicAnimation(keyPath: "opacity")
+        fade.fromValue = 1
+        fade.toValue = 0
+        fade.beginTime = layer.convertTime(CACurrentMediaTime(), from: nil) + wait
+        fade.duration = length
+        fade.timingFunction = Motion.timing(.reveal)
+        // Seen until it begins, and not again once it is over.
+        fade.fillMode = .both
+        fade.isRemovedOnCompletion = false
+        layer.add(fade, forKey: "fade")
+        CATransaction.commit()
+    }
+
+    /// Calls back once WebKit has drawn `web` at `size`, or after a third of
+    /// a second: the layer it cuts the page to takes the size in the same
+    /// commit as the drawing (PinnedDrawing.drawing).
+    private func whenDrawn(_ web: WKWebView, at size: CGSize, _ then: @escaping @MainActor () -> Void) {
+        var watched: [NSKeyValueObservation] = []
+        var called = false
+        let call = {
+            guard !called else { return }
+            called = true
+            watched.forEach { $0.invalidate() }
+            watched = []
+            then()
+        }
+        let look = { [weak web] in
+            guard !called, let root = web?.layer, let clip = web.flatMap(PinnedDrawing.frameClip) else { return }
+            let seen = PinnedDrawing.drawing(clip)
+            let drawn = root.convert(seen.bounds, from: seen).size
+            if abs(drawn.width - size.width) < 1, abs(drawn.height - size.height) < 1 { call() }
+        }
+        if let clip = PinnedDrawing.frameClip(web) {
+            // Its other layers follow in the same commit: looked at after it.
+            watched = [clip, PinnedDrawing.drawing(clip)].map { layer in
+                layer.observe(\.bounds) { _, _ in DispatchQueue.main.async { MainActor.assumeIsolated { look() } } }
+            }
+        }
+        // The size it has: nothing to wait for.
+        DispatchQueue.main.async { look() }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.33) { call() }
+    }
+
+    /// The move over, or cut short: the pages in their places, nothing over
+    /// them and nothing of the move left on them.
+    fileprivate func endMove() {
+        generation += 1
+        pending = nil
         for view in pictures { view.removeFromSuperview() }
         pictures.removeAll()
+        motionLog.removeAll()
+        for slot in slots where slot.slides {
+            for key in ["place", "corner", "room"] { slot.layer?.removeAnimation(forKey: "slide.\(key)") }
+            slot.layer?.zPosition = 0
+            slot.slides = false
+        }
+        // Unless a page is growing for another reason too (backPages).
+        if rebacking == nil { for slot in slots { slot.layer?.backgroundColor = nil } }
     }
 
     /// Each divider on screen, in the stage from its top-left: for the bench.
@@ -1321,7 +1418,8 @@ extension PaneStage {
     var moment: [String: Any] {
         func box(_ r: CGRect) -> [Double] { [r.minX, r.minY, r.width, r.height].map { (Double($0) * 100).rounded() / 100 } }
         var pages: [[String: Any]] = []
-        for (index, tab) in tabs.enumerated() where index < slots.count && !slots[index].isHidden {
+        // A change not laid out yet has moved nothing on screen.
+        for (index, tab) in tabs.enumerated() where pending == nil && index < slots.count && !slots[index].isHidden {
             let layer = slots[index].layer
             pages.append(["id": tab.id.uuidString.prefix(8).lowercased(), "laid": box(slots[index].frame),
                           "drawn": box(layer?.presentation()?.frame ?? slots[index].frame),
@@ -1332,8 +1430,8 @@ extension PaneStage {
         }]
     }
 
-    /// The pictures moving now, where each started and where it is going,
-    /// and where it is this moment: for the bench.
+    /// The pages moving now, where each started and where it is going, and
+    /// where it is this moment: for the bench.
     var motionNow: [[String: [Double]]] {
         motionLog.compactMap { view, start, end in
             guard view.superview != nil else { return nil }
@@ -1342,6 +1440,55 @@ extension PaneStage {
             return ["from": box(start), "to": box(end), "now": box(now)]
         }
     }
+}
+
+/// How a page was drawn before the pages moved, in a card like the page's
+/// own: over the page while it slides to its place, or, of the page going, in
+/// the place it had (PaneStage.animate). Only its edges move; what is in it
+/// is WebKit's own drawing, kept to its top left corner.
+private final class OldPage: NSView {
+    init(_ drawing: PageGhost, in frame: CGRect, like card: CALayer?) {
+        super.init(frame: frame)
+        wantsLayer = true
+        autoresizesSubviews = false
+        layer?.masksToBounds = true
+        layer?.cornerCurve = .continuous
+        if let card {
+            layer?.cornerRadius = card.cornerRadius
+            layer?.maskedCorners = card.maskedCorners
+            layer?.borderWidth = card.borderWidth
+            layer?.borderColor = card.borderColor
+        }
+        drawing.frame = CGRect(x: 0, y: bounds.height - drawing.size.height, width: drawing.size.width, height: drawing.size.height)
+        addSubview(drawing)
+    }
+
+    required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
+
+    override func hitTest(_ point: NSPoint) -> NSView? { nil }
+}
+
+/// Over what SwiftUI draws on the pages (SplitStage): where the pages' old
+/// drawings go while they slide. An empty page is SwiftUI's, over the stage,
+/// and stood there whole from the first frame, with the page making room for
+/// it sliding away underneath, unseen.
+final class PaneCurtain: NSView {
+    /// Each window's, for its stage to find.
+    static let all = NSMapTable<NSWindow, PaneCurtain>.weakToWeakObjects()
+
+    override var isFlipped: Bool { true }
+    override func hitTest(_ point: NSPoint) -> NSView? { nil }
+
+    override func viewWillMove(toWindow newWindow: NSWindow?) {
+        super.viewWillMove(toWindow: newWindow)
+        if let window, Self.all.object(forKey: window) === self { Self.all.removeObject(forKey: window) }
+        if let newWindow { Self.all.setObject(self, forKey: newWindow) }
+    }
+}
+
+struct PaneCurtainView: NSViewRepresentable {
+    func makeNSView(context: Context) -> PaneCurtain { PaneCurtain() }
+    func updateNSView(_ view: PaneCurtain, context: Context) {}
 }
 
 /// The find bar's box over the page's corner is wider and taller than its
