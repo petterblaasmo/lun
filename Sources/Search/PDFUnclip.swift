@@ -86,7 +86,9 @@ enum PDFUnclip {
         // it is changed.
         const grown = new Map();
         if (box === main) for (let el = above(box); el; el = above(el)) {
-            if (el.offsetHeight) grown.set(el, counted(el, el.offsetHeight + boxes.get(box)));
+            // html has the window to itself, and no height when all is so laid.
+            const high = el === page ? Math.max(el.offsetHeight, innerHeight) : el.offsetHeight;
+            if (high) grown.set(el, counted(el, high + boxes.get(box)));
         }
         for (let el = box; el; el = above(el)) {
             if (kept.has(el)) break;

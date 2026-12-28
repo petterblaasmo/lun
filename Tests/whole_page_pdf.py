@@ -45,9 +45,9 @@ PAGES = {
               "#main{height:100%;overflow:auto}</style><div id=main>" + LINES + FOOT + "</div>`; } })</script>",
     # The body is what scrolls, html being held to the window.
     "body": CSS + "<style>html{height:100%;overflow:hidden}body{height:100%;overflow:auto}</style>"
-            "<script>document.body.id='main'</script>" + LINES + FOOT,
+            "<body id=main>" + LINES + FOOT,
     "bodyfixed": CSS + "<style>html{overflow:hidden}body{position:fixed;inset:0;overflow-y:scroll}</style>"
-                 "<script>document.body.id='main'</script>" + LINES + FOOT,
+                 "<body id=main>" + LINES + FOOT,
     # It scrolls a little, and a box in it has the page.
     "little": CSS + "<style>html{height:100%;overflow:hidden}body{height:100%;overflow:auto}#main{height:calc(100% + 20px);overflow:auto}</style>"
               "<div id=main>" + LINES + FOOT + "</div>",
