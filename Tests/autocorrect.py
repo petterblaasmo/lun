@@ -51,6 +51,7 @@ ROOT = Path(__file__).resolve().parents[1]
 BUILT = ROOT / "build" / "Lun.app"
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import copy_apart  # noqa: E402
+import probe_settings  # noqa: E402
 # Never a copy of the real Lun: it would take the links meant for it.
 copy_apart.check(BUILT)
 HOME = os.path.expanduser("~")
@@ -84,12 +85,10 @@ def ours():
 
 def wipe():
     subprocess.run(["rm", "-rf", SUPPORT])
-    for domain in (SUITE, ID):
-        subprocess.run(["defaults", "delete", domain], capture_output=True)
+    probe_settings.forget(SUITE, ID)
     for folder in ("WebKit", "Caches", "HTTPStorages", "Saved Application State"):
         name = f"{ID}.savedState" if folder == "Saved Application State" else ID
         subprocess.run(["rm", "-rf", f"{HOME}/Library/{folder}/{name}"])
-    subprocess.run(["rm", "-f", f"{HOME}/Library/Preferences/{ID}.plist", f"{HOME}/Library/Preferences/{SUITE}.plist"])
 
 def make_copy():
     shutil.copytree(BUILT, COPY, symlinks=True)

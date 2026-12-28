@@ -88,6 +88,7 @@ ROOT = Path(__file__).resolve().parents[1]
 APP = str(ROOT / "build" / "Lun.app")
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import copy_apart  # noqa: E402
+import probe_settings  # noqa: E402
 # Never a copy of the real Lun: it would take the links meant for it.
 copy_apart.check(APP)
 WEBKIT = copy_apart.webkit(APP)
@@ -159,7 +160,7 @@ def holding(): return set(subprocess.run(["lsof", "-t", "--", SOCK], capture_out
 def pids(): return sorted((started & running()) | (holding() & running()))
 
 def wipe():
-    subprocess.run(["rm", "-rf", SUPPORT]); subprocess.run(["defaults", "delete", SUITE], capture_output=True)
+    subprocess.run(["rm", "-rf", SUPPORT]); probe_settings.forget(SUITE)
 
 def main_checkout():
     git = lambda *a: subprocess.run(["git", "-C", str(ROOT), "rev-parse", *a], capture_output=True, text=True).stdout.strip()

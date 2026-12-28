@@ -81,7 +81,7 @@ enum IconTiles {
         if tab.shy { marks.append("Private") }
         if tab.recording { marks.append("Recording") }
         marks += CaptureSign.words(tab)
-        if !tab.loading && tab.muted { marks.append("Muted") } else if !tab.loading && tab.noisy { marks.append("Playing sound") }
+        if !tab.loading && tab.muted { marks.append(tab.sound.site == nil ? "Muted" : "Site muted") } else if !tab.loading && tab.noisy { marks.append("Playing sound") }
         if !marks.isEmpty { lines.append(marks.joined(separator: " · ")) }
         return lines.joined(separator: "\n")
     }
@@ -92,18 +92,19 @@ enum IconTiles {
 /// built again for a change none of them showed.
 struct IconTile: View, Equatable {
     @Environment(\.greys) private var greys
-    @Environment(\.tabShortcutNumbers) private var shortcutNumbers
     let browser: Browser
     /// Where this window has its tabs (#502).
     private var layout: TabLayout { browser.layout }
     @ObservedObject var prefs: Preferences
     @ObservedObject var tab: Tab
+    @ObservedObject var nav: Navigation
     let live: Bool
-    let pill: Namespace.ID
     let close: () -> Void
     var interactive = true
     /// Half of a pair: the pair's tile draws the ground and the edge.
     var half = false
+    /// Its split's own name (TabSplit.name), said before its title.
+    var splitName: String? = nil
     /// Picked with ⌘ or ⇧.
     private let selected: Bool
     /// Picked along with others: its press leaves the pick be.
@@ -114,28 +115,29 @@ struct IconTile: View, Equatable {
     /// rest of that is the tab's own, read as the tile is drawn.
     private let grouped: Bool
 
-    init(browser: Browser, prefs: Preferences, tab: Tab, live: Bool, pill: Namespace.ID,
-         close: @escaping () -> Void, interactive: Bool = true, half: Bool = false) {
+    init(browser: Browser, prefs: Preferences, tab: Tab, live: Bool,
+         close: @escaping () -> Void, interactive: Bool = true, half: Bool = false, splitName: String? = nil) {
         self.browser = browser
         self.prefs = prefs
         self.tab = tab
+        nav = tab.nav
         self.live = live
-        self.pill = pill
         self.close = close
         self.interactive = interactive
         self.half = half
+        self.splitName = splitName
         selected = browser.selectedTabIDs.contains(tab.id)
         pickedAmongOthers = browser.isPickedAmongOthers(tab)
-        peek = browser.peekFrom == tab.id ? browser.peekTab : nil
+        peek = browser.peek(of: tab)
         grouped = browser.group(of: tab) != nil
     }
 
     /// The close action is left out: it closes the same tab every time.
     static func == (a: IconTile, b: IconTile) -> Bool {
         a.browser === b.browser && a.prefs === b.prefs && a.tab === b.tab && a.live == b.live
-            && a.pill == b.pill && a.interactive == b.interactive && a.half == b.half
+            && a.interactive == b.interactive && a.half == b.half
             && a.selected == b.selected && a.pickedAmongOthers == b.pickedAmongOthers
-            && a.peek === b.peek && a.grouped == b.grouped
+            && a.peek === b.peek && a.grouped == b.grouped && a.splitName == b.splitName
     }
 
     @State private var hovering = false
@@ -153,7 +155,10 @@ struct IconTile: View, Equatable {
     @State private var me = UUID()
 
     // The host on every tile, as a tile has no room to say it (7c1028f4).
-    private var tip: String { IconTiles.tip(tab, address: AtRest.said(tab.restAddress, always: true)) }
+    private var tip: String {
+        let own = IconTiles.tip(tab, address: AtRest.said(tab.restAddress, always: true))
+        return splitName.map { "\($0)\n\(own)" } ?? own
+    }
     private var speaker: Bool { CornerSpeaker.shows(for: tab) }
     private var closable: Bool { interactive && tab.pin == nil }
     private var dwelled: Bool { dwelledOn == tab.id }
@@ -171,6 +176,10 @@ struct IconTile: View, Equatable {
     /// How long the pointer stays on a tile before its cross shows: a pass
     /// over the column, or a click for the tab or its address, is quicker.
     static let crossDwell: Duration = .milliseconds(500)
+    static let usualDwell: @MainActor () async -> Void = { try? await Task.sleep(for: crossDwell) }
+    /// The dwell, waited out. Set only by tests, whose pointer is as quick
+    /// as they say on however slow a Mac.
+    static var dwell = usualDwell
     /// The cross, in the tile's terms: a small disc on its top-leading
     /// corner, a little past it, as the speaker sits on the bottom-trailing
     /// one. It takes presses there only — never the middle, where a click
@@ -184,7 +193,7 @@ struct IconTile: View, Equatable {
             controls(face)
         } else {
             // One of the map's: only its picture (see SideRow's body).
-            face.transition(.row(from: .center))
+            face.cornerSpeaker(tab).transition(.row(from: .center))
         }
     }
 
@@ -193,9 +202,7 @@ struct IconTile: View, Equatable {
             if middleCrossShows {
                 // The cross, drawn over this with what takes its press.
                 Color.clear
-            } else if interactive, let number = shortcutNumbers[tab.id] {
-                TabShortcutNumber(number: number)
-            } else if tab.loading {
+            } else if nav.loading {
                 Ring()
             } else if tab.isBlank {
                 Image(systemName: "plus.magnifyingglass")
@@ -209,6 +216,7 @@ struct IconTile: View, Equatable {
                     .stepsBack(pointsAtCross && crossShows)
             }
         }
+        .modifier(NumberInPlace(numbers: browser.tabNumbers, id: tab.id, on: interactive && !middleCrossShows))
         .frame(width: Metrics.iconTile, height: Metrics.iconTile)
         .overlay {
             if closable && middle {
@@ -236,9 +244,7 @@ struct IconTile: View, Equatable {
                 PeekBadge(page: page, size: 12).padding(1)
             }
         }
-        .overlay(alignment: .bottomTrailing) {
-            if speaker { CornerSpeaker(tab: tab) }
-        }
+        .background { if interactive, !half { browser.warmth(on: tab.id) } }
         .background { if !half { ground.animation(Motion.quick, value: live) } }
         .overlay {
             if selected {
@@ -247,7 +253,7 @@ struct IconTile: View, Equatable {
                     .allowsHitTesting(false)
             }
         }
-        .animation(Motion.quick, value: tab.loading)
+        .animation(Motion.quick, value: nav.loading)
         .animation(Motion.quick, value: speaker)
         .animation(Motion.quick, value: tab.recording)
     }
@@ -278,6 +284,7 @@ struct IconTile: View, Equatable {
         })
         .modifier(ModifiedTabClick { browser.extendTabSelection(to: tab, modifiers: $0) })
         .modifier(OptionClick { browser.optionClick(tab) })
+        .cornerSpeaker(tab)
         .overlay { MiddleClick(tap: true, drop: prefs.splitView && !half ? (browser, tab) : nil, act: close) }
         .onHover { over in hovering = over }
         // Begun again for another tab in this tile, and for one just picked:
@@ -285,7 +292,7 @@ struct IconTile: View, Equatable {
         .task(id: CrossWait(tab: tab.id, live: live, waits: awaitsCross)) {
             guard awaitsCross else { dwelledOn = nil; overCross = false; return }
             guard !dwelled else { return }
-            try? await Task.sleep(for: Self.crossDwell)
+            await Self.dwell()
             if !Task.isCancelled { dwelledOn = tab.id }
         }
         .onAppear {
@@ -312,16 +319,15 @@ struct IconTile: View, Equatable {
         .onChange(of: tip) { _, tip in
             if let frame = IconTiles.frame(of: me) { IconTiles.seen(tab.id, tile: me, frame: frame, tip: tip) }
         }
-        .contextMenu { TabMenu(browser: browser, tab: tab, close: close) }
         // A tile has no address to open: its card hangs from it (ideas 1081, 1118).
         .modifier(SiteCardPanel.Square(id: tab.id))
         // The title, after the system's tooltip delay. Nothing else comes
         // out under the pointer: no title sliding out, no column widening.
         .help(tip)
-        .accessibilityElement(children: .ignore)
-        .accessibilityLabel(tip)
-        .accessibilityAddTraits(.isButton)
-        .accessibilityAction(named: "Close tab") { close() }
+        // The host as in the tooltip, there being no room to show it.
+        .modifier(SpokenTab(tab, in: browser, live: live, half: half, rest: AtRest.said(tab.restAddress, always: true),
+                            peeked: peek != nil, close: close))
+        .contextMenu { TabMenu(browser: browser, tab: tab, close: close) }
         .animation(nil, value: hovering)
         .animation(Motion.quick, value: crossShows)
         .transition(.row(from: .center))
@@ -354,20 +360,35 @@ struct IconTile: View, Equatable {
     private var ground: some View {
         if live {
             LiveGround()
-                .modifier(LiveMatch(id: LivePill.id(browser), in: pill))
+                .modifier(LiveTurn())
         } else if selected {
-            RoundedRectangle(cornerRadius: 10, style: .continuous).fill(greys.wash)
+            RoundedRectangle(cornerRadius: 10, style: .continuous).fill(greys.wash).transition(.resting)
         } else if hovering {
-            RoundedRectangle(cornerRadius: 10, style: .continuous).fill(greys.hover)
+            RoundedRectangle(cornerRadius: 10, style: .continuous).fill(greys.hover).transition(.resting)
         }
     }
 }
 
+extension View {
+    /// `tab`'s speaker in the corner of its square or tile. Goes on after the
+    /// square's own gestures, as the tile's cross does: under them a press on
+    /// the speaker was the square's as well, and took you to the page.
+    /// `lift`: how far up the square's own corner is, in a taller view.
+    func cornerSpeaker(_ tab: Tab, shown: Bool = true, lift: CGFloat = 0) -> some View {
+        let shown = shown && CornerSpeaker.shows(for: tab)
+        return overlay(alignment: .bottomTrailing) { if shown { CornerSpeaker(tab: tab).padding(.bottom, lift) } }
+            .animation(Motion.quick, value: shown)
+    }
+}
+
 /// The speaker of a tile: small, in its bottom corner, on a disc of the
-/// column's ground so it reads over any mark. A press mutes or unmutes.
-/// A pinned square wears it too, in the column and across the top (idea 1328).
+/// column's ground so it reads over any mark. A press mutes or unmutes, and
+/// does nothing else: it answers the pointer itself, a button on a square
+/// that is one too. A pinned square wears it as well, in the column and
+/// across the top (idea 1328).
 struct CornerSpeaker: View {
     @ObservedObject var tab: Tab
+    @State private var hovering = false
 
     /// Whether a tile or a square of `tab` wears it: its page plays sound,
     /// or was muted, and isn't on its way (the ring has the place then).
@@ -377,8 +398,9 @@ struct CornerSpeaker: View {
         Button(action: tab.toggleMute) {
             Image(systemName: tab.muted ? "speaker.slash.fill" : "speaker.wave.2.fill")
                 .font(.system(size: 6.5))
-                .foregroundStyle(Palette.muted)
+                .foregroundStyle(hovering ? Palette.ink : Palette.muted)
                 .frame(width: 13, height: 13)
+                .background(hovering ? Palette.fillHover : .clear, in: Circle())
                 .background(Palette.ground, in: Circle())
                 .overlay(Circle().strokeBorder(Palette.hairline, lineWidth: 0.5))
                 .contentShape(Circle())
@@ -386,8 +408,9 @@ struct CornerSpeaker: View {
         // As small to land on as it is drawn: the tile around it is the
         // tab's own press.
         .buttonStyle(Gives(to: 0.85, dims: false))
-        .accessibilityLabel(tab.muted ? "Unmute Tab" : "Mute Tab")
-        .help(tab.muted ? "Unmute Tab" : "Mute Tab")
+        .hovers($hovering)
+        .accessibilityLabel(tab.sound.says)
+        .help(tab.sound.says)
         .offset(x: 3, y: 3)
     }
 }
@@ -403,7 +426,8 @@ struct IconPair: View {
     let live: Bool
     var focusedID: Tab.ID? = nil
     let interactive: Bool
-    let pill: Namespace.ID
+    /// The split's own name (TabSplit.name), said with each page's title.
+    var name: String? = nil
 
     @Environment(\.greys) private var greys
     /// Carried and about to come apart: the half that stays dims.
@@ -421,8 +445,14 @@ struct IconPair: View {
         .background {
             // The split's own ground, lighter than the live grey that sits on
             // the half the keys go to.
-            RoundedRectangle(cornerRadius: 10, style: .continuous)
-                .fill(live ? greys.wash : greys.tile)
+            Group {
+                if live {
+                    RoundedRectangle(cornerRadius: 10, style: .continuous).fill(greys.wash).modifier(LiveTurn())
+                } else {
+                    RoundedRectangle(cornerRadius: 10, style: .continuous).fill(greys.tile).transition(.resting)
+                }
+            }
+            .animation(Motion.quick, value: live)
         }
         .overlay {
             RoundedRectangle(cornerRadius: 10, style: .continuous)
@@ -440,20 +470,23 @@ struct IconPair: View {
             if let a = now[0], let b = now[1] { IconTiles.pairs[a] = b }
         }
         .accessibilityElement(children: .contain)
-        .accessibilityLabel("Split tabs")
+        .accessibilityLabel(name ?? "Split tabs")
     }
 
     private func half(_ tab: Tab) -> some View {
-        IconTile(browser: browser, prefs: prefs, tab: tab, live: focused == tab.id, pill: pill,
-                 close: { browser.closeTab(tab) }, interactive: interactive, half: true)
+        IconTile(browser: browser, prefs: prefs, tab: tab, live: focused == tab.id,
+                 close: { browser.closeTab(tab) }, interactive: interactive, half: true, splitName: name)
             .opacity(separation.leaving.map { leaving in leaving != tab.id && pages.contains { $0.id == leaving } } == true ? 0.35 : 1)
             .background {
-                if focused == tab.id {
-                    RoundedRectangle(cornerRadius: 10, style: .continuous)
-                        .fill(greys.pinLive)
-                        .padding(2)
-                        .modifier(LiveMatch(id: LivePill.id(browser), in: pill))
+                ZStack {
+                    if focused == tab.id {
+                        RoundedRectangle(cornerRadius: 10, style: .continuous)
+                            .fill(greys.pinLive)
+                            .padding(2)
+                            .modifier(LiveTurn())
+                    }
                 }
+                .animation(Motion.quick, value: focused)
             }
     }
 }
@@ -468,7 +501,7 @@ struct IconGroupBracket: View {
         // The bracket down the tiles' leading edge, from the heading to the
         // last of them: thin, the hairline's grey a little darker.
         Capsule()
-            .fill(Palette.ink.opacity(0.18))
+            .fill(Palette.bracket)
             .frame(width: 2)
             .opacity(folded ? 0 : 1)
             .allowsHitTesting(false)

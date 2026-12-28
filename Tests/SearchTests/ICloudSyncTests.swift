@@ -4,7 +4,7 @@ import AppKit
 import CloudKit
 @testable import Search
 
-/// Sync with iCloud (ICloudSync.swift), against SYNC.md in Search-iOS: the
+/// Sync with iCloud (ICloudSync.swift), against SYNC.md: the
 /// JSON both apps read, latest wins, joining merges, no echo, what never
 /// goes up. CloudKit itself never runs here: the engine is a stand-in that
 /// keeps what would be sent and hands over what iCloud "has", and this Mac
@@ -89,6 +89,9 @@ final class ICloudSyncTests: XCTestCase {
         func adopt(spaces: [Space], removing: Bool) { spaceList = spaces; removedSpaces = removing; adopted.append("spaces") }
         func pins(_ space: UUID) -> [PinDef] { pinList[space] ?? [] }
         func adopt(pins: [PinDef], space: UUID) { pinList[space] = pins; adopted.append("pins") }
+        /// The pins it shows in every space.
+        var everySpace: [PinDef] = []
+        func pinsInEverySpace() -> [PinDef] { everySpace }
         func pinFolders(_ space: UUID) -> [PinFolder] { folderList[space] ?? [] }
         func adopt(pinFolders: [PinFolder], space: UUID) { folderList[space] = PinTree.sanitized(pinFolders); adopted.append("folders") }
         func bookmarks() -> [Bookmark] { marks }
@@ -106,20 +109,24 @@ final class ICloudSyncTests: XCTestCase {
         /// Nil: still being read from its file.
         var places: [DeviceHistory.Place]? = []
         func history() -> [DeviceHistory.Place]? { places }
+        /// Its lists are an older copy's: said once.
+        var behind = false
+        func misread() -> Bool { defer { behind = false }; return behind }
+        /// How often its lists were copied before a merge, and whether they
+        /// can be (a full disk).
+        var copies = 0
+        var copying = true
+        func copyLists() -> Bool {
+            if copying { copies += 1 }
+            return copying
+        }
     }
 
     private var defaults: UserDefaults!
-    private var suite: String!
 
     override func setUp() {
         super.setUp()
-        suite = "icloud-tests-\(UUID().uuidString)"
-        defaults = UserDefaults(suiteName: suite)
-    }
-
-    override func tearDown() {
-        defaults.removePersistentDomain(forName: suite)
-        super.tearDown()
+        defaults = MemoryDefaults()
     }
 
     private func make(_ mac: FakeMac, _ engine: FakeEngine, available: Bool = true, defaults: UserDefaults? = nil) -> ICloudSync {
@@ -323,7 +330,8 @@ final class ICloudSyncTests: XCTestCase {
             let object = try JSONSerialization.jsonObject(with: ICloudMerge.encode(value)!)
             return Set(((object as? [String: Any]) ?? [:]).keys)
         }
-        let pin = PinDef(id: UUID(), letter: "a", home: "h", title: "t", name: "n", listed: true, folder: UUID(), pair: UUID())
+        let pin = PinDef(id: UUID(), letter: "a", home: "h", title: "t", name: "n", listed: true, folder: UUID(), pair: UUID(),
+                         stacked: true, pairName: "s")
         XCTAssertEqual(try keys(pin), ICloudMerge.known[.pins])
         let mark = Bookmark(title: "t", url: "u", children: [])
         XCTAssertEqual(try keys(mark), ICloudMerge.known[.bookmarks])
@@ -337,7 +345,8 @@ final class ICloudSyncTests: XCTestCase {
         XCTAssertEqual(try keys(space), ICloudMerge.known[.spaces])
         XCTAssertEqual(try keys(SharedSettings(engine: "e", custom: "c", suggest: "s", look: "l")),
                        ICloudMerge.known[.settings])
-        let folder = ICloudMerge.CloudFolder(id: UUID(), name: "n", parent: UUID(), feed: URL(string: "https://f.example/feed"))
+        let folder = ICloudMerge.CloudFolder(id: UUID(), name: "n", parent: UUID(), feed: URL(string: "https://f.example/feed"),
+                                             pinsAbove: [UUID()])
         XCTAssertEqual(try keys(folder), ICloudMerge.known[.folders])
     }
 
@@ -509,6 +518,19 @@ final class ICloudSyncTests: XCTestCase {
         XCTAssertTrue(sync.othersHistory.isEmpty)
     }
 
+    /// A Mac from before an address with a last slash and one without were
+    /// one page sends both: one row of them here.
+    func testAPageAnotherDeviceSentTwiceIsOneRow() async {
+        let mac = FakeMac(), engine = FakeEngine()
+        let sync = await joined(mac, engine)
+        let other = DeviceHistory(name: "Studio Mac", at: Date(), places: [
+            place("https://recipes.example/soup/", "Leek soup"),
+            place("https://recipes.example/soup", "Leek soup", ago: 60),
+        ])
+        sync.arrived("history.MAC-2", data: json(other), at: Date(), fields: nil)
+        XCTAssertEqual(sync.historyOffers(for: "soup").map(\.url.absoluteString), ["https://recipes.example/soup/"])
+    }
+
     func testClearingHistoryGoesUpAtOnceAndHidesTheOthersPlacesFromThen() async {
         let mac = FakeMac(), engine = FakeEngine()
         mac.places = [place("https://a.example/", "A")]
@@ -597,10 +619,7 @@ final class ICloudSyncTests: XCTestCase {
 
         // The other Mac fetches it.
         let b = FakeMac(), cloudB = FakeEngine()
-        let otherSuite = "icloud-tests-\(UUID().uuidString)"
-        let otherDefaults = try XCTUnwrap(UserDefaults(suiteName: otherSuite))
-        defer { otherDefaults.removePersistentDomain(forName: otherSuite) }
-        let syncB = make(b, cloudB, defaults: otherDefaults)
+        let syncB = make(b, cloudB, defaults: MemoryDefaults())
         syncB.turnOn()
         await syncB.join()
         XCTAssertTrue(syncB.joined)
@@ -704,26 +723,28 @@ final class ICloudSyncTests: XCTestCase {
 
     // MARK: - after joining
 
-    /// The bookmarks and the spaces aside, which are merged.
+    /// The spaces, the pins, their folders and the bookmarks aside, which
+    /// are merged.
     func testLatestWinsRecordByRecord() async {
         let mac = FakeMac(), engine = FakeEngine()
         let sync = await joined(mac, engine)
         engine.saved = []
-        mac.pinList[first] = [pin("o", "https://ours.example/")]
+        func settings(_ look: String) -> Data { json(SharedSettings(engine: "google", custom: "", suggest: "", look: look)) }
+        mac.shared.look = "light"
         sync.publish()
-        XCTAssertEqual(engine.saved, [pinsKey(first)])
+        XCTAssertEqual(engine.saved, ["settings"])
         engine.saved = []
-        let ourAt = sync.ledger.at[pinsKey(first)]!
+        let ourAt = sync.ledger.at["settings"]!
 
         // Older than ours: ignored, and ours goes up again.
-        sync.arrived(pinsKey(first), data: json([pin("x", "https://old.example/")]), at: ourAt.addingTimeInterval(-10), fields: nil)
-        XCTAssertEqual(mac.pins(first).map(\.letter), ["o"])
-        XCTAssertEqual(engine.saved, [pinsKey(first)])
+        sync.arrived("settings", data: settings("dark"), at: ourAt.addingTimeInterval(-10), fields: nil)
+        XCTAssertEqual(mac.shared.look, "light")
+        XCTAssertEqual(engine.saved, ["settings"])
 
         // Newer: taken.
         engine.saved = []
-        sync.arrived(pinsKey(first), data: json([pin("n", "https://new.example/")]), at: ourAt.addingTimeInterval(10), fields: nil)
-        XCTAssertEqual(mac.pins(first).map(\.letter), ["n"])
+        sync.arrived("settings", data: settings("dark"), at: ourAt.addingTimeInterval(10), fields: nil)
+        XCTAssertEqual(mac.shared.look, "dark")
         XCTAssertEqual(engine.saved, [])
     }
 
@@ -826,13 +847,9 @@ final class ICloudSyncTests: XCTestCase {
     func testAMacWithNoPinsNeverClearsAnotherMacsPins() async throws {
         let folder = FileManager.default.temporaryDirectory.appendingPathComponent("icloud-\(UUID().uuidString)")
         defer { try? FileManager.default.removeItem(at: folder) }
-        var suites: [String] = []
-        defer { for suite in suites { UserDefaults.standard.removePersistentDomain(forName: suite) } }
         func device(_ mac: FakeMac) -> (sync: ICloudSync, engine: ICloudFolderEngine) {
-            let suite = "icloud-tests-\(UUID().uuidString)"
-            suites.append(suite)
             let engine = ICloudFolderEngine(folder: folder)
-            let sync = ICloudSync(local: mac, defaults: UserDefaults(suiteName: suite)!, file: nil, available: true) { owner, _ in
+            let sync = ICloudSync(local: mac, defaults: MemoryDefaults(), file: nil, available: true) { owner, _ in
                 engine.owner = owner
                 return engine
             }
@@ -1044,13 +1061,9 @@ final class ICloudSyncTests: XCTestCase {
     func testAMacThatStartsWithNothingClearsNothingOnAnotherMac() async throws {
         let folder = FileManager.default.temporaryDirectory.appendingPathComponent("icloud-\(UUID().uuidString)")
         defer { try? FileManager.default.removeItem(at: folder) }
-        var suites: [String] = []
-        defer { for suite in suites { UserDefaults.standard.removePersistentDomain(forName: suite) } }
         func device(_ mac: FakeMac) -> (sync: ICloudSync, engine: ICloudFolderEngine) {
-            let suite = "icloud-tests-\(UUID().uuidString)"
-            suites.append(suite)
             let engine = ICloudFolderEngine(folder: folder)
-            let sync = ICloudSync(local: mac, defaults: UserDefaults(suiteName: suite)!, file: nil, available: true) { owner, _ in
+            let sync = ICloudSync(local: mac, defaults: MemoryDefaults(), file: nil, available: true) { owner, _ in
                 engine.owner = owner
                 return engine
             }
@@ -1154,9 +1167,7 @@ final class ICloudSyncTests: XCTestCase {
         let other = FakeMac(), otherEngine = FakeEngine()
         other.spaceList = all
         other.pinList[work.id] = workPins
-        let suite = "\(self.suite!)-other"
-        addTeardownBlock { UserDefaults().removePersistentDomain(forName: suite) }
-        let theirs = make(other, otherEngine, defaults: UserDefaults(suiteName: suite))
+        let theirs = make(other, otherEngine, defaults: MemoryDefaults())
         theirs.turnOn()
         otherEngine.cloud = [("spaces", json(all), Date(timeIntervalSinceNow: -3600)),
                              (pinsKey(work.id), json(workPins), Date(timeIntervalSinceNow: -3600))]
@@ -1167,6 +1178,43 @@ final class ICloudSyncTests: XCTestCase {
         XCTAssertEqual(other.pins(work.id), workPins)
         sync.turnOff()
         theirs.turnOff()
+    }
+
+    /// spaces.json and pins.json back from an older copy (Backups): not
+    /// empty, so nothing about them says they didn't read, and all that was
+    /// added since would go up as deleted. It comes back instead.
+    func testListsBackFromAnOlderCopyDeleteNothingAddedSince() async throws {
+        let work = Space(id: UUID(), name: "Work", colour: 2), play = Space(id: UUID(), name: "Play", colour: 4)
+        let old = pin("o", "https://old.example/"), new = pin("n", "https://new.example/")
+        let folder = PinFolder(id: UUID(), name: "New")
+        let agreed = ["spaces": json([Space.first(), work, play]), pinsKey(work.id): json([old, new]),
+                      ICloudMerge.foldersKey(work.id): json([ICloudMerge.CloudFolder(id: folder.id, name: "New")])]
+        let file = try keptLedger(agreed)
+        let mac = FakeMac(), engine = FakeEngine()
+        mac.spaceList = [Space.first(), work]
+        mac.pinList[work.id] = [old]
+        mac.behind = true
+        let sync = launched(mac, engine, ledger: file)
+        XCTAssertEqual(mac.spaceList.map(\.id), [first, work.id, play.id])
+        XCTAssertEqual(mac.pins(work.id).map(\.id), [old.id, new.id])
+        XCTAssertEqual(mac.pinFolders(work.id).map(\.id), [folder.id])
+        await until { engine.fetches > 0 }
+        sync.publish()
+        XCTAssertEqual(engine.saved.filter { $0 == "spaces" || $0.hasPrefix("pins.") || $0.hasPrefix("pinfolders.") }, [])
+        sync.turnOff()
+
+        // The same lists read as they are: what they lack was deleted here.
+        let chosen = FakeMac(), its = FakeEngine()
+        chosen.spaceList = [Space.first(), work]
+        chosen.pinList[work.id] = [old]
+        chosen.folderList[work.id] = [folder]
+        let other = launched(chosen, its, ledger: try keptLedger(agreed))
+        XCTAssertEqual(chosen.spaceList.map(\.id), [first, work.id])
+        await until { its.fetches > 0 }
+        other.publish()
+        XCTAssertTrue(its.saved.contains("spaces"))
+        XCTAssertTrue(its.saved.contains(pinsKey(work.id)))
+        other.turnOff()
     }
 
     /// The last bookmark deleted, the last other space closed and the last
@@ -1238,10 +1286,8 @@ final class ICloudSyncTests: XCTestCase {
     // MARK: - two Macs that both have something, joining at the same moment (issue 130)
 
     /// Another Mac's sync, with settings of its own.
-    private func another(_ mac: FakeMac, _ engine: FakeEngine, _ name: String = "b") -> ICloudSync {
-        let suite = "\(self.suite!)-\(name)"
-        addTeardownBlock { UserDefaults().removePersistentDomain(forName: suite) }
-        return make(mac, engine, defaults: UserDefaults(suiteName: suite))
+    private func another(_ mac: FakeMac, _ engine: FakeEngine) -> ICloudSync {
+        make(mac, engine, defaults: MemoryDefaults())
     }
 
     private func unique(_ keys: [String]) -> [String] { Array(NSOrderedSet(array: keys)) as! [String] }
@@ -1300,7 +1346,7 @@ final class ICloudSyncTests: XCTestCase {
     /// The other Mac's list can also come by itself (a push, the next
     /// fetch) before iCloud has answered for this Mac's own, older than
     /// it: merged, not answered with ours. Once ours is taken the join is
-    /// over, and the latest list is the list.
+    /// over, and what a later list lacks was unpinned there.
     func testAListThatComesBeforeOursIsTakenIsMergedThenLatestWins() async {
         let b = FakeMac(), eb = FakeEngine()
         eb.accepts = false
@@ -1370,16 +1416,12 @@ final class ICloudSyncTests: XCTestCase {
     /// for iCloud, which refuses a record written over one its sender
     /// hasn't read: whichever Mac's records get there first.
     func testTwoMacsWithDataJoiningOverTheStandInLoseNothing() async throws {
-        var suites: [String] = []
-        defer { for suite in suites { UserDefaults.standard.removePersistentDomain(forName: suite) } }
         for bFirst in [false, true] {
             let folder = FileManager.default.temporaryDirectory.appendingPathComponent("icloud-\(UUID().uuidString)")
             defer { try? FileManager.default.removeItem(at: folder) }
             func device(_ mac: FakeMac) -> (sync: ICloudSync, engine: ICloudFolderEngine) {
-                let suite = "icloud-tests-\(UUID().uuidString)"
-                suites.append(suite)
                 let engine = ICloudFolderEngine(folder: folder)
-                let sync = ICloudSync(local: mac, defaults: UserDefaults(suiteName: suite)!, file: nil, available: true) { owner, _ in
+                let sync = ICloudSync(local: mac, defaults: MemoryDefaults(), file: nil, available: true) { owner, _ in
                     engine.owner = owner
                     return engine
                 }
@@ -1461,13 +1503,9 @@ final class ICloudSyncTests: XCTestCase {
     func testASpaceMadeOnOneMacSurvivesAColourChangedOnTheOther() async throws {
         let folder = FileManager.default.temporaryDirectory.appendingPathComponent("icloud-\(UUID().uuidString)")
         defer { try? FileManager.default.removeItem(at: folder) }
-        var suites: [String] = []
-        defer { for suite in suites { UserDefaults.standard.removePersistentDomain(forName: suite) } }
         func device(_ mac: FakeMac) -> (sync: ICloudSync, engine: ICloudFolderEngine) {
-            let suite = "icloud-tests-\(UUID().uuidString)"
-            suites.append(suite)
             let engine = ICloudFolderEngine(folder: folder)
-            let sync = ICloudSync(local: mac, defaults: UserDefaults(suiteName: suite)!, file: nil, available: true) { owner, _ in
+            let sync = ICloudSync(local: mac, defaults: MemoryDefaults(), file: nil, available: true) { owner, _ in
                 engine.owner = owner
                 return engine
             }
@@ -1736,9 +1774,7 @@ final class ICloudSyncTests: XCTestCase {
         a.pinList[first] = [row("w", in: work), row("l", in: nil)]
         let sa = await joined(a, ea)
         // The other Mac's own settings.
-        let other = "\(suite!)-b"
-        addTeardownBlock { UserDefaults().removePersistentDomain(forName: other) }
-        let sb = make(b, eb, defaults: UserDefaults(suiteName: other))
+        let sb = make(b, eb, defaults: MemoryDefaults())
         sb.turnOn()
         for key in Array(NSOrderedSet(array: ea.saved)) as! [String] {
             if let out = sa.outgoing(key) { eb.cloud.append((key, out.data, out.at)) }
@@ -1901,6 +1937,45 @@ final class ICloudSyncTests: XCTestCase {
         await until { engine.saved.contains(ICloudMerge.foldersKey(first)) }
         let up = try XCTUnwrap(object(sync.outgoing(ICloudMerge.foldersKey(first))?.data) as? [[String: Any]])
         XCTAssertEqual(up.compactMap { $0["name"] as? String }, ["From A", "Mine"])
+        sync.turnOff()
+    }
+
+    /// A Lun from before a pinned split could have a name kept the one
+    /// another Mac gave it, in the record alone. Updated, it takes it from
+    /// there before its own pins, which have none, go up over it. Once: a
+    /// name taken away here after that is gone.
+    func testAMacUpdatedTakesTheSplitNameItKeptWithoutKnowingIt() async throws {
+        let key = "pins.\(first.uuidString)", pair = UUID()
+        var a = pin("a", "https://a.example/"), b = pin("b", "https://b.example/")
+        (a.pair, b.pair) = (pair, pair)
+        let mine = [a, b, pin("c", "https://c.example/")]
+        var record = mine
+        for at in 0..<2 { (record[at].pairName, record[at].stacked) = ("Invoices", true) }
+        // Left on a pin that is in no split here.
+        (record[2].pairName, record[2].stacked) = ("Stale", true)
+        var old = ICloudLedger(folders: true)
+        old.joined = true
+        old.values[key] = ICloudMerge.canonical(json(record))
+        old.at[key] = Date(timeIntervalSinceNow: -60)
+        let file = FileManager.default.temporaryDirectory.appendingPathComponent("icloud-\(UUID().uuidString).json")
+        defer { try? FileManager.default.removeItem(at: file) }
+        try JSONEncoder().encode(old).write(to: file)
+
+        let mac = FakeMac(), engine = FakeEngine()
+        mac.pinList[first] = mine
+        defaults.set(true, forKey: ICloudSync.onKey)
+        let sync = ICloudSync(local: mac, defaults: defaults, file: file, available: true) { owner, _ in
+            engine.sync = owner
+            return engine
+        }
+        sync.start()
+        await until { sync.ledger.pairNames == true }
+        XCTAssertEqual(mac.pins(first).map(\.pairName), ["Invoices", "Invoices", nil])
+        XCTAssertEqual(mac.pins(first).map(\.stacked), [true, true, nil], "and the way it lies there")
+        for at in 0..<2 { (mac.pinList[first]![at].pairName, mac.pinList[first]![at].stacked) = (nil, nil) }
+        sync.publish()
+        XCTAssertFalse(text(sync.outgoing(key)?.data).contains("Invoices"), "taken away here, and there")
+        XCTAssertFalse(text(sync.outgoing(key)?.data).contains("stacked"), "turned back here, and there")
         sync.turnOff()
     }
 

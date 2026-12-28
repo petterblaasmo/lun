@@ -38,6 +38,13 @@ struct WelcomePanel: View {
     @State private var chosen: Set<String>?
     /// The ones already brought from, which aren't brought twice.
     @State private var done: Set<String> = []
+    /// Each one's profiles and what its sidebar holds, counted off the main
+    /// thread once the page is there (WelcomeSpaces.swift).
+    @State private var finds: [String: WelcomeFind] = [:]
+    /// The ones being brought from, or the last that were: their rows stay
+    /// once nothing more is picked.
+    @State private var queue: [ImportSource] = []
+    @State private var wantsSpaces = true
     @State private var wantsPasswords = true
     @State private var wantsHistory = true
     @State private var wantsBookmarks = true
@@ -48,15 +55,21 @@ struct WelcomePanel: View {
     // The default browser.
     @State private var isDefault = Links.isDefault
     @State private var asked = false
+    /// The browser there is to go back to, once its page is reached.
+    @State private var had: String?
 
     private var picks: [ImportSource] {
         let ids = chosen ?? Set(sources.first.map { [$0.id] } ?? [])
         return sources.filter { ids.contains($0.id) && !done.contains($0.id) }
     }
     private var importsPasswords: Bool { picks.contains(where: \.importsPasswords) }
+    /// What is known of the browsers the page is about: the ones picked, or
+    /// the ones just brought from.
+    private var found: [WelcomeFind] { (choosing ? picks : queue).compactMap { finds[$0.id] } }
+    private var bringsSpaces: Bool { wantsSpaces && found.contains(where: \.bringsSpaces) }
     /// The first page's words, in after its mark has been written.
     @State private var said = false
-    private var bringsSomething: Bool { (importsPasswords && wantsPasswords) || wantsHistory || wantsBookmarks }
+    private var bringsSomething: Bool { bringsSpaces || (importsPasswords && wantsPasswords) || wantsHistory || wantsBookmarks }
 
     /// For pictures: the page to open at, and the browsers picked there.
     var startPage = 0
@@ -147,8 +160,9 @@ struct WelcomePanel: View {
             .offset(y: said ? 0 : 8)
         }
         .onAppear {
-            // After the mark, which takes about a second to write.
-            withAnimation(Motion.slow?.delay(0.85)) { said = true }
+            // Under the mark while it is still being written: nobody waits
+            // for it to be done.
+            withAnimation(Motion.words) { said = true }
         }
     }
 
@@ -169,9 +183,11 @@ struct WelcomePanel: View {
     }
 
     private var bring: some View {
-        VStack(spacing: 24) {
+        // Closer than the other pages' 24: Arc with two profiles, every row
+        // there, still stands whole in the window a new install opens.
+        VStack(spacing: 20) {
             heading("Bring your things over.",
-                    sources.isEmpty ? "Passwords, bookmarks and history from the browser you're coming from."
+                    sources.isEmpty ? "Spaces, pins, passwords, bookmarks and history from the browser you're coming from."
                                     : sources.count > 1 ? "Pick the browsers you're coming from. Nothing in them changes."
                                                         : "From the browser you're coming from. Nothing in it changes.")
 
@@ -186,9 +202,22 @@ struct WelcomePanel: View {
                     }
                 }
             } else {
-                browsers
+                VStack(spacing: 10) {
+                    browsers
+                    if found.contains(where: \.several) {
+                        WelcomeProfiles(finds: found) { finds[$0]?.chosen = $1 }
+                            .disabled(!choosing)
+                            .transition(.opacity)
+                    }
+                }
 
                 Box {
+                    // First, and only for a browser that keeps some: what
+                    // someone coming from Arc is looking for.
+                    if found.contains(where: \.keepsSpaces) {
+                        kind(.spaces, "Spaces and pins", spacesLine, on: $wantsSpaces, offered: found.contains(where: \.bringsSpaces))
+                        Rule(inset: 0)
+                    }
                     kind(.passwords, "Passwords", passwordsLine, on: $wantsPasswords, offered: importsPasswords || picks.isEmpty)
                     Rule(inset: 0)
                     kind(.bookmarks, "Bookmarks", "Folders and all, behind the bookmark button.", on: $wantsBookmarks)
@@ -211,6 +240,7 @@ struct WelcomePanel: View {
                     .foregroundStyle(Palette.ink)
                     .transition(.opacity)
                 }
+                if !choosing { FirstPinsRow(browser: browser) }
             }
 
             if !unreadable.isEmpty {
@@ -229,6 +259,7 @@ struct WelcomePanel: View {
         }
         .animation(Motion.settle, value: haul)
         .animation(Motion.settle, value: bringing)
+        .animation(Motion.settle, value: picks.map(\.id))
     }
 
     /// Whether the kinds are still to choose. Not while they are coming
@@ -241,7 +272,9 @@ struct WelcomePanel: View {
     private func kind(_ kind: Haul.Kind, _ title: String, _ detail: String, on: Binding<Bool>, offered: Bool = true) -> some View {
         let line = haul?.lines[kind]
         return HStack(spacing: 14) {
-            Said(title, detail, count: line.flatMap { $0.stage == .refused || ($0.stage == .coming && $0.count == 0) ? nil : $0.count })
+            // Spaces, pins and tabs are three numbers, in the line under the title.
+            Said(title, detail, count: kind == .spaces ? nil
+                 : line.flatMap { $0.stage == .refused || ($0.stage == .coming && $0.count == 0) ? nil : $0.count })
             if choosing {
                 if offered {
                     Switch(on: on)
@@ -253,7 +286,18 @@ struct WelcomePanel: View {
             }
         }
         .opacity(choosing || line != nil ? 1 : 0.5)
-        .modifier(Heard(line: choosing ? nil : line.map { "\(title), \($0.said(as: kind))" }))
+        // What came of the spaces is in the line under them, with where the
+        // other profiles' are.
+        .modifier(Heard(line: choosing ? nil : haul?.said(kind).map {
+            "\(title), " + (kind == .spaces && line?.stage == .here ? detail.replacingOccurrences(of: "\n", with: " ") : $0)
+        }))
+    }
+
+    /// What the spaces row says: what is there while there is something to
+    /// choose, and what came once it has (WelcomeFind.lines).
+    private var spacesLine: String {
+        let took = !choosing && haul?.lines[.spaces]?.stage == .here ? haul?.took : nil
+        return WelcomeFind.lines(found, alone: found.count == 1, took: took).joined(separator: "\n")
     }
 
     /// What the passwords row says of the browsers picked: where they go,
@@ -277,9 +321,10 @@ struct WelcomePanel: View {
     }
 
     /// The browsers found on this Mac, each under its own icon: any number
-    /// of them can be picked, and are brought from one after another.
-    /// Spaces, open tabs and which profile are in the full page
-    /// (File › Bring Things Over…).
+    /// of them can be picked, and are brought from one after another. One
+    /// with several profiles is asked about under them; sign-ins, extensions
+    /// and the open tabs of a browser without spaces are in the full page
+    /// (File › Import from Another Browser…).
     private var browsers: some View {
         let picked = Set(picks.map(\.id))
         let row = HStack(spacing: 10) {
@@ -312,12 +357,6 @@ struct WelcomePanel: View {
                 }
             }
             Box {
-                HStack(spacing: 12) {
-                    Said("Tabs wear", "A site's own icon, or its first letter.")
-                    Segmented(options: Glyph.allCases.map { ($0, $0.title) }, selection: $prefs.glyph)
-                        .fixedSize()
-                }
-                Rule(inset: 0)
                 arc
             }
             .frame(maxWidth: WelcomePanel.column)
@@ -328,7 +367,9 @@ struct WelcomePanel: View {
     /// everything here: Continue goes on without it.
     private var arc: some View {
         HStack(spacing: 12) {
-            Said("Coming from Arc?", arcSaid ?? "Tabs on the left, spaces, pinned rows, and Arc's habits: tabs that close after 12 hours, peek, the floating video.")
+            // With spaces brought over a page ago, it doesn't offer them again.
+            Said("Coming from Arc?", arcSaid ?? (prefs.usesSpaces ? "Your spaces are here. This adds tabs on the left, the same in every window, and Arc's habits: tabs that close after 12 hours, peek, floating video."
+                : "Tabs on the left, the same in every window, spaces, pinned rows, and Arc's habits: tabs that close after 12 hours, peek, floating video."))
             if arcSaid != nil, likeArc.undoable(prefs) {
                 Pill("Undo", large: true) {
                     withAnimation(Motion.glide) { likeArc.undo(prefs) }
@@ -363,10 +404,11 @@ struct WelcomePanel: View {
             }
             heading(isDefault ? "Lun is your default browser." : "Make Lun your default browser.",
                     "Links you click in Mail, Slack and other apps open here.")
-            if asked, !isDefault {
-                Text("macOS asks in its own dialog.")
+            if let aside {
+                Text(aside)
                     .font(.system(size: 13))
                     .foregroundStyle(Palette.muted)
+                    .contentTransition(.opacity)
                     .transition(.opacity)
             }
 
@@ -376,16 +418,32 @@ struct WelcomePanel: View {
                     .foregroundStyle(Palette.muted)
                     .padding(.leading, 4)
                 Box(spacing: 11) {
-                    Key("⌘T", "A new tab. Type a place, or words to search.")
-                    Key("⌘K", "Every open tab, by name.")
-                    Key("⌥⌘N", "Two pages side by side.")
-                    Key("⌘,", "Settings. ⌘F there finds any of them.")
+                    // What nobody finds alone: ⌘T and ⌘, are every Mac
+                    // browser's, and these are Lun's. A command's key as it
+                    // stands, and no line for one without.
+                    if let key = ShortcutStore.shared.display("view.fold") {
+                        Key(key, "Hides the tabs, and brings them back.")
+                    }
+                    Key("⇧-click", "A link, to look at it without leaving the page.")
+                    Key("⌥-click", "A tab, to see two pages side by side.")
+                    if let key = ShortcutStore.shared.display("tabs.search") {
+                        Key(key, "Every open tab, by name.")
+                    }
                 }
             }
             .padding(.top, 6)
         }
         .animation(Motion.settle, value: isDefault)
         .animation(Motion.settle, value: asked)
+    }
+
+    /// The line under the heading: the week to try Lun in, what macOS does
+    /// at the press, and what comes of it. One line for all three, so the
+    /// page stays where it is as they follow each other.
+    private var aside: String? {
+        if isDefault { return DefaultForAWeek.shared.note.map { "After a week, Lun asks if you want \($0.had.name) back." } }
+        if asked { return "macOS asks in its own dialog." }
+        return had.map { "Try it for a week. Lun remembers you had \($0)." }
     }
 
     // MARK: - the bottom edge
@@ -403,7 +461,7 @@ struct WelcomePanel: View {
         case 3 where !isDefault:
             return ("Make Lun the Default", {
                 asked = true
-                Links.becomeDefault { _ in isDefault = Links.isDefault }
+                DefaultForAWeek.shared.tryLun { isDefault = $0 }
             })
         default:
             return (page < pages - 1 ? "Continue" : "Start Browsing", next)
@@ -453,6 +511,7 @@ struct WelcomePanel: View {
     // MARK: - doing
 
     private func next() {
+        if page == 1, !choosing { FirstPins.shared.pin(in: browser) }
         if page < pages - 1 { turn(to: page + 1, forward: true) } else { finish() }
     }
 
@@ -470,83 +529,47 @@ struct WelcomePanel: View {
             looked = true
             sources = ImportSource.installed()
             unreadable = Chromium.unreadable().map(\.message)
+            for source in sources { finds[source.id] = WelcomeFind(source) }
+            count()
         }
+        if target == 3 { had = DefaultForAWeek.shared.previous?.name }
         page = target
     }
 
-    /// From each browser picked, one after another: macOS asks for one
-    /// keychain key at a time. What came is added up on each kind's own row
-    /// (Haul); what went wrong is said under them, by browser.
-    private func bringAll() {
-        let queue = picks
-        guard !queue.isEmpty else { return }
-        bringing = true
-        haul = Haul(passwords: wantsPasswords ? queue.filter(\.importsPasswords).count : 0,
-                    bookmarks: wantsBookmarks ? queue.count : 0,
-                    history: wantsHistory ? queue.count : 0)
-
-        func bring(_ index: Int) {
-            guard index < queue.count else {
-                bringing = false
-                // Heard as well as seen: nothing else says it is over.
-                if let haul { AccessibilityNotification.Announcement(haul.said).post() }
-                browser.relist()
-                return
-            }
-            let source = queue[index]
-            // The profile used most recently, without asking: the page in
-            // File › Bring Things Over… is where another is chosen.
-            let profile = source.usual
-            let group = DispatchGroup()
-            if wantsPasswords && source.importsPasswords {
-                group.enter()
-                DispatchQueue.global(qos: .userInitiated).async {
-                    let outcome = Result { try source.read(profile: profile) }
-                    DispatchQueue.main.async {
-                        switch outcome {
-                        case .success(let found):
-                            let kept = browser.keep(found)
-                            ImportRecords.note(source.name, passwords: kept)
-                            haul?.undecrypted += found.undecrypted
-                            haul?.landed(.passwords, kept)
-                        case .failure(Chromium.Trouble.noPassphrase):
-                            haul?.landed(.passwords, trouble: "\(source.name)'s passwords: macOS didn't hand over the key. Allow it and try again.")
-                        case .failure(Mozilla.Trouble.primaryPassword):
-                            haul?.landed(.passwords, trouble: "\(source.name) has a primary password: export its passwords and bring in the CSV.")
-                        case .failure:
-                            haul?.landed(.passwords, trouble: "\(source.name)'s passwords: nothing readable.")
-                        }
-                        group.leave()
-                    }
-                }
-            }
-            if wantsBookmarks {
-                // Off the main thread: Brave's are behind its key, and macOS
-                // asks for it once, with the passwords.
-                group.enter()
-                DispatchQueue.global(qos: .userInitiated).async {
-                    let read = source.bookmarkRead(profile: profile)
-                    DispatchQueue.main.async {
-                        let added = browser.takeBookmarks(from: source, profile: profile, read: read).added
-                        haul?.landed(.bookmarks, added, trouble: read.locked
-                            ? "\(source.name)'s bookmarks: macOS didn't hand over the key. Allow it and try again." : nil)
-                        group.leave()
-                    }
-                }
-            }
-            if wantsHistory {
-                group.enter()
-                browser.takePlaces(from: source, profile: profile) { count in
-                    haul?.landed(.history, count)
-                    group.leave()
-                }
-            }
-            group.notify(queue: .main) {
-                done.insert(source.id)
-                bring(index + 1)
+    /// Each browser's profiles by name and what its sidebar holds, off the
+    /// main thread, one after another, the one picked first: the page
+    /// stands as it is and the numbers come into it.
+    private func count() {
+        let sources = sources
+        DispatchQueue.global(qos: .userInitiated).async {
+            for source in sources {
+                let read = WelcomeFind.Read(source)
+                DispatchQueue.main.async { finds[source.id]?.took(read) }
             }
         }
-        bring(0)
+    }
+
+    /// From each browser picked, one after another (Browser.bringOver).
+    /// What came is added up on each kind's own row (Haul); what went wrong
+    /// is said under them, by browser.
+    private func bringAll() {
+        guard !picks.isEmpty else { return }
+        var kinds: Set<Haul.Kind> = []
+        if bringsSpaces { kinds.insert(.spaces) }
+        if wantsPasswords { kinds.insert(.passwords) }
+        if wantsBookmarks { kinds.insert(.bookmarks) }
+        if wantsHistory { kinds.insert(.history) }
+        queue = picks
+        bringing = true
+        // The profile used most recently, unless another was picked.
+        let from = queue.map { source in
+            Browser.Bring(source: source, profile: finds[source.id]?.known == true ? finds[source.id]?.profile : source.usual)
+        }
+        browser.bringOver(from, kinds, now: { haul = $0 }, read: { done.insert($0.id) }, done: { came in
+            bringing = false
+            // Heard as well as seen: nothing else says it is over.
+            AccessibilityNotification.Announcement(came.said).post()
+        })
     }
 
     private func finish() {
@@ -708,7 +731,7 @@ struct WelcomePanel: View {
                 .background(Palette.ink.opacity(enabled || busy ? (hovering ? 0.86 : 1) : 0.35), in: Capsule())
                 .contentShape(Capsule())
             }
-            .buttonStyle(.plain)
+            .buttonStyle(Gives(to: 0.98, dims: false))
             .onHover { hovering = $0 }
             .animation(Motion.quick, value: hovering)
         }
@@ -741,7 +764,7 @@ struct WelcomePanel: View {
                 .padding(.vertical, 4)
                 .contentShape(Rectangle())
             }
-            .buttonStyle(.plain)
+            .buttonStyle(Gives(to: 0.96))
             .onHover { hovering = $0 }
             .animation(Motion.quick, value: hovering)
         }
@@ -877,7 +900,7 @@ struct WelcomePanel: View {
                 .frame(width: 104, height: 100)
                 .modifier(Pick(chosen: chosen, hovering: hovering && !done, done: done))
             }
-            .buttonStyle(.plain)
+            .buttonStyle(Gives(dims: false))
             .disabled(done)
             .onHover { hovering = $0 }
             .animation(Motion.quick, value: hovering)
@@ -938,7 +961,7 @@ struct WelcomePanel: View {
                 .padding(10)
                 .modifier(Pick(chosen: chosen, hovering: hovering, tick: .bottomTrailing))
             }
-            .buttonStyle(.plain)
+            .buttonStyle(Gives(to: 0.98))
             .onHover { hovering = $0 }
             .animation(Motion.quick, value: hovering)
             .animation(Motion.settle, value: chosen)
@@ -1021,7 +1044,9 @@ struct WelcomePanel: View {
                 Text(keys)
                     .font(.system(size: 12.5, weight: .medium, design: .rounded))
                     .foregroundStyle(Palette.ink)
-                    .frame(minWidth: 34)
+                    // As wide as "⇧-click", so what each does lines up.
+                    .frame(minWidth: 50)
+                    .accessibilityLabel(FirstWeek.read(keys))
                     .padding(.horizontal, 6)
                     .padding(.vertical, 3)
                     .background(Palette.fillHover, in: RoundedRectangle(cornerRadius: 6, style: .continuous))
@@ -1038,7 +1063,7 @@ struct WelcomePanel: View {
 /// welcome's rows: each is under way until every browser picked has been read
 /// for it, and what they gave is added up as it lands.
 struct Haul: Equatable {
-    enum Kind { case passwords, bookmarks, history }
+    enum Kind: CaseIterable { case spaces, passwords, bookmarks, history }
 
     enum Stage { case coming, here, refused }
 
@@ -1052,20 +1077,6 @@ struct Haul: Equatable {
         /// Refused only where nothing came at all: something from one
         /// browser is something here, and the other is said under the rows.
         var stage: Stage { left > 0 ? .coming : refused && count == 0 ? .refused : .here }
-
-        func said(as kind: Kind) -> String {
-            switch stage {
-            case .coming: return "bringing"
-            case .refused: return "not brought over"
-            case .here:
-                let (one, many) = switch kind {
-                case .passwords: ("password", "passwords")
-                case .bookmarks: ("bookmark", "bookmarks")
-                case .history: ("place", "places")
-                }
-                return "\(count.formatted()) \(count == 1 ? one : many)"
-            }
-        }
     }
 
     /// Only the kinds asked for: one switched off, or that no browser picked
@@ -1074,10 +1085,12 @@ struct Haul: Equatable {
     private(set) var troubles: [String] = []
     /// Passwords that came without being readable.
     var undecrypted = 0
+    /// What came of their spaces, which one number can't say.
+    private(set) var took = SidebarTook()
 
     /// How many browsers each kind is to come from.
-    init(passwords: Int, bookmarks: Int, history: Int) {
-        for (kind, left) in [(Kind.passwords, passwords), (.bookmarks, bookmarks), (.history, history)] where left > 0 {
+    init(spaces: Int = 0, passwords: Int, bookmarks: Int, history: Int) {
+        for (kind, left) in [(Kind.spaces, spaces), (.passwords, passwords), (.bookmarks, bookmarks), (.history, history)] where left > 0 {
             lines[kind] = Line(left: left)
         }
     }
@@ -1092,11 +1105,35 @@ struct Haul: Equatable {
         }
     }
 
+    /// One browser's spaces, with their pins and open tabs, brought in.
+    mutating func landed(_ took: SidebarTook, trouble: String? = nil) {
+        self.took = self.took + took
+        landed(.spaces, took.total, trouble: trouble)
+    }
+
+    /// Something left behind that isn't a kind of its own.
+    mutating func note(_ trouble: String) { troubles.append(trouble) }
+
+    /// One kind in words, for VoiceOver: nil for one not asked for.
+    func said(_ kind: Kind) -> String? {
+        guard let line = lines[kind] else { return nil }
+        switch line.stage {
+        case .coming: return "bringing"
+        case .refused: return "not brought over"
+        case .here:
+            let one = switch kind {
+            case .spaces: ""
+            case .passwords: "password"
+            case .bookmarks: "bookmark"
+            case .history: "place"
+            }
+            return kind == .spaces ? took.said : "\(line.count.formatted()) \(line.count == 1 ? one : one + "s")"
+        }
+    }
+
     /// All of it in a line, for VoiceOver as it ends.
     var said: String {
-        let came = [Kind.passwords, .bookmarks, .history].compactMap { kind in
-            lines[kind].flatMap { $0.stage == .here ? $0.said(as: kind) : nil }
-        }
+        let came = Kind.allCases.compactMap { lines[$0]?.stage == .here ? said($0) : nil }
         return ([came.joined(separator: " · ")] + troubles).filter { !$0.isEmpty }.joined(separator: "\n")
     }
 }

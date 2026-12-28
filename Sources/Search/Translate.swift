@@ -968,7 +968,7 @@ extension Tab {
     /// A page has come in: translated if it's in a language you always
     /// translate, or if it's the one this tab had translated as it slept.
     func translateIfWanted() {
-        guard PageTranslator.enabled, translator == nil, let web = built, let url = pageAddress,
+        guard PageTranslator.enabled, translator == nil, showsData == nil, let web = built, let url = pageAddress,
               ["http", "https", "file"].contains(url.scheme?.lowercased() ?? "") else { return }
         if let wake = translateOnWake {
             translateOnWake = nil
@@ -1024,7 +1024,7 @@ struct TranslateSign: View {
                     .background(lit ? Palette.fill : .clear, in: RoundedRectangle(cornerRadius: 4, style: .continuous))
                     .contentShape(Rectangle())
             }
-            .buttonStyle(.plain)
+            .buttonStyle(Gives(to: 0.94))
             .hovers($hovering)
             .help(TranslateMenu.heading(mark))
             .accessibilityLabel(TranslateMenu.heading(mark))
@@ -1084,6 +1084,13 @@ struct TranslateMenu: View {
         case .done: return "Translated"
         case .failed(let message): return lasting(message) ? "Can't translate" : "Not translated"
         }
+    }
+
+    /// The switch's name: for the language `from`, in a private tab for
+    /// that tab only.
+    static func alwaysTitle(_ from: String, shy: Bool) -> String {
+        let name = PageTranslator.name(from)
+        return shy ? "Translate \(name) in this tab" : "Always translate \(name)"
     }
 
     static let footnote = "Translated on this Mac. Nothing is sent anywhere."
@@ -1153,8 +1160,7 @@ struct TranslateMenu: View {
     /// Always Translate <language>, as a switch: on, pages in it are
     /// translated as they open.
     private func always(_ from: String) -> some View {
-        let name = PageTranslator.name(from)
-        let title = tab.shy ? "Translate \(name) in this tab" : "Always translate \(name)"
+        let title = Self.alwaysTitle(from, shy: tab.shy)
         return HStack(spacing: 10) {
             Text(title)
                 .font(.system(size: 12.5))

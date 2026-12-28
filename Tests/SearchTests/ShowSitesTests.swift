@@ -34,9 +34,7 @@ final class ShowSitesTests: XCTestCase {
     }
 
     func testTheSitesAreListedByNameEachWithItsAnswers() throws {
-        let suite = "ShowSitesTests.\(UUID())"
-        let settings = try XCTUnwrap(UserDefaults(suiteName: suite))
-        defer { settings.removePersistentDomain(forName: suite) }
+        let settings = MemoryDefaults()
         CaptureChoices.set(true, for: .camera, origin: "https://meet.example", in: settings)
         CaptureChoices.set(true, for: .microphone, origin: "https://meet.example", in: settings)
         CaptureChoices.set(false, for: .location, origin: "https://kart.example", in: settings)

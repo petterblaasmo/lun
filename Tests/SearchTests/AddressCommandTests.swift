@@ -4,7 +4,7 @@ import XCTest
 
 final class FuzzyTests: XCTestCase {
     private func nearly(_ typed: String, _ text: String) -> Bool {
-        Fuzzy.nearly(Array(typed.utf8), in: text.lowercased())
+        Fuzzy.nearly(Fuzzy.Word(typed), in: text.lowercased())
     }
 
     func testASlipFindsTheWordItMeant() {
@@ -21,6 +21,63 @@ final class FuzzyTests: XCTestCase {
         XCTAssertFalse(nearly("xithub", "github"), "the first letter has to be right")
         XCTAssertFalse(nearly("gthbb", "github"))
         XCTAssertFalse(nearly("hello", "world wide web"))
+    }
+
+    func testALetterOutsideASCIICountsAsOne() {
+        XCTAssertTrue(nearly("psåke", "Påske"), "two swapped")
+        XCTAssertTrue(nearly("paske", "Påske"), "typed without its ring")
+        XCTAssertTrue(nearly("kobenhavn", "København"))
+        XCTAssertFalse(nearly("blå", "bly"), "three letters, no slips")
+        XCTAssertFalse(nearly("서울", "서운"), "two letters, though six bytes")
+        XCTAssertFalse(nearly("한글날", "한글달"))
+        XCTAssertTrue(nearly("smøbrrød", "Smørbrød til lunsj"), "two swapped")
+        XCTAssertTrue(nearly("kjæreste", "kjåreste"))
+        XCTAssertTrue(nearly("ålseund", "Ålesund kommune"))
+        XCTAssertTrue(nearly("låesund", "Ålesund kommune"), "the first two swapped")
+        XCTAssertTrue(nearly("cafés", "cafes"), "and the other way round")
+        XCTAssertTrue(nearly("대한국민", "대한민국 여행"))
+        XCTAssertTrue(nearly("녕안하세요", "안녕하세요"))
+        XCTAssertFalse(nearly("대한민국", "대한사회"))
+        XCTAssertFalse(nearly("værmelding", "vinmonopolet"))
+        XCTAssertFalse(nearly("østfold", "vestfold"), "the first letter has to be right")
+    }
+
+    func testTwoTyposFromTenLettersWhateverTheAlphabet() {
+        XCTAssertFalse(nearly("kjøkkenet", "kjøkkanat"), "nine letters, though ten bytes")
+        XCTAssertTrue(nearly("kjøkkenene", "kjøkkanane"), "ten letters, two wrong")
+        XCTAssertTrue(nearly("arbeidspåss", "arbeidsplass"))
+    }
+
+    func testAnAccentIsTheSameLetterEitherWayItIsWritten() {
+        let apart = "École café".decomposedStringWithCanonicalMapping
+        XCTAssertTrue(nearly("écoel", apart))
+        XCTAssertTrue(nearly("écoel".decomposedStringWithCanonicalMapping, "École"))
+        XCTAssertFalse(nearly("café", apart.replacingOccurrences(of: "caf", with: "kaf")))
+    }
+
+    func testADashOrAQuotationMarkPartsTwoWords() {
+        XCTAssertTrue(nearly("gihtub", "“GitHub”"))
+        XCTAssertTrue(nearly("gihtub", "home–github"))
+        XCTAssertTrue(nearly("기차간시", "예매・기차시간"))
+        XCTAssertFalse(nearly("대한국민", "x대한민국"), "inside a word is no start")
+    }
+
+    func testTyposAtTheEdgeOfWhatCanStillMatch() {
+        XCTAssertTrue(nearly("abcdefghij", "abefghij"), "two left out")
+        XCTAssertTrue(nearly("abcdefghij", "a12bcdefghij"), "two too many")
+        XCTAssertTrue(nearly("abcdefghij", "axxxx a1bcedfghij"), "one too many and a swap")
+        XCTAssertFalse(nearly("abcdefghij", "abcxxx abcxxxzzz abcdxxxxzz"), "nothing left from the word before")
+        let long = String(repeating: "x", count: 1024)
+        XCTAssertTrue(nearly(long + "ab", long + "ba"))
+        XCTAssertFalse(nearly(long + "abc", long + "xyz"))
+    }
+
+    func testEveryWordHasToBeThereOrNearly() {
+        let page = "대한민국 기사 – smørbrød example.org/notes/1234"
+        XCTAssertEqual(Fuzzy.match(["대한민국", "notes"].map { Fuzzy.Word($0) }, in: page), 1, "as typed")
+        XCTAssertEqual(Fuzzy.match(["대한국민", "ntoes"].map { Fuzzy.Word($0) }, in: page), 0, "with typos")
+        XCTAssertNil(Fuzzy.match(["smørbrød", "weather"].map { Fuzzy.Word($0) }, in: page))
+        XCTAssertNil(Fuzzy.match(["notes", "blå"].map { Fuzzy.Word($0) }, in: page), "too short to guess at")
     }
 
     func testLettersInOrderAbbreviate() {
@@ -81,6 +138,12 @@ final class AddressCommandTests: XCTestCase {
         XCTAssertEqual(AddressCommand.listed("appear", in: browser).first, .page(.appearance))
         XCTAssertEqual(AddressCommand.listed("privacy", in: browser).first, .page(.privacy))
         XCTAssertTrue(AddressCommand.listed("zoom", in: browser).starts(with: [.menu("view.zoomIn"), .menu("view.zoomOut")]))
+        // And by the name it had before.
+        XCTAssertEqual(AddressCommand.listed("import from", in: browser).first, .menu("file.import"))
+        XCTAssertEqual(AddressCommand.listed("bring things", in: browser), [.menu("file.import")])
+        browser.folded = true
+        XCTAssertEqual(AddressCommand.listed("peek at", in: browser), [.menu("view.peekColumn")])
+        browser.folded = false
         XCTAssertEqual(AddressCommand.menu("view.hide").title, "Hide Elements…")
         XCTAssertEqual(AddressCommand.menu("view.hide").key, ShortcutStore.shared.key(for: "view.hide")?.display)
         XCTAssertEqual(AddressCommand.page(.privacy).title, "Privacy & Passwords Settings")

@@ -15,11 +15,11 @@ import CryptoKit
 //  - Yab lists its spaces in spaces.json and keeps each one's tabs in a
 //    file of its own, session.json for the first and session-<id>.json for
 //    the others; the tiles every space shows in one more.
-//  - Dia keeps its sidebar in tabs.db in each profile, a SQLCipher 4
-//    database whose key is made from "Dia Safe Storage", the same keychain
-//    item its passwords are behind. macOS asks before handing it over, so
-//    Dia's spaces are read only when Bring Over is pressed, never to
-//    count them.
+//  - Dia keeps its sidebar, open tabs and all, in tabs.db in each profile,
+//    a SQLCipher 4 database whose key is made from "Dia Safe Storage", the
+//    same keychain item its passwords are behind. macOS asks before handing
+//    it over, so Dia's spaces are read only when Bring Over is pressed,
+//    never to count them.
 //
 // Formats learned from public, open-source readers of them (Cra, MIT); this
 // is Search's own code. Read as damaged files are, as Arc's and Zen's: the
@@ -525,24 +525,38 @@ enum DiaTabs {
             return out
         }
         let groups = byID("SELECT id, title FROM tab_groups")
+        // When each tab was made, as "2026-10-14 07:32:24.443" in UTC: Dia
+        // keeps no time of the last look at it.
+        let born = DateFormatter()
+        born.locale = Locale(identifier: "en_US_POSIX")
+        born.timeZone = TimeZone(identifier: "UTC")
+        born.dateFormat = "yyyy-MM-dd HH:mm:ss"
+        let tabs = byID("SELECT id, creation_date FROM tabs")
         let panes = byID("SELECT p.id AS id, p.custom_title AS custom, w.url AS url, w.title AS title FROM content_panes p JOIN web_contents w ON w.content_pane_id = p.id")
 
         var total = 0
+        var used: [URL: Date] = [:]
+        /// Whether what is read now is pinned, or open.
+        var pinned = true
         func kids(_ node: [String: Any]) -> [[String: Any]] { (node["id"] as? Int64).flatMap { children[$0] } ?? [] }
-        func tree(_ node: [String: Any], depth: Int) -> [ArcSidebar.Node] {
+        func tree(_ node: [String: Any], depth: Int, made: Date? = nil) -> [ArcSidebar.Node] {
             guard depth < 64, total < 5000 else { return [] }
             let id = node["entity_id"] as? String ?? ""
             switch node["kind"] as? String {
             case "tab":
-                return kids(node).flatMap { tree($0, depth: depth + 1) }
+                let made = (tabs[id]?["creation_date"] as? String).flatMap { born.date(from: String($0.prefix(19))) }
+                return kids(node).flatMap { tree($0, depth: depth + 1, made: made) }
             case "content_pane":
                 guard let pane = panes[id], let url = Arc.page(pane["url"] as? String) else { return [] }
                 total += 1
+                if let made { used[url] = max(used[url] ?? .distantPast, made) }
                 let title = Arc.named(pane["custom"] as? String) ?? Arc.named(pane["title"] as? String) ?? url.host() ?? url.absoluteString
                 return [.item(.init(title: title, url: url))]
             case "group":
                 let inside = kids(node).flatMap { tree($0, depth: depth + 1) }
-                return inside.isEmpty ? [] : [.folder(.init(title: Arc.named(groups[id]?["title"] as? String) ?? "Folder", items: inside))]
+                // Open, one without a name is no more than its tabs.
+                guard let title = Arc.named(groups[id]?["title"] as? String) ?? (pinned ? "Folder" : nil) else { return inside }
+                return inside.isEmpty ? [] : [.folder(.init(title: title, items: inside))]
             default:
                 return []
             }
@@ -551,27 +565,28 @@ enum DiaTabs {
             nodes.filter { $0["kind"] as? String == kind && $0["space_id"] as? String == space }
                 .flatMap { kids($0).flatMap { tree($0, depth: 0) } }
         }
-        func flat(_ nodes: [ArcSidebar.Node]) -> [ArcSidebar.Item] {
-            nodes.flatMap { node -> [ArcSidebar.Item] in
-                switch node {
-                case .item(let item): [item]
-                case .folder(let folder): flat(folder.items)
-                }
-            }
-        }
-        return rows("SELECT id, title, theme FROM spaces ORDER BY creation_date, id").prefix(200).map { row in
+        let listed = rows("SELECT id, title, theme FROM spaces ORDER BY creation_date, id").prefix(200)
+        var spaces = listed.map { row -> ArcSidebar.Space in
             let id = row["id"] as? String ?? ""
             let name = Arc.named(row["title"] as? String) ?? "Space"
             var space = ArcSidebar.Space(name: name, emoji: nil, symbol: Arc.symbol(emoji: nil, name: name), profile: profile,
                                          pinned: contents("pinned_container", in: id),
                                          colour: ImportSidebars.colour(named: row["theme"] as? String))
             var favorites: [ArcSidebar.Item] = []
-            for item in flat(contents("favorites", in: id)) where !favorites.contains(where: { $0.url == item.url }) {
+            for (item, _) in ArcSidebar.flat(contents("favorites", in: id)) where !favorites.contains(where: { $0.url == item.url }) {
                 favorites.append(item)
             }
             space.favorites = favorites
             return space
         }
+        // Then what is open in each space's windows, on a count of its own.
+        (total, pinned) = (0, false)
+        for (at, row) in listed.enumerated() {
+            spaces[at].open = ArcSidebar.flat(contents("window", in: row["id"] as? String ?? ""))
+                .map { .init(item: $0.item, group: $0.folder, used: used[$0.item.url]) }
+            spaces[at].settleOpen(under: spaces[at].favorites ?? [])
+        }
+        return spaces
     }
 }
 
@@ -625,14 +640,14 @@ extension ImportSource {
 
     /// Their counts for the sheet. Dia's can't be counted without its key:
     /// one space per profile with a sidebar, said as "its spaces".
-    func moreCounts(profile: String?) -> (spaces: Int, pinned: Int)? {
+    func moreCounts(profile: String?) -> SidebarCount? {
         guard case .chromium(let source) = self else { return nil }
         switch source.name {
         case "Ardia", "Yab":
-            return moreSidebar(profile: profile).map { ($0.spaces.count, $0.pinnedCount + $0.favorites.count) }
+            return moreSidebar(profile: profile).map { SidebarCount($0) }
         case "Dia":
             let found = DiaTabs.databases(in: source, profile: profile).count
-            return found > 0 ? (found, found) : nil
+            return found > 0 ? SidebarCount(spaces: found, pinned: found) : nil
         default: return nil
         }
     }

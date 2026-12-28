@@ -42,7 +42,7 @@ final class PinSpeakerTests: XCTestCase {
         tab.noisy = true
         XCTAssertTrue(CornerSpeaker.shows(for: tab), "a page playing sound")
         tab.noisy = false
-        tab.muted = true
+        tab.mutedByHand = true
         XCTAssertTrue(CornerSpeaker.shows(for: tab), "a muted page: its speaker unmutes it")
     }
 
@@ -75,20 +75,20 @@ final class PinSpeakerTests: XCTestCase {
             prefs.sideWidth = Metrics.side
             let column = try show(Column(browser: browser, prefs: prefs), width: Metrics.side, height: 240, dark: dark)
             playing.noisy = false
-            playing.muted = false
+            playing.mutedByHand = false
             let quiet = try await picture(column, "column-quiet-\(look)")
             playing.noisy = true
             let loud = try await picture(column, "column-playing-\(look)")
             XCTAssertGreaterThan(differs(quiet, loud), 20, "\(look): the column's square says it plays")
             playing.noisy = false
-            playing.muted = true
+            playing.mutedByHand = true
             let muted = try await picture(column, "column-muted-\(look)")
             XCTAssertGreaterThan(differs(loud, muted), 4, "\(look): the muted speaker is another")
             close(column)
 
             prefs.defaultSidebar = false
             let strip = try show(Strip(browser: browser, prefs: prefs), width: 900, height: Shared.prefs.defaultLayout.strip, dark: dark)
-            playing.muted = false
+            playing.mutedByHand = false
             let top = try await picture(strip, "strip-quiet-\(look)")
             playing.noisy = true
             let topLoud = try await picture(strip, "strip-playing-\(look)")
@@ -143,10 +143,7 @@ final class PinSpeakerTests: XCTestCase {
     }
 
     private func picture(_ host: NSView, _ name: String?) async throws -> Picture {
-        try await Task.sleep(for: .milliseconds(450))
-        host.layoutSubtreeIfNeeded()
-        let rep = try XCTUnwrap(host.bitmapImageRepForCachingDisplay(in: host.bounds))
-        host.cacheDisplay(in: host.bounds, to: rep)
+        let rep = try await stillPicture(of: host)
         if let name, let folder = ProcessInfo.processInfo.environment["SEARCH_RENDER_DIR"] {
             try? rep.representation(using: .png, properties: [:])?
                 .write(to: URL(fileURLWithPath: folder).appendingPathComponent("pin-speaker-\(name).png"))
@@ -154,17 +151,5 @@ final class PinSpeakerTests: XCTestCase {
         return Picture(rep: rep)
     }
 
-    private func differs(_ a: Picture, _ b: Picture) -> Int {
-        guard a.rep.pixelsWide == b.rep.pixelsWide, a.rep.pixelsHigh == b.rep.pixelsHigh else { return Int.max }
-        var count = 0
-        for y in 0..<a.rep.pixelsHigh {
-            for x in 0..<a.rep.pixelsWide {
-                guard let p = a.rep.colorAt(x: x, y: y)?.usingColorSpace(.deviceRGB),
-                      let q = b.rep.colorAt(x: x, y: y)?.usingColorSpace(.deviceRGB) else { continue }
-                if abs(p.redComponent - q.redComponent) + abs(p.greenComponent - q.greenComponent)
-                    + abs(p.blueComponent - q.blueComponent) > 0.06 { count += 1 }
-            }
-        }
-        return count
-    }
+    private func differs(_ a: Picture, _ b: Picture) -> Int { a.rep.pixels(apartFrom: b.rep, by: 0.06) }
 }

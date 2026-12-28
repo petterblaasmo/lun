@@ -15,9 +15,7 @@ final class CaptureChoicesTests: XCTestCase {
     }
 
     func testChoicesForIndividualAndCombinedRequestsStaySeparate() throws {
-        let name = "CaptureChoicesTests.\(UUID().uuidString)"
-        let settings = try XCTUnwrap(UserDefaults(suiteName: name))
-        defer { settings.removePersistentDomain(forName: name) }
+        let settings = MemoryDefaults()
         let site = "https://example.test:8443"
         let combinedKey = "capture.\(site)|\(WKMediaCaptureType.cameraAndMicrophone.rawValue)"
         settings.set(false, forKey: combinedKey)
@@ -32,9 +30,7 @@ final class CaptureChoicesTests: XCTestCase {
     }
 
     func testCombinedChoiceUpdatesBothDevicesAndInvalidatesTheirRequests() throws {
-        let name = "CaptureChoicesTests.\(UUID().uuidString)"
-        let settings = try XCTUnwrap(UserDefaults(suiteName: name))
-        defer { settings.removePersistentDomain(forName: name) }
+        let settings = MemoryDefaults()
         let site = "https://example.test:8443"
         for value: Bool? in [true, false, nil] {
             let affected = CaptureChoices.set(value, for: .cameraAndMicrophone, origin: site, in: settings)
@@ -47,9 +43,7 @@ final class CaptureChoicesTests: XCTestCase {
     }
 
     func testOldCombinedGrantDoesNotAllowMicrophoneWhenItIsUnset() throws {
-        let name = "CaptureChoicesTests.\(UUID().uuidString)"
-        let settings = try XCTUnwrap(UserDefaults(suiteName: name))
-        defer { settings.removePersistentDomain(forName: name) }
+        let settings = MemoryDefaults()
         let site = "https://example.test:8443"
         CaptureChoices.set(true, for: .cameraAndMicrophone, origin: site, in: settings)
         CaptureChoices.set(nil, for: .microphone, origin: site, in: settings)
@@ -59,9 +53,7 @@ final class CaptureChoicesTests: XCTestCase {
     }
 
     func testDefaultPortVariantsAreShownAndEditedWithoutChangingOtherKinds() throws {
-        let name = "CaptureChoicesTests.\(UUID().uuidString)"
-        let settings = try XCTUnwrap(UserDefaults(suiteName: name))
-        defer { settings.removePersistentDomain(forName: name) }
+        let settings = MemoryDefaults()
         let site = "https://example.test"
         let suffix = "\(WKMediaCaptureType.camera.rawValue)"
         let plain = "capture.\(site)|\(suffix)"

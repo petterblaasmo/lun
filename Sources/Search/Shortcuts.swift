@@ -223,7 +223,8 @@ struct Command: Identifiable {
     static func named(_ id: String) -> Command? { byID[id] }
     private static let byID = Dictionary(uniqueKeysWithValues: all.map { ($0.id, $0) })
 
-    /// The same commands, keys and order as the menus (see App.swift).
+    /// The same commands, keys and order as the menus (see App.swift), by
+    /// their whole names: a submenu says part of it there (Export › Spaces…).
     static let all: [Command] = [
         Command("app.settings", "Settings…", .app, KeyCombo(",")) { $0.tuning = true },
         Command("app.extensions", "Extensions…", .app, nil) { $0.showExtensions() },
@@ -239,7 +240,7 @@ struct Command: Identifiable {
         Command("file.openFile", "Open File…", .file, KeyCombo("o")) { $0.openFile() },
         Command("file.closeTab", "Close Tab", .file, KeyCombo("w")) { $0.closeFront() },
         Command("file.closeWindow", "Close Window", .file, KeyCombo("w", shift: true)) { $0.closeWindow() },
-        Command("file.import", "Bring Things Over…", .file, nil) { $0.bringingIn = "" },
+        Command("file.import", "Import from Another Browser…", .file, nil) { $0.bringingIn = "" },
         Command("file.exportSpaces", "Export Spaces…", .file, nil) { $0.exportSpaces() },
         Command("file.exportHistory", "Export History…", .file, nil) { $0.exportHistory() },
         Command("file.exportSettings", "Export Settings…", .file, nil) { $0.exportSettings() },
@@ -266,7 +267,7 @@ struct Command: Identifiable {
         Command("view.fold", "Hide Sidebar or Tab Bar", .view, KeyCombo("s")) { $0.toggleFold() },
         // Out as the pointer at the edge brings it, nothing docked (#301).
         // No key until you give one: ⌘S is the fold's.
-        Command("view.peekColumn", "Peek at Sidebar or Tab Bar", .view, nil) { $0.peekColumn() },
+        Command("view.peekColumn", "Show Sidebar or Tab Bar Briefly", .view, nil) { $0.peekColumn() },
         // Lun itself, light or dark (#1744); one website is Darken This
         // Site's. No key until you give one: the ⌘D keys are taken.
         Command("view.look", "Toggle Dark Mode", .view, nil) { $0.prefs.toggleLook() },
@@ -294,6 +295,8 @@ struct Command: Identifiable {
         // the menus read as a different character on many keyboards.
         Command("view.capture", "Capture…", .view, nil) { $0.toggleSnap() },
         Command("view.hide", "Hide Elements…", .view, KeyCombo("h", shift: true)) { $0.toggleHiding() },
+        // No key until you give one: a page's own menu has it (PageWatch.swift).
+        Command("view.watch", "Watch Part of This Page…", .view, nil) { WatchPicker.start(in: $0) },
         // Boost (BoostPanel.swift). Its id is Edit Site Style's, which it
         // took the place of, so a key given to that one stays.
         Command("view.style", "Boost This Site…", .view, KeyCombo("b", option: true)) { $0.toggleBoost() },
@@ -329,6 +332,10 @@ struct Command: Identifiable {
             $0.switchTabs(backwards: false)
         },
         Command("tabs.previous", "Previous Tab", .tabs, KeyCombo("[", shift: true)) { $0.step(-1) },
+        // Back and forward through the tabs you were on, one a press. No key
+        // until you give one: ⌃Tab has the tab before this one.
+        Command("tabs.visitedBack", "Previous Visited Tab", .tabs, nil) { $0.jumpTab(back: true) },
+        Command("tabs.visitedForward", "Next Visited Tab", .tabs, nil) { $0.jumpTab(back: false) },
         // ⇧⌘\, Safari's for its own tab overview.
         Command("tabs.all", "Show All Tabs", .tabs, KeyCombo("\\", shift: true)) { $0.showAllTabs() },
         // Reordering from the keys. With ⌃, so a page's own ⇧ and arrows
@@ -360,6 +367,15 @@ struct Command: Identifiable {
             guard browser.prefs.splitView else { return }
             browser.focusPane(onLeft: false)
         },
+        // The same two in a split whose pages lie one above the other.
+        Command("tabs.focusUpperPane", "Focus Upper Page", .tabs, KeyCombo("up", control: true)) { browser in
+            guard browser.prefs.splitView, browser.activeSplit?.axis == .vertical else { return }
+            browser.focusPane(onLeft: true)
+        },
+        Command("tabs.focusLowerPane", "Focus Lower Page", .tabs, KeyCombo("down", control: true)) { browser in
+            guard browser.prefs.splitView, browser.activeSplit?.axis == .vertical else { return }
+            browser.focusPane(onLeft: false)
+        },
         Command("tabs.focusOtherPane", "Focus Other Page", .tabs, nil) { browser in
             guard browser.prefs.splitView else { return }
             browser.focusOtherPane()
@@ -367,6 +383,10 @@ struct Command: Identifiable {
         Command("tabs.swapSplit", "Swap Pages", .tabs, nil) { browser in
             guard browser.prefs.splitView else { return }
             browser.swapSplit()
+        },
+        Command("tabs.rotateSplit", "Rotate Split", .tabs, nil) { browser in
+            guard browser.prefs.splitView else { return }
+            browser.rotateSplit()
         },
         Command("tabs.separateSplit", "Separate Split Tabs", .tabs, nil) { browser in
             guard browser.prefs.splitView, let tab = browser.active else { return }
@@ -394,6 +414,7 @@ struct Command: Identifiable {
         Command("tabs.duplicate", "Duplicate Tab", .tabs, KeyCombo("d")) { $0.duplicate() },
         Command("tabs.copyAddress", "Copy Address", .tabs, KeyCombo("c", shift: true)) { $0.copyAddressOrPicked() },
         Command("tabs.copyMarkdown", "Copy as Markdown Link", .tabs, nil) { $0.copyMarkdownLink() },
+        Command("tabs.copyPage", "Copy Page as Markdown", .tabs, nil) { $0.copyPageMarkdown() },
         Command("tabs.pasteAndGo", "Paste and Go", .tabs, KeyCombo("v", shift: true)) { $0.pasteAndGo() },
         Command("tabs.closeOthers", "Close Other Tabs", .tabs, nil) { browser in
             if let tab = browser.active { browser.closeOthers(but: tab) }
@@ -412,7 +433,7 @@ struct Command: Identifiable {
 
         Command("history.show", "Show History…", .history, KeyCombo("y")) { $0.recalling = true },
         Command("history.downloads", "Downloads…", .history, KeyCombo("j", shift: true)) { $0.showDownloads(keyed: true) },
-        Command("history.archive", "Archived Tabs…", .history, nil) { $0.archiving = true },
+        Command("history.archive", "Archive…", .history, nil) { $0.archiving = true },
         Command("history.clearData", "Clear Browsing Data…", .history, KeyCombo("delete", shift: true)) { $0.clearBrowsingData() },
         Command("history.clear", "Clear History…", .history, nil) { HistoryClearing.ask(in: $0) },
     ] + (1...9).map { number in
@@ -787,7 +808,8 @@ extension Command {
     /// Split View's commands: with it off, not listed, and their keys go on
     /// to the page.
     static let split: Set<String> = ["tabs.split", "tabs.addPane", "tabs.focusLeftPane", "tabs.focusRightPane", "tabs.focusOtherPane",
-                                     "tabs.swapSplit", "tabs.separateSplit"]
+                                     "tabs.focusUpperPane", "tabs.focusLowerPane",
+                                     "tabs.swapSplit", "tabs.rotateSplit", "tabs.separateSplit"]
     /// Dark pages': with them off, not listed, and their keys go on to the page.
     static let dusk: Set<String> = ["view.dusk", "view.duskPause"]
     /// Darken This Site, ⇧⌘D: with dark pages off, the site's Boost's Dark
@@ -799,8 +821,6 @@ extension Command {
     @MainActor static func duskListed(_ id: String, darkensPages: Bool, tab: Tab?) -> Bool {
         darkensPages || id == darken && BoostDoor.host(for: tab) != nil
     }
-    /// The archive's: with tabs never closing by themselves, not listed.
-    static let archive: Set<String> = ["history.archive"]
     /// Capture…: with Capture pages off, not listed, and its key goes on to the page.
     static let capture: Set<String> = ["view.capture"]
     /// Boost This Site…: where there is no site to boost (one of Lun's

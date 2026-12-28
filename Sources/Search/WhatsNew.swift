@@ -995,18 +995,22 @@ enum WhatsNew {
     }
 
     /// No cookies, no cache, no credentials kept: nothing of the request
-    /// stays on disk.
-    static let session: URLSession = {
-        let config = URLSessionConfiguration.ephemeral
-        config.httpCookieStorage = nil
-        config.httpShouldSetCookies = false
-        config.urlCache = nil
-        config.urlCredentialStorage = nil
-        config.timeoutIntervalForRequest = 15
-        config.timeoutIntervalForResource = 20
-        config.waitsForConnectivity = false
-        return URLSession(configuration: config)
-    }()
+    /// stays on disk. Through the proxy in Settings, made again when that
+    /// changes; no space's route, as it is sent for none.
+    static var session: URLSession {
+        ProxyNetwork.kept("changelog") {
+            let config = URLSessionConfiguration.ephemeral
+            config.httpCookieStorage = nil
+            config.httpShouldSetCookies = false
+            config.urlCache = nil
+            config.urlCredentialStorage = nil
+            config.timeoutIntervalForRequest = 15
+            config.timeoutIntervalForResource = 20
+            config.waitsForConnectivity = false
+            ProxyNetwork.stamp(config)
+            return URLSession(configuration: config)
+        }
+    }
 
     /// Whether the site's changelog has VERSION's entry. Asked with fixed
     /// words, where CFNetwork would put the app's build, the Darwin version

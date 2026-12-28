@@ -117,12 +117,11 @@ final class TabCrossTests: XCTestCase {
                                 context: nil, eventNumber: 0, trackingNumber: number, userData: nil))
                             type == .mouseExited ? host.mouseExited(with: event) : host.mouseEntered(with: event)
                         }
-                        try await Task.sleep(for: .milliseconds(300))
+                        try await Task.sleep(for: .milliseconds(100))
                     }
                     // The cross and a little round it.
                     let around = NSRect(x: cross.x - 13, y: host.isFlipped ? size.height - cross.y - 13 : cross.y - 13, width: 26, height: 26)
-                    let rep = try XCTUnwrap(host.bitmapImageRepForCachingDisplay(in: around))
-                    host.cacheDisplay(in: around, to: rep)
+                    let rep = try await stillPicture(of: host, in: around)
                     return try XCTUnwrap(rep.tiffRepresentation)
                 }
                 let onTab = try await look(row)

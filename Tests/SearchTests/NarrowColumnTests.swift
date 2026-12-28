@@ -105,8 +105,7 @@ final class NarrowColumnTests: XCTestCase {
                     NotificationCenter.default.post(name: Bench.edgeHeld, object: width)
                 }
                 window.setFrame(NSRect(x: -20_000, y: -20_000, width: width, height: Self.height), display: false)
-                try await Task.sleep(for: .milliseconds(500))
-                let shot = try picture(host, width: width)
+                let shot = try await picture(host, width: width)
                 let label = "space buttons \(buttons), fold door \(fold), width \(Int(width))\(letGo ? " let go" : "")"
                 // Under 176, back, forward and reload go down to a row of
                 // their own under the lights, and the rows with them.
@@ -245,8 +244,7 @@ final class NarrowColumnTests: XCTestCase {
         for width in stride(from: Metrics.side, through: Metrics.sideMin, by: -12) {
             prefs.sideWidth = width
             window.setFrame(NSRect(x: -20_000, y: -20_000, width: width, height: Self.height), display: false)
-            try await Task.sleep(for: .milliseconds(400))
-            let shot = try picture(host, width: width)
+            let shot = try await picture(host, width: width)
             // Back, forward and reload gone down under the lights, the row
             // with them.
             let down = SideBar.helmBelow(width, fullScreen: false, prefs: prefs.defaultLayout) ? SideBar.helmRow : 0
@@ -303,10 +301,8 @@ final class NarrowColumnTests: XCTestCase {
         }
     }
 
-    private func picture(_ host: NSView, width: CGFloat) throws -> Shot {
-        host.layoutSubtreeIfNeeded()
-        let rep = try XCTUnwrap(host.bitmapImageRepForCachingDisplay(in: host.bounds))
-        host.cacheDisplay(in: host.bounds, to: rep)
+    private func picture(_ host: NSView, width: CGFloat) async throws -> Shot {
+        let rep = try await stillPicture(of: host)
         let scale = CGFloat(rep.pixelsWide) / width
         let ground = rep.colorAt(x: rep.pixelsWide / 2, y: Int(300 * scale))?.usingColorSpace(.deviceRGB) ?? .white
         return Shot(rep: rep, scale: scale, ground: ground)

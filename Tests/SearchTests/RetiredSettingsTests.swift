@@ -24,7 +24,7 @@ final class RetiredSettingsTests: XCTestCase {
 
     func testStoredChoicesArePutAsideOnce() throws {
         let name = "retired-\(UUID().uuidString)"
-        let store = try XCTUnwrap(UserDefaults(suiteName: name))
+        let store = MemoryDefaults.named(name)
         defer { store.removePersistentDomain(forName: name) }
         store.set(true, forKey: "tabs.compact")
         store.set("always", forKey: "pages.120.mode")
@@ -49,7 +49,7 @@ final class RetiredSettingsTests: XCTestCase {
 
     func testTheFixedOnesAreWrittenOn() throws {
         let name = "fixed-\(UUID().uuidString)"
-        let store = try XCTUnwrap(UserDefaults(suiteName: name))
+        let store = MemoryDefaults.named(name)
         defer { store.removePersistentDomain(forName: name) }
         store.set("tab", forKey: "downloads.open")
         store.set(false, forKey: "tabs.give")
@@ -68,12 +68,13 @@ final class RetiredSettingsTests: XCTestCase {
         XCTAssertEqual(store.object(forKey: RetiredSettings.aside("tabs.give")) as? Bool, false)
         XCTAssertNil(store.object(forKey: RetiredSettings.aside("commandbar")))
 
-        // The column's slow slide was fixed on for a day: off again, so
-        // ⌘S is as quick as it was.
-        XCTAssertNil(Motion.slide(out: true))
-        store.set(true, forKey: Motion.slidesKey)
+        // The column's slow slide was fixed on for a day, and is gone from
+        // Lun: an "on" from then is left where it is and read by nothing.
+        store.set(true, forKey: "sidebar.slides")
         RetiredSettings.settle(store)
-        XCTAssertNil(store.object(forKey: Motion.slidesKey))
+        XCTAssertEqual(store.object(forKey: "sidebar.slides") as? Bool, true)
+        XCTAssertNil(store.object(forKey: RetiredSettings.aside("sidebar.slides")))
+        XCTAssertNil(SettingsIndex.item("sidebar.slides"))
 
         // Little Lun's switch is back, off unless asked for: a choice made
         // is no longer put aside.
@@ -99,7 +100,7 @@ final class RetiredSettingsTests: XCTestCase {
         XCTAssertFalse(RetiredSettings.keys.contains("downloads.button"))
 
         let name = "downloads-\(UUID().uuidString)"
-        let store = try XCTUnwrap(UserDefaults(suiteName: name))
+        let store = MemoryDefaults.named(name)
         defer { store.removePersistentDomain(forName: name) }
         // Nothing stored, as it is for whoever updates: retiring it at off
         // cleared the key.
@@ -128,7 +129,7 @@ final class RetiredSettingsTests: XCTestCase {
         XCTAssertTrue(RetiredSettings.fixed.contains { $0.key == "tabs.sleep.dim" && $0.value as? Bool == false })
 
         let name = "sleep-dim-\(UUID().uuidString)"
-        let store = try XCTUnwrap(UserDefaults(suiteName: name))
+        let store = MemoryDefaults.named(name)
         defer { store.removePersistentDomain(forName: name) }
         store.set(true, forKey: "tabs.sleep.dim")
         RetiredSettings.settle(store)
@@ -146,7 +147,7 @@ final class RetiredSettingsTests: XCTestCase {
         XCTAssertFalse(RetiredSettings.keys.contains("sites.styles"), "fixed, not put aside at its default")
 
         let name = "styles-\(UUID().uuidString)"
-        let store = try XCTUnwrap(UserDefaults(suiteName: name))
+        let store = MemoryDefaults.named(name)
         defer { store.removePersistentDomain(forName: name) }
         store.set(false, forKey: "sites.styles")
         RetiredSettings.settle(store)
@@ -154,15 +155,16 @@ final class RetiredSettingsTests: XCTestCase {
         XCTAssertEqual(store.object(forKey: RetiredSettings.aside("sites.styles")) as? Bool, false)
     }
 
-    /// Roomier tabs is retired at off: no row, nothing found, a stored "on"
-    /// put aside, and a tab's row the one height. The code behind it stays.
-    func testRoomierTabsIsRetiredAtTheOneHeight() throws {
+    /// Roomier tabs has no switch: the Mac's text size decides (see
+    /// MacTextSizeTests). Its row is gone, a stored "on" is put aside, and at
+    /// the default size a tab's row is the height it always was.
+    func testRoomierTabsIsTheMacsTextSizeNow() throws {
         XCTAssertNil(SettingsIndex.item("sidebar.roomy"))
-        XCTAssertTrue(SettingsIndex.find("roomier tabs").allSatisfy { $0.id != "sidebar.roomy" })
         XCTAssertFalse(RetiredSettings.fixed.contains { $0.key == "sidebar.roomy" })
+        XCTAssertTrue(RetiredSettings.keys.contains("sidebar.roomy"))
 
         let name = "roomy-\(UUID().uuidString)"
-        let store = try XCTUnwrap(UserDefaults(suiteName: name))
+        let store = MemoryDefaults.named(name)
         defer { store.removePersistentDomain(forName: name) }
         store.set(true, forKey: "sidebar.roomy")
         RetiredSettings.settle(store)
@@ -170,9 +172,9 @@ final class RetiredSettingsTests: XCTestCase {
         XCTAssertEqual(store.object(forKey: RetiredSettings.aside("sidebar.roomy")) as? Bool, true)
 
         let prefs = Preferences()
-        let was = (prefs.roomyTabs, prefs.defaultSidebar, prefs.sideIcons)
-        defer { (prefs.roomyTabs, prefs.defaultSidebar, prefs.sideIcons) = was }
-        (prefs.roomyTabs, prefs.defaultSidebar, prefs.sideIcons) = (false, true, false)
+        let was = (prefs.defaultSidebar, prefs.sideIcons)
+        defer { (prefs.defaultSidebar, prefs.sideIcons) = was }
+        (prefs.defaultSidebar, prefs.sideIcons) = (true, false)
         XCTAssertEqual(prefs.defaultLayout.sideRow, 32)
         XCTAssertEqual(prefs.sideTitle, 13)
     }
@@ -181,7 +183,7 @@ final class RetiredSettingsTests: XCTestCase {
     /// off: no row, nothing found, a stored "on" put aside.
     func testHidingAtTheEdgeAndAskingWhichSpaceAreOff() throws {
         let name = "edge-\(UUID().uuidString)"
-        let store = try XCTUnwrap(UserDefaults(suiteName: name))
+        let store = MemoryDefaults.named(name)
         defer { store.removePersistentDomain(forName: name) }
         for key in ["sidebar.hides", "links.ask"] {
             XCTAssertNil(SettingsIndex.item(key), key)
@@ -207,7 +209,7 @@ final class RetiredSettingsTests: XCTestCase {
             XCTAssertTrue(SettingsIndex.items.contains { $0.keys.contains(key) }, "\(key) has its row")
 
             let name = "returned-\(UUID().uuidString)"
-            let store = try XCTUnwrap(UserDefaults(suiteName: name))
+            let store = MemoryDefaults.named(name)
             defer { store.removePersistentDomain(forName: name) }
             // What was put aside: an "on" for one retired at its default,
             // an "off" for one fixed on, which wrote "on" over it.
@@ -224,7 +226,7 @@ final class RetiredSettingsTests: XCTestCase {
 
             // Nothing put aside: one fixed on is at its default again.
             let fresh = "returned-\(UUID().uuidString)"
-            let other = try XCTUnwrap(UserDefaults(suiteName: fresh))
+            let other = MemoryDefaults.named(fresh)
             defer { other.removePersistentDomain(forName: fresh) }
             if wasFixed { other.set(true, forKey: key) }
             RetiredSettings.settle(other)
@@ -275,7 +277,7 @@ final class RetiredSettingsTests: XCTestCase {
         // call: off.
         XCTAssertEqual(Set(rows[.tabs] ?? []), ["tabs.close.after", "newtab.floating", "spaces", "profiles", "spaces.links",
                                                  "pins.favorites"])
-        // Links from other apps open in Little Lun came back (Zen has it).
+        // Links from other apps open in a small window came back (Zen has it).
         XCTAssertEqual(rows[.browsing], ["search.engine", "search.keywords", "links.little", "media.click", "launcher.on"])
         // Four choices and five actions, and filling in your contact
         // details, which can't be fixed on without macOS's question.
@@ -283,13 +285,13 @@ final class RetiredSettingsTests: XCTestCase {
                                                     "passwords.open", "privacy.forget", "clear.history", "clear.cookies",
                                                     "clear.cache", "contacts.fill"])
         XCTAssertEqual(rows[.about], ["updates.version", "updates.auto", "about.notes", "about.feedback", "about.licences",
-                                      "devtools", "bench", "sites.scripts"])
+                                      "devtools", "sites.scripts"])
         XCTAssertNil(SettingsIndex.item("arc.setup"))
     }
 
     func testDeveloperIsItsOwnCardOnAbout() {
         let developer = Set(SettingsIndex.items(in: SettingsIndex.developer).map(\.id))
-        XCTAssertEqual(developer, ["devtools", "bench", "sites.scripts"])
+        XCTAssertEqual(developer, ["devtools", "sites.scripts"])
         XCTAssertEqual(SettingsIndex.group(SettingsIndex.developer)?.page, .about)
         XCTAssertEqual(SettingsIndex.groups(of: .about).last?.id, SettingsIndex.developer, "at the bottom")
     }
@@ -381,13 +383,14 @@ final class RetiredSettingsTests: XCTestCase {
             print("ROWS \(page.rawValue) \(rows.count): \(rows.map(\.id).joined(separator: " "))")
         }
         // 41 since the cut of 1 Dec 2026, from 96: about thirty choices,
-        // the actions beside them (Bring Things Over, Clear History…, Your
-        // passwords and the rest) and Developer's three. A row added takes
+        // the actions beside them (Import…, Clear…, Your passwords and the
+        // rest) and Developer's three. A row added takes
         // one of Lun's calls back, so it is counted here. 43 in 0.1.11: App
         // icon, one row that opens the icon picker, and Links from other apps
-        // open in Little Lun (Zen's switch for the same thing), off unless
+        // open in a small window (Zen's switch for the same thing), off unless
         // turned on. 44 with Run your own page scripts (from upstream's
         // #2019), off unless turned on, beside Developer's other switches.
-        XCTAssertLessThanOrEqual(drawn.count, 44)
+        // 43 without Let a script drive Lun: the bench is in dev builds only.
+        XCTAssertLessThanOrEqual(drawn.count, 43)
     }
 }

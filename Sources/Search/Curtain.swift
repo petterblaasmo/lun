@@ -217,7 +217,7 @@ final class Curtain: ObservableObject {
             let snapshot = byHost
             let file = Curtain.file
             DispatchQueue.global(qos: .utility).async {
-                guard !Store.held(file), let data = try? JSONEncoder().encode(snapshot) else { return }
+                guard Store.mayWrite(file), let data = try? JSONEncoder().encode(snapshot) else { return }
                 try? FileManager.default.createDirectory(
                     at: file.deletingLastPathComponent(), withIntermediateDirectories: true
                 )
@@ -850,6 +850,8 @@ enum Veiling {
           });
         },
         off: off,
+        // What names an element on the page's next visit too (WatchPicker).
+        named: selectorFor,
         // Show one hidden thing for as long as the pointer rests on its row.
         // The stylesheet is rebuilt without that one selector rather than
         // fighting it with another rule, so the element comes back with the

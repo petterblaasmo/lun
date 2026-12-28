@@ -10,14 +10,14 @@ import Foundation
 // asked for are fixed on instead (`fixed`): each was a better browser than
 // the one without it, and none was worth a switch.
 //
-// Retired, not deleted: the code behind each switch, its property on
-// Preferences and its tests are left as they were, so what comes from
-// upstream still fits. Lun's difference is this one file, and the few
-// lines that read it (SettingsIndex.offered, Preferences.init). Where the
-// code has gone since, so has its line here: a choice someone had stored
-// lies where it was, and nothing reads it (SavedFilesTests).
-// A switch brought back (`returned`, 27 Nov 2026) gets its row again and
-// the choice that was put aside.
+// A switch is retired here, in one place, and the few lines that read this
+// file (SettingsIndex.offered, Preferences.init) do the rest. One brought
+// back (`returned`, 27 Nov 2026) gets its row again and the choice that was
+// put aside: that is what the code still behind a retired switch is for.
+// Not for upstream Search's sake: nothing is merged from there
+// (UPSTREAM.md). Where the code has gone since, so has its line here: a
+// choice someone had stored lies where it was, and nothing reads it
+// (SavedFilesTests).
 
 enum RetiredSettings {
     /// Rows of SettingsIndex that are no longer drawn or found.
@@ -32,19 +32,15 @@ enum RetiredSettings {
         "fullscreen.escapeTwice", "fullscreen.keepsWindow", "pages.120", "spaces.buttons", "pins.keep",
         "pins.commandNewTab", "field.hidesPage", "newtab.recent", "passkeys", "privacy.clickIDs", "privacy.gpc",
         "keys.backspaceBack", "swipe.history", "updates.notice",
-        // One height for a tab's row, 32 points with 13 point titles, as it
-        // was unless asked for: the taller one was taste, with no clear
-        // winner, and text too small to read is the Mac's to make larger.
-        "sidebar.roomy",
         // Said twice: the Mac's own setting, or another row, decides.
         "scrollbars.fade", "tabs.highContrast", "pins.linksNewTab", "launcher.little",
-        // Drawn inside another row now (Show the bookmarks bar, Bring
-        // things over, Open the address field from any app).
+        // Drawn inside another row now (Show the bookmarks bar, Import from
+        // another browser, Open the address field from any app).
         "bookmarks.side", "arc.import", "launcher.key",
         // From before.
         "address.width", "glyph",
         // Always on (see `fixed`).
-        "downloads.open", "sidebar.slides", "sidebar.narrowIcons", "sidebar.player",
+        "downloads.open", "sidebar.narrowIcons", "sidebar.player",
         "tabs.pinCounts", "tabs.give", "motion.light", "tabs.frontBeside", "tabs.swipeBackCloses",
         "tabs.undoReopens", "tabs.popupWindows", "links.little.tabs", "reader.follows", "video.keys",
         "pins.folders", "field.window", "newtab.arc", "commandbar", "privacy.httpsFirst",
@@ -65,9 +61,10 @@ enum RetiredSettings {
         // Sync with iCloud, Ask each time in Save downloads to.
         "mail.default", "icloud.erase", "downloads.ask",
         // Appearance, cut to its six choices (1 Dec 2026). At their
-        // default: pages left as they are, the page as a card, the New Tab
-        // row, titles only on the bookmarks bar.
-        "pages.dusk", "layout.cards", "sidebar.newTabRow", "bookmarks.iconsOnly",
+        // default: the page as a card, the New Tab row, titles only on the
+        // bookmarks bar. Darkening the pages that stay light came back (see
+        // `returned`).
+        "layout.cards", "sidebar.newTabRow", "bookmarks.iconsOnly",
         // Fixed on (see `fixed`): the loading line and animated downloads.
         "fold.loadingLine", "motion.downloads",
         // Drawn inside another choice: Address bar above the page in Address
@@ -76,11 +73,11 @@ enum RetiredSettings {
         // Tabs & Spaces, cut to its six choices (1 Dec 2026). Tabs sleep
         // and dim while left alone, at the usual pace; a new tab goes after
         // the one you're on. Off: ⌘W on the last page and under the field,
-        // keys that leave out pins, the same tabs in every window, ⌘1–⌘9
-        // for spaces. Set Up Like Arc goes: Lun's choices are
-        // Arc's now. New tab position came back (see `returned`).
+        // keys that leave out pins, ⌘1–⌘9 for spaces. Set Up Like Arc goes:
+        // Lun's choices are Arc's now. New tab position and the same tabs in
+        // every window came back (see `returned`).
         "tabs.sleep", "tabs.switcherLeavesOutPins", "tabs.closeWindow", "field.closesTab",
-        "tabs.mirror", "spaces.commandNumbers", "arc.setup",
+        "spaces.commandNumbers", "arc.setup",
         // Fixed on (see `fixed`).
         "tabs.clickRenames", "pins.list", "pins.colour",
         // Drawn inside Profiles now.
@@ -177,24 +174,22 @@ enum RetiredSettings {
         "keys.backspaceBack", "swipe.history", "update.notice",
         "scrollbars.fade", "tabs.highContrast", "pins.linksNewTab", "launcher.little",
         "address.width",
-        // Fixed on for a day, then back to off: ⌘S and the window's edge
-        // move the column on its short springs, which is how it was liked.
-        // Put aside like the rest, so the day it was on is undone too.
-        "sidebar.slides",
-        // Fixed on for a day too, then back to off: a site with no HTTPS
+        // Fixed on for a day, then back to off: a site with no HTTPS
         // took five seconds or more to load, or never did, while the
         // attempt over HTTPS ran out (info.cern.ch stayed blank through a
         // reload). WebKit still upgrades the hosts it knows have HTTPS.
         "privacy.httpsFirst",
-        // Roomier tabs: the one height (see `rows`).
+        // Roomier tabs: no switch, and no row to bring back. The rows are
+        // taller while the Mac's own text size is larger than its default
+        // (MacTextSize), whatever was chosen here before.
         "sidebar.roomy",
         // General (see `rows`).
         "quit.confirm", "downloads.screenshots", "start.fresh", "sync.folder",
         // Appearance (see `rows`).
-        "pages.dusk", "layout.cards", "sidebar.newTabRow", "bookmarks.iconsOnly",
+        "layout.cards", "sidebar.newTabRow", "bookmarks.iconsOnly",
         // Tabs & Spaces (see `rows`).
         "tabs.sleep", SleepPace.key, "tabs.switcherLeavesOutPins", "tabs.closeWindow",
-        "field.closesTab", "tabs.mirror", "spaces.commandNumbers",
+        "field.closesTab", "spaces.commandNumbers",
         // Browsing (see `rows`).
         "links.peek", "links.peekClick", "float.leave", "float.away", "meet.pip", "translate.target", "pageZoom",
         "pages.capture", "pages.capture.copyOnly", "autoscroll",
@@ -220,6 +215,15 @@ enum RetiredSettings {
         // cut of 1 Dec 2026 (see `rows`). New tab position came back for
         // the New Tab row on Top (#2080), in the find field alone.
         ("tabs.newPlace", false),
+        // Darken pages that stay light (27 Dec 2026): what Always in the
+        // offer turns on (DuskOffer.swift). Off unless it does, and with a
+        // row of its own only while it is on (SettingsIndex.items).
+        ("pages.dusk", false),
+        // The same tabs in every window (27 Dec 2026), as Arc had them: a
+        // second window with only the pins in it reads as lost tabs. Off
+        // unless Set Up Like Arc turns it on, and with a row of its own
+        // only while it is (SettingsIndex.items).
+        ("tabs.mirror", false),
     ]
 
     /// Noted once a returned switch's choice is back, so it is done once.

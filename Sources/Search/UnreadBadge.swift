@@ -39,11 +39,16 @@ struct UnreadBadge: View {
     var icon: CGFloat = 16
     /// The square's ground, for the ring; none, a soft shadow instead.
     var ring: Color? = nil
+    /// The next meeting on a calendar's pin wears the space's colour
+    /// instead, and says itself its own way (NextMeeting.swift).
+    var fill = Palette.badge
+    var ink = Color.white
+    var says: String? = nil
 
     var body: some View {
         Text(count)
             .font(.system(size: max(7, icon * 0.45), weight: .bold).monospacedDigit())
-            .foregroundStyle(.white)
+            .foregroundStyle(ink)
             .lineLimit(1)
             .fixedSize()
             .padding(.horizontal, icon * 0.14)
@@ -51,13 +56,13 @@ struct UnreadBadge: View {
             // Its own size, whatever it is offered: hung from a point, it
             // was offered none, and "97" spilled out of a one-digit circle.
             .fixedSize()
-            .background(Capsule().fill(Palette.badge))
+            .background(Capsule().fill(fill))
             .background {
                 if let ring { Capsule().fill(ring).padding(-1.5) }
             }
             .shadow(color: .black.opacity(ring == nil ? 0.2 : 0), radius: 1, y: 0.5)
             .allowsHitTesting(false)
-            .accessibilityLabel(Text("\(count) unread"))
+            .accessibilityLabel(Text(says ?? "\(count) unread"))
     }
 }
 
@@ -77,6 +82,24 @@ extension View {
             }
         }
         .animation(Motion.quick, value: count)
+    }
+
+    /// The same, giving way to the tab's number while ⌘ is held: a count
+    /// over a number reads as part of it.
+    func unreadBadge(_ count: String?, icon: CGFloat, ring: Color?, under numbers: TabNumbers, of id: UUID) -> some View {
+        modifier(UnreadUnderNumber(numbers: numbers, id: id, count: count, icon: icon, ring: ring))
+    }
+}
+
+private struct UnreadUnderNumber: ViewModifier {
+    @ObservedObject var numbers: TabNumbers
+    let id: UUID
+    let count: String?
+    let icon: CGFloat
+    let ring: Color?
+
+    func body(content: Content) -> some View {
+        content.unreadBadge(numbers.shown[id] == nil ? count : nil, icon: icon, ring: ring)
     }
 }
 

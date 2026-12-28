@@ -77,19 +77,8 @@ final class SettingsKeepsScrollTests: XCTestCase {
         return all.max { ($0.documentView?.frame.height ?? 0) < ($1.documentView?.frame.height ?? 0) }
     }
 
-    /// Pixels that differ between two pictures of the same size, every
-    /// other one looked at.
-    private func differ(_ a: NSBitmapImageRep, _ b: NSBitmapImageRep) -> Int {
-        var count = 0
-        for y in stride(from: 0, to: min(a.pixelsHigh, b.pixelsHigh), by: 2) {
-            for x in stride(from: 0, to: min(a.pixelsWide, b.pixelsWide), by: 2) {
-                guard let p = a.colorAt(x: x, y: y)?.usingColorSpace(.deviceRGB),
-                      let q = b.colorAt(x: x, y: y)?.usingColorSpace(.deviceRGB) else { continue }
-                if abs(p.redComponent - q.redComponent) + abs(p.greenComponent - q.greenComponent) > 0.06 { count += 1 }
-            }
-        }
-        return count
-    }
+    /// Pixels that differ between two pictures of the same size.
+    private func differ(_ a: NSBitmapImageRep, _ b: NSBitmapImageRep) -> Int { a.pixels(apartFrom: b, by: 0.06) }
 
     func testAComeBackSettingsTabOpensWhereItWasRead() async throws {
         guard #available(macOS 15, *) else { throw XCTSkip("macOS 15 says where a scroll view is") }
@@ -115,14 +104,15 @@ final class SettingsKeepsScrollTests: XCTestCase {
             first.window?.contentView = nil
             let again = try await show(browser, tab: tab, dark: dark)
             let back = try picture(again, "settings-scroll-back", dark: dark)
-            XCTAssertGreaterThan(differ(top, read), 1_000, "\(dark ? "dark" : "light"): scrolling moved the rows")
-            XCTAssertLessThan(differ(read, back), differ(top, read) / 10, "\(dark ? "dark" : "light"): it opens where it was read")
+            let moved = differ(top, read)
+            XCTAssertGreaterThan(moved, 4_000, "\(dark ? "dark" : "light"): scrolling moved the rows")
+            XCTAssertLessThan(differ(read, back), moved / 10, "\(dark ? "dark" : "light"): it opens where it was read")
 
             // A section picked from the rail opens at its top, as before.
             browser.settingsScrolls[tab]?[SettingsPanel.Page.general.rawValue] = nil
             again.window?.contentView = nil
             let fresh = try await show(browser, tab: tab, dark: dark)
-            XCTAssertLessThan(differ(top, try picture(fresh, "settings-scroll-fresh", dark: dark)), differ(top, read) / 10)
+            XCTAssertLessThan(differ(top, try picture(fresh, "settings-scroll-fresh", dark: dark)), moved / 10)
         }
     }
 }

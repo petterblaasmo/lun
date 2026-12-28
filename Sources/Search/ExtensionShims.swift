@@ -3070,14 +3070,115 @@ enum ExtensionShims {
           return port;
         };
         const connect = runtime.connect.bind(runtime);
+        // An extension that opens its port again the moment it closes, as
+        // React Developer Tools does, goes round as fast as the Mac can
+        // while its worker can't start: thousands of connections a second,
+        // each worked through by the browser itself (#1785). So once the
+        // other end has closed a few at once and without a word, each asked
+        // for right after the last, or hundreds in ten seconds, the next is
+        // opened a little later, each wait twice the one before, up to
+        // `longest`. The extension has its port at once: what it posts goes
+        // when the port opens. One that hears anything, or holds a second,
+        // ends the waiting; ports the extension closes itself never count
+        // (those without end are the browser's to stop: ExtensionCosts.swift).
+        const hurry = { quick: 0, last: 0, until: 0, wait: 0, since: 0, closed: 0, waiting: 0 };
+        const spared = 5, most = 300, longest = 15000;
+        const closedByOther = (opened, said) => {
+          const now = Date.now();
+          const quick = !said && now - opened < 1000;
+          if (now - hurry.since > 10000 || now < hurry.since) { hurry.since = now; hurry.closed = 0; }
+          hurry.closed++;
+          if (!quick) hurry.quick = 0;
+          else hurry.quick = opened - Math.max(hurry.last, hurry.until) < 1000 ? hurry.quick + 1 : 1;
+          hurry.last = now;
+          if (hurry.quick < spared && hurry.closed < most) { hurry.wait = 0; return; }
+          // One that was answered is slowed, never held up for long: a port
+          // for each request, closed by the worker once it has replied, is
+          // how some do their work.
+          hurry.wait = said ? 250 : Math.min(longest, hurry.wait ? hurry.wait * 2 : 250);
+          hurry.until = now + hurry.wait;
+        };
+        const watched = (port) => {
+          const opened = Date.now();
+          let said = false, own = false;
+          try {
+            // Left there: WebKit before macOS 26.6 can crash the page when a
+            // listener lets go of itself as it is called (see the fan above).
+            port.onMessage.addListener(() => { said = true; });
+            // WebKit on macOS 26 calls a port's onDisconnect for its own
+            // end's disconnect too, where Chrome doesn't. A port for each
+            // request, closed by the page once it has its answer, would be
+            // held back for it.
+            const disconnect = port.disconnect;
+            Object.defineProperty(port, "disconnect", { value: () => { own = true; disconnect.call(port); }, configurable: true, writable: true });
+            port.onDisconnect.addListener(() => { if (!own) closedByOther(opened, said); });
+          } catch (e) {}
+          return port;
+        };
+        const tell = (listeners, ...given) => {
+          for (const f of [...listeners]) { try { f(...given); } catch (e) { setTimeout(() => { throw e; }); } }
+        };
+        const later = (args, wait) => {
+          const info = args.find((a) => a && typeof a === "object");
+          const onMessage = event(), onDisconnect = event(), posts = [];
+          // One that asks without end, whatever it is told, gets ports
+          // that never open past this many.
+          const refused = hurry.waiting >= 50;
+          let open = true, inner = null, lost = false;
+          if (!refused) hurry.waiting++;
+          const port = {
+            name: info && typeof info.name === "string" ? info.name : "", sender: undefined, onMessage, onDisconnect,
+            postMessage: (message) => {
+              if (!open) throw new Error("Attempting to use a disconnected port object");
+              if (inner) inner.postMessage(message);
+              else if (refused || lost) return;
+              else if (posts.length < 1000) {
+                // As it is now: what the extension changes in it after
+                // posting isn't part of it, and what can't be sent throws.
+                const text = JSON.stringify(message);
+                posts.push(text === undefined ? message : JSON.parse(text));
+              } else {
+                // Never a port with a hole in what it carried: it closes,
+                // and the extension knows none of it arrived.
+                lost = true;
+                posts.length = 0;
+              }
+            },
+            disconnect: () => {
+              if (!open) return;
+              open = false;
+              if (inner) inner.disconnect();
+            },
+          };
+          const end = () => { if (open) { open = false; tell(onDisconnect.listeners, port); } };
+          setTimeout(() => {
+            if (!refused) hurry.waiting--;
+            if (refused || lost) { end(); return; }
+            // Given up while it waited: what was posted before still goes,
+            // as in Chrome; with nothing to say it never opens.
+            if (!open && !posts.length) return;
+            try {
+              inner = opening(args);
+              inner.onMessage.addListener((message) => { if (open) tell(onMessage.listeners, message, port); });
+              inner.onDisconnect.addListener(end);
+              for (const message of posts.splice(0)) inner.postMessage(message);
+              if (!open) inner.disconnect();
+            } catch (e) { end(); }
+          }, wait);
+          return port;
+        };
         put(runtime, "connect", (...args) => {
           if (typeof args[0] === "string" && args[0] && args[0] !== runtime.id) return connect(...args);
+          const wait = Math.min(longest, hurry.until - Date.now());
+          return wait > 0 ? later(args, wait) : opening(args);
+        });
+        const opening = (args) => {
           checkWorker();
           // WebKit selects the connection's background before the following
           // observation reads its identity. An absent/loading background is
           // bound to the next creation, never to a retired worker.
-          return track(connect(...args));
-        });
+          return watched(track(connect(...args)));
+        };
         const incoming = runtime.onConnect;
         if (incoming && typeof incoming.addListener === "function") {
           const add = incoming.addListener.bind(incoming), remove = incoming.removeListener.bind(incoming);
@@ -5546,7 +5647,8 @@ enum ExtensionShims {
         // guard's own entries, which carry its mark, are taken out again.
         const mark = "\#(guardMark)";
         const run = (injection) => Promise.resolve(executeScript({ ...injection, files: ["\#(guardFile)", ...injection.files] }))
-          .then((results) => Array.isArray(results) ? results.filter((r) => !(r && r.result === mark)) : results);
+          .then((results) => Array.isArray(results) ? results.filter((r) => !(r && r.result === mark)) : results)
+          .then(told(injection.target, injection.files));
         // A worker WebKit put to sleep and started again runs its start-up
         // code again, and an extension that injects its files into every open
         // page as it starts (Bitwarden's 1.8 MB autofill script, into every
@@ -5594,12 +5696,28 @@ enum ExtensionShims {
           return answers.every((a) => a && Number.isInteger(a.frameId) && a.result && a.result.key === key && typeof a.result.had === "boolean")
             ? answers : null;
         };
+        // Each of those copies is Lun's memory. So a frame given big files
+        // says so itself, from the extension's own world in it: that is how
+        // Lun knows which tab holds them (ExtensionCosts). Which files are
+        // big is asked once, and nothing more is done for the others.
+        const big = new Map();
+        const tell = async (target, given) => {
+          const files = given.map(String), key = files.join("\n");
+          if (!big.has(key)) big.set(key, native("scripting.big", [files]).catch(() => false));
+          if (await big.get(key) !== true) return;
+          await executeScript({ target, injectImmediately: true, args: [files], func: (files) => {
+            globalThis.webkit?.messageHandlers?.searchWorkerRecovery?.postMessage({ files })?.catch(() => {});
+          } });
+        };
+        const told = (target, files) => (results) => { tell(target, files).catch(() => {}); return results; };
         put(chrome.scripting, "executeScript", (...args) => {
           const injection = args[0];
           if (!injection || typeof injection !== "object" || !Array.isArray(injection.files) || !injection.files.length
               || String(injection.world || "ISOLATED").toUpperCase() === "MAIN"
               || injection.files.some((f) => String(f).replace(/^\/+/, "") === "\#(guardFile)")) {
-            return executeScript(...args);
+            const p = executeScript(...args);
+            return injection && Array.isArray(injection.files) && p && typeof p.then === "function"
+              ? p.then(told(injection.target, injection.files)) : p;
           }
           const callback = typeof args[args.length - 1] === "function" ? args.pop() : null;
           const p = repeated(injection).then((answers) => {
@@ -7519,17 +7637,14 @@ enum ExtensionShims {
                 ?? Date().addingTimeInterval(-24 * 3600)
             let end = (spec["endTime"] as? Double).map { Date(timeIntervalSince1970: $0 / 1000) } ?? .distantFuture
             let limit = spec["maxResults"] as? Int ?? 100
-            return browser.history.everything(matching: text)
-                .filter { $0.last >= start && $0.last <= end }
-                .sorted { $0.last > $1.last }
-                .prefix(limit)
-                .map(visit)
+            // Up to and with the end, and all of it for 0, as Chrome has it.
+            return await browser.history.page(HistoryQuery(text, since: start, until: end.addingTimeInterval(0.001)),
+                                              limit: limit > 0 ? min(limit, 1_000_000) : 1_000_000).traces.map(visit)
         case "history.getVisits":
             let url = (first as? [String: Any])?["url"] as? String ?? ""
-            return browser.history.everything().filter { $0.url.absoluteString == url }.map { trace in
-                ["id": trace.key, "visitId": "1", "visitTime": trace.last.timeIntervalSince1970 * 1000,
-                 "referringVisitId": "0", "transition": "link"]
-            }
+            guard let url = URL(string: url), let trace = await browser.history.page(at: url) else { return [] }
+            return [["id": trace.key, "visitId": "1", "visitTime": trace.last.timeIntervalSince1970 * 1000,
+                     "referringVisitId": "0", "transition": "link"]]
         case "history.addUrl":
             if browser.prefs.keepsHistory, let url = ((first as? [String: Any])?["url"] as? String).flatMap(URL.init(string:)) {
                 browser.history.record(url, title: "")
@@ -7537,23 +7652,21 @@ enum ExtensionShims {
             return nil
         case "history.deleteUrl":
             let url = (first as? [String: Any])?["url"] as? String ?? ""
-            for trace in browser.history.everything() where trace.url.absoluteString == url {
-                browser.history.forget(trace.key)
-            }
+            if let url = URL(string: url) { browser.history.forget(History.identity(for: url)) }
             return nil
         case "history.deleteRange":
             let spec = first as? [String: Any] ?? [:]
             let start = Date(timeIntervalSince1970: (spec["startTime"] as? Double ?? 0) / 1000)
             let end = Date(timeIntervalSince1970: (spec["endTime"] as? Double ?? 0) / 1000)
-            for trace in browser.history.everything() where trace.last >= start && trace.last <= end {
-                browser.history.forget(trace.key)
-            }
+            browser.history.forget(from: start, until: end.addingTimeInterval(0.001))
+            Backups.wipe(of: browser.profileID, since: start)
             return nil
         case "history.deleteAll":
             browser.history.forget()
             // As Clear History does: the pages icons were kept for go too.
             Favicons.shared.forgetAll()
             Shared.forgetDownloadAddresses()
+            Backups.wipe(of: browser.profileID)
             return nil
 
         // MARK: downloads
@@ -7988,6 +8101,9 @@ enum ExtensionShims {
                   let loaded = owner.loadedAt[id],
                   worthSkipping(first as? [String] ?? [], in: owner.package(id)) else { return nil }
             return String(loaded.timeIntervalSinceReferenceDate)
+        // Whether a copy of these is worth counting (the shim's executeScript).
+        case "scripting.big":
+            return worthSkipping(first as? [String] ?? [], in: owner.package(id))
         case "scripting.file":
             return try scriptingFile(first as? String ?? "", arguments: args.dropFirst().first as? [Any] ?? [], in: owner.package(id))
         case "userScripts.file":
@@ -8580,8 +8696,9 @@ enum ExtensionShims {
             }
         }
         if what["history"] == true, origins == nil {
-            for trace in browser.history.everything() where trace.last >= since { browser.history.forget(trace.key) }
+            browser.history.forget(since: since)
             Shared.forgetDownloadAddresses()
+            Backups.wipe(of: browser.profileID, since: since)
         }
     }
 
@@ -9015,10 +9132,10 @@ enum ExtensionAuth {
         // The popup, when the answer came in one, goes with the flow's tab:
         // left behind, it would hold a redirect that never loads.
         watches.removeValue(forKey: key)?.invalidate()
-        if from.id != entry.tab { browser.close(from) }
+        if from.id != entry.tab { browser.close(from, by: nil) }
         // The flow's tab, in whichever window it is now.
         for home in Browsers.all {
-            if let tab = home.tabs.first(where: { $0.id == entry.tab }) { home.close(tab) }
+            if let tab = home.tabs.first(where: { $0.id == entry.tab }) { home.close(tab, by: nil) }
         }
         return true
     }

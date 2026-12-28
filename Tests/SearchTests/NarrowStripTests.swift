@@ -80,6 +80,26 @@ final class NarrowStripTests: XCTestCase {
         XCTAssertFalse(SideBar.held(fromStrip + SideBar.stripPull, narrows: true).narrow)
     }
 
+    /// The usual width can be found again by hand: within five points of it,
+    /// from either side, the column is held at it. The edge is never further
+    /// than that from the pointer, held or let go.
+    func testTheEdgeHoldsAtTheUsualWidth() {
+        XCTAssertEqual(Metrics.side, 248)
+        for narrows in [false, true] {
+            // Wider from the narrow side, then back from the wide one: the
+            // hold is the same whichever way the hand came.
+            for wanted in Array(stride(from: CGFloat(236), through: 260, by: 0.5)).flatMap({ [$0, 496 - $0] }) {
+                let width = SideBar.held(wanted, narrows: narrows).width
+                XCTAssertEqual(width, (243...253).contains(wanted) ? 248 : wanted, "\(wanted)")
+                XCTAssertLessThanOrEqual(abs((width ?? 0) - wanted), 5, "\(wanted)")
+            }
+            XCTAssertEqual(SideBar.held(242, narrows: narrows).width, 242)
+            XCTAssertEqual(SideBar.held(243, narrows: narrows).width, 248)
+            XCTAssertEqual(SideBar.held(253, narrows: narrows).width, 248)
+            XCTAssertEqual(SideBar.held(254, narrows: narrows).width, 254)
+        }
+    }
+
     func testIconsOnlyIsNotTheStrip() {
         let prefs = Preferences()
         prefs.narrowsToIcons = true

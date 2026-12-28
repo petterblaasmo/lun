@@ -44,21 +44,21 @@ final class SiteIconsTests: XCTestCase {
         _ = NSApplication.shared
         let favicons = Favicons()
         let asked = Asked(), png = tile()
-        let icons = SiteIcons(icons: favicons) { root in
+        let icons = SiteIcons(icons: favicons) { root, _ in
             asked.roots.append(root)
             return png
         }
         let host = site()
         let page = try XCTUnwrap(URL(string: "https://name:secret@\(host):8443/deep/page?q=1#top"))
         XCTAssertNil(icons.icon(for: page))
-        icons.want(page)
+        icons.want(page, route: nil)
         try await until { icons.icon(for: page) != nil }
         XCTAssertNotNil(icons.icon(for: page), "kept, for every page of the site")
         XCTAssertEqual(asked.roots.map(\.absoluteString), ["https://\(host):8443/"], "the site's root alone")
         XCTAssertEqual(icons.arrivals, 1)
         // The row comes on screen again, and another page of the site.
-        icons.want(page)
-        icons.want(try XCTUnwrap(URL(string: "https://\(host):8443/other")))
+        icons.want(page, route: nil)
+        icons.want(try XCTUnwrap(URL(string: "https://\(host):8443/other")), route: nil)
         try await Task.sleep(for: .milliseconds(100))
         XCTAssertEqual(asked.roots.count, 1)
     }
@@ -66,20 +66,20 @@ final class SiteIconsTests: XCTestCase {
     func testASiteWithNothingIsNotAskedAgainThisSession() async throws {
         _ = NSApplication.shared
         let asked = Asked()
-        let icons = SiteIcons(icons: Favicons()) { root in
+        let icons = SiteIcons(icons: Favicons()) { root, _ in
             asked.roots.append(root)
             // A page that isn't a picture is as good as nothing.
             return root.host()?.hasPrefix("junk") == true ? Data(repeating: 7, count: 500) : nil
         }
         let none = try XCTUnwrap(URL(string: "https://\(site())/a"))
         let junk = try XCTUnwrap(URL(string: "https://junk-\(site())/b"))
-        icons.want(none)
-        icons.want(junk)
+        icons.want(none, route: nil)
+        icons.want(junk, route: nil)
         try await until { icons.failed.count == 2 }
         XCTAssertEqual(icons.failed, Set([none, junk].compactMap(Favicons.site)))
         for _ in 0..<3 {
-            icons.want(none)
-            icons.want(junk)
+            icons.want(none, route: nil)
+            icons.want(junk, route: nil)
         }
         try await Task.sleep(for: .milliseconds(100))
         XCTAssertEqual(asked.roots.count, 2, "a failure isn't retried")
@@ -90,21 +90,21 @@ final class SiteIconsTests: XCTestCase {
         _ = NSApplication.shared
         let asked = Asked(), png = tile()
         var gates: [CheckedContinuation<Void, Never>] = []
-        let icons = SiteIcons(icons: Favicons()) { root in
+        let icons = SiteIcons(icons: Favicons()) { root, _ in
             asked.roots.append(root)
             await withCheckedContinuation { gates.append($0) }
             return png
         }
         let pages = try (0..<7).map { _ in try XCTUnwrap(URL(string: "https://\(site())/")) }
-        for page in pages { icons.want(page) }
+        for page in pages { icons.want(page, route: nil) }
         try await until { gates.count == SiteIcons.most }
         XCTAssertEqual(icons.running, SiteIcons.most)
         XCTAssertEqual(asked.roots.count, SiteIcons.most)
         // The sixth row scrolls away before its turn; the fifth is shown twice
         // and only one of the two goes.
-        icons.want(pages[4])
-        icons.unwant(pages[4])
-        icons.unwant(pages[5])
+        icons.want(pages[4], route: nil)
+        icons.unwant(pages[4], route: nil)
+        icons.unwant(pages[5], route: nil)
         for gate in gates { gate.resume() }
         gates.removeAll()
         try await until { gates.count == 2 }
@@ -113,7 +113,7 @@ final class SiteIconsTests: XCTestCase {
         try await until { icons.running == 0 }
         XCTAssertEqual(Set(asked.roots), Set([0, 1, 2, 3, 4, 6].compactMap { SiteIcons.root(of: pages[$0]) }))
         // Back on screen, it is asked.
-        icons.want(pages[5])
+        icons.want(pages[5], route: nil)
         try await until { gates.count == 1 }
         gates.first?.resume()
         try await until { icons.running == 0 }
@@ -121,12 +121,59 @@ final class SiteIconsTests: XCTestCase {
     }
 
     func testOnlyTheWebsSitesAreAsked() {
-        let icons = SiteIcons(icons: Favicons()) { _ in nil }
+        let icons = SiteIcons(icons: Favicons()) { _, _ in nil }
         for address in ["file:///Users/x/a.html", "lun://history", "data:text/html,hi", "about:blank"] {
-            icons.want(URL(string: address))
+            icons.want(URL(string: address), route: nil)
         }
-        icons.want(nil)
+        icons.want(nil, route: nil)
         XCTAssertTrue(icons.asked.isEmpty)
+    }
+
+    /// A site waiting its turn is asked by the route of a row still on
+    /// screen: the first to want it, and the next once that one has gone.
+    func testASiteIsAskedTheWayOfARowThatStillWantsIt() async throws {
+        _ = NSApplication.shared
+        var ways: [String: String?] = [:]
+        var gates: [CheckedContinuation<Void, Never>] = []
+        let icons = SiteIcons(icons: Favicons()) { root, route in
+            ways[root.host() ?? ""] = .some(route)
+            await withCheckedContinuation { gates.append($0) }
+            return nil
+        }
+        func page() throws -> URL { try XCTUnwrap(URL(string: "https://\(site())/")) }
+        // Four under way, so the rest wait.
+        for _ in 0..<SiteIcons.most { icons.want(try page(), route: nil) }
+        try await until { gates.count == SiteIcons.most }
+        let both = try page(), left = try page(), gone = try page(), plain = try page()
+        for shared in [both, left] {
+            icons.want(shared, route: "space.work")
+            icons.want(shared, route: "space.home")
+        }
+        icons.unwant(left, route: "space.work")
+        icons.want(gone, route: "space.work")
+        icons.unwant(gone, route: nil)
+        XCTAssertTrue(icons.asked.contains(try XCTUnwrap(Favicons.site(gone))), "no other space's row takes it back")
+        icons.unwant(gone, route: "space.work")
+        icons.want(plain, route: nil)
+        for gate in gates { gate.resume() }
+        gates.removeAll()
+        try await until { gates.count == 3 }
+        for gate in gates { gate.resume() }
+        try await until { icons.running == 0 }
+        XCTAssertEqual(ways[both.host() ?? ""], "space.work")
+        XCTAssertEqual(ways[left.host() ?? ""], "space.home")
+        XCTAssertEqual(ways[plain.host() ?? ""], .some(nil))
+        XCTAssertNil(ways[gone.host() ?? ""], "never asked")
+    }
+
+    /// The window's space decides, and a private window or tab asks none.
+    func testAListAsksTheWayItsWindowsSpaceGoes() throws {
+        _ = NSApplication.shared
+        let browser = Browser(record: WindowRecord())
+        defer { browser.closeAll() }
+        XCTAssertEqual(SiteIconAsking.of(browser), SiteIconAsking(route: SpaceProxy.key(for: browser.spaceID)))
+        XCTAssertNil(SiteIconAsking.of(browser, shy: true))
+        XCTAssertNil(EnvironmentValues().siteIconAsking, "a list that never said whose it is asks nobody")
     }
 
     /// The row itself, drawn: asks when it comes on screen, not again when
@@ -136,7 +183,7 @@ final class SiteIconsTests: XCTestCase {
         let asked = Asked(), png = tile()
         let before = SiteIcons.shared.fetcher
         defer { SiteIcons.shared.fetcher = before }
-        SiteIcons.shared.fetcher = { root in
+        SiteIcons.shared.fetcher = { root, _ in
             asked.roots.append(root)
             return png
         }
@@ -149,8 +196,8 @@ final class SiteIconsTests: XCTestCase {
         window.orderFrontRegardless()
         func show() {
             window.contentView = NSHostingView(rootView: HStack {
-                RowIcon(url: shown)
-                RowIcon(url: hidden).environment(\.asksSitesForIcons, false)
+                RowIcon(url: shown).environment(\.siteIconAsking, SiteIconAsking(route: nil))
+                RowIcon(url: hidden)
             })
         }
         show()
@@ -197,13 +244,13 @@ final class SiteIconsTests: XCTestCase {
         """
         let site = try LocalPageServer(["/": .init(type: "text/html; charset=utf-8", body: page)])
         defer { site.stop() }
-        let found = await SiteIcons.fromSite(site.url("/"))
+        let found = await SiteIcons.fromSite(site.url("/"), route: nil)
         XCTAssertEqual(found, png)
         XCTAssertEqual(site.requests.first, "/")
         XCTAssertTrue(site.requests.contains("/gone.png"))
         let bare = try LocalPageServer(["/": .init(type: "text/html", body: "<title>Nothing</title>")])
         defer { bare.stop() }
-        let none = await SiteIcons.fromSite(bare.url("/"))
+        let none = await SiteIcons.fromSite(bare.url("/"), route: nil)
         XCTAssertNil(none)
         XCTAssertEqual(bare.requests, ["/", "/favicon.ico"])
     }

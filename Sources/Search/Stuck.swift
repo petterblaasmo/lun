@@ -70,7 +70,7 @@ enum Stuck {
 
     /// CPU time the process has used, in nanoseconds. The kernel counts it
     /// in Mach ticks, which on Apple silicon aren't nanoseconds.
-    private static func cpu(_ pid: pid_t) -> UInt64? {
+    static func cpu(_ pid: pid_t) -> UInt64? {
         var usage = rusage_info_v2()
         let read = withUnsafeMutablePointer(to: &usage) {
             $0.withMemoryRebound(to: rusage_info_t?.self, capacity: 1) {
@@ -95,18 +95,30 @@ enum Stuck {
 
     /// When the process started, in microseconds: with its number, which
     /// process it is.
-    private static func started(_ pid: pid_t) -> UInt64? {
+    static func started(_ pid: pid_t) -> UInt64? {
         var info = proc_bsdinfo()
         let size = Int32(MemoryLayout<proc_bsdinfo>.size)
         guard proc_pidinfo(pid, PROC_PIDTBSDINFO, 0, &info, size) == size else { return nil }
         return info.pbi_start_tvsec &* 1_000_000 &+ info.pbi_start_tvusec
     }
 
-    /// End only a WebKit page process.
+    /// Ends a process that no longer hears WebKit, and so would never wind
+    /// down: an extension's, stuck in a loop (ExtensionCosts).
+    static func end(_ pid: pid_t) {
+        if isPage(pid) { kill(pid, SIGKILL) }
+    }
+
+    /// End only a WebKit page process: any of its page programs, as a
+    /// hardened page (AgentHardening) has one of its own.
     private static func isPage(_ pid: pid_t) -> Bool {
+        program(pid)?.hasPrefix("com.apple.WebKit.WebContent") == true
+    }
+
+    /// The name of the program a process runs.
+    static func program(_ pid: pid_t) -> String? {
         var path = [UInt8](repeating: 0, count: 4 * Int(MAXPATHLEN))
         let length = proc_pidpath(pid, &path, UInt32(path.count))
-        guard length > 0 else { return false }
-        return String(decoding: path.prefix(Int(length)), as: UTF8.self).hasSuffix("/com.apple.WebKit.WebContent")
+        guard length > 0 else { return nil }
+        return String(decoding: path.prefix(Int(length)), as: UTF8.self).components(separatedBy: "/").last
     }
 }

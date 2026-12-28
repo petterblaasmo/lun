@@ -55,7 +55,25 @@ final class ReaderDiagramTests: XCTestCase {
     }
 
     func testTheLibraryComesWithLun() {
-        XCTAssertNotNil(Diagrams.library, "Mermaid/mermaid.js is missing")
+        XCTAssertNotNil(Diagrams.library(), "Mermaid/mermaid.js is missing")
+    }
+
+    /// The app carries the library packed (build.sh); the tests run without a
+    /// bundle and read the checkout's plain one, so the packed form is read
+    /// here from a folder of its own. A damaged one is no library, not a crash.
+    func testThePackedLibraryIsRead() throws {
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        XCTAssertNil(Diagrams.library(in: folder))
+
+        let script = String(repeating: "var mermaid = { é: 1 };\n", count: 500)
+        let packed = folder.appendingPathComponent(Diagrams.packedName)
+        try (Data(script.utf8) as NSData).compressed(using: .lzma).write(to: packed)
+        XCTAssertEqual(Diagrams.library(in: folder), script)
+
+        try Data("not packed".utf8).write(to: packed)
+        XCTAssertNil(Diagrams.library(in: folder))
     }
 
     func testOnlyAMermaidBlockWantsDrawing() {
@@ -166,6 +184,20 @@ final class ReaderDiagramTests: XCTestCase {
         }
     }
 
+    /// On warm paper it is the light drawing, the paper let through its
+    /// whites, rather than a third one.
+    func testOnPaperTheLightDrawingLetsThePaperThrough() async throws {
+        let web = try await reading("paper")
+        _ = await draw(web)
+        let found = try await call(web, """
+        var figure = document.querySelector('figure.office-diagram');
+        return [getComputedStyle(figure.querySelector('.office-diagram-light')).display,
+                getComputedStyle(figure.querySelector('.office-diagram-dark')).display,
+                getComputedStyle(figure).mixBlendMode];
+        """) as? [String]
+        XCTAssertEqual(found, ["block", "none", "multiply"])
+    }
+
     /// Drawing a second time finds nothing left to draw: the library is run
     /// once a page, and a drawn block is a figure, not code.
     func testDrawingAgainDrawsNothingMore() async throws {
@@ -180,7 +212,7 @@ final class ReaderDiagramTests: XCTestCase {
         guard let folder = ProcessInfo.processInfo.environment["LUN_PICTURES"] else {
             throw XCTSkip("LUN_PICTURES not set")
         }
-        for look in ["light", "dark"] {
+        for look in ["light", "paper", "dark"] {
             let web = try await reading(look, shown: true)
             try await picture(web, to: URL(fileURLWithPath: folder).appendingPathComponent("mermaid-before-\(look).png"))
             _ = await draw(web)

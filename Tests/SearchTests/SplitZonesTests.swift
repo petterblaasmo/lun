@@ -54,6 +54,35 @@ final class SplitZonesTests: XCTestCase {
         XCTAssertNil(TabDrag.shared.over)
     }
 
+    /// At its foot and at its top, one above the other; and only there,
+    /// where a split of more goes the other way, the middle's answer.
+    func testAtTheFootAndTheTopItLiesBelowAndAbove() async throws {
+        let (browser, t, window) = try await setUp()
+        for (y, edge) in [(20, TabSplit.Edge.bottom), (380, .top)] as [(CGFloat, TabSplit.Edge)] {
+            try await carry(t[2], to: 0.5, in: window, browser: browser)
+            XCTAssertEqual(TabDrag.shared.over?.edges, Set(TabSplit.Edge.allCases))
+            TabDrag.testPointer = window.convertToScreen(NSRect(x: 500, y: y, width: 0, height: 0)).origin
+            for _ in 0..<2 {
+                _ = TabDrag.shared.update(browser: browser, tab: t[2], translation: .zero)
+                try await Task.sleep(for: .milliseconds(200))
+            }
+            XCTAssertEqual(TabDrag.shared.preview?.side, edge)
+            guard case .stage(let page, let dropped) = TabDrag.shared.finish(browser: browser, tab: t[2]).drop else {
+                return XCTFail("nothing dropped at \(edge)")
+            }
+            XCTAssertEqual([page.id.uuidString, dropped.rawValue], [t[0].id.uuidString, edge.rawValue])
+        }
+        browser.pair(t[1], with: t[0], at: .right)
+        browser.focusPane(t[0])
+        try await Task.sleep(for: .milliseconds(100))
+        TabDrag.testPointer = window.convertToScreen(NSRect(x: 500, y: 20, width: 0, height: 0)).origin
+        _ = TabDrag.shared.update(browser: browser, tab: t[2], translation: .zero)
+        try await Task.sleep(for: .milliseconds(200))
+        XCTAssertEqual(TabDrag.shared.over?.edges, Set(TabSplit.Axis.horizontal.edges), "a row's page offers its sides")
+        XCTAssertNil(TabDrag.shared.preview, "and its foot splits nothing")
+        if case .stage = TabDrag.shared.finish(browser: browser, tab: t[2]).drop { XCTFail("no third page under one of a row") }
+    }
+
     func testOffThePageNoZones() async throws {
         let (browser, t, window) = try await setUp()
         try await carry(t[2], to: 0.5, in: window, browser: browser)

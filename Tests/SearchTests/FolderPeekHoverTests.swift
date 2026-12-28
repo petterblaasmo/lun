@@ -3,7 +3,7 @@ import XCTest
 @testable import Search
 
 /// The pointer going from one folded pin folder's heading straight to the
-/// next with Peek into folded folders on (FolderPeek.hover, #1740): the
+/// next with List a folded folder's pages on (FolderPeek.hover, #1740): the
 /// next one's list comes, whatever becomes of the last one's. The headings
 /// are bare views in a window off every screen, and the test says what
 /// SwiftUI would: which is come to, left or gone.

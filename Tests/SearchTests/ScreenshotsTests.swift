@@ -53,9 +53,7 @@ final class ScreenshotsTests: XCTestCase {
 
     func testLocation() throws {
         let home = URL(fileURLWithPath: "/Users/nobody-here", isDirectory: true)
-        let suite = "screenshots.tests.\(UUID().uuidString)"
-        let defaults = UserDefaults(suiteName: suite)!
-        addTeardownBlock { defaults.removePersistentDomain(forName: suite) }
+        let defaults = MemoryDefaults()
         let saved = Store.settings.object(forKey: Screenshots.testFolderKey)
         Store.settings.removeObject(forKey: Screenshots.testFolderKey)
         defer { if let saved { Store.settings.set(saved, forKey: Screenshots.testFolderKey) } }

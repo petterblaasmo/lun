@@ -131,10 +131,10 @@ final class PinFolderColumnTests: XCTestCase {
         let (_, two, three, _) = try pinned(browser)
         let work = try XCTUnwrap(browser.newPinFolder(named: "Work", holding: two, rename: false))
         browser.movePin(three, into: work)
-        let roomy = browser.prefs.roomyTabs
-        defer { browser.prefs.roomyTabs = roomy }
         for on in [false, true] {
-            browser.prefs.roomyTabs = on
+            // As the Mac's text size makes them roomier.
+            MacTextSize.testSize = on ? .xLarge : nil
+            browser.prefs.takeTextSize()
             SideBar.drawnPinFrames = [:]
             let width = Double(browser.layout.columnWidth)
             let host = NSHostingView(rootView: SideBar(browser: browser, prefs: browser.prefs).frame(width: width, height: 360))
@@ -465,7 +465,7 @@ final class PinFolderColumnTests: XCTestCase {
         XCTAssertEqual(Pins.defs(browser.spaceID).first { $0.id == two.pinID }?.folder, work)
     }
 
-    /// Peek into folded folders (FolderPeek.swift): off unless turned on;
+    /// List a folded folder's pages (FolderPeek.swift): off unless turned on;
     /// on, a folded folder's own pages, the one looked at last first, and a
     /// click on one opens it with the folder left folded. Times are made up:
     /// no clock decides the order.

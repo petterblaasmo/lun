@@ -3,8 +3,8 @@ import SwiftUI
 import XCTest
 @testable import Search
 
-/// Lun's own pages — History, Downloads, Bookmarks, Passwords, Archived
-/// Tabs, Extensions and Bring Things Over — drawn in a tab, light and dark,
+/// Lun's own pages — History, Downloads, Bookmarks, Passwords, Archive,
+/// Extensions and Bring Things Over — drawn in a tab, light and dark,
 /// in a borderless window far off every screen, with made-up things in
 /// them and nothing of anyone's. LUN_PICTURES keeps the pictures.
 @MainActor

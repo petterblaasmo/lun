@@ -138,6 +138,22 @@ final class CaptivePortalTests: XCTestCase {
         XCTAssertEqual(Gateway.asked.count, 2)
     }
 
+    /// A space with a proxy of its own sees the network its own way: its
+    /// pages' look isn't answered by one that went another.
+    func testASpaceWithItsOwnProxyLooksForItself() async throws {
+        let proxy = BrowserProxy(defaults: MemoryDefaults(), password: "", keep: { _ in }, forget: {},
+                                 keepRoute: { _, _ in }, forgetRoute: { _ in }, readRoute: { _ in "" })
+        let work = SpaceProxy.key(space: UUID()), plain = SpaceProxy.key(space: UUID())
+        try proxy.setRoute(.custom(ProxySettingsValue(mode: .socks5, host: "127.0.0.1", port: "1080")), for: work)
+        defer { try? proxy.setRoute(nil, for: work) }
+        Gateway.answer = .page(200, Self.success)
+        _ = await CaptivePortal.look()
+        _ = await CaptivePortal.look(route: plain)
+        XCTAssertEqual(Gateway.asked.count, 1, "a space going the browser's way shares its look")
+        _ = await CaptivePortal.look(route: work)
+        XCTAssertEqual(Gateway.asked.count, 2)
+    }
+
     func testATestWorldWithNoStandInNeverReachesTheNetwork() async {
         ProxyNetwork.testProtocols = []
         let verdict = await CaptivePortal.look()

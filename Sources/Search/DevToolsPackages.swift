@@ -23,7 +23,7 @@ import WebKit
 //     links), and only then moved into place in one rename, so a failure
 //     leaves nothing half-installed;
 //   - before every load: the executable's SHA-256 is the feed's, the bundle's
-//     signature holds up, all of it, for Office Commun's Developer ID team
+//     signature holds up, all of it, for Lun's own Developer ID team
 //     and the package's own identifier, and it was built for this Search's
 //     API version. Search never asks for disable-library-validation: the
 //     system refuses a library another team signed anyway.
@@ -620,7 +620,7 @@ final class DevToolsPackages: ObservableObject {
         // Its settings go too, from memory and from disk.
         let suite = DevToolsHostBridge.suite(id)
         bridges[id]?.defaults.removePersistentDomain(forName: suite)
-        UserDefaults().removePersistentDomain(forName: suite)
+        Store.suite(suite)?.removePersistentDomain(forName: suite)
         if primaryID == id { primaryID = nil }
         rescan()
     }
@@ -653,8 +653,14 @@ final class DevToolsHostBridge: NSObject, SearchDevToolsHost {
         isolatedWorld = WKContentWorld.world(name: "Search Developer \(id)")
     }
 
-    func ephemeralSession() -> URLSession {
-        ProxyNetwork.kept("devtools-\(id)") {
+    func ephemeralSession() -> URLSession { session(route: nil) }
+
+    func ephemeralSession(for webView: WKWebView) -> URLSession {
+        session(route: BrowserProxy.shared.route(of: webView.configuration.websiteDataStore))
+    }
+
+    private func session(route: String?) -> URLSession {
+        ProxyNetwork.kept("devtools-\(id)", route: route) {
             let configuration = URLSessionConfiguration.ephemeral
             configuration.httpCookieStorage = nil
             configuration.httpShouldSetCookies = false
@@ -662,7 +668,7 @@ final class DevToolsHostBridge: NSObject, SearchDevToolsHost {
             configuration.urlCredentialStorage = nil
             configuration.timeoutIntervalForRequest = 10
             configuration.timeoutIntervalForResource = 60
-            ProxyNetwork.stamp(configuration)
+            ProxyNetwork.stamp(configuration, route: route)
             return URLSession(configuration: configuration, delegate: DevToolsRedirects.shared, delegateQueue: nil)
         }
     }
@@ -680,7 +686,7 @@ final class DevToolsHostBridge: NSObject, SearchDevToolsHost {
     /// them; Remove deletes it.
     /// Should the suite ever be refused, one kept in memory: never Search's
     /// own settings, never a file.
-    lazy var defaults: UserDefaults = UserDefaults(suiteName: Self.suite(id)) ?? DevToolsMemoryDefaults()
+    lazy var defaults: UserDefaults = Store.suite(Self.suite(id)) ?? DevToolsMemoryDefaults()
 
     nonisolated static func suite(_ id: String) -> String {
         let base = Store.testing ? "com.lunbrowser.lun.test.\(Store.world ?? "test")" : (Bundle.main.bundleIdentifier ?? "com.lunbrowser.lun")
@@ -707,8 +713,10 @@ final class DevToolsHostBridge: NSObject, SearchDevToolsHost {
     func invalidate() { DevToolsPackages.shared.invalidate() }
 
     /// Motion's own answer, so the panels hold still when the rest of the
-    /// window does.
+    /// window does, and whether the Mac is short of power, so they go over
+    /// to its short fades with it.
     var reducesMotion: Bool { Motion.reduced }
+    var lightensMotion: Bool { Motion.light }
 
     private func tab(_ web: WKWebView) -> Tab? { DevToolsPackages.shared.tab(for: web) }
 }

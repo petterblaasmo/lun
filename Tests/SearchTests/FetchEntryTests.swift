@@ -73,8 +73,7 @@ final class FetchEntryTests: XCTestCase {
         entry.record(progress, trackFile: false)
         XCTAssertFalse(entry.stalled)
 
-        try await Task.sleep(for: .milliseconds(150))
-        XCTAssertTrue(entry.stalled)
+        await eventually("the download to say it has stalled") { entry.stalled }
 
         progress.completedUnitCount = 20
         entry.record(progress, trackFile: false)

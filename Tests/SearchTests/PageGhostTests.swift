@@ -32,6 +32,20 @@ final class PageGhostTests: XCTestCase {
         return page
     }
 
+    /// A page's tiles meet, and WebKit leaves their edges hard: smoothed in
+    /// the copy, each was a line down the page as it got smaller.
+    func testItsTilesMeetWithNoSeam() throws {
+        let page = CALayer(), tile = CALayer()
+        page.frame = CGRect(x: 0, y: 0, width: 100, height: 100)
+        tile.frame = CGRect(x: 0, y: 0, width: 50, height: 100)
+        tile.edgeAntialiasingMask = []
+        page.addSublayer(tile)
+        let ghost = try XCTUnwrap(PageGhost.make(of: page, drawn: page.bounds.size, laid: 100))
+        let copied = try XCTUnwrap(ghost.layer?.sublayers?.first?.sublayers?.first)
+        XCTAssertEqual(copied.frame, tile.frame)
+        XCTAssertEqual(copied.edgeAntialiasingMask, [])
+    }
+
     func testItHoldsWhatThePageShows() throws {
         let page = page()
         let ghost = try XCTUnwrap(PageGhost.make(of: page, drawn: page.bounds.size, laid: 400))
@@ -86,14 +100,18 @@ final class PageGhostTests: XCTestCase {
         window.orderFrontRegardless()
         let ghost = try XCTUnwrap(PageGhost.make(of: page(), drawn: CGSize(width: 400, height: 300), laid: 400))
         stage.addSubview(ghost)
+        let copy = try XCTUnwrap(ghost.layer?.sublayers?.first)
+        // Turned back at once: a moment later, and a busy Mac may already
+        // have faded it out and let it go. The first fade still tells that
+        // it is over, cut short by the second.
         ghost.fade(out: true)
         XCTAssertTrue(ghost.goingAway)
-        try await Task.sleep(for: .milliseconds(40))
         ghost.fade(out: false)
-        try await Task.sleep(for: .milliseconds(400))
+        XCTAssertNotNil(copy.animation(forKey: "fade"))
+        await eventually("the fade back in to be over") { copy.animation(forKey: "fade") == nil }
+        await whatWasPutOff()
         XCTAssertTrue(ghost.superview === stage, "turned back")
         ghost.fade(out: true)
-        try await Task.sleep(for: .milliseconds(600))
-        XCTAssertNil(ghost.superview)
+        await eventually("it to go once it has faded") { ghost.superview == nil }
     }
 }

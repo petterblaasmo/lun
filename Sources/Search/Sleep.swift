@@ -172,7 +172,7 @@ extension Browser {
         let line = Heavy.line()
         // The rows of the other spaces too: parked is not the same as used.
         var idle: [(tab: Tab, wait: TimeInterval, weight: UInt64)] = []
-        for tab in tabs + parkedTabs + leftPages where awake(because: tab) == nil {
+        for tab in tabs + parkedTabs + leftPages + allPeekPages where awake(because: tab) == nil {
             let weight = Heavy.weight(of: tab) ?? 0
             let wait = given ?? Browser.sleepWait(chosen: Browser.sleepAfter, pressure: pressure, heavy: weight >= line)
             if leftLongEnough(tab, wait, pressed: pressed, now: now) { idle.append((tab, wait, weight)) }
@@ -272,7 +272,7 @@ extension Browser {
     /// and the window back stops the rest.
     func sleepShut(again: Bool = true) {
         guard prefs.sleepsTabs, shut else { return }
-        let all = tabs + parkedTabs
+        let all = tabs + parkedTabs + allPeekPages
         sleepInTurn(all.filter { awake(because: $0) == nil }.sorted { $0.touched < $1.touched }) { [weak self] _ in
             self?.shut == true
         }
@@ -284,6 +284,7 @@ extension Browser {
     /// wait to be looked at, as after a launch.
     func wakeShown() {
         for tab in tabs where visibleTabIDs.contains(tab.id) { _ = tab.wake() }
+        if peekInFront { _ = peekTab?.wake() }
     }
 
     /// Why a tab has to stay awake — nil when nothing keeps it. The clock is
@@ -295,6 +296,8 @@ extension Browser {
     func awake(because tab: Tab, leaving: Bool = false, byHand: Bool = false) -> String? {
         // With the last window closed (`shut`) nothing is on screen.
         if !shut, !leaving, visibleTabIDs.contains(tab.id) { return "on screen" }
+        // A peek is in no row; one waiting on its tab sleeps as a tab does.
+        if !shut, tab === peekTab, peekInFront { return "on screen" }
         // A page an agent left: on screen while you watch it in the stage.
         let left = leftByAgent(tab)
         if left, AgentLab.shared.hosted === tab || AgentWatch.shared.shown(tab.id) { return "on screen" }
@@ -410,7 +413,8 @@ extension Browser {
         if tab.noisy { return "playing sound" }
         if tab.floating || floating == tab.id || pictured == tab.id { return "its video is out" }
         if let web = tab.built, let reason = busy(web) { return reason }
-        if heldDialogs[tab.id]?.isEmpty == false || paneQuestions.contains(where: { $0.tab == tab.id }) {
+        if heldDialogs[tab.id]?.isEmpty == false || paneQuestions.contains(where: { $0.tab == tab.id })
+            || ShownQuestion.isUp(for: tab.id) {
             return "a question waiting"
         }
         // A sign-in window hands its answer back to the page that opened it.

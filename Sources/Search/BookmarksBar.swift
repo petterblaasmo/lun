@@ -102,7 +102,8 @@ struct BookmarksBar: View {
         return widths.count
     }
 
-    private var greys: Greys { page.map(Greys.on) ?? .white }
+    @Environment(\.colorSchemeContrast) private var contrast
+    private var greys: Greys { page.map { Greys.on($0, more: contrast == .increased) } ?? .white }
 
     var body: some View {
         let _ = Bench.count("bar")
@@ -156,7 +157,7 @@ struct BookmarksBar: View {
                     .onDrag {
                         dragging = node.id
                         settleWhenLetGo()
-                        return NSItemProvider(object: node.id.uuidString as NSString)
+                        return OwnDrag.carry(node.id.uuidString)
                     }
                     .onDrop(of: [.text], delegate: Spot(
                         width: widths[node.id] ?? 1,
@@ -408,6 +409,9 @@ struct BookmarkActions: View {
         }
         out += [
             .button("Open in Private Window") { Browsers.newPrivateWindow(opening: url) },
+        ]
+        out += OtherBrowsers.entries(url, in: browser)
+        out += [
             .line,
             .button("Rename…") { bookmarks.askRename(node) },
             .button("Edit Address…") { bookmarks.askAddress(node) },
@@ -489,7 +493,7 @@ struct BookmarkActions: View {
     }
 
     /// The entries as SwiftUI's context menu draws them.
-    private struct Lines: View {
+    struct Lines: View {
         let entries: [Entry]
 
         var body: some View {
@@ -642,7 +646,7 @@ struct SideBookmarks: View {
                     mark.frame(width: layout.sideRow, height: layout.sideRow)
                 } else {
                     HStack(spacing: 8) {
-                        mark.frame(width: 15)
+                        mark.frame(width: prefs.sideMark - 1)
                         Text(title)
                             .font(.system(size: prefs.sideTitle))
                             .lineLimit(1)
@@ -696,7 +700,7 @@ struct SideBookmarks: View {
                 // Letters or icons, as the tabs show them; a tile its icon,
                 // as on the bar.
                 Mark(icon: tile || prefs.glyph == .icons ? Favicons.shared.cached(for: node.address) : nil,
-                     letter: String((node.host ?? "•").prefix(1)).uppercased(), size: compact ? 16 : 15)
+                     letter: String((node.host ?? "•").prefix(1)).uppercased(), size: compact ? 16 : tile ? 15 : prefs.sideMark - 1)
             }
         }
     }

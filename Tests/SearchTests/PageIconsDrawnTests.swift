@@ -3,7 +3,7 @@ import SwiftUI
 import XCTest
 @testable import Search
 
-/// History, Downloads, Bookmarks and Archived Tabs drawn as pages, each
+/// History, Downloads, Bookmarks and the Archive drawn as pages, each
 /// listing sites whose icons were never kept: only one of them was open in a
 /// tab. Their icons are coloured letter tiles made here, handed over by a
 /// fetcher of the test's own, never the network. In a borderless window far
@@ -64,7 +64,8 @@ final class PageIconsDrawnTests: XCTestCase {
     }
 
     private func picture(_ view: some View, name: String, dark: Bool) async throws {
-        let host = NSHostingView(rootView: view.environment(\.asTab, true).frame(width: 900, height: 600).background(Palette.ground))
+        let host = NSHostingView(rootView: view.environment(\.asTab, true)
+            .environment(\.siteIconAsking, SiteIconAsking(route: nil)).frame(width: 900, height: 600).background(Palette.ground))
         let window = NSWindow(contentRect: NSRect(x: -20_000, y: -20_000, width: 900, height: 600),
                               styleMask: .borderless, backing: .buffered, defer: false)
         window.isReleasedWhenClosed = false
@@ -97,7 +98,7 @@ final class PageIconsDrawnTests: XCTestCase {
         await Favicons.shared.adopt(try XCTUnwrap(tiles["docs.fjell.example"]), for: "docs.fjell.example")
         // The rest come from the sites, as rows come on screen.
         SiteIcons.shared.forget()
-        SiteIcons.shared.fetcher = { root in tiles[root.host() ?? ""] }
+        SiteIcons.shared.fetcher = { root, _ in tiles[root.host() ?? ""] }
         let browser = Browser(record: WindowRecord())
         browsers.append(browser)
         return browser

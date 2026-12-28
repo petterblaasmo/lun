@@ -15,17 +15,14 @@ final class AccountListYieldsTests: XCTestCase {
         super.setUp()
     }
 
-    private var suite = ""
     private var store: UserDefaults!
 
     override func setUp() {
         _ = NSApplication.shared
-        suite = "lun-account-yields-store-\(getpid())"
-        store = UserDefaults(suiteName: suite)
+        store = MemoryDefaults()
     }
 
     override func tearDown() {
-        store.removePersistentDomain(forName: suite)
         ApplePasswordsOffer.benchAsks = false
         ApplePasswordsOffer.benchHelper = nil
     }

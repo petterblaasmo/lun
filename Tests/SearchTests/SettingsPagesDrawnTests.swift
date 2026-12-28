@@ -51,7 +51,7 @@ final class SettingsPagesDrawnTests: XCTestCase {
         browser.window = window
         window.orderFrontRegardless()
         windows.append(window)
-        try await Task.sleep(for: .milliseconds(900))
+        try await waitToLookRight(.milliseconds(900), keptIn: "LUN_PICTURES")
         let host = try XCTUnwrap(window.contentView)
         host.layoutSubtreeIfNeeded()
         let rep = try XCTUnwrap(host.bitmapImageRepForCachingDisplay(in: host.bounds))

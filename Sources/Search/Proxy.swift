@@ -193,6 +193,15 @@ enum ProxyNetwork {
         return current
     }
 
+    /// KEY where that space or profile has a route of its own, nil where it
+    /// goes the browser's way: what is kept by route is kept once for all
+    /// of those.
+    static func own(_ key: String?) -> String? {
+        lock.lock()
+        defer { lock.unlock() }
+        return key.flatMap { routed[$0] == nil ? nil : $0 }
+    }
+
     /// Bumped whenever what a session would be made with changes. Sessions
     /// are kept against this rather than against the proxies themselves: a
     /// change of password alone leaves a ProxyConfiguration describing itself
@@ -266,12 +275,30 @@ enum ProxyNetwork {
         // builds its own session.
         let session = make()
         lock.lock()
+        // Another thread asked meanwhile, and its session is in: that one is
+        // for both, and this one, which nobody has, goes. Put in its place,
+        // this one had it shut down under a caller about to use it, and a
+        // request made on a session shut down ends Lun.
+        if let had = kept[purpose], had.mark >= mark {
+            lock.unlock()
+            session.invalidateAndCancel()
+            return had.session
+        }
         let older = kept[purpose]?.session
         kept[purpose] = (mark, session)
         lock.unlock()
-        older?.finishTasksAndInvalidate()
+        // The one from before the proxy changed isn't shut down at once
+        // either, for the same reason: it may just have been handed out. Nor
+        // left to itself, as its connections would stay open.
+        if let older {
+            DispatchQueue.global(qos: .utility).asyncAfter(deadline: .now() + grace) { older.finishTasksAndInvalidate() }
+        }
         return session
     }
+
+    /// From a session being handed out to its request being made, and a good
+    /// deal more: every caller asks for its session at each fetch.
+    private static let grace: TimeInterval = 60
 
     /// For the places that reached for `URLSession.shared`, which takes no
     /// configuration at all and so could never be proxied. One session, made

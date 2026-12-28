@@ -180,6 +180,26 @@ final class PageHandoverTests: XCTestCase {
         XCTAssertEqual(again, 42)
     }
 
+    /// Previous and Next Visited Tab: the page is where it was on each
+    /// window's trail, whichever of the two tabs stands there now.
+    func testTheTrailsGoOnThroughAHandOver() async throws {
+        let (one, two, live, twin) = try await pair()
+        func trail(_ browser: Browser) -> [Search.Tab.ID] { browser.tabJumps[browser.spaceID]?.trail ?? [] }
+        one.newTab()
+        two.select(twin)
+        XCTAssertTrue(two.active === live)
+        XCTAssertEqual(trail(two).last, live.id)
+        XCTAssertTrue(trail(one).contains(twin.id))
+        XCTAssertFalse(trail(one).contains(live.id))
+
+        one.select(twin)
+        XCTAssertTrue(one.active === live)
+        XCTAssertEqual(trail(one).last, live.id)
+        XCTAssertFalse(trail(one).contains(twin.id))
+        XCTAssertEqual(trail(two).last, twin.id)
+        XCTAssertFalse(trail(two).contains(live.id))
+    }
+
     /// The page went to sleep in the window it was last read in: this
     /// window's own tab for it catches up (Browser.catchUp) with what it kept
     /// beside its history too.

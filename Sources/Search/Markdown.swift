@@ -83,11 +83,17 @@ enum Markdown {
     /// text and kept for the links that name them.
     private static func references(_ lines: inout [Substring]) -> [String: (String, String?)] {
         var found: [String: (String, String?)] = [:]
-        var fenced = false
+        // An example may quote a fence inside a longer one, with links of its
+        // own that aren't the page's.
+        var fence: String?
         lines.removeAll { line in
             let trimmed = line.trimmingCharacters(in: .whitespaces)
-            if trimmed.hasPrefix("```") || trimmed.hasPrefix("~~~") { fenced.toggle() }
-            guard !fenced, trimmed.hasPrefix("["), let close = trimmed.range(of: "]:") else { return false }
+            if let opened = fence {
+                if Parser.closes(trimmed, fence: opened) { fence = nil }
+                return false
+            }
+            fence = Parser.fence(trimmed)?.0
+            guard fence == nil, trimmed.hasPrefix("["), let close = trimmed.range(of: "]:") else { return false }
             let name = trimmed[trimmed.index(after: trimmed.startIndex)..<close.lowerBound]
             guard !name.isEmpty, !name.contains("]") else { return false }
             var scanner = Inline.Scanner(Array(trimmed[close.upperBound...]))
@@ -207,7 +213,7 @@ private struct Parser {
                 while i < lines.endIndex {
                     let inner = lines[i]
                     let bare = inner.trimmingCharacters(in: .whitespaces)
-                    if bare.hasPrefix(fence), bare.allSatisfy({ $0 == fence.first }) {
+                    if Self.closes(bare, fence: fence) {
                         i += 1
                         break
                     }
@@ -338,6 +344,12 @@ private struct Parser {
             return (String(run), info)
         }
         return nil
+    }
+
+    /// Whether a line ends the block `fence` opened: the same mark, at
+    /// least as long, and nothing after it.
+    static func closes(_ bare: String, fence: String) -> Bool {
+        bare.hasPrefix(fence) && bare.allSatisfy { $0 == fence.first }
     }
 
     static func atx(_ bare: String) -> Block? {

@@ -18,7 +18,6 @@ struct ShortcutsPage: View {
         if command.section == .profiles, !Profiles.shared.several { return false }
         // Darken This Site stays with them off: Boost's Dark is on its key.
         if Command.dusk.contains(command.id), command.id != Command.darken, !browser.prefs.darkensPages { return false }
-        if Command.archive.contains(command.id), prefs.tabLife == .never { return false }
         if Command.capture.contains(command.id), !prefs.capturesPages { return false }
         return command.found(by: hunt, key: store.key(for: command.id))
     }
@@ -166,7 +165,7 @@ struct KeyFace: View {
             // The wash over the box's own white, not in place of it.
             .background(listening ? Palette.fillHover : hovering ? Palette.fill : .clear, in: shape)
             .background(Palette.ground, in: shape)
-            .overlay(shape.strokeBorder(listening ? Palette.ink.opacity(0.4) : Palette.hairline, lineWidth: 1))
+            .overlay(shape.strokeBorder(listening ? Palette.waiting : Palette.hairline, lineWidth: 1))
             .contentShape(Rectangle())
     }
 }

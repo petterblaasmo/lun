@@ -65,11 +65,23 @@ final class UpdateNoticeTests: XCTestCase {
         XCTAssertEqual(UpdateNotice.popupTitle(.waiting, version: "0.1.3"), "Lun 0.1.3 is out")
     }
 
+    /// On a call the quiet card shows and the popup waits, its build still
+    /// unanswered: it comes after.
+    func testThePopupWaitsForACall() {
+        for stage in [Updater.Stage.ready(release(500)), .waiting(release(500))] {
+            XCTAssertNil(UpdateNotice.popup(stage, on: true, hidden: 0, answered: 0, onCall: true))
+            XCTAssertEqual(UpdateNotice.shown(stage, on: true, hidden: 0)?.build, 500, "the quiet card meanwhile")
+            XCTAssertEqual(UpdateNotice.popup(stage, on: true, hidden: 0, answered: 0, onCall: false)?.release.build, 500)
+            XCTAssertNil(UpdateNotice.popup(stage, on: true, hidden: 0, answered: 500, onCall: false), "answered before the call")
+            XCTAssertNil(UpdateNotice.popup(stage, on: true, hidden: 500, answered: 0, onCall: false), "the card put away on the call")
+        }
+    }
+
     func testOnByDefaultAndInSettings() throws {
         // Always on in Lun: no row for it, and its key is put aside.
         XCTAssertNil(SettingsIndex.items.first { $0.id == "updates.notice" })
         XCTAssertTrue(RetiredSettings.keys.contains(UpdateNotice.key))
-        let fresh = UserDefaults(suiteName: "update-notice-\(getpid())")!
+        let fresh = MemoryDefaults()
         XCTAssertNil(fresh.object(forKey: UpdateNotice.key))
         XCTAssertTrue(fresh.object(forKey: UpdateNotice.key) as? Bool ?? true, "on unless switched off")
     }
@@ -184,7 +196,8 @@ final class UpdateNoticeTests: XCTestCase {
     }
 
     /// The bubble the first time: in the column in place of the quiet card,
-    /// and the quiet card once answered. Light and dark. Never over a page:
+    /// and the quiet card once answered, or for as long as a tab is on a
+    /// call. Light and dark. Never over a page:
     /// nothing draws it but the column (UpdateNoticeRow).
     func testTheBubbleComesFirst() async throws {
         _ = NSApplication.shared
@@ -192,7 +205,9 @@ final class UpdateNoticeTests: XCTestCase {
         let updater = Updater.shared
         let before = (prefs.defaultSidebar, prefs.sidePosition, prefs.showsUpdateReady, prefs.updateHiddenBuild, updater.poppedBuild,
                       prefs.sideHides)
+        let calls = Calls.shared, grace = calls.grace
         restore = {
+            calls.grace = grace
             (prefs.defaultSidebar, prefs.sidePosition, prefs.showsUpdateReady, prefs.updateHiddenBuild) = (before.0, before.1, before.2, before.3)
             updater.answerPopup(before.4)
             prefs.sideHides = before.5
@@ -202,6 +217,9 @@ final class UpdateNoticeTests: XCTestCase {
         prefs.showsUpdateReady = true
         prefs.updateHiddenBuild = 0
         updater.answerPopup(0)
+        // No wait after a call here, nor after one another test left.
+        calls.grace = .zero
+        _ = calls.hold()
         let browser = Browser(record: WindowRecord())
         browsers.append(browser)
         browser.welcoming = false
@@ -220,6 +238,12 @@ final class UpdateNoticeTests: XCTestCase {
             let quiet = try await picture(column, "bubble-answered-\(look)")
             XCTAssertGreaterThan(differs(bubble, quiet, rows: band..<(400 - 36)), 40, "\(look): the bubble, then the quiet card")
             updater.answerPopup(0)
+            var call = [calls.hold()]
+            let during = try await picture(column, "bubble-on-a-call-\(look)")
+            XCTAssertLessThan(differs(quiet, during, rows: band..<(400 - 36)), 40, "\(look): the quiet card on a call")
+            call.removeAll()
+            let after = try await picture(column, "bubble-after-the-call-\(look)")
+            XCTAssertLessThan(differs(bubble, after, rows: band..<(400 - 36)), 40, "\(look): the bubble once it's over")
             close(column)
 
         }
@@ -245,10 +269,7 @@ final class UpdateNoticeTests: XCTestCase {
     }
 
     private func picture(_ host: NSView, _ name: String?) async throws -> Picture {
-        try await Task.sleep(for: .milliseconds(450))
-        host.layoutSubtreeIfNeeded()
-        let rep = try XCTUnwrap(host.bitmapImageRepForCachingDisplay(in: host.bounds))
-        host.cacheDisplay(in: host.bounds, to: rep)
+        let rep = try await stillPicture(of: host)
         if let name, let folder = ProcessInfo.processInfo.environment["SEARCH_RENDER_DIR"] {
             try? rep.representation(using: .png, properties: [:])?
                 .write(to: URL(fileURLWithPath: folder).appendingPathComponent("\(name).png"))
@@ -259,18 +280,6 @@ final class UpdateNoticeTests: XCTestCase {
     /// Pixels that differ between two pictures, within rows (points from the
     /// top) when given.
     private func differs(_ a: Picture, _ b: Picture, rows: Range<Int>? = nil) -> Int {
-        guard a.rep.pixelsWide == b.rep.pixelsWide, a.rep.pixelsHigh == b.rep.pixelsHigh else { return Int.max }
-        let scale = Int(a.rep.pixelsWide) / max(1, Int(a.rep.size.width))
-        let ys = rows.map { max(0, $0.lowerBound * scale)..<min(a.rep.pixelsHigh, $0.upperBound * scale) } ?? 0..<a.rep.pixelsHigh
-        var count = 0
-        for y in stride(from: ys.lowerBound, to: ys.upperBound, by: 1) {
-            for x in 0..<a.rep.pixelsWide {
-                guard let p = a.rep.colorAt(x: x, y: y)?.usingColorSpace(.deviceRGB),
-                      let q = b.rep.colorAt(x: x, y: y)?.usingColorSpace(.deviceRGB) else { continue }
-                if abs(p.redComponent - q.redComponent) + abs(p.greenComponent - q.greenComponent)
-                    + abs(p.blueComponent - q.blueComponent) > 0.06 { count += 1 }
-            }
-        }
-        return count
+        a.rep.pixels(apartFrom: b.rep, by: 0.06, rows: rows)
     }
 }

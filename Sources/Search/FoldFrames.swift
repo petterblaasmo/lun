@@ -1,3 +1,4 @@
+#if BENCH
 import AppKit
 import QuartzCore
 import WebKit
@@ -5,8 +6,8 @@ import WebKit
 /// ⌘S pressed over and over in a window that is drawn but never seen, and
 /// each slide timed frame by frame (Bench "foldframes", idea 847). "steps"
 /// says what each press is, in turn: "fold", ⌘S, or "peek", the folded
-/// column brought out for a look or put back, by View › Peek at Sidebar,
-/// which the real pointer somewhere else doesn't put away.
+/// column brought out for a look or put back, by View › Show Sidebar
+/// Briefly, which the real pointer somewhere else doesn't put away.
 ///
 /// A hidden probe draws nothing, so its browser window is first staged far
 /// off every screen and ordered in there, kept out of the app's hiding, with
@@ -34,7 +35,6 @@ enum FoldFrames {
         let span = request["span"] as? Double ?? 0.6
         let rest = request["rest"] as? Double ?? 0.35
         let steps = request["steps"] as? [String] ?? ["fold"]
-        if let slides = request["slides"] as? Bool { browser.prefs.slidesColumn = slides }
         guard stage(window) else { answer(["error": "the window would have shown"]); return }
         // The Mac's Reduce Motion as this run should see it, as "layershot" has it.
         if request.keys.contains("reduceMotion") { Motion.testReduceMotion = request["reduceMotion"] as? Bool }
@@ -43,7 +43,7 @@ enum FoldFrames {
             var presses: [[String: Any]] = []
             @MainActor func press(_ n: Int) {
                 guard n < times else {
-                    answer(["presses": presses, "slides": browser.prefs.slidesColumn,
+                    answer(["presses": presses,
                             "hz": window.screen?.maximumFramesPerSecond ?? NSScreen.main?.maximumFramesPerSecond ?? 0,
                             "frame": [Int(window.frame.minX), Int(window.frame.minY), Int(window.frame.width), Int(window.frame.height)],
                             "atRest": census(window)])
@@ -469,3 +469,4 @@ enum FoldFrames {
                 "roundedClips": rounded, "outside": outside, "big": big, "clearBig": clearBig, "kinds": kinds, "apart": apart]
     }
 }
+#endif

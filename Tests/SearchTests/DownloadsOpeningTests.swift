@@ -224,7 +224,8 @@ final class DownloadsOpeningTests: XCTestCase {
 
     /// The window's height changes as one animation: many frames, each a
     /// small step, ending where asked (idea 897). Staged far off every
-    /// screen, never in front of anything.
+    /// screen, never in front of anything. A busy Mac leaves frames out of
+    /// any animation, so it is judged by a time the Mac left none out.
     func testTheWindowResizesInSmallSteps() async throws {
         // Whatever the Mac running the tests has chosen: GitHub's have
         // Reduce Motion on, and the window then goes there in one step.
@@ -236,20 +237,37 @@ final class DownloadsOpeningTests: XCTestCase {
         panel.backgroundColor = .clear
         panel.orderFront(nil)
         defer { panel.orderOut(nil) }
-        var stamps: [(TimeInterval, CGFloat)] = []
+        let small = panel.frame
+        var stamps: [(at: TimeInterval, height: CGFloat)] = []
         let token = NotificationCenter.default.addObserver(forName: NSWindow.didResizeNotification, object: panel,
                                                            queue: .main) { _ in
-            stamps.append((ProcessInfo.processInfo.systemUptime, panel.frame.height))
+            stamps.append((at: ProcessInfo.processInfo.systemUptime, height: panel.frame.height))
         }
         defer { NotificationCenter.default.removeObserver(token) }
         let target = NSRect(x: -30000, y: -30000, width: 380, height: 390)
-        DownloadsFloat.move(panel, to: target, animated: true)
-        try await Task.sleep(nanoseconds: 600_000_000)
-        XCTAssertEqual(panel.frame.height, 390, accuracy: 0.5)
-        let heights = stamps.map(\.1)
-        let gaps = zip(stamps, stamps.dropFirst()).map { $1.0 - $0.0 }
-        print("downloads float resize: \(stamps.count) frames, biggest step \((zip(heights, heights.dropFirst()).map { abs($1 - $0) }.max() ?? 0)), longest gap \((gaps.max() ?? 0) * 1000) ms")
-        XCTAssertGreaterThan(stamps.count, 8, "one smooth animation, not a jump")
-        XCTAssertLessThan(zip(heights, heights.dropFirst()).map { abs($1 - $0) }.max() ?? 0, 60)
+        for time in 1...5 {
+            panel.setFrame(small, display: true)
+            // From where it stood when asked: a jump is a step too.
+            stamps = [(at: ProcessInfo.processInfo.systemUptime, height: small.height)]
+            DownloadsFloat.move(panel, to: target, animated: true)
+            await eventually("the window to be as tall as asked") { abs(panel.frame.height - target.height) < 0.5 }
+            try await atRest(for: 0.2) { panel.frame }
+            XCTAssertEqual(panel.frame.height, 390, accuracy: 0.5)
+            let steps = zip(stamps, stamps.dropFirst()).map { (took: $1.at - $0.at, by: abs($1.height - $0.height)) }
+            let longest = steps.map(\.took).max() ?? 0, biggest = steps.map(\.by).max() ?? 0
+            print("downloads float resize: \(steps.count) frames, biggest step \(biggest), longest gap \(longest * 1000) ms")
+            // A frame and a half of a 60 Hz screen: none left out between.
+            if longest < 0.025 {
+                XCTAssertGreaterThan(steps.count, 8, "one smooth animation, not a jump")
+                XCTAssertLessThan(biggest, 60)
+                return
+            }
+            guard time == 5 else { continue }
+            // Never without a frame left out: still on its way for every
+            // frame there was, none further than the time since the last
+            // allows.
+            XCTAssertGreaterThan(steps.count, 2, "one smooth animation, not a jump")
+            for step in steps { XCTAssertLessThan(step.by, 60 * max(1, step.took * 60)) }
+        }
     }
 }

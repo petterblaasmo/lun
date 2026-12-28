@@ -34,18 +34,33 @@ struct PinDef: Codable, Equatable {
     /// unchanged for anyone who never pins one.
     var pair: UUID? = nil
     /// A pair every space shows (see Browser.shareEverywhere): this page's
-    /// share of the stage, and one above the other rather than side by
-    /// side, so each space draws the split as the one it came from. Its
-    /// side is the pins' order. Written only for those: a space's own pair
-    /// is drawn by its session, and its pins.<space> record in iCloud
-    /// stays as it was.
+    /// share of the stage, so each space draws the split as the one it came
+    /// from. Its side is the pins' order. Written only for those: a space's
+    /// own pair has its shares from its session, a window's own.
     var size: Double? = nil
+    /// Its pair lies one above the other rather than side by side, on every
+    /// pin of it as `pair` is (TabSplit.axis). Written only for one that
+    /// does, so the file, and the pins.<space> record in iCloud, are
+    /// unchanged for any other. A Lun from before a split could be turned
+    /// passes it over, but for a pair every space shows.
     var stacked: Bool? = nil
     /// The title is the pin's own (Tab.pinTitle): kept wherever the pin
     /// goes, never the title of the last page it showed, as every pin's
     /// was until idea 937. Nil for a pin written before, whose title is
     /// taken once more from its pinned page, then kept.
     var titled: Bool? = nil
+    /// Its Split View's own name (TabSplit.name), on every pin of it as
+    /// `pair` is. Written only for one with a name; a Lun from before there
+    /// were any passes it over.
+    var pairName: String? = nil
+
+    /// The name of the split these pins are: the one they all carry. A Lun
+    /// that doesn't know the field leaves it on a pin taken out of its
+    /// split, and one put beside another later has no name for that.
+    static func splitName(_ pins: [PinDef]) -> String? {
+        guard let name = pins.first?.pairName, !name.isEmpty else { return nil }
+        return pins.allSatisfy { $0.pairName == name } ? name : nil
+    }
 }
 
 @MainActor
@@ -77,18 +92,16 @@ enum Pins {
     }
 
     /// Read once. Before there is a pins.json, the pins are the oldest
-    /// window's, from its session files — every space's.
+    /// window's, from its session files — every space's. So are they when it
+    /// is there and doesn't read: those take its place once it is set aside,
+    /// and until then (Store.held) they are not written.
     static func load() {
         guard !loaded else { return }
         loaded = true
-        if let data = try? Data(contentsOf: file) {
-            if let saved = decode(data) {
-                bySpace = saved.bySpace
-                sharedBy = sharedLists(data)
-                return
-            }
-            // It didn't read: set aside before the save below writes over it.
-            Store.quarantine(file)
+        if let saved = Store.read(file, { data in decode(data).map { (bySpace: $0.bySpace, shared: sharedLists(data)) } }) {
+            bySpace = saved.bySpace
+            sharedBy = saved.shared
+            return
         }
         for space in Spaces.read() {
             let defs = Session.read(space: space.id).tabs.compactMap { entry -> PinDef? in
@@ -99,6 +112,14 @@ enum Pins {
             if !defs.isEmpty { bySpace[space.id] = defs }
         }
         save()
+    }
+
+    /// The lists read again from the file, as the next launch does: a test's.
+    static func readAgain() {
+        loaded = false
+        bySpace = [:]
+        sharedBy = [:]
+        load()
     }
 
     /// A window's pins for a space, as they now are: kept, written, and

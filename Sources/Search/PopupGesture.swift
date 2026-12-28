@@ -296,10 +296,12 @@ final class PopupGestureRelay: NSObject, WKScriptMessageHandler {
         guard let body = message.body as? String, let press = Self.read(body) else { return }
         MainActor.assumeIsolated {
             guard let webView = message.webView, let tab = Self.tab(for: webView) else { return }
+            tab.errand.used = true
             tab.popupGesture.record(origin: PopupGesture.origin(message.frameInfo), kind: press.kind,
                                      mainFrame: message.frameInfo.isMainFrame,
                                      command: press.command, shift: press.shift)
             if press.press {
+                (webView as? PageView)?.pressedLink = press.link.map { ($0, Date()) }
                 tab.popupGesture.pressed(on: BlockedPopups.site(of: press.link), control: press.control)
             } else if press.kind == "input" {
                 tab.popupGesture.keyed()

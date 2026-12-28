@@ -30,6 +30,7 @@ APP = str(ROOT / "build" / "Lun.app")
 HOME = os.path.expanduser("~")
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import copy_apart  # noqa: E402
+import probe_settings  # noqa: E402
 # Never a copy of the real Lun: it would take the links meant for it.
 copy_apart.check(APP)
 def use(name):
@@ -75,6 +76,9 @@ BASE = f"http://127.0.0.1:{srv.server_port}"
 # before left holding this world's socket. Never the Search someone is using,
 # even one running from this very build (see running()).
 started = set()
+# Every Lun this run started, and the identifiers of those that were a copy
+# under one of its own: what kept() finds their settings by.
+ran, copies = set(), set()
 def running(): return set(subprocess.run(["pgrep", "-f", APP + "/Contents/MacOS"], capture_output=True, text=True).stdout.split())
 def holding(): return set(subprocess.run(["lsof", "-t", "--", SOCK], capture_output=True, text=True).stdout.split()) if os.path.exists(SOCK) else set()
 def pids(): return sorted((started & running()) | (holding() & running()))
@@ -111,6 +115,20 @@ def stores():
         if id != FIRST_SPACE:
             found.append(f"{WEBKIT}/WebsiteDataStore/{id}")
     return found
+def kept():
+    """The settings beside the world's own that its runs left, by their whole
+    names: the developer tools', each profile's extensions', the second Mac's
+    (`icloudpair`), and the standard ones of a copy under an identifier of
+    its own."""
+    ids = []
+    try:
+        ids = [str(uuid.UUID(p["id"])).upper() for p in json.load(open(f"{SUPPORT}/profiles.json"))]
+    except (OSError, ValueError, TypeError, KeyError, AttributeError):
+        pass
+    names = [f"{SUITE}.devtools.full", f"{SUITE}.devtools.lite", *copies]
+    names += [f"{copy_apart.OWN}.extensions.{W}.{id}" for id in ids if id != PERSONAL]
+    names += [f"{copy_apart.OWN}.icloudpair.{pid}" for pid in ran]
+    return [name for name in names if probe_settings.file(name).exists()]
 # The real Search's folder, beside whose stores these are removed.
 REAL = f"{HOME}/Library/Application Support/Lun"
 FIRST_SPACE = "00000000-0000-0000-0000-000000000001"
@@ -139,6 +157,9 @@ def wipe():
             print(f"wipe: not removing {path}: the real Search's spaces use that id", file=sys.stderr)
             continue
         subprocess.run(["rm", "-rf", path])
+    # While the folder is there to say whose they are; the files too, which
+    # `defaults delete` leaves.
+    probe_settings.forget(SUITE, *kept())
     subprocess.run(["rm", "-rf", SUPPORT]); subprocess.run(["defaults", "delete", SUITE], capture_output=True)
     # Sleeping tabs' pictures, left by a run that was killed (KeptPicture).
     subprocess.run(["rm", "-rf", f"{HOME}/Library/Caches/{copy_apart.identifier(APP) or copy_apart.DEV}/Sleeping Pages ({W})"])
@@ -156,7 +177,9 @@ def setup(**prefs):
     for p in pids(): subprocess.run(["kill", p])
     started.clear()
     time.sleep(1); wipe()
-    for k in ["bench", "welcomed"]: subprocess.run(["defaults", "write", SUITE, k, "-bool", "true"])
+    # Someone who knows what ⌘S does (Fold.sayFolded): its line, said once
+    # ever, would come up in the first fold of every probe.
+    for k in ["bench", "welcomed", "fold.told"]: subprocess.run(["defaults", "write", SUITE, k, "-bool", "true"])
     for k, v in prefs.items(): subprocess.run(["defaults", "write", SUITE, k, "-bool", "true" if v else "false"])
 def launch(link=None, measure=False):
     """Started hidden; with `link`, handed it to launch with, where the
@@ -173,7 +196,9 @@ def launch(link=None, measure=False):
         time.sleep(0.1)
     time.sleep(2)
     # Whatever came up from this build just now and holds this world's socket.
-    started.update((running() - before) & holding())
+    started.update((running() - before) & holding()); ran.update(started)
+    own = copy_apart.identifier(APP)
+    if own.startswith(copy_apart.OWN + ".") and own != copy_apart.DEV: copies.add(own)
 def quit():
     try: cmd({"do": "quit"})
     except Exception: pass

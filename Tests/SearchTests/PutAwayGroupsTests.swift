@@ -2,7 +2,7 @@ import AppKit
 import XCTest
 @testable import Search
 
-/// Put Group Away (#1407): a group and the groups inside it leave the row
+/// Archive Group (#1407): a group and the groups inside it leave the row
 /// with their pages let go, are kept in a list that survives a relaunch,
 /// and come back whole, asleep, from that list — never from ⇧⌘T as well.
 @MainActor
@@ -58,6 +58,20 @@ final class PutAwayGroupsTests: XCTestCase {
             XCTAssertEqual(kept.map(\.name), ["Outer"])
             XCTAssertEqual(kept.first?.shape.tabs.count, 4)
             XCTAssertEqual(kept.first?.shape.groups?.count, 2)
+        }
+    }
+
+    /// A tab closed before its group was put away comes back on its own: the
+    /// group is in the list, not here a second time.
+    func testATabClosedBeforeItsGroupWasPutAwayComesBackLoose() throws {
+        try withBrowser { browser, tabs in
+            let (outer, _) = nest(browser, tabs)
+            browser.select(tabs[4])
+            browser.close(tabs[0])
+            browser.putGroupAway(outer)
+            browser.reopen()
+            XCTAssertTrue(browser.tabGroups.isEmpty)
+            XCTAssertEqual(browser.tabs.first { $0.address == tabs[0].address }.map { $0.groupID == nil }, true)
         }
     }
 

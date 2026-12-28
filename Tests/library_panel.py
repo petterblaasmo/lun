@@ -7,11 +7,13 @@ window shown or brought forward, everything removed afterwards.
 
 The world has three spaces with tabs and bookmarks in folders; its Downloads
 folder gets a few made-up pictures and files, the downloads list some of
-them, and the archive a few tabs. The Library is then opened on each of its
-places, and a file comes in slowly. LUN_PICTURES keeps a picture of the
-window with each, light and dark, one of the column before it opens and one
-with it half in. LIBRARY_BEFORE=1 takes only the first, and LUN_APP=<path to
-a Lun.app> runs it against another build.
+them, and the archive a few tabs closed by you and by Lun, with a group put
+away among them. The Library is then opened on each of its places, the
+Archive in a tab, and a file comes in slowly. LUN_PICTURES keeps a picture of
+the window with each, light and dark, one of the column before it opens and
+one with it half in. LIBRARY_BEFORE=1 takes only the first, and LUN_APP=<path
+to a Lun.app> runs it against another build; with ARCHIVE_BEFORE=1 the
+archive holds what 0.6.14 would have in it, the tabs Lun closed.
 """
 import http.server
 import json
@@ -32,6 +34,7 @@ sv.use("library-panel")
 t = sv.T()
 PICTURES = os.environ.get("LUN_PICTURES")
 BEFORE = os.environ.get("LIBRARY_BEFORE") == "1"
+ARCHIVE_BEFORE = os.environ.get("ARCHIVE_BEFORE") == "1"
 if os.environ.get("LUN_APP"): sv.APP = os.environ["LUN_APP"]
 
 SPACES = [("Work", 1), ("Home", 4), ("Reading", 6)]
@@ -83,7 +86,7 @@ REFERENCE = datetime(2001, 1, 1, tzinfo=timezone.utc)
 
 
 def world():
-    sv.setup(sidebar=True, spaces=True)
+    sv.setup(sidebar=True, spaces=True, **{"tabs.groups": True})
     folder = f"{sv.SUPPORT}/Downloads"
     os.makedirs(folder, exist_ok=True)
     now = datetime.now(timezone.utc)
@@ -101,16 +104,26 @@ def world():
         kept.append({"name": name, "from": site, "path": f"{folder}/{name}",
                      "date": (date - REFERENCE).total_seconds()})
     json.dump(kept, open(f"{sv.SUPPORT}/downloads.json", "w"))
-    tabs = [("Morning briefing", "https://news.example/today"), ("Project plan", "https://docs.example/plan"),
-            ("Weekend recipes", "https://cook.example/weekend"), ("Trail map", "https://maps.example/trail"),
-            ("Release notes", "https://lunbrowser.com/releases")]
-    archive = [{"id": str(uuid.uuid4()).upper(), "url": url, "title": title,
-                "closed": (now - timedelta(hours=3 * i + 1)).strftime("%Y-%m-%dT%H:%M:%SZ")}
-               for i, (title, url) in enumerate(tabs)]
+    # Hours ago, and whether you closed it or Lun did.
+    tabs = [("Morning briefing", "https://news.example/today", 0.2, True), ("Project plan", "https://docs.example/plan", 0.6, False),
+            ("Trail map", "https://maps.example/trail", 1.5, True), ("Weekend recipes", "https://cook.example/weekend", 25, False),
+            ("Weekly numbers", "https://stats.example/week", 26, True), ("Type scale", "https://notes.example/type", 27, True),
+            ("Release notes", "https://lunbrowser.com/releases", 74, False)]
+    archive = [{"id": str(uuid.uuid4()).upper(), "url": url, "title": title, **({"yours": True} if yours else {}),
+                "closed": (now - timedelta(hours=ago)).strftime("%Y-%m-%dT%H:%M:%SZ")}
+               for title, url, ago, yours in tabs if not (yours and ARCHIVE_BEFORE)]
     json.dump(archive, open(f"{sv.SUPPORT}/archive.json", "w"))
+    trip = str(uuid.uuid4()).upper()
+    json.dump([{"id": trip, "name": "Trip to Odda", "space": sv.FIRST_SPACE.upper(),
+                "at": (now - timedelta(hours=1) - REFERENCE).total_seconds(),
+                "shape": {"active": -1, "splits": [], "groups": [{"id": trip, "name": "Trip to Odda", "collapsed": False, "colour": 4}],
+                          "tabs": [{"url": f"https://{host}.example/", "title": title, "groupID": trip, "muted": False}
+                                   for host, title in (("stay", "Where to stay"), ("boat", "Boat times"), ("maps", "Trail map"))]}}],
+              open(f"{sv.SUPPORT}/put-away-groups.json", "w"))
     json.dump(BOOKMARKS, open(f"{sv.SUPPORT}/bookmarks.json", "w"))
     os.makedirs(f"{sv.SUPPORT}/icons", exist_ok=True)
-    for _, host, rgb in TABS + [("", "maps.example", (64, 156, 140))]:
+    for _, host, rgb in TABS + [("", "maps.example", (64, 156, 140)), ("", "news.example", (200, 80, 80)),
+                                ("", "docs.example", (70, 110, 200)), ("", "cook.example", (222, 150, 60))]:
         png(f"{sv.SUPPORT}/icons/{host}.png", 32, 32, rgb, rgb)
     ids = [sv.FIRST_SPACE.upper()] + [str(uuid.uuid4()).upper() for _ in SPACES[1:]]
     json.dump([{"id": i, "name": name, "colour": colour, "sharesSignIns": True} for i, (name, colour) in zip(ids, SPACES)],
@@ -142,6 +155,11 @@ try:
             sv.cmd({"do": "ui", "libraryPlace": place, "library": True}); time.sleep(1.5)
             picture(f"library-{place}")
         sv.cmd({"do": "ui", "library": False}); time.sleep(0.5)
+        away = sv.cmd({"do": "group"})["putAway"]
+        t.ok("the group put away was read", away == ["Trip to Odda"], away)
+        sv.cmd({"do": "ui", "archive": True}); time.sleep(1.5)
+        picture("archive-page")
+        sv.cmd({"do": "ui", "archive": False}); time.sleep(0.5)
         # A file coming in, two thirds of the way: the ring round the door.
         server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Slow)
         threading.Thread(target=server.serve_forever, daemon=True).start()

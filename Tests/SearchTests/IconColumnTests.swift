@@ -13,6 +13,7 @@ final class IconColumnTests: XCTestCase {
     private var windows: [NSWindow] = []
     private var restorePreferences: (() -> Void)?
     private var activationPolicy: NSApplication.ActivationPolicy?
+    private var dwell: HandDwell?
 
     override class func setUp() {
         TestWorld.enter()
@@ -28,6 +29,9 @@ final class IconColumnTests: XCTestCase {
     }
 
     override func tearDown() async throws {
+        IconTile.dwell = IconTile.usualDwell
+        dwell?.passes()
+        dwell = nil
         for window in windows { window.contentView = nil; window.close() }
         for browser in browsers { browser.closeAll() }
         restorePreferences?()
@@ -122,16 +126,16 @@ final class IconColumnTests: XCTestCase {
         let window = makeWindow(browser)
         try await settle()
         let frame = try XCTUnwrap(IconTiles.frames[tab.id])
+        let dwell = dwellByHand()
         Bench.hoverRows[tab.id]?(true)
-        // At once, the corner is still the tile's: nothing closes.
-        try await Task.sleep(for: .milliseconds(100))
+        await eventually("the tile to see the pointer") { dwell.begun > 0 }
+        // Until the dwell is over, the corner is still the tile's: nothing closes.
         try await click(corner(frame), in: window)
         XCTAssertTrue(browser.tabs.contains { $0.id == tab.id }, "no cross before the dwell")
         if browser.editing { browser.edit() }
-        try await Task.sleep(for: .milliseconds(700))
-        // Long after the dwell, a click in the middle is still the tab's.
+        await theDwellPasses(dwell, in: window)
+        // After the dwell, a click in the middle is still the tab's.
         try await click(frame, in: window)
-        try await Task.sleep(for: .milliseconds(500))
         XCTAssertTrue(browser.tabs.contains { $0.id == tab.id }, "a click in the middle never closes")
         if browser.editing { browser.edit() }
         // ⌘L (Open Address…): the field over the page, with the address in it.
@@ -141,8 +145,9 @@ final class IconColumnTests: XCTestCase {
         browser.edit()
         // The cross, in its corner, closes.
         Bench.hoverRows[tab.id]?(false)
+        await eventually("the cross to go with the pointer") { crosses(in: window).isEmpty }
         Bench.hoverRows[tab.id]?(true)
-        try await Task.sleep(for: .milliseconds(700))
+        await theDwellPasses(dwell, in: window)
         try await click(corner(frame), in: window)
         XCTAssertFalse(browser.tabs.contains { $0.id == tab.id })
         XCTAssertEqual(browser.tabs.count, 2)
@@ -159,19 +164,22 @@ final class IconColumnTests: XCTestCase {
         let window = makeWindow(browser)
         try await settle()
         let frame = try XCTUnwrap(IconTiles.frames[tab.id])
+        let dwell = dwellByHand()
         Bench.hoverRows[tab.id]?(true)
-        // Quick taps, well inside the cross's dwell: click()'s settling
-        // after each ran past it on CI's slower runner.
+        await eventually("the tile to see the pointer") { dwell.begun > 0 }
+        // Quick taps, inside the cross's dwell however slow the Mac is.
+        let begun = dwell.begun
         try await tap(corner(frame), in: window)
         XCTAssertEqual(browser.activeID, tab.id)
         XCTAssertEqual(browser.tabs.count, 3, "The selecting click must not also close the tab")
         XCTAssertTrue(browser.ghosts.isEmpty)
         XCTAssertNil(browser.editingTab)
         // Picked, its cross waits the dwell again.
+        await eventually("the dwell to begin again") { dwell.begun > begun }
         try await tap(corner(frame), in: window)
         XCTAssertEqual(browser.tabs.count, 3, "no cross the instant it is picked")
         if browser.editing { browser.edit() }
-        try await Task.sleep(for: .milliseconds(700))
+        await theDwellPasses(dwell, in: window)
         try await click(corner(frame), in: window)
         XCTAssertFalse(browser.tabs.contains { $0.id == tab.id })
     }
@@ -186,7 +194,7 @@ final class IconColumnTests: XCTestCase {
         try await settle()
         let frame = try XCTUnwrap(IconTiles.frames[tab.id])
         Bench.hoverRows[tab.id]?(true)
-        try await Task.sleep(for: .milliseconds(800))
+        await theCrossComes(in: window)
         XCTAssertEqual(crosses(in: window), [corner(frame)], "the one tile's, in the same corner at the same size")
         let at = point(corner(frame).midX, corner(frame).midY, window)
         try await send(.leftMouseDown, at: at, in: window)
@@ -210,7 +218,7 @@ final class IconColumnTests: XCTestCase {
         try await settle()
         let frame = try XCTUnwrap(IconTiles.frames[tab.id])
         Bench.hoverRows[tab.id]?(true)
-        try await Task.sleep(for: .milliseconds(800))
+        await theCrossComes(in: window)
         XCTAssertEqual(crosses(in: window).count, 1)
         try await click(frame, in: window)
         XCTAssertEqual(browser.activeID, tab.id)
@@ -223,10 +231,15 @@ final class IconColumnTests: XCTestCase {
         let browser = makeBrowser(count: 6)
         let window = makeWindow(browser)
         try await settle()
+        // The dwell by the test's hand: on GitHub's Macs four looks of 20 ms
+        // took up to half a second, and that is no pass.
+        let dwell = dwellByHand()
         var most = 0
         for _ in 0..<2 {
             for tab in browser.tabs {
+                let begun = dwell.begun
                 Bench.hoverRows[tab.id]?(true)
+                await eventually("the tile to see the pointer") { dwell.begun > begun }
                 for _ in 0..<4 {
                     try await Task.sleep(for: .milliseconds(20))
                     most = max(most, crosses(in: window).count)
@@ -234,11 +247,17 @@ final class IconColumnTests: XCTestCase {
                 Bench.hoverRows[tab.id]?(false)
             }
         }
+        try await settle()
+        // The pointer long gone as each dwell is over.
+        dwell.passes()
         for _ in 0..<8 {
             try await Task.sleep(for: .milliseconds(100))
             most = max(most, crosses(in: window).count)
         }
         XCTAssertEqual(most, 0)
+        // And on the one it stays on, there it is.
+        Bench.hoverRows[browser.tabs[1].id]?(true)
+        await theDwellPasses(dwell, in: window)
     }
 
     func testAPinsTileWearsNoCross() async throws {
@@ -265,7 +284,7 @@ final class IconColumnTests: XCTestCase {
         try await settle()
         let frame = try XCTUnwrap(IconTiles.frames[tab.id])
         Bench.hoverRows[tab.id]?(true)
-        try await Task.sleep(for: .milliseconds(800))
+        await theCrossComes(in: window)
         XCTAssertEqual(crosses(in: window), [corner(frame)])
         // The speaker, 13 pt and 3 past the bottom-trailing corner.
         let speaker = CGRect(x: frame.maxX - 10, y: frame.maxY - 10, width: 13, height: 13)
@@ -293,7 +312,7 @@ final class IconColumnTests: XCTestCase {
         try await rested(t[3])
         XCTAssertTrue(browser.putsAway(t[1]))
         Bench.hoverRows[t[1].id]?(true)
-        try await Task.sleep(for: .milliseconds(800))
+        await theCrossComes(in: window)
         var frame = try XCTUnwrap(IconTiles.frames[t[1].id])
         XCTAssertEqual(crosses(in: window), [corner(frame)])
         let touched = t[1].touched
@@ -319,7 +338,7 @@ final class IconColumnTests: XCTestCase {
         let from = try XCTUnwrap(IconTiles.frames[order[2]])
         let to = try XCTUnwrap(IconTiles.frames[order[0]])
         Bench.hoverRows[order[2]]?(true)
-        try await Task.sleep(for: .milliseconds(800))
+        await theCrossComes(in: window)
         XCTAssertEqual(crosses(in: window), [corner(from)])
         let at = point(corner(from).midX, corner(from).midY, window)
         for (type, flags, takes) in [(NSEvent.EventType.leftMouseDown, NSEvent.ModifierFlags(), true),
@@ -345,7 +364,7 @@ final class IconColumnTests: XCTestCase {
         try await settle()
         let frame = try XCTUnwrap(IconTiles.frames[tab.id])
         Bench.hoverRows[tab.id]?(true)
-        try await Task.sleep(for: .milliseconds(800))
+        await theCrossComes(in: window)
         let at = point(corner(frame).midX, corner(frame).midY, window)
         // The button's number comes only from a CGEvent, which can't say
         // where in a window off every screen it is: which view takes it is
@@ -386,7 +405,7 @@ final class IconColumnTests: XCTestCase {
         try await settle()
         // Its corner has the small cross, as any tab behind (#1435).
         Bench.hoverRows[other.id]?(true)
-        try await Task.sleep(for: .milliseconds(800))
+        await theCrossComes(in: window)
         XCTAssertEqual(crosses(in: window), [corner(try XCTUnwrap(IconTiles.frames[other.id]))])
         Bench.hoverRows[other.id]?(false)
         try await settle()
@@ -415,7 +434,7 @@ final class IconColumnTests: XCTestCase {
         try await settle()
         browser.focusPane(right)
         Bench.hoverRows[right.id]?(true)
-        try await Task.sleep(for: .milliseconds(800))
+        await theCrossComes(in: window)
         try await click(corner(try XCTUnwrap(IconTiles.frames[right.id])), in: window)
         XCTAssertEqual(browser.tabs.count, 2)
         XCTAssertTrue(browser.tabs.contains { $0.id == left.id })
@@ -433,7 +452,7 @@ final class IconColumnTests: XCTestCase {
         try await settle()
         browser.focusPane(left)
         Bench.hoverRows[right.id]?(true)
-        try await Task.sleep(for: .milliseconds(800))
+        await theCrossComes(in: window)
         let at = corner(try XCTUnwrap(IconTiles.frames[right.id]))
         XCTAssertEqual(crosses(in: window), [at])
         try await click(at, in: window)
@@ -450,12 +469,12 @@ final class IconColumnTests: XCTestCase {
         let window = makeWindow(browser, root: OneTile(browser: browser, shown: shown))
         try await settle()
         Bench.hoverRows[browser.tabs[0].id]?(true)
-        try await Task.sleep(for: .milliseconds(800))
+        await theCrossComes(in: window)
         XCTAssertEqual(crosses(in: window).count, 1)
         shown.tab = browser.tabs[1]
         try await Task.sleep(for: .milliseconds(150))
         XCTAssertEqual(crosses(in: window).count, 0)
-        try await Task.sleep(for: .milliseconds(700))
+        await theCrossComes(in: window)
         XCTAssertEqual(crosses(in: window).count, 1)
     }
 
@@ -559,20 +578,28 @@ final class IconColumnTests: XCTestCase {
         XCTAssertGreaterThan(joined, 0, "its cross is a minus there")
     }
 
-    /// The numbers under ⌘ come down the environment, as ContentView hands
-    /// them on.
-    func testTheShortcutNumbersBuildTheTiles() async throws {
+    /// The numbers under ⌘ watch it for themselves (TabNumbers), and no
+    /// tile is built for them; nor is a number for a press as short as ⌘C.
+    func testTheShortcutNumbersLeaveTheTilesAlone() async throws {
         let browser = makeBrowser(count: 6)
         let shows = browser.prefs.showsTabShortcuts
         browser.prefs.showsTabShortcuts = true
         defer { browser.prefs.showsTabShortcuts = shows }
-        _ = makeWindow(browser, root: Numbered(browser: browser))
+        _ = makeWindow(browser)
         try await settle()
-        let shown = try await built { browser.commandHeld = true }
-        XCTAssertEqual(browser.tabShortcutNumbers.count, 6)
-        XCTAssertGreaterThanOrEqual(shown, 6, "every tile wears its number")
-        let hidden = try await built { browser.commandHeld = false }
-        XCTAssertGreaterThanOrEqual(hidden, 6, "and its mark again")
+        let quick = try await built {
+            browser.tabNumbers.hold(true)
+            browser.tabNumbers.hold(false)
+        }
+        XCTAssertEqual(quick, 0)
+        XCTAssertEqual(Bench.bodies["tabNumber"] ?? 0, 0, "let go of before it could be read")
+        let shown = try await built { browser.tabNumbers.hold(true, after: 0) }
+        XCTAssertEqual(browser.tabNumbers.shown.count, 6)
+        XCTAssertEqual(shown, 0, "the tiles stay as they are")
+        XCTAssertGreaterThanOrEqual(Bench.bodies["tabNumber"] ?? 0, 6, "every tile wears its number")
+        let hidden = try await built { browser.tabNumbers.hold(false) }
+        XCTAssertEqual(hidden, 0)
+        XCTAssertGreaterThanOrEqual(Bench.bodies["tabNumber"] ?? 0, 6, "and its mark again")
     }
 
     func testTheHalfOfAPairTheKeysGoToBuildsItsTiles() async throws {
@@ -626,9 +653,10 @@ final class IconColumnTests: XCTestCase {
     /// Until a tab just woken has its page, or has given up on it: what it
     /// says of itself on the way draws its tile whatever the window does.
     private func rested(_ tab: Search.Tab) async throws {
-        try await settle()
+        // Not `settle`: nothing here says when it will begin to load.
+        try await Task.sleep(for: .milliseconds(400))
         for _ in 0..<100 where tab.loading { try await Task.sleep(for: .milliseconds(100)) }
-        try await settle()
+        try await Task.sleep(for: .milliseconds(400))
     }
 
     /// How many tiles `change` had built, once the column has drawn it.
@@ -730,8 +758,37 @@ final class IconColumnTests: XCTestCase {
         NSPoint(x: x, y: window.frame.height - y)
     }
 
+    /// Until all these tests ask about has come to rest: the tiles and where
+    /// they are, the crosses, and how many tiles were built.
     private func settle() async throws {
-        try await Task.sleep(for: .milliseconds(400))
+        struct Look: Equatable {
+            let tabs: [Search.Tab.ID], frames: [Search.Tab.ID: CGRect], pairs: [Search.Tab.ID: Search.Tab.ID]
+            let crosses: [[CGRect]], built: Int
+        }
+        func look() -> Look {
+            Look(tabs: browsers.flatMap { $0.tabs.map(\.id) }, frames: IconTiles.frames, pairs: IconTiles.pairs,
+                 crosses: windows.map { crosses(in: $0) }, built: Bench.bodies["row"] ?? 0)
+        }
+        try await atRest(within: 0.8, look)
+    }
+
+    /// The cross's dwell from here on by the test's hand (see HandDwell).
+    private func dwellByHand() -> HandDwell {
+        let dwell = HandDwell()
+        self.dwell = dwell
+        IconTile.dwell = { await dwell.stays() }
+        return dwell
+    }
+
+    /// The pointer stays past the dwell, and the cross comes.
+    private func theDwellPasses(_ dwell: HandDwell, in window: NSWindow, line: UInt = #line) async {
+        await eventually("the cross to come", line: line) { dwell.passes(); return !crosses(in: window).isEmpty }
+    }
+
+    /// The cross of the tile under the pointer, up after its dwell
+    /// (IconTile.crossDwell).
+    private func theCrossComes(in window: NSWindow, line: UInt = #line) async {
+        await eventually("the cross to come", line: line) { !crosses(in: window).isEmpty }
     }
 
     private func drag(from start: NSPoint, to end: NSPoint, in window: NSWindow) async throws {
@@ -760,16 +817,6 @@ final class IconColumnTests: XCTestCase {
     }
 }
 
-/// The column with the shortcut numbers handed down, as ContentView does.
-private struct Numbered: View {
-    @ObservedObject var browser: Browser
-
-    var body: some View {
-        SideBar(browser: browser, prefs: browser.prefs)
-            .environment(\.tabShortcutNumbers, browser.tabShortcutNumbers)
-    }
-}
-
 /// One tile whose tab is swapped under it, as a change of space does.
 @MainActor
 private final class Shown: ObservableObject {
@@ -780,10 +827,30 @@ private final class Shown: ObservableObject {
 private struct OneTile: View {
     let browser: Browser
     @ObservedObject var shown: Shown
-    @Namespace private var pill
 
     var body: some View {
-        IconTile(browser: browser, prefs: browser.prefs, tab: shown.tab, live: false, pill: pill, close: {})
+        IconTile(browser: browser, prefs: browser.prefs, tab: shown.tab, live: false, close: {})
             .padding(10)
+    }
+}
+
+/// How long the pointer stays on a tile, in place of the half second its
+/// cross waits (IconTile.dwell): over when the test says so, and never
+/// before. The tests of the cross itself wait out the real one.
+@MainActor
+private final class HandDwell {
+    /// How many times a tile has begun to wait.
+    private(set) var begun = 0
+    private var waiting: [CheckedContinuation<Void, Never>] = []
+
+    func stays() async {
+        begun += 1
+        await withCheckedContinuation { waiting.append($0) }
+    }
+
+    func passes() {
+        let over = waiting
+        waiting = []
+        over.forEach { $0.resume() }
     }
 }

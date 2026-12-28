@@ -65,10 +65,10 @@ enum AgentDevices {
 
     // MARK: - user agents
 
-    /// What a device's Safari or Chrome says it is, from the Safari this Mac
-    /// has (as Lun's own user agent is, see Web.userAgentName) and the Chrome
-    /// Lun tells extensions it is: a fixed number goes stale with every
-    /// release. nil: Lun's own.
+    /// What a device's Safari or Chrome says it is, from the Safari this Mac's
+    /// WebKit belongs to (as Lun's own user agent is, see Web.userAgentName)
+    /// and the Chrome Lun tells extensions it is: a fixed number goes stale
+    /// with every release. nil: Lun's own.
     static func userAgent(_ sends: Sends, safari: String = Web.safariVersion, chrome: String = Crx.chromeVersion) -> String? {
         let version = release(safari)
         let os = iOSToken(safari)

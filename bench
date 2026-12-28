@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Drive the Search you already have open, from the shell.
+"""Drive a test run of Lun, from the shell: ./bench --test tabs
 
     ./bench tabs                       every tab, yours and the bench's
     ./bench find TEXT [next N] [back N] [case] [words]
@@ -34,6 +34,9 @@
     ./bench extensions                 installed extensions, loaded or not, with their warnings
     ./bench little URL|keep|close      a small window for a link (made unseen), kept into the row, or closed
     ./bench site PATH [security]       the site card for the tab on screen, drawn to a PNG
+    ./bench reader [toggle | ground light|paper|dark|system | face serif|sans | size N | shot PATH]
+                                       test run: reading mode on the tab on screen, what every article wears,
+                                       and the choices in its corner drawn to a PNG → what is worn now
     ./bench ext-add ID|LINK [--yes]    install from the Chrome Web Store (--yes only in a --test run)
     ./bench ext-folder PATH [--yes]    install an unpacked extension
     ./bench ext-press ID               press its button
@@ -56,8 +59,8 @@
     ./bench devtools [install|remove|pick|load ID | open ITEM | close]
                                        test run: developer tools packages from the run's feed → offered,
                                        installed, loaded, open on the tab in front, and why one failed
-    ./bench consent [grant|revoke]     test run: the mark Settings' bench switch leaves in the keychain, in this
-                                       world's own account — whether it is there, before and after
+    ./bench consent [grant|revoke]     test run: the mark the switch for coding agents leaves in the keychain, in
+                                       this world's own account — whether it is there, before and after
     ./bench fold PATH [WIDTH]          test run: the folded strip or column out over the page (ui folded on,
                                        ui peek on), drawn off screen over red — red shows where the page would
     ./bench sitesearch [state|tab|delete|esc|go|learn PAGE DESCRIPTION|forget]
@@ -99,11 +102,11 @@
     ./bench pull DX [STEPS] [MS]       test run: two fingers DX points sideways over the page (back is +) — where it went
     ./bench keyeq CHARS CODE [shift]   test run: ⌘CHARS pressed while the page has the keyboard — who took it
     ./bench import BROWSER [WHAT…] [--profile NAME|all] [--replace]
-                                     test run: bookmarks, history, passwords from a made-up profile in the world's Import/
+                                     test run: bookmarks, history, passwords, spaces, boosts from a made-up profile in the world's Import/
                                      (the one used most recently, unless a profile is named, or all)
     ./bench import-preview           test run: each browser found, its profiles, the one used most recently, and what
                                      it holds as the Bring things over sheet counts it — without asking for a key
-    ./bench import-file PATH         test run: a bookmarks .html, a passwords .csv or Safari's export .zip, as File… brings it
+    ./bench import-file PATH [spaces|bookmarks|nothing]  test run: a bookmarks .html, a passwords .csv, a list of links .md or Safari's export .zip, as File… brings it; the word answers what a list of spaces becomes, which is asked without it
     ./bench import-file-start PATH   test run: start file import without waiting for completion
     ./bench import-file-status       test run: current filename, stage, counts and cancellation state
     ./bench import-file-cancel       test run: request cancellation of the current file import
@@ -131,6 +134,9 @@
     ./bench fill [STEPS]               test run: the page reporting its scroll STEPS times, each timed until the window rests
     ./bench peek URL|close             test run: the peek panel over the tab in front, as a shift-click opens it
     ./bench window                     test run: open the browser's window if a hidden probe came up without it
+    ./bench spoken [LABEL [ACTION]]    test run: the window as VoiceOver meets it, read inside the app: each element's
+                                       role, label, value, whether it is selected, its actions and where it is;
+                                       LABEL: the button by that name pressed; ACTION: one of its actions, by name
     ./bench pages on|off               test run: let a hidden probe's pages be painted, off every screen (for picture)
     ./bench picture PATH               test run: the whole window, pages included, drawn to a PNG (start the probe hidden)
     ./bench film peek|unpeek|fold PATH [N] [SECS]  the window drawn N times while it animates → PATH-00.png… — --test runs only
@@ -158,12 +164,15 @@
                                        folded on|off, peek on|off, peeklink keep|close, pages120 never|onPower|always,
                                        cards on|off (the page as a card), fullscreen on|off (test run: the
                                        window's full screen as the chrome sees it, the window staying put),
-                                       gpc on|off, clickids on|off (test run: Settings › Privacy's switches)
+                                       gpc on|off, clickids on|off (test run: Settings › Privacy's switches),
+                                       textSize DEFAULT|L|XL|AX1… (test run: the Mac's text size as Lun sees it)
 
-Needs Settings › General › "Let a script drive Search" switched on in the
-running app. IDs are the first characters of a tab's id, as `tabs` prints
-them. With --test, talks to a SEARCH_PROBE run instead of the real one;
-with --world NAME, to a SEARCH_PROBE=NAME run, the world "Lun (NAME)".
+Test worlds only: --test is a SEARCH_PROBE run, "Lun (test)"; --world NAME is
+a SEARCH_PROBE=NAME run, "Lun (NAME)". The Lun you use has nothing here to
+answer: only a dev build (./build.sh) does, in a world whose settings said
+`bench` when it opened (see fresh.sh). A coding agent uses the Lun you have
+open another way: Settings › General › Coding agents. IDs are the first
+characters of a tab's id, as `tabs` prints them.
 """
 
 import json
@@ -178,16 +187,16 @@ def clean(text):
     return re.sub(r"[\x00-\x1f\x7f\u200e\u200f\u202a-\u202e\u2066-\u2069]", "", str(text or ""))
 
 def folder(world):
-    name = f"Lun ({world})" if world else "Lun"
-    return os.path.expanduser(f"~/Library/Application Support/{name}")
+    return os.path.expanduser(f"~/Library/Application Support/Lun ({world})")
 
-def ask(path, request):
+def ask(world, request):
     with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as s:
         try:
-            s.connect(path)
+            s.connect(os.path.join(folder(world), "bench.sock"))
         except (FileNotFoundError, ConnectionRefusedError):
-            sys.exit("Search isn't listening — is it open, with Settings › General › "
-                     "“Let a script drive Search” on?")
+            suite = "com.lunbrowser.lun.test" + ("" if world == "test" else f".{world}")
+            sys.exit(f"Lun ({world}) isn't listening. `defaults write {suite} bench -bool true`, then "
+                     f"`SEARCH_PROBE={world} ./fresh.sh again` opens it so that it does.")
         s.sendall((json.dumps(request) + "\n").encode())
         chunks = []
         while True:
@@ -217,6 +226,8 @@ def main(argv):
     if not argv or argv[0] in ("-h", "--help", "help"):
         print(__doc__.strip())
         return 0
+    if world is None:
+        sys.exit("bench drives test worlds only, never the Lun you use: --test, or --world NAME")
     verb, args = argv[0], argv[1:]
     request = {"do": verb}
     if window is not None: request["window"] = window
@@ -269,7 +280,7 @@ def main(argv):
         if len(args) != 2: sys.exit("usage: bench ui KEY VALUE")
         key, value = args
         if key == "side" and value not in ("left", "right"): sys.exit("usage: bench ui side left|right")
-        request[key] = value if key in ("look", "edittab", "peeklink", "import", "side", "pages120") else value in ("on", "true", "1", "yes")
+        request[key] = value if key in ("look", "edittab", "peeklink", "import", "side", "pages120", "textSize") else value in ("on", "true", "1", "yes")
     elif verb in ("ext-add", "ext-press", "ext-remove", "ext-reload"):
         if len(args) != 1: sys.exit(f"usage: bench {verb} ID")
         request["id"] = args[0]
@@ -358,6 +369,12 @@ def main(argv):
         if not 1 <= len(args) <= 2: sys.exit("usage: bench site PATH [security]")
         request["path"] = os.path.abspath(args[0])
         if len(args) == 2: request["security"] = args[1] == "security"
+    elif verb == "reader":
+        if args == ["toggle"]: request["toggle"] = True
+        elif len(args) == 2 and args[0] in ("ground", "face"): request[args[0]] = args[1]
+        elif len(args) == 2 and args[0] == "size": request["size"] = int(args[1])
+        elif len(args) == 2 and args[0] == "shot": request["path"] = os.path.abspath(args[1])
+        elif args: sys.exit("usage: bench reader [toggle | ground NAME | face NAME | size N | shot PATH]")
     elif verb == "column":
         if not 1 <= len(args) <= 2: sys.exit("usage: bench column PATH [HEIGHT]")
         request["path"] = os.path.abspath(args[0])
@@ -497,7 +514,7 @@ def main(argv):
         request["url"] = args[0]
         request["new"] = len(args) == 2
     elif verb == "import":
-        kinds = ("bookmarks", "history", "passwords", "spaces")
+        kinds = ("bookmarks", "history", "passwords", "spaces", "boosts")
         if "--replace" in args:
             request["replace"] = True
             args = [a for a in args if a != "--replace"]
@@ -506,10 +523,11 @@ def main(argv):
             if at + 1 >= len(args): sys.exit("usage: bench import BROWSER [WHAT…] --profile NAME|all")
             request["profile"] = args[at + 1]
             args = args[:at] + args[at + 2:]
-        if not args or any(a not in kinds for a in args[1:]): sys.exit("usage: bench import BROWSER [bookmarks] [history] [passwords] [spaces] [--profile NAME|all]")
+        if not args or any(a not in kinds for a in args[1:]): sys.exit("usage: bench import BROWSER [bookmarks] [history] [passwords] [spaces] [boosts] [--profile NAME|all]")
         request["from"] = args[0]
         request["what"] = args[1:]
     elif verb in ("import-file", "import-file-start"):
+        if len(args) == 2 and verb == "import-file" and args[1] in ("spaces", "bookmarks", "nothing"): request["as"] = args.pop()
         if len(args) != 1: sys.exit(f"usage: bench {verb} PATH")
         request["path"] = os.path.abspath(args[0])
     elif verb == "remove-folder":
@@ -566,6 +584,10 @@ def main(argv):
         if len(args) > 2: request["ms"] = float(args[2])
     elif verb == "window":
         pass
+    elif verb == "spoken":
+        if len(args) > 2: sys.exit("usage: bench spoken [LABEL [ACTION]]")
+        if args: request["press"] = args[0]
+        if len(args) > 1: request["action"] = args[1]
     elif verb == "pages":
         if len(args) != 1 or args[0] not in ("on", "off"): sys.exit("usage: bench pages on|off")
         request["on"] = args[0] == "on"
@@ -629,7 +651,7 @@ def main(argv):
     elif verb not in ("tabs", "probe", "extensions", "import-preview", "quit"):
         sys.exit(f"unknown command “{verb}” — see bench help")
 
-    answer = ask(os.path.join(folder(world), "bench.sock"), request)
+    answer = ask(world, request)
     # A test run that let a window onto a screen has failed, whatever it was doing.
     if answer.get("onScreen"):
         print("error: a window came onto a screen in this test run — stop the probe: " + "; ".join(answer["onScreen"]), file=sys.stderr)

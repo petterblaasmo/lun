@@ -203,10 +203,10 @@ final class ProfilesTests: XCTestCase {
         XCTAssertTrue(spaces.contains { $0.id == Space.firstID })
     }
 
-    /// spaces.json that doesn't decode reads as the first space alone. The
-    /// next list written doesn't take its place without a trace: the
-    /// other spaces' tabs, pins and sign-ins are still on this Mac, and
-    /// the file is the way back to them.
+    /// spaces.json that doesn't decode reads as the first space alone, and
+    /// is set aside as it is read: the next list written doesn't take its
+    /// place without a trace. The other spaces' tabs, pins and sign-ins are
+    /// still on this Mac, and the file is the way back to them.
     func testASpacesFileThatDoesNotReadIsSetAsideNotWrittenOver() throws {
         let file = Store.file("spaces.json")
         let before = try? Data(contentsOf: file)
@@ -220,8 +220,9 @@ final class ProfilesTests: XCTestCase {
         let bad = Data(#"[{"id":"not a space"#.utf8)
         try bad.write(to: file)
         XCTAssertEqual(Spaces.read(), [Space.first()])
-        XCTAssertEqual(try Data(contentsOf: file), bad, "reading it moves nothing")
-        XCTAssertEqual(asides(), [])
+        XCTAssertFalse(FileManager.default.fileExists(atPath: file.path), "set aside, not left to be written over")
+        XCTAssertEqual(try asides().map { try Data(contentsOf: Store.file($0)) }, [bad])
+        XCTAssertEqual(Spaces.read(), [Space.first()])
 
         let work = Space(id: UUID(), name: "Work", colour: 0)
         Spaces.write([Space.first(), work])

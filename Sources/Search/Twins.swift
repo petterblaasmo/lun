@@ -1,6 +1,7 @@
 import Foundation
 
-// Same tabs in every window: Settings › Tabs › Windows, off unless asked for.
+// Same tabs in every window: off until Set Up Like Arc turns it on, or its
+// row in Settings' find field, which stands under Windows while it is on.
 // Arc's sidebar is the same in every window; a user asked for it ("tabs
 // reflecting across windows (like arc)").
 //
@@ -424,7 +425,7 @@ extension Browser {
     /// A tab closed in another window, before it goes here: what hangs on
     /// it here goes first, as when it is closed here.
     private func letGoOfTwin(_ tab: Tab) {
-        if peekFrom == tab.id { closePeek() }
+        closePeek(of: tab)
         if editingTab == tab.id { cancelTabEdit() }
         if floating == tab.id { land(covering: false) }
         heldDialogs.removeValue(forKey: tab.id)?.forEach { $0.dismiss() }

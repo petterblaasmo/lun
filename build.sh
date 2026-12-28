@@ -10,6 +10,8 @@
 #                              claude/split-view-4a6927)
 #   SEARCH_FEATURE=name ./build.sh
 #                              the same, named Lun-name
+#   SEARCH_BENCH=0 ./build.sh  the same without the bench, as the app people
+#                              download is: for Tests/ship_smoke.py
 #   ./build.sh release dmg     + build/Lun.dmg, build/Lun.zip and
 #                                build/appcast.json, signed with Developer ID
 #                                if there is one in the keychain
@@ -64,6 +66,21 @@ case "$ARCH" in
   x86_64) OUT="build/intel"; PACK="Lun-Intel"; FEED="appcast-intel.json"; FEEDID="com.lunbrowser.lun.appcast.intel" ;;
   *) echo "SEARCH_ARCH is arm64 or x86_64, not “$ARCH”" >&2; exit 1 ;;
 esac
+# A beta (./release.sh --beta): SEARCH_BETA is its version, 0.6.15-beta.2.
+# The same app made the same way, but no file of it has a release's name, and
+# its feed is signed under an identifier of its own, so neither feed can be
+# handed out as the other (Updater.feedName, feedIdentifier). The version
+# says beta so that What's New, which opens once for each version it has an
+# entry for, waits for the release.
+BETA="${SEARCH_BETA:-}"
+if [ -n "$BETA" ]; then
+  [[ "$BETA" =~ ^[0-9]+\.[0-9]+\.[0-9]+-beta\.[0-9]+$ ]] || { echo "SEARCH_BETA is a version like 0.6.15-beta.2, not “$BETA”" >&2; exit 1; }
+  [ "$STEP" = "app" ] && { echo "SEARCH_BETA is only for what goes in a DMG" >&2; exit 1; }
+  case "$ARCH" in
+    arm64) PACK="Lun-Beta"; FEED="appcast-beta.json"; FEEDID="com.lunbrowser.lun.appcast.beta" ;;
+    x86_64) PACK="Lun-Beta-Intel"; FEED="appcast-beta-intel.json"; FEEDID="com.lunbrowser.lun.appcast.beta.intel" ;;
+  esac
+fi
 APP="$OUT/Lun.app"
 # SEARCH_APP puts the app somewhere else: ./dev.sh keeps its copy in
 # build/dev/, so build/Lun.app, which the tests and fresh.sh open, stays put.
@@ -95,6 +112,18 @@ esac
   echo "only what goes in a DMG has Lun's own identifier (./build.sh release dmg): a copy with it takes the links meant for the Lun in Applications" >&2
   exit 1
 }
+# The bench (Sources/Search/Bench.swift), which lets a script press any key and
+# read any page: in every dev build, and never in what goes in a DMG or a ZIP.
+# A debug build has it from Package.swift, so one of those is never packed;
+# this is what puts it in a dev build made as a release is. SEARCH_BENCH=0
+# leaves it out there: a release's own code, in an app that may be opened here.
+BENCH="${SEARCH_BENCH:-$DEV}"
+case "$BENCH" in 0|1) ;; *) echo "SEARCH_BENCH is 0 or 1, not “${SEARCH_BENCH}”" >&2; exit 1 ;; esac
+[ "$BENCH" = 1 ] && [ "$DEV" = 0 ] && { echo "the bench never goes in a DMG" >&2; exit 1; }
+[ "$BENCH" = 0 ] && [ "$CONFIG" != "release" ] && [ "$STEP" != "devtools" ] && {
+  echo "a debug build always has the bench: ./build.sh release${2:+ $2} for one without it" >&2
+  exit 1
+}
 APPID="com.lunbrowser.lun"
 [ "$DEV" = 1 ] && APPID="com.lunbrowser.lun.dev"
 SHOWN="$NAME"
@@ -116,6 +145,7 @@ if [ "$DEV" = 1 ]; then
   esac
 fi
 VERSION="$(tr -d '[:space:]' < VERSION)"
+[ -n "$BETA" ] && VERSION="$BETA"
 # A build number that only ever goes up, so the updater can tell newer from
 # older without parsing version strings. SEARCH_BUILD hands one in:
 # release.sh's, so a release's two builds carry the same number.
@@ -130,6 +160,7 @@ MINIMUM="14.0"
 # 0.41 ms either way, measured interleaved on 1.0.4 (27 Sep 2026).
 SWIFTFLAGS=(-c "$CONFIG" --arch "$ARCH")
 [ "$CONFIG" = "release" ] && SWIFTFLAGS+=(-Xswiftc -Osize)
+[ "$CONFIG" = "release" ] && [ "$BENCH" = 1 ] && SWIFTFLAGS+=(-Xswiftc -DBENCH)
 
 # Developer tools packages (DevToolsPackages.swift): never in the app, each
 # a bundle Search downloads when asked, built for this chip like the app
@@ -279,23 +310,39 @@ cp LICENSE THIRD_PARTY_NOTICES.md "$APP/Contents/Resources/"
 mkdir -p "$APP/Contents/Resources/Autoconsent"
 cp Autoconsent/autoconsent.js Autoconsent/rules.json Autoconsent/LICENSE "$APP/Contents/Resources/Autoconsent/"
 # Mermaid and its licence (Diagrams.swift), read only for a markdown file
-# with a diagram in it, in reading mode.
+# with a diagram in it, in reading mode. Packed: 1.2 MB instead of 5.5, which
+# was a fifth of the app on disk for something most people never open.
 mkdir -p "$APP/Contents/Resources/Mermaid"
-cp Mermaid/mermaid.js Mermaid/LICENSE "$APP/Contents/Resources/Mermaid/"
+compression_tool -encode -a lzma -i Mermaid/mermaid.js -o "$APP/Contents/Resources/Mermaid/mermaid.js.lzma"
+cp Mermaid/LICENSE "$APP/Contents/Resources/Mermaid/"
 # EasyList and EasyPrivacy, whole and unchanged, and their own licence
 # (FilterLists.swift): what Block ads and trackers blocks.
 mkdir -p "$APP/Contents/Resources/FilterLists"
 cp FilterLists/easylist.txt FilterLists/easyprivacy.txt FilterLists/LICENSE FilterLists/README.md "$APP/Contents/Resources/FilterLists/"
+# Lun's actions in Shortcuts and Spotlight (LunIntents.swift). Not in a dev
+# build: macOS would list each one's beside the real Lun's, for every copy
+# built in every worktree. SEARCH_INTENTS=1 puts them in one, to look at what
+# was written; opened, that copy is in Shortcuts until it is unregistered
+# (lsregister -u) and gone.
+if [ "$DEV" != 1 ] || [ "${SEARCH_INTENTS:-}" = 1 ]; then
+  scripts/app-intents.sh "$APP" "$BINARY" "$ARCH" "$MINIMUM" "$APPID"
+fi
 
 # Symbols stay out of the app. The linker leaves every function's name and a
 # map back to the source in the binary — 15,000 entries, more than half of
 # what the app weighed (6.5 MB of binary, 2.7 without them), and nothing the
 # app reads while it runs. They are kept beside the build instead, as a dSYM
 # that turns the addresses in a crash report back into names (Console, or
-# atos -o build/Lun.app.dSYM/Contents/Resources/DWARF/Search).
+# atos -o build/Lun.app.dSYM/Contents/Resources/DWARF/Search). A release's go
+# up with it (release.sh): the next build here deletes them.
 if [ "$CONFIG" = "release" ]; then
   rm -rf "$APP.dSYM"
-  dsymutil "$BINARY" -o "$APP.dSYM" 2>/dev/null || echo "no dSYM this time" >&2
+  if ! dsymutil "$BINARY" -o "$APP.dSYM" 2>/dev/null; then
+    # A plain build goes on without. One people get stops here, before
+    # Apple is asked for anything: its crash reports could never be read.
+    [ "$STEP" = "app" ] || { echo "no dSYM: a release's crash reports can't be read without one" >&2; exit 1; }
+    echo "no dSYM this time" >&2
+  fi
   strip -x "$APP/Contents/MacOS/$NAME"
   strip -x "$APP/Contents/Helpers/lun"
   strip -x "$TILE/Contents/MacOS/LunDockTile"
@@ -318,8 +365,10 @@ rm -rf "$ICONSET"
 # the fallback. (macOS 14 and 15 show the flat pictures actool puts in
 # Assets.car, drawn from the same document: the same mark, to within a
 # pixel, on a plate with Apple's own corners.) --optimization space keeps
-# those pictures zipped rather than lzfse'd: 666 KB of catalog instead of
-# 800, every style still in it.
+# those pictures zipped rather than lzfse'd: 1.35 MB of catalog instead of
+# 1.56, every style still in it. Most of that is one drawing twice, 512
+# points at 2x and 1024 at 1x: actool makes both whatever it is asked, and
+# they pack badly because Apple's renderer dithers the plate's flat colour.
 ICONNAME=""
 ICONCAR="build/AppIcon.car"
 rm -rf "$ICONCAR"
@@ -605,7 +654,7 @@ else
   mkdir -p "$STAGE"
   cp -R "$APP" "$STAGE/"
   ln -s /Applications "$STAGE/Applications"
-  hdiutil create -volname "$NAME" -srcfolder "$STAGE" -ov -format UDZO -quiet "$DMG"
+  hdiutil create -volname "$NAME" -srcfolder "$STAGE" -ov -format ULMO -quiet "$DMG"
   rm -rf "$STAGE"
 fi
 rm -rf "$ART"
@@ -630,6 +679,9 @@ NOTES=""
 if [ -f NOTES.md ]; then
   NOTES="$(awk 'NF { printf "%s%s", (n++ ? " " : ""), $0; next } n { exit }' NOTES.md \
     | sed -e 's/\\/\\\\/g' -e 's/"/\\"/g')"
+  # A beta cut before its words are written says none, rather than what was
+  # new in the release before it.
+  [[ -z "$BETA" || "$NOTES" == "Lun ${BETA%-beta.*}:"* ]] || NOTES=""
 fi
 # The developer tools packages for this chip, built and signed by
 # build_devtools, each served from devtools/ beside the other files, with

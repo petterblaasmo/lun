@@ -185,7 +185,7 @@ final class ImportSignInsTests: XCTestCase {
         let browser = Browser(record: WindowRecord())
         let oldUsesSpaces = browser.prefs.usesSpaces
         browser.prefs.usesSpaces = true
-        browser.addSpace(named: "Signed out", sharesSignIns: false)
+        browser.addSpace(named: "Signed out", signIns: .fresh)
         let own = browser.spaceID
         defer {
             browser.deleteSpace(own)

@@ -290,9 +290,16 @@ final class Sync: ObservableObject {
         let prefs = Shared.prefs
         let profiles = Profiles.shared.list.map(\.id)
         let started = generation
+        // Read by now, whatever this pass asks for first: which of them
+        // didn't read is known before anything is stamped as deleted.
+        _ = Spaces.read()
+        Pins.load()
+        PinFolders.load()
+        let misread = Store.misread
         Task { @MainActor [weak self] in
             guard let self else { return }
             defer { self.running = false }
+            var met = true
             var seen = Set<String>()
             seen.formUnion(await self.run(scope: "app", in: root, current: { _ in SyncSettings.items(prefs) }, apply: { live in
                 SyncSettings.apply(live, to: prefs)
@@ -303,13 +310,16 @@ final class Sync: ObservableObject {
                 // A profile removed while the pass waited is left alone.
                 guard let profile = Profiles.shared.list.first(where: { $0.id == id }) else { continue }
                 seen.formUnion(await self.run(scope: Sync.scope(id), in: root,
+                                              behind: !misread.isEmpty,
                                               current: { Sync.items(of: id, base: $0) },
                                               apply: { Sync.apply($0, to: profile) },
                                               live: { [weak self] in
                     Sync.carriesOn(started: started, now: self?.generation, profile: id, profiles: Profiles.shared.list.map(\.id))
                 }))
+                if self.problem != nil { met = false }
             }
             guard self.generation == started else { return }
+            if met, !misread.isEmpty { Store.misread.removeAll { misread.contains($0) } }
             self.others = seen.sorted()
             if self.problem == nil { self.lastSynced = Date() }
         }
@@ -370,8 +380,9 @@ final class Sync: ObservableObject {
     }
 
     /// One scope: stamped, merged with the other Macs' files, applied, and
-    /// written. The names of the other Macs read.
-    private func run(scope: String, in root: URL, current: ([String: String]) -> [String: String],
+    /// written. The names of the other Macs read. `behind`: what is here is
+    /// an older copy, or none (SyncMerge.agreed).
+    private func run(scope: String, in root: URL, behind: Bool = false, current: ([String: String]) -> [String: String],
                      apply: ([String: String]) -> Void, live: () -> Bool) async -> [String] {
         let folder = root.appendingPathComponent(scope, isDirectory: true)
         let stateURL = Sync.stateFile(scope)
@@ -393,7 +404,7 @@ final class Sync: ObservableObject {
         // A Mac joining a folder other Macs already use takes what they
         // agreed where both have something; the first Mac there sets it.
         let here = current(SyncMerge.live(base))
-        let merged = SyncMerge.pass(current: here, base: got.state, theirs: got.theirs, device: device, now: now,
+        let merged = SyncMerge.pass(current: behind ? SyncMerge.agreed(here, base: base) : here, base: got.state, theirs: got.theirs, device: device, now: now,
                                     understood: SyncItems.understood)
         let live = SyncMerge.live(merged)
         if live != here { apply(live) }
@@ -490,12 +501,14 @@ final class Sync: ObservableObject {
     }
 
     /// A space deleted on another Mac: as Delete Space does here — its tabs,
-    /// its pins, and, for one with sign-ins of its own, those too.
+    /// its pins, and, for one with sign-ins of its own, those too. The tabs
+    /// and pins can be brought back here (see BringBackSpace.swift).
     private static func removeSpace(_ space: Space, profile: UUID) {
         if let window = Browsers.all.first(where: { $0.profileID == profile && !$0.isPopup && $0.spaces.contains { $0.id == space.id } }) {
-            window.deleteSpace(space.id)
+            window.deleteSpace(space.id, bySync: true)
             return
         }
+        DeletedSpace.keep(space, bySync: true)
         Spaces.write(Spaces.read(profile: profile).filter { $0.id != space.id }, profile: profile)
         Session.erase(space: space.id)
         Pins.forget(space.id)

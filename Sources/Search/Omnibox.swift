@@ -13,6 +13,10 @@ final class FieldState: ObservableObject {
     /// the arrow keys: Return takes it, and the field keeps what was typed.
     @Published var pickedByTyping = false
     @Published var siteOffer: SearchSite?
+    /// The first week's line under the places, before anything is typed
+    /// (FirstWeek.swift). Not one of `offers`: no key walks to it, and
+    /// Return never takes it.
+    @Published var tip: FirstWeek.Tip?
 }
 
 /// One field, in the middle, and the few places it thinks you mean. It takes
@@ -52,8 +56,9 @@ struct Omnibox: View {
         return (width(in: CGSize(width: window - clear - far, height: 0)), onRight ? -shift : shift)
     }
     /// How far down a page this size its top edge is: in the upper part, as
-    /// Spotlight's, with room under it for the list.
-    static func top(in page: CGSize) -> CGFloat { max(20, page.height * 0.24) }
+    /// Spotlight's, with room under it for the list; further up on a low one,
+    /// a page of a split that lies above or below another.
+    static func top(in page: CGSize) -> CGFloat { max(20, min(page.height * 0.24, page.height - 320)) }
     /// Where the field ends, for what hangs under it on an empty tab
     /// (a pair's open tabs).
     static func under(in page: CGSize) -> CGFloat { top(in: page) + fieldHeight }
@@ -61,6 +66,11 @@ struct Omnibox: View {
     /// scroll, with half of the next one showing to say there are more, so
     /// forty tabs don't run the card down the window.
     static let switcherRows = 8
+    /// And past as many as there is room for under the field on a page this
+    /// size: on a low one the last of them were cut off at its foot.
+    static func rows(in page: CGSize) -> Int {
+        max(2, Int((page.height - under(in: page) - 25) / 44 + 0.5))
+    }
 
     @State private var shake: CGFloat = 0
     @State private var refused = false
@@ -115,7 +125,8 @@ struct Omnibox: View {
                 GeometryReader { geometry in
                     let place = Omnibox.place(across: geometry.size.width, clear: column.width,
                                               far: column.far, onRight: column.onRight)
-                    content(width: place.width, shift: place.shift, top: Omnibox.top(in: geometry.size))
+                    content(width: place.width, shift: place.shift, top: Omnibox.top(in: geometry.size),
+                            most: fitted ? Omnibox.rows(in: geometry.size) : .max)
                 }
             }
         }
@@ -133,8 +144,8 @@ struct Omnibox: View {
     }
 
     /// `top`: the card that far down from the top; `shift`: that far right
-    /// of the middle.
-    private func content(width: CGFloat, shift: CGFloat, top: CGFloat) -> some View {
+    /// of the middle; `most`: the rows there is room for under it.
+    private func content(width: CGFloat, shift: CGFloat, top: CGFloat, most: Int) -> some View {
         ZStack(alignment: .top) {
             // Keep the container mounted: only the field scales, while the
             // page's cover fades without pulling its edges into view. Not
@@ -170,7 +181,7 @@ struct Omnibox: View {
                         .transition(.opacity)
                 }
 
-                card
+                card(most)
                     .frame(width: width)
                     .offset(x: shift)
                     .padding(.top, top)
@@ -189,7 +200,7 @@ struct Omnibox: View {
 
     /// The field, and under a rule the places it thinks you mean, on one
     /// ground.
-    private var card: some View {
+    private func card(_ most: Int) -> some View {
         let shape = RoundedRectangle(cornerRadius: Radius.middle, style: .continuous)
         return VStack(spacing: 0) {
             field
@@ -197,7 +208,7 @@ struct Omnibox: View {
             // appear and disappear they had.
             if listed {
                 Rectangle().fill(Palette.rule).frame(height: 1).padding(.horizontal, 20)
-                rows(large: true)
+                rows(large: true, most: most)
                     .padding(8)
                     .transition(.opacity)
             }
@@ -263,19 +274,20 @@ struct Omnibox: View {
     /// (AddressLine.swift) they are the lower part of the card the bar opens
     /// into, so the bar draws the card; in the middle of the window they are
     /// `large`, as the field over them is.
-    private func rows(large: Bool = false) -> some View {
-        VStack(spacing: 0) {
+    private func rows(large: Bool = false, most: Int = .max) -> some View {
+        let most = browser.summoning ? min(most, Omnibox.switcherRows) : most
+        return VStack(spacing: 0) {
             if let site = browser.siteOffer {
                 SiteOfferRow(site: site)
                     .contentShape(Rectangle())
                     .pressed(to: 0.99) { _ = browser.lockSiteOffer() }
             }
-            if browser.summoning, browser.offers.count > Omnibox.switcherRows {
+            if browser.offers.count > most {
                 ScrollViewReader { reader in
                     ScrollView(.vertical) {
                         LazyVStack(spacing: 0) { offerRows(large: large) }
                     }
-                    .frame(height: (large ? 44 : 36) * (CGFloat(Omnibox.switcherRows) - 0.5))
+                    .frame(height: (large ? 44 : 36) * (CGFloat(most) - 0.5))
                     // ⌘K held and K tapped, or an arrow key, walks past
                     // the rows in sight: the list follows it.
                     .onChange(of: browser.picked) { _, picked in
@@ -293,6 +305,12 @@ struct Omnibox: View {
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .padding(.horizontal, large ? 14 : 12)
                     .padding(.vertical, large ? 11 : 9)
+            }
+            // Last, under a line of its own: what comes and goes here moves
+            // no row over it.
+            if large, let tip = typing.tip {
+                Rectangle().fill(Palette.rule).frame(height: 1).padding(.horizontal, 12).padding(.vertical, 6)
+                WeekTipRow(tip: tip, take: Browser.takes(tip) ? { browser.take(tip) } : nil) { browser.drop(tip) }
             }
         }
         // The arrow over the rows: from the field's caret the pointer kept
@@ -339,6 +357,7 @@ struct Omnibox: View {
 
         /// Under them: the site, or where the words are sent.
         private var subline: String? {
+            if let new = offer.newDocument { return new.service }
             if isSearch { return offer.kind == .search && !offer.title.isEmpty ? offer.title : nil }
             if offer.kind.isCommand || offer.title.isEmpty { return nil }
             return Address.withoutWWW(offer.kind == .open ? Address.editable(offer.url) : offer.key)
@@ -353,6 +372,10 @@ struct Omnibox: View {
                 } else {
                     symbol("magnifyingglass")
                 }
+            case .command(.document(let new)):
+                Mark(icon: Favicons.shared.cached(for: new.site), letter: String(new.service.prefix(1)), size: mark)
+            case .command(.links):
+                symbol("square.on.square")
             case .command:
                 symbol("command")
             case .searched:
@@ -588,8 +611,10 @@ struct Breath: NSViewRepresentable {
     func makeNSView(context: Context) -> NSView { Lung() }
     func updateNSView(_ view: NSView, context: Context) {}
 
-    private final class Lung: NSView {
-        private let glow = CALayer()
+    /// What breathes and rests, whatever its glow looks like: the field's
+    /// here, an empty page's hearth in a class of its own (Hearth.swift).
+    class Lung: NSView {
+        let glow: CALayer
         private var breathed: CGSize = .zero
         /// Its breaths taken: it holds still until the window is looked at
         /// again, however its size changes meanwhile.
@@ -600,12 +625,10 @@ struct Breath: NSViewRepresentable {
         private var phase: CFTimeInterval = 0
         private var began: CFTimeInterval = 0
 
-        override init(frame: NSRect) {
-            super.init(frame: frame)
+        init(glow: CALayer = CALayer()) {
+            self.glow = glow
+            super.init(frame: .zero)
             wantsLayer = true
-            glow.shadowOpacity = Breath.strength
-            glow.shadowOffset = .zero
-            glow.shadowRadius = 26
             layer?.addSublayer(glow)
             NSWorkspace.shared.notificationCenter.addObserver(
                 self, selector: #selector(breathe),
@@ -620,10 +643,23 @@ struct Breath: NSViewRepresentable {
 
         override func hitTest(_ point: NSPoint) -> NSView? { nil }
 
-        /// The ink is the look's: light on a dark window, dark on a light one.
+        /// The glow's shape and place in this view, at its size now.
+        func lay() {
+            glow.bounds = bounds
+            glow.position = CGPoint(x: bounds.midX, y: bounds.midY)
+            glow.shadowOpacity = Breath.strength
+            glow.shadowOffset = .zero
+            glow.shadowRadius = 26
+            glow.shadowPath = CGPath(roundedRect: bounds, cornerWidth: 26, cornerHeight: 26, transform: nil)
+        }
+
+        /// Its colour in the look now. The ink is the look's: light on a dark
+        /// window, dark on a light one.
+        func colour() { glow.shadowColor = Palette.NS.ink.cgColor }
+
         override func viewDidChangeEffectiveAppearance() {
             super.viewDidChangeEffectiveAppearance()
-            effectiveAppearance.performAsCurrentDrawingAppearance { glow.shadowColor = Palette.NS.ink.cgColor }
+            effectiveAppearance.performAsCurrentDrawingAppearance { colour() }
         }
 
         /// Its window covered, minimised or shown again: it rests, or
@@ -644,10 +680,8 @@ struct Breath: NSViewRepresentable {
             breathed = bounds.size
             CATransaction.begin()
             CATransaction.setDisableActions(true)
-            glow.bounds = bounds
-            glow.position = CGPoint(x: bounds.midX, y: bounds.midY)
-            glow.shadowPath = CGPath(roundedRect: bounds, cornerWidth: 26, cornerHeight: 26, transform: nil)
-            effectiveAppearance.performAsCurrentDrawingAppearance { glow.shadowColor = Palette.NS.ink.cgColor }
+            lay()
+            effectiveAppearance.performAsCurrentDrawingAppearance { colour() }
             CATransaction.commit()
             breathe()
         }
@@ -1120,7 +1154,7 @@ struct AddressField: NSViewRepresentable {
             // which over this pale field is the loudest thing in the
             // window. A tenth of the ink says "selected" quietly enough.
             editor.selectedTextAttributes = [
-                .backgroundColor: NSColor(Palette.ink.opacity(0.12)),
+                .backgroundColor: Palette.NS.selection,
                 .foregroundColor: Palette.NS.ink,
             ]
             // A draft come back to its blank tab is carried on, not typed
@@ -1171,7 +1205,7 @@ struct AddressField: NSViewRepresentable {
         func select(from start: Int, in field: NSTextField) {
             guard let editor = field.currentEditor() as? NSTextView else { return }
             editor.selectedTextAttributes = [
-                .backgroundColor: NSColor(Palette.ink.opacity(0.12)),
+                .backgroundColor: Palette.NS.selection,
                 .foregroundColor: Palette.NS.ink,
             ]
             let length = field.stringValue.count
@@ -1316,6 +1350,12 @@ private final class AddressEditor: NSTextView {
     /// out or handed to a service. Asked for `.string`, a text view writes
     /// nothing.
     static let plain = NSPasteboard.PasteboardType("NSStringPboardType")
+
+    /// Pasted or dropped: a list of links is offered as one (PastedLinks.swift).
+    override func readSelection(from board: NSPasteboard, type: NSPasteboard.PasteboardType) -> Bool {
+        PastedLinks.note(board)
+        return super.readSelection(from: board, type: type)
+    }
 
     /// Dragged out as copied, and as plain text alone: the rich text beside
     /// it would still have the spelling shown.

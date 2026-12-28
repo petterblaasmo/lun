@@ -1,4 +1,4 @@
-"""File › Export Settings… and Import Settings… (SettingsFile.swift, #309).
+"""File › Export › Settings… and Import Settings… (SettingsFile.swift, #309).
 
 Build first (`./build.sh`), then `python3 Tests/settings_file.py`. Hidden
 probe worlds only (SEARCH_PROBE, see split_view.use), one after the other;

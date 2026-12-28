@@ -89,16 +89,14 @@ final class Profiles: ObservableObject {
     }
 
     private func write() {
-        guard !Store.held(Profiles.file) else { return }
+        guard Store.mayWrite(Profiles.file) else { return }
         let snapshot = list
         // A list with only Personal, named as it always was, is no file at all.
         if snapshot.count == 1, snapshot[0] == .personal {
-            try? FileManager.default.removeItem(at: Profiles.file)
+            Disk.remove(Profiles.file, now: true)
             return
         }
-        guard let data = try? JSONEncoder().encode(snapshot) else { return }
-        try? FileManager.default.createDirectory(at: Profiles.file.deletingLastPathComponent(), withIntermediateDirectories: true)
-        try? data.write(to: Profiles.file, options: .atomic)
+        Disk.write(Profiles.file, now: true) { try? JSONEncoder().encode(snapshot) }
     }
 
     // MARK: - what each holds
@@ -237,14 +235,15 @@ final class Profiles: ObservableObject {
         Profiles.histories.removeValue(forKey: id)?.retire()
         Profiles.bookmarkLists.removeValue(forKey: id)?.retire()
         Archive.forget(profile: id)
+        Browsers.forgetClosed(of: id, since: .distantPast)
         // Never opened this run: their files go all the same.
-        for name in ["history-\(id.uuidString).json", "bookmarks-\(id.uuidString).json"] {
-            Disk.remove(Store.file(name))
-        }
+        History.remove("history-\(id.uuidString).json")
+        Disk.remove(Store.file("bookmarks-\(id.uuidString).json"))
         Shared.forgetDownloadAddresses()
         Store.settings.removeObject(forKey: "space.current.\(id.uuidString)")
         list.removeAll { $0.id == id }
         write()
+        Backups.forget(profile: id, spaces: gone.map(\.id))
     }
 
     /// The spaces a profile holds, for Settings.
@@ -326,11 +325,11 @@ struct ProfileBadge: View {
                 )
                 .contentShape(Rectangle())
         }
-        .buttonStyle(.plain)
+        .buttonStyle(Gives(to: 0.88))
         .onHover { hovering = $0 }
         .help("Profile: \(name)")
         .accessibilityLabel("Profile \(name)")
-        .animation(Motion.quick, value: hovering)
+        .hoverGround(hovering)
     }
 }
 

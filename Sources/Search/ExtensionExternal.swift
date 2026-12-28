@@ -177,7 +177,7 @@ enum ExtensionExternal {
     @MainActor static func arriving(_ id: String, manifest: [String: Any], owner: Extensions) {
         let patterns = patterns(in: manifest)
         guard !patterns.isEmpty, let matcher = matcher(for: [id: patterns]) else { return }
-        let tabs = Browsers.all.flatMap { $0.tabs + $0.parkedTabs + [$0.peekTab].compactMap { $0 } } + LittleWindow.all.map(\.tab)
+        let tabs = Browsers.all.flatMap { $0.tabs + $0.parkedTabs + $0.allPeekPages } + LittleWindow.all.map(\.tab)
         // Only its own profile's pages: another's never hear of it.
         for tab in tabs where tab.extensionOwner === owner {
             guard let web = tab.built, let controller = tab.contentController else { continue }

@@ -1,7 +1,7 @@
 import XCTest
 @testable import Search
 
-/// File › Export Settings… and Import Settings… (SettingsFile): what goes
+/// File › Export › Settings… and Import Settings… (SettingsFile): what goes
 /// into the file and what stays out, a file read back into settings that
 /// moved since, and a file with lines this Lun doesn't take. All in the
 /// unit tests' own settings suite (TestWorld), never the app's.
@@ -37,7 +37,7 @@ final class SettingsFileTests: XCTestCase {
             "Self.agentsOffKey": Preferences.agentsOffKey,
             "DevMode.localKey": DevMode.localKey, "Motion.lightKey": Motion.lightKey,
             "Motion.makesRoomKey": Motion.makesRoomKey,
-            "Motion.slidesKey": Motion.slidesKey, "PageTranslator.alwaysKey": PageTranslator.alwaysKey,
+            "PageTranslator.alwaysKey": PageTranslator.alwaysKey,
             "Preferences.backspaceKey": Preferences.backspaceKey, "Preferences.confirmQuitKey": Preferences.confirmQuitKey,
             "Preferences.tabLinksKey": Preferences.tabLinksKey,
             "Preferences.freshKey": Preferences.freshKey, "Preferences.littleKey": Preferences.littleKey,
@@ -83,7 +83,7 @@ final class SettingsFileTests: XCTestCase {
             XCTAssertNotNil(settings[key], key)
         }
         for key in ["bench", "agents", "welcomed", "downloads", "sidebar.width", "sidepanel.width", "sidebar.narrowed",
-                    "links.ask.last", "spaces.links.rules", "update.notice.hidden", "sidebar.settled",
+                    "links.ask.last", "panel.recent", "spaces.links.rules", "update.notice.hidden", "sidebar.settled",
                     "passkeys.for", "shortcuts", "icloud.sync", "NSWindow Frame search"] {
             XCTAssertNil(settings[key], key)
         }
@@ -214,19 +214,21 @@ final class SettingsFileTests: XCTestCase {
             // above the page; Show the bookmarks bar and …in the sidebar.
             "address.shown": true, "address.place": "page",
             "bookmarks.bar": true, "bookmarks.side": true,
+            // Lun's call then, and a choice again since the offer (DuskOffer).
+            "pages.dusk": !dusk,
             // Lun's call now, or gone from Lun (home.grid).
-            "home.grid": true, "pages.dusk": !dusk, "bookmarks.iconsOnly": true, "fold.loadingLine": false,
-            "pins.list": false, "tabs.mirror": true, "pageZoom": 1.5, "links.peek": false,
+            "home.grid": true, "bookmarks.iconsOnly": true, "fold.loadingLine": false,
+            "pins.list": false, "field.closesTab": true, "pageZoom": 1.5, "links.peek": false,
             "passwords.fill.prove": false, "sites.keep": true,
         ])
         let reading = try XCTUnwrap(SettingsFile.read(data, against: prefs, shortcuts: shortcuts))
-        XCTAssertEqual(Set(reading.ignored), ["home.grid", "pages.dusk", "bookmarks.iconsOnly", "fold.loadingLine",
-                                              "pins.list", "tabs.mirror", "pageZoom", "links.peek",
+        XCTAssertEqual(Set(reading.ignored), ["home.grid", "bookmarks.iconsOnly", "fold.loadingLine",
+                                              "pins.list", "field.closesTab", "pageZoom", "links.peek",
                                               "passwords.fill.prove", "sites.keep"])
         reading.apply()
         XCTAssertEqual(prefs.addressBar, .above)
         XCTAssertEqual(prefs.bookmarksPlace, .side)
-        XCTAssertEqual(prefs.darkensPages, dusk)
+        XCTAssertEqual(prefs.darkensPages, !dusk)
     }
 
     func testOnlyALunSettingsFileIsRead() throws {

@@ -162,7 +162,7 @@ final class AgentCardTests: XCTestCase {
                     XCTAssertGreaterThan(differs(card, idle, rows: 360 - 36 - 40..<(360 - 36)), 4, "\(name): its dot goes hollow")
                     XCTAssertNotNil(agents.sessions.first?.stopButton?.window, "\(name): idle, Stop is there")
                     agents.showForTest("Claude Code", in: browser, auto: true)
-                    _ = try await picture(column, "\(name)-agent-always")
+                    try await keep(column, "\(name)-agent-always")
                     // A file saved in its folder (AgentFiles): a small mark on its row.
                     agents.showForTest("Claude Code", in: browser, files: [
                         AgentFile(name: "invoice-2026-11.pdf", bytes: 48_213, done: true)])
@@ -191,9 +191,9 @@ final class AgentCardTests: XCTestCase {
                 let idle = try await picture(strip, "strip-agent-idle-\(look)")
                 XCTAssertGreaterThan(differs(top, idle), 40, "\(look): idle, the pill stays")
                 updater.setStageForTest(.ready(release(700)))
-                _ = try await picture(strip, "strip-both-\(look)")
+                try await keep(strip, "strip-both-\(look)")
                 agents.showForTest("Claude Code", in: browser, auto: true)
-                _ = try await picture(strip, "strip-both-always-\(look)")
+                try await keep(strip, "strip-both-always-\(look)")
                 close(strip)
             }
         }
@@ -268,7 +268,7 @@ final class AgentCardTests: XCTestCase {
             let needs = try await picture(column, "column-agent-needs-\(look)")
             XCTAssertGreaterThan(differs(listed, needs, rows: 420 - 36 - 140..<(420 - 36)), 40, "\(look): needs you")
             agents.showForTest("Claude Code", in: browser, pages: (1...7).map { "Page \($0)" })
-            _ = try await picture(column, "column-agent-many-\(look)")
+            try await keep(column, "column-agent-many-\(look)")
             close(column)
 
             prefs.defaultSidebar = false
@@ -332,11 +332,14 @@ final class AgentCardTests: XCTestCase {
         windows.removeAll { $0 === window }
     }
 
+    /// A picture nothing is asked of: only for whoever looks at them.
+    private func keep(_ host: NSView, _ name: String) async throws {
+        guard ProcessInfo.processInfo.environment["SEARCH_RENDER_DIR"] != nil else { return }
+        _ = try await picture(host, name)
+    }
+
     private func picture(_ host: NSView, _ name: String?) async throws -> Picture {
-        try await Task.sleep(for: .milliseconds(450))
-        host.layoutSubtreeIfNeeded()
-        let rep = try XCTUnwrap(host.bitmapImageRepForCachingDisplay(in: host.bounds))
-        host.cacheDisplay(in: host.bounds, to: rep)
+        let rep = try await stillPicture(of: host)
         if let name, let folder = ProcessInfo.processInfo.environment["SEARCH_RENDER_DIR"] {
             try? rep.representation(using: .png, properties: [:])?
                 .write(to: URL(fileURLWithPath: folder).appendingPathComponent("\(name).png"))
@@ -345,18 +348,6 @@ final class AgentCardTests: XCTestCase {
     }
 
     private func differs(_ a: Picture, _ b: Picture, rows: Range<Int>? = nil) -> Int {
-        guard a.rep.pixelsWide == b.rep.pixelsWide, a.rep.pixelsHigh == b.rep.pixelsHigh else { return Int.max }
-        let scale = Int(a.rep.pixelsWide) / max(1, Int(a.rep.size.width))
-        let ys = rows.map { max(0, $0.lowerBound * scale)..<min(a.rep.pixelsHigh, $0.upperBound * scale) } ?? 0..<a.rep.pixelsHigh
-        var count = 0
-        for y in stride(from: ys.lowerBound, to: ys.upperBound, by: 1) {
-            for x in 0..<a.rep.pixelsWide {
-                guard let p = a.rep.colorAt(x: x, y: y)?.usingColorSpace(.deviceRGB),
-                      let q = b.rep.colorAt(x: x, y: y)?.usingColorSpace(.deviceRGB) else { continue }
-                if abs(p.redComponent - q.redComponent) + abs(p.greenComponent - q.greenComponent)
-                    + abs(p.blueComponent - q.blueComponent) > 0.06 { count += 1 }
-            }
-        }
-        return count
+        a.rep.pixels(apartFrom: b.rep, by: 0.06, rows: rows)
     }
 }

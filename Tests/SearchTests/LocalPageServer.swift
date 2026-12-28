@@ -10,7 +10,9 @@ final class LocalPageServer {
         var type: String
         var body: String
         var withoutLength = false
-        var slowly = false
+        /// Nothing comes after this many bytes of the body, and the
+        /// connection stays open until whoever asked hangs up.
+        var stallsAt: Int?
         /// Given to the first ask alone; after it, a 404 page: an address
         /// that has expired, or the answer to a form.
         var once = false
@@ -18,13 +20,29 @@ final class LocalPageServer {
         /// kept waiting there for `holds` seconds first.
         var breaksOff: Int?
         var holds: TimeInterval = 0
+        /// The answer waits for a word of the test's: a page on its way.
+        var beforeHeaders: DispatchSemaphore?
+        /// The Authorization header it takes; anything else is asked who it
+        /// is, for this realm (Basic).
+        var authorization: String?
+        var realm = "Fjord staging"
+
+        /// A made-up name and password as that header has them.
+        static func basic(_ user: String, _ password: String) -> String {
+            "Basic " + Data("\(user):\(password)".utf8).base64EncodedString()
+        }
+        /// More of the answer's headers: a redirect's Location.
+        var headers: [String: String] = [:]
     }
 
     private let socket: Int32
     private let source: DispatchSourceRead
     private let lock = NSLock()
+    private var hungUpOn: Set<String> = []
     private var asked: [String] = []
+    private var heads: [String: String] = [:]
     private var sentBodies: [String: Int] = [:]
+    private var names: [String] = []
     private var stopped = false
     private let pages: [String: Page]
     let port: UInt16
@@ -85,10 +103,34 @@ final class LocalPageServer {
         return asked
     }
 
+    /// Every Authorization header sent here, in order.
+    var authorizations: [String] {
+        lock.lock()
+        defer { lock.unlock() }
+        return names
+    }
+
+    /// A header the last ask for `path` came with; nil without it.
+    func header(_ name: String, of path: String) -> String? {
+        lock.lock()
+        defer { lock.unlock() }
+        let prefix = name.lowercased() + ":"
+        return heads[path]?.components(separatedBy: "\r\n").dropFirst().first {
+            $0.lowercased().hasPrefix(prefix)
+        }.map { String($0.dropFirst(prefix.count)).trimmingCharacters(in: .whitespaces) }
+    }
+
     func bytesSent(_ path: String) -> Int {
         lock.lock()
         defer { lock.unlock() }
         return sentBodies[path] ?? 0
+    }
+
+    /// Whether whoever asked for a page that stalls has hung up on it.
+    func hungUp(_ path: String) -> Bool {
+        lock.lock()
+        defer { lock.unlock() }
+        return hungUpOn.contains(path)
     }
 
     func stop() {
@@ -139,16 +181,28 @@ final class LocalPageServer {
             guard count > 0 else { return }
             data.append(contentsOf: buffer.prefix(count))
         }
+        let name = header.components(separatedBy: "\r\n")
+            .first { $0.lowercased().hasPrefix("authorization:") }
+            .map { $0.dropFirst(14).trimmingCharacters(in: .whitespaces) }
         lock.lock()
         let again = asked.contains(path)
         asked.append(path)
+        if let name { names.append(name) }
+        heads[path] = header
         lock.unlock()
 
         let page = pages[path].flatMap { $0.once && again ? nil : $0 } ?? Page(status: "404 Not Found", type: "text/html",
                                        body: "<!doctype html><title>Not found</title><p>Nothing here</p>")
+        _ = page.beforeHeaders?.wait(timeout: .now() + 15)
+        if let wanted = page.authorization, name != wanted {
+            _ = send(client, Data(("HTTP/1.1 401 Unauthorized\r\nWWW-Authenticate: Basic realm=\"\(page.realm)\"\r\n"
+                + "Content-Length: 0\r\nConnection: close\r\n\r\n").utf8))
+            return
+        }
         let body = Data(page.body.utf8)
         let head = "HTTP/1.1 \(page.status)\r\n"
             + "Content-Type: \(page.type)\r\n"
+            + page.headers.map { "\($0.key): \($0.value)\r\n" }.joined()
             + (page.withoutLength ? "" : "Content-Length: \(body.count)\r\n")
             + "Connection: close\r\n\r\n"
         guard send(client, Data(head.utf8)) else { return }
@@ -157,21 +211,32 @@ final class LocalPageServer {
             Thread.sleep(forTimeInterval: page.holds)
             return
         }
-        if !page.slowly {
+        guard let part = page.stallsAt else {
             _ = send(client, body)
             return
         }
-        for start in stride(from: 0, to: body.count, by: 16 * 1024) {
-            let end = min(start + 16 * 1024, body.count)
-            guard send(client, body.subdata(in: start..<end)) else { return }
+        // Hung up on in the middle of it, or after all of it.
+        guard !send(client, body.prefix(part), of: path) || hangsUp(client) else { return }
+        lock.lock()
+        hungUpOn.insert(path)
+        lock.unlock()
+    }
+
+    /// Waits for the other end to hang up; false once the server stops.
+    private func hangsUp(_ client: Int32) -> Bool {
+        var byte: UInt8 = 0
+        while true {
+            let count = recv(client, &byte, 1, 0)
+            if count == 0 || (count < 0 && ![EAGAIN, EINTR].contains(errno)) { return true }
             lock.lock()
-            sentBodies[path] = end
+            let over = stopped
             lock.unlock()
-            usleep(1000)
+            if over { return false }
         }
     }
 
-    private func send(_ client: Int32, _ data: Data) -> Bool {
+    /// `path`: the page whose body this is, to be counted.
+    private func send(_ client: Int32, _ data: Data, of path: String? = nil) -> Bool {
         data.withUnsafeBytes { raw in
             guard let base = raw.baseAddress else { return true }
             var sent = 0
@@ -179,6 +244,10 @@ final class LocalPageServer {
                 let count = Darwin.send(client, base.advanced(by: sent), raw.count - sent, 0)
                 guard count > 0 else { return false }
                 sent += count
+                guard let path else { continue }
+                lock.lock()
+                sentBodies[path] = sent
+                lock.unlock()
             }
             return true
         }

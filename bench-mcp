@@ -10,8 +10,8 @@ checkout's build/Lun.app hidden, in a world of its own (SEARCH_PROBE,
 see fresh.sh): its own folder, settings and website data, nothing of the
 browser someone is using in reach. Every other tool takes that session.
 Nothing here reaches a Search this server didn't start: not the installed
-one, with or without its switch, and not a test world someone else has
-open. Every request first checks that the world's socket is held by the
+one, which has no bench, and not a test world someone else has open. Every
+request first checks that the world's socket is held by the
 process the session launched.
 
 The contract is ArcMod's (github.com/CryogenicPlanet/arc, notes/computer-
@@ -62,6 +62,7 @@ HOME = os.path.expanduser("~")
 SUPPORT = f"{HOME}/Library/Application Support"
 sys.path.insert(0, str(ROOT / "Tests"))
 import copy_apart  # noqa: E402
+import probe_settings  # noqa: E402
 # Never a copy of the real Lun: it would take the links meant for it.
 copy_apart.check(APP)
 WEBKIT = copy_apart.webkit(APP)
@@ -240,7 +241,7 @@ def wipe(world):
             continue
         shutil.rmtree(path, ignore_errors=True)
     shutil.rmtree(folder(world), ignore_errors=True)
-    subprocess.run(["defaults", "delete", suite(world)], capture_output=True, check=False)
+    probe_settings.forget(suite(world))
 
 
 # MARK: - what runs in the page
