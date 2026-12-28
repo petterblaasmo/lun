@@ -103,7 +103,8 @@ class H(BaseHTTPRequestHandler):
 
 
 # Its picture in picture a word it remembers, as Lun's world sees it: WebKit's
-# own is never asked for.
+# own is never asked for. It says a moment later that it went, as WebKit does,
+# unless the test has it say nothing.
 DRESS = """(function () {
   var v = document.querySelector('video');
   if (Object.prototype.hasOwnProperty.call(v, 'webkitSetPresentationMode')) return true;
@@ -114,6 +115,9 @@ DRESS = """(function () {
     webkitSetPresentationMode: { value: function (mode) {
       if (mode !== 'inline') window.__from.push(Math.round(this.getBoundingClientRect().top));
       this.webkitPresentationMode = mode;
+      if (window.__silent) return;
+      var v = this;
+      setTimeout(function () { v.dispatchEvent(new Event('webkitpresentationmodechanged')); }, 300);
     } }
   });
   return true;
@@ -192,6 +196,7 @@ def main():
         t.ok("chosen with the film playing: watched at once, and it stays in sight", new == [] and world(tab, WATCHED) is True and not s["pictured"], (new, s["pictured"]))
         new, _ = scroll(tab, 150)
         t.ok("42% scrolled away, it stays", new == [], new)
+        world(tab, "window.__silent = true")
         new, s = scroll(tab, 170)
         t.ok("47%, it goes", new == [True] and s["scrolledOut"] is True and mode(tab) == "picture-in-picture", (new, s["scrolledOut"], mode(tab)))
         new, s = scroll(tab, 2000, 2.2)
@@ -205,6 +210,7 @@ def main():
              world(tab, "window.__from") == [0] and "transl" not in style and "transi" not in style and sv.ev(tab, BOX)[1] < 0,
              (world(tab, "window.__from"), style))
         t.ok("nor was it taken for back in sight", new == [True] and s["scrolledOut"] is True, new)
+        world(tab, "window.__silent = false")
         scroll(tab, 0)
 
         sv.ev(tab, "window.scrollTo(0, 2000); setTimeout(function(){window.scrollTo(0, 0)}, 100); 0")
@@ -272,9 +278,11 @@ def main():
         new, s = scroll(tab, 2000)
         t.ok("scrolled past, said once: one watch", new == [True] and s["scrolledOut"] is True, new)
 
-        # Let go on the card, with the film out.
+        # Let go on the card, with the film out and not yet landed.
+        world(tab, "window.__silent = true"); scroll(tab, 0); scroll(tab, 2000)
         new, s = news(scrolls=False)
         t.ok("let go on the card: home at once", s["pictured"] == "" and mode(tab) == "inline" and world(tab, WATCHED) is False, s["pictured"])
+        news(1.8)
         scroll(tab, 0)
         new, _ = scroll(tab, 2000)
         t.ok("and nothing more is said", new == [], new)
