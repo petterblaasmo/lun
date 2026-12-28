@@ -1,5 +1,123 @@
 # Changelog
 
+## 0.7.0
+
+### New
+
+- Pinch in on a page to see all your tabs: it shrinks into its card under your fingers. Spread them on the grid to go back. Maps and drawing boards keep their own pinch.
+- Put pages one above the other in Split View: drag a tab to the top or bottom edge of a page, or right-click the divider and choose Rotate. Split View opens and closes in one smooth slide, and a pinned split can have a name of its own with Rename Split….
+- Watch This…, in a page's right-click menu, tells you when that part of the page changes: a price, a date, a “sold out”. Lun looks every quarter of an hour while it runs.
+- Mute a whole site: turn off Sound on its site card, and every tab on it stays silent. Clicking the speaker on a pinned square now only mutes it, without opening the pin.
+- The player at the foot of the sidebar shows the song, artist and cover, with Previous and Next under the pointer, and no longer flashes as a video floats.
+- Turn on Float Videos as You Scroll on a site's card, and the video you're watching follows in picture in picture when you scroll past it, and goes back into the page when you scroll up again.
+- Copy Page as Markdown, in a tab's menu: the article, or just the words you selected. Pick several tabs to copy them all. Copy Link with Highlight marks the exact words you picked, even when they are on the page twice.
+- Type “new doc”, “new sheet” or “new issue” in the address field to start one in the services you use. Paste several links there to open them all.
+- A pinned Google Calendar or Outlook shows when your next meeting starts, and can join its call from the pin's menu.
+- Lun is in Shortcuts and Spotlight: open a space, a new tab, a private window or a small window, or search your tabs.
+- Export as PDF… and Whole Page in Capture take all of a mail, a statement or a web app, not just the part on screen. Frame in Capture sets your picture on the space's colour, with round corners and a shadow.
+- Open a page, link or bookmark in another browser, and close duplicate tabs or group tabs by site, from their right-click menus.
+
+### Ads and trackers
+
+- Block ads and trackers now uses EasyList and EasyPrivacy, so far more ads, pop-ups and trackers are gone. The switch is the same, and you can still turn it off for one site in its card.
+- YouTube videos start in a second or two with Shield on, where they could stand still for half a minute. An ad that gets past Shield is muted and plays at its own speed.
+
+### Tabs, folders and spaces
+
+- Drag a tab group anywhere among your tabs. A tab you pick up looks like its row, and glides back if you let go elsewhere. Hold a link or file over a tab or a folded group and it opens.
+- A folder among your pinned tabs stays where you put it after a restart, in other windows and after bringing pins over from Arc. One that has already jumped needs to be put back once.
+- New Space… is there before you turn Spaces on. Right-click a tab group and choose Keep as Folder to pin its pages in a folder.
+- A new space can start with a copy of your sign-ins: signed in to most sites from the start, and signing out there leaves your other spaces as they are.
+- The hidden sidebar stays out while a menu opened from it is open, and the first ⌘S says how to get the sidebar back. A small pill takes you to the tab you're on when you have scrolled away from it.
+- Closing many tabs at once says how many went and that ⌘Z brings them back.
+- Previous Visited Tab and Next Visited Tab go back and forward through the tabs you were on. Give them a key in Settings › Shortcuts. ⌃⇧↑ and ⌃⇧↓ move pins as well as tabs.
+- When a link opens another app, such as Zoom or Figma, the page it leaves behind closes by itself. ⇧⌘T brings it back.
+- With Lun behind another app, the window's red, yellow and green buttons no longer have grey over them as you point at them.
+
+### Peek, small windows and the side panel
+
+- A peek grows out of its link and into its tab, and dims only the page. Each tab keeps its own, and its row shows the peek's icon until you come back to it. ⌘F works in a peek and inside Claude artifacts, ⌘← and ⌘→ move the caret in a peek's text boxes, and a link's right-click menu has Peek at Link.
+- A link opened in a small window leaves you in the app you were in, also over one in full screen.
+- The side panel slides in and out with the page moving along beside it. It keeps its site for half an hour after you close it, and View › Side Panel lists the last five sites you put there, instead of four fixed ones.
+
+### History, Archive and reading
+
+- Lun keeps a year of your history instead of the last 2,000 pages, and brings over a year from your old browser.
+- In History, ⌘-click opens a page behind the list, a tick or ⇧-click chooses several to open, copy or remove at once, and a right-click can forget everything from a site.
+- The Archive has every tab you close and every group you put away: search it in the Library or under History › Archive.
+- Reading Mode is in the site card, and you can choose the text size, serif or sans, and a warm paper background from the corner of the article. Code examples keep all their lines.
+- Feeds and JSON are easier to read: they fold, follow light and dark, and their addresses are links.
+
+### Movement and touch
+
+- Swiping back feels like it should: the page leans with your fingers, the ring closes exactly where letting go takes you back, and Lun answers the moment you let go.
+- Hold ⌘ and turn a mouse wheel to zoom a page. Maps and editors that zoom themselves keep it. Tapping twice with two fingers now eases into the column under them and back.
+- Flick the floating video and it leaves at the speed of your fingers. Lay two fingers on it on its way to catch it.
+- The trackpad taps when you carry a tab past another and when the sidebar turns to icons. The sidebar's edge gives a little when you pull it past its widest or narrowest, and springs back.
+- The loading line keeps moving while a slow site thinks, and is gone as soon as you can read the page. A page or a peek that takes its time waits with a soft glow in your space's colour, not a blank sheet.
+- The find bar slides in and fades out, ⌃Tab's cover fades, and buttons give under the press. Tab numbers no longer flash when you press a shortcut such as ⌘C.
+
+### Faster and lighter
+
+- Lun is about a third smaller to download.
+- Lun never lets all its pages together take more than about half of the Mac's memory: past that, the page you used longest ago goes to sleep. Pages with sound, calls, downloads or something typed are left alone. A tab's right-click menu says how much memory it holds.
+- Scrolling long, complex pages costs less: on a Wikipedia article the page uses less than half the processor time it did. Pages with many frames and many ads are lighter too.
+- Picking a tab, scrolling a long tab list and clearing history are quicker, most of all with many tabs.
+- Changing a video's speed no longer freezes the picture.
+- Lun lets go of closed tabs and closed Developer Tools at once, instead of holding on to a little of each until you quit.
+- A tab that wakes keeps all its sites had stored for it, and no longer goes blank for a moment as its page appears. Long feeds wake where you left them.
+
+### Nothing lost
+
+- Lun keeps copies of your spaces, pins and tabs from the last 14 days, and goes back to the newest one if a file is damaged. A space you deleted can be brought back for a week with File › Bring Back a Space.
+- Windows you close can be brought back after you quit, with ⇧⌘T or from History › Recently Closed. Close Other Tabs is undone in one step.
+- Lun tells you when it can't save because the disk is full, asks before you quit with something unsaved, and saves it all once there is room.
+- Restart to Update asks first when a download is coming in or private tabs are open, and can wait for the download. The bold “Restart” waits until your call is over.
+- Lun asks before downloading a file you already have. Two downloads with the same name no longer stop each other, and hidden characters in a file's name are shown.
+- With Sync with iCloud on, a pin or a folder made on one Mac while it was offline is no longer lost when another Mac changes its pins. A list that has lost several spaces deletes none, and data you delete from iCloud is not put back by another Mac.
+- If Lun closes unexpectedly, it offers you the report next time you open it, shown in full and sent only if you send it. Send Feedback can write an email, so you don't need a GitHub account, and Help › Report a Slow Page measures a page that is slow.
+
+### Sign-ins and websites
+
+- Sites such as Google no longer sign you out because Lun sent an old cookie beside a new one, and Google Sheets no longer shows an error after every cell on macOS 26 with Safari 27 installed.
+- Saved logins are offered on Norwegian, Danish and Swedish sign-in pages. Lun can remember the name and password of a site that asks before it shows anything, such as a staging server or a router.
+- The certificate warning says what is wrong with the certificate and lets you look at it. A page's alert, sign-in or certificate question goes when its tab is closed.
+- In a space with its own proxy, live folders, icons and extensions' requests go through it too.
+- Text you typed in more kinds of boxes keeps its tab awake, and turning the blocker off on a site asks before it reloads a half-filled form.
+- Select an address on a page and right-click to go to it. The address field forgives a typo in words with æ, ø, å or é, and Return that picks a word in Chinese or Japanese no longer sends the message.
+
+### Extensions
+
+- An extension that stops, as 1Password could, comes back by itself instead of staying blank until you restart Lun. One whose helper app stops answering no longer freezes the window, and one that can't start no longer slows Lun down.
+- Extensions keep the extra permissions you gave them after a relaunch, are ready sooner when you open Lun, and can no longer turn each other off without a press from you.
+- React Developer Tools no longer makes Lun's memory grow while tabs sit open, and Settings › Extensions says when an extension holds a lot of memory.
+- Proton Pass's popup is no longer blank when you open it after a while, and Bitwarden's opens with its full layout. Extensions that save files, such as SingleFile, are no longer told that a finished download failed.
+
+### Coming from another browser
+
+- The welcome brings over Arc's, Dia's and Zen's spaces and pins, with their folders and open tabs. Arc's Boosts come over too: colours, fonts, sizes, CSS and what they hide, but no scripts. Do this before you delete Arc.
+- Import from Another Browser… takes “Arc Data Export.md” and other Markdown lists of links. When you bring your history over, Lun offers to pin the sites you use most.
+- Try Lun as your default browser for a week. Lun remembers the one you had, and asks once if you want it back.
+- Set Up Like Arc also shows the same tabs in every window of a space.
+
+### Easier to see and hear
+
+- VoiceOver says what each tab is and what state it's in, and can close, pin and mute tabs and fold groups.
+- With Increase Contrast on in System Settings, text, lines and switches are clearer all through Lun. Tabs in the sidebar get larger with a larger text size, and with Reduce Motion on, the sidebar fades in and out instead of vanishing.
+- Put-away tabs, Reading Mode's captions and red buttons such as Delete are easier to read. In dark mode, Lun offers once to darken a page that stays white.
+
+### Menus and Settings
+
+- The menu bar and a tab's right-click menu are shorter: Split View, Boost, Developer and Export have menus of their own, and a tab's menu has Reload, Add to Bookmarks and each command's key. The Dock icon's menu opens a private window.
+- Menus and Settings use one name for each thing: Import from Another Browser…, Put to Sleep, Archive Group, Hide Sidebar, and Small Window for Little Lun. The old words still find them.
+
+### Coding agents
+
+- Ask your coding agent to tidy your tabs: it suggests groups, names and what to archive, Lun shows you the plan, and one ⌘Z within ten minutes puts everything back.
+- Pages a coding agent opens in the background run in WebKit's hardened mode, on macOS 26.5 and later. An agent can no longer run scripts in a window that its signed-in tab opened.
+- On sites you chose to be asked about, a form an agent sends in any way waits for you, also one sent by a link or a script. An agent's click on Send works on forms that redraw the button as you leave a field.
+- The switch “Let a script drive Lun” is gone from Settings. Coding agents work as before.
+
 ## 0.6.14
 
 - Write notes on a page for your coding agent. Click something, write what you want of it, and do the same for as many things as you like. Your agent gets them all with your next message, each with its source file and styles. Start from the right-click menu, the line under a page in Developer Mode, or ⌃⌥⌘N. With no agent connected, Copy puts them on the clipboard. Not in private windows.

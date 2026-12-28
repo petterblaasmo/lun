@@ -88,6 +88,19 @@ enum WhatsNew {
     /// Newest first: the card opens on the first and ‹ goes down the list.
     static let releases: [Release] = [
         Release(
+            version: "0.7.0",
+            date: "29 December",
+            headline: "All your tabs, one pinch away.",
+            lead: "Pinch in, and the page shrinks into its card among your tabs. Far more ads are blocked, and a deleted space can come back.",
+            painting: "balke-vardohus-900.webp",
+            features: [
+                Feature(symbol: "rectangle.split.1x2", title: "Split View", line: "Pages one above the other, too"),
+                Feature(symbol: "shield", title: "Block ads and trackers", line: "Now with EasyList and EasyPrivacy"),
+                Feature(symbol: "clock.arrow.circlepath", title: "Bring Back a Space", line: "For a week after you delete it, in the File menu"),
+            ],
+            more: ["A year of history", "Mute a whole site", "Watch part of a page for changes", "Arc's spaces, tabs and Boosts come along", "A third smaller to download"]
+        ),
+        Release(
             version: "0.6.14",
             date: "27 December",
             headline: "Say it on the page.",

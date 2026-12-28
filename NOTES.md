@@ -1,1 +1,1 @@
-Lun 0.6.14: write notes on a page for your coding agent, compare your dev page with how it was before the agent changed it, and agents that work much faster.
+Lun 0.7.0: pinch in to see all your tabs, pages one above the other in Split View, far more ads and trackers blocked, a year of history, and copies of your spaces and tabs so nothing is lost.
