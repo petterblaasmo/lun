@@ -186,6 +186,33 @@ final class DownloadLifecycleTests: XCTestCase {
         withExtendedLifetime((waiting, second)) {}
     }
 
+    /// One paused before goes with a restart too: said first, or it isn't
+    /// restarted over. And never over tabs that can't be saved.
+    func testARestartThatWaitsAsksAgainForWhatWasNotSaid() async throws {
+        let tab = try await openFixturePage()
+        let paused = try await startDownload("/range.bin", in: tab)
+        try await waitUntil { paused.completedBytes >= 64 * 1024 && paused.destination != nil }
+        XCTAssertFalse(RestartLoss.now.halfway)
+        browser.pauseDownload(paused)
+        try await waitUntil { paused.state == .paused }
+        XCTAssertEqual(RestartLoss.now, RestartLoss(halfway: true))
+        defer { Links.unsaved = { Disk.unsaved() } }
+        var answers: [Bool] = []
+        let cases: [(RestartLoss, Disk.Trouble?, Bool)] = [
+            (RestartLoss(download: true), nil, false), (RestartLoss(download: true, halfway: true), nil, true),
+            (RestartLoss(download: true, halfway: true, unsaved: .full), .full, false),
+        ]
+        for (told, unsaved, restarts) in cases {
+            _ = try await startDownload("/range.bin", in: tab)
+            Links.unsaved = { unsaved }
+            answers = []
+            let waiting = RestartWhenDone(browser.fetches, told: told) { answers.append($0) }
+            try await waitUntil { !answers.isEmpty }
+            XCTAssertEqual(answers, [restarts])
+            withExtendedLifetime(waiting) {}
+        }
+    }
+
     func testFailureWithoutResumeDataKeepsReasonAndCanRetryFromStart() async throws {
         let tab = try await openFixturePage()
         let entry = try await startDownload("/retry.bin", in: tab)

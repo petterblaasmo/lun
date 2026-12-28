@@ -6,26 +6,36 @@ import Combine
 // (Links.shouldQuit). They didn't: a large download was stopped at once,
 // without a word, and so were a private window's tabs, which never come
 // back. Now they ask too, and can wait: Lun restarts by itself once the
-// downloads are in.
+// downloads are in. A download stopped halfway and what a full disk keeps
+// from being saved go with a restart as well, and are asked about too.
 
 /// What a restart now would take away, and the question about it.
 struct RestartLoss: Equatable {
     var download = false
+    /// One paused or cut off, that Resume would go on with.
+    var halfway = false
     var privateTabs = false
+    /// Why some of it isn't saved (Disk.unsaved).
+    var unsaved: Disk.Trouble?
 
     var isNone: Bool { self == RestartLoss() }
 
     @MainActor static var now: RestartLoss {
-        RestartLoss(download: Links.downloading(), privateTabs: Browsers.privateTabsOpen())
+        RestartLoss(download: Links.downloading(), halfway: stoppedHalfway(), privateTabs: Browsers.privateTabsOpen(), unsaved: Links.unsaved())
     }
 
+    @MainActor static var stoppedHalfway: () -> Bool = { Shared.fetches.entries.contains { $0.canResume } }
+
     var detail: String {
+        var said = [unsaved?.loss].compactMap { $0 }
         switch (download, privateTabs) {
-        case (true, true): "A download is still coming in, and a private window is open. Restarting now stops the download, and the private tabs don't come back."
-        case (true, false): "A download is still coming in. Restarting now stops it."
-        case (false, true): "A private window is open. Its tabs don't come back after a restart. Your other windows and tabs do."
-        case (false, false): "Your windows and tabs open again."
+        case (true, true): said.append("A download is still coming in, and a private window is open. Restarting now stops the download, and the private tabs don't come back.")
+        case (true, false): said.append("A download is still coming in. Restarting now stops it.")
+        case (false, true): said.append("A private window is open. Its tabs don't come back after a restart." + (unsaved == nil ? " Your other windows and tabs do." : ""))
+        case (false, false): break
         }
+        if halfway { said.append("A download that stopped halfway can't go on after a restart.") }
+        return said.isEmpty ? "Your windows and tabs open again." : said.joined(separator: " ")
     }
 
     /// With a download, Return waits for it: only a click on Restart Now
@@ -33,7 +43,7 @@ struct RestartLoss: Equatable {
     @MainActor func question() -> Question {
         download
             ? Question("Restart Lun?", detail: detail, confirm: "When It's Done", other: "Restart Now")
-            : Question("Restart Lun?", detail: detail, confirm: "Restart", returnCancels: true)
+            : Question("Restart Lun?", detail: detail, confirm: "Restart", destructive: unsaved != nil, returnCancels: true)
     }
 }
 
@@ -53,7 +63,8 @@ final class RestartWhenDone {
     /// Paused or failed before: not what is waited for.
     private let before: Set<UUID>
     /// What the question said would go. A private window opened since wasn't
-    /// spoken of, so the restart isn't made over it.
+    /// spoken of, so the restart isn't made over it; nor over what isn't
+    /// saved, spoken of or not: that takes a click.
     private let told: RestartLoss
     private let done: @MainActor (Bool) -> Void
     private var watch: AnyCancellable?
@@ -81,7 +92,8 @@ final class RestartWhenDone {
             MainActor.assumeIsolated {
                 // Another one begun meanwhile is waited for too.
                 guard let self, self.watch != nil, !self.fetches.downloading else { return }
-                self.end(!RestartLoss.now.privateTabs || self.told.privateTabs)
+                let now = RestartLoss.now
+                self.end(now.unsaved == nil && (!now.privateTabs || self.told.privateTabs) && (!now.halfway || self.told.halfway))
             }
         }
     }
