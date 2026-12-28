@@ -107,6 +107,7 @@ extension Browser {
 
     /// ⌘S. The column, or the strip across the top, out of the way, or back.
     func toggleFold() {
+        FirstWeek.shared.used(.fold)
         // Asked to keep the tabs in sight: the column goes to icons only and
         // back to its titles, the layout Settings calls Icons only, and is
         // not folded away. One folded before the switch was turned on comes
@@ -132,6 +133,8 @@ extension Browser {
             }
             return
         }
+        // Pressed again: they are on their way back, or it has been learnt.
+        takeBack(about: Browser.foldLine)
         // Out beside the page already (the pointer at the edge brought it):
         // it only stays. Nothing on screen moves, and one still on its way
         // out goes on as it was.
@@ -166,7 +169,41 @@ extension Browser {
         // Only if it was out: set at all, every row of the column is built
         // again, 30 of them with 30 tabs, before the slide starts.
         if peeking { peeking = false }
+        if !folded, !foldingAway { sayFolded() }
         slideTabs(out: folded) { self.folded.toggle() }
+    }
+
+    /// Said, or known without being said: once for the person, whatever
+    /// window it was in.
+    static let foldTold = "fold.told"
+    private static let foldLine = "fold"
+
+    /// The first time the tabs are put away, ever, a line says what brings
+    /// them back. ⌘S is Save everywhere else: pressed by mistake, it left a
+    /// window with no tabs and no buttons, launch after launch, and nothing
+    /// to say why (Search #2835, #1793). Not to someone whose window opens
+    /// folded: they know (Browser's launch). Longer up than most lines: this
+    /// one is read, not glanced at.
+    private func sayFolded() {
+        guard !isPopup, !frontFillsHere, !Store.settings.bool(forKey: Browser.foldTold) else { return }
+        Store.settings.set(true, forKey: Browser.foldTold)
+        announce(Browser.foldedLine(sidebar: sidebar, key: ShortcutStore.shared.key(for: "view.fold")),
+                 about: Browser.foldLine, stay: 4)
+    }
+
+    /// With the key as it is now, or where the menus have it with none.
+    static func foldedLine(sidebar: Bool, key: KeyCombo?) -> String {
+        sidebar ? "Sidebar hidden. \(key?.display ?? "View › Show Sidebar") brings it back"
+            : "Tabs hidden. \(key?.display ?? "View › Show Tab Bar") brings them back"
+    }
+
+    /// The layout already on, picked again in Settings: whoever looks for
+    /// their tabs there gets them back, as the reporter of Search #2835
+    /// tried to. Not a column Settings keeps out of sight.
+    static func showTabs() {
+        for browser in Browsers.all where browser.folded && !(browser.sidebar && browser.prefs.sideHides) {
+            browser.toggleFold()
+        }
     }
 
     /// The tabs brought back beside the page (`out`) or put away, by
@@ -198,8 +235,7 @@ extension Browser {
         // On glass, the column keeps it until it has gone (columnGlass).
         if layout.sidebar, glassy { leaveOnGlass(!out) }
         // Going away, the page grows with the column's slide (PageRide).
-        // Under Reduce
-        // Motion or Reduce animations, where the column goes at once, the
+        // Under Reduce Motion, where the column goes at once, the
         // page is given the column's room first, and the column goes only
         // once WebKit has drawn the page at that size: gone before the page
         // was drawn, its place was a flat band of the page's ground until
@@ -479,7 +515,20 @@ extension Browser {
         slideTabs(out: out, whole: true) { self.peeking = out }
     }
 
-    /// View › Peek at Sidebar: the folded column out from the
+    /// View › Hide Sidebar, as it reads now: the column, or the strip.
+    var foldTitle: String {
+        if layout.shrinks, !folded { return prefs.sideIcons ? "Show Sidebar Titles" : "Show Sidebar as Icons Only" }
+        return "\(folded ? "Show" : "Hide") \(sidebar ? "Sidebar" : "Tab Bar")"
+    }
+
+    /// View › Show Sidebar Briefly, right under it. Hide only while folded,
+    /// when the line above says Show: the two never read the same.
+    var peekColumnTitle: String {
+        let tabs = sidebar ? "Sidebar" : "Tab Bar"
+        return folded && peekHeld ? "Hide \(tabs)" : "Show \(tabs) Briefly"
+    }
+
+    /// View › Show Sidebar Briefly: the folded column out from the
     /// keyboard, as the pointer at the edge brings it, nothing docked — for
     /// a hand on the keys, or a Dock on the same edge (#301). The pointer
     /// leaving it is no reason for it to go, or it went at the first move
@@ -557,7 +606,7 @@ extension Browser {
         // What comes over the whole window: the ⌃Tab switcher, the hidden
         // elements' list and a site's style (a click beside either puts it
         // away), and Welcome.
-        if tabSwitcher.visible || boosting != nil || welcoming || iphoneAsking { return true }
+        if tabSwitcher.visible || boosting != nil || welcoming { return true }
         // The Find bar is a pill over one corner of the page: whatever a
         // click there would land on decides. Asking the window costs far more
         // than the flags above, so only while the bar is open.
@@ -952,6 +1001,10 @@ struct Fold: View {
         .onChange(of: browser.bookmarksOpen) { _, open in
             if !open, !inside, browser.peeking { peek(false) }
         }
+        // And the Library, off its door in the column of icons.
+        .onReceive(browser.librarySlide.$hangs.dropFirst()) { hangs in
+            if !hangs, !inside, browser.peeking { peek(false) }
+        }
         // And the address bar, typed in and closed.
         .onChange(of: browser.editingInline) { _, open in
             if !open, !inside, browser.peeking, !holding { peek(false) }
@@ -959,12 +1012,13 @@ struct Fold: View {
     }
 
     /// A popover opened from a button in the column, still open: the
-    /// bookmarks list or the extensions menu. Folding the column would take
-    /// it along, so it holds the column out wherever the pointer has gone,
-    /// on the way to a bookmark over the page included (#88). The address
-    /// bar being typed in is the same: it stays until it is closed.
+    /// bookmarks list, the Library or the extensions menu. Folding the
+    /// column would take it along, so it holds the column out wherever the
+    /// pointer has gone, on the way to a bookmark over the page included
+    /// (#88). The address bar being typed in is the same: it stays until it
+    /// is closed.
     private var holding: Bool {
-        if browser.bookmarksOpen || browser.editingInline || browser.peekHeld { return true }
+        if browser.bookmarksOpen || browser.librarySlide.hangs || browser.editingInline || browser.peekHeld { return true }
         if #available(macOS 15.4, *), Extensions.of(browser.profileID).menuOpen { return true }
         return false
     }

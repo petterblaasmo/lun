@@ -14,6 +14,21 @@ final class PeekSkeletonTests: XCTestCase {
         }
     }
 
+    private var reduced: Bool?
+
+    /// With motion, whatever the Mac has: GitHub's have Reduce Motion on, and
+    /// there the light was never set going (Motion.loop), in either test.
+    override func setUp() async throws {
+        try await super.setUp()
+        reduced = Motion.testReduceMotion
+        Motion.testReduceMotion = false
+    }
+
+    override func tearDown() async throws {
+        Motion.testReduceMotion = reduced
+        try await super.tearDown()
+    }
+
     func testSweepDoesNotKeepLayingOutTheWindow() async throws {
         _ = NSApplication.shared
         let host = Host(rootView: PeekSkeleton(reducedMotion: false))
@@ -41,7 +56,9 @@ final class PeekSkeletonTests: XCTestCase {
         window.orderFrontRegardless()
         defer { window.close() }
         XCTAssertNil(sweep(in: host), "The bones wait before appearing")
-        try await Task.sleep(for: .milliseconds(500))
+        try await until { sweep(in: host)?.layer?.sublayers?.first?.animation(forKey: "sweep") != nil }
+        // And the bones faded in.
+        try await Task.sleep(for: .milliseconds(300))
         let view = try XCTUnwrap(sweep(in: host))
         var parent = view.layer
         var masked = false
@@ -68,8 +85,15 @@ final class PeekSkeletonTests: XCTestCase {
         XCTAssertNotNil(gradient.animation(forKey: "sweep"), "The light returns with its window")
 
         host.rootView = PeekSkeleton(reducedMotion: true)
-        try await Task.sleep(for: .milliseconds(500))
+        try await until { sweep(in: host) == nil }
         XCTAssertNil(sweep(in: host), "Reduce Motion leaves the bones still")
+    }
+
+    /// Waits for `done`, five seconds at most: what it is asked after says
+    /// whether it came.
+    private func until(_ done: () -> Bool) async throws {
+        let end = Date().addingTimeInterval(5)
+        while !done(), Date() < end { try await Task.sleep(for: .milliseconds(20)) }
     }
 
     private func sweep(in view: NSView) -> PeekSweep.SweepView? {

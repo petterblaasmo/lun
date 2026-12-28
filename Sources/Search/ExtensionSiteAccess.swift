@@ -194,10 +194,11 @@ extension Extensions {
 
     /// Its sites, as "Runs on" has them: every one it asked for, or only
     /// those named. Run as it loads (before `fence`) and when "Runs on"
-    /// changes.
-    static func grantSites(_ context: WKWebExtensionContext, as access: SiteAccess) {
+    /// changes. `given`: the optional ones it was given since, which only
+    /// All sites lets it have.
+    static func grantSites(_ context: WKWebExtensionContext, as access: SiteAccess, given: [WKWebExtension.MatchPattern] = []) {
         guard access.mode == .some else {
-            if access.mode == .all { grantSites(context) }
+            if access.mode == .all { grantSites(context, given: given) }
             return
         }
         // Across the sites too: example.com's *.example.com covers what
@@ -230,13 +231,14 @@ extension Extensions {
     /// back, it leaves the every-website ones in place until they are built
     /// again (see `rebuildScripts`). Either way a page it may still run in
     /// gets its scripts once more — WebKit's, once per change.
-    static func apply(_ access: SiteAccess, to context: WKWebExtensionContext, keeping clicks: [ClickGrant] = []) {
+    static func apply(_ access: SiteAccess, to context: WKWebExtensionContext, keeping clicks: [ClickGrant] = [],
+                      given: [WKWebExtension.MatchPattern] = []) {
         let id = context.uniqueIdentifier
         // What it would hold, worked out on a context of its own that is
         // never loaded.
         let fresh = WKWebExtensionContext(for: context.webExtension)
         fresh.uniqueIdentifier = id
-        grantSites(fresh, as: access)
+        grantSites(fresh, as: access, given: given)
         fence(fresh)
         let wanted = Set(fresh.grantedPermissionMatchPatterns.keys.filter { isWebsite($0, of: id) }.map(\.string))
             .union(clicks.flatMap(\.patterns))
@@ -277,8 +279,10 @@ extension Extensions {
     func setSiteAccess(_ id: String, _ access: SiteAccess) {
         access.save(id, in: defaults)
         if !access.restricted { clickGrants[id] = nil }
+        if access.restricted { ExtensionOptionalGrants.forgetSites(id, in: defaults) }
         if let context = contexts[id] {
-            Extensions.apply(access, to: context, keeping: Array((clickGrants[id] ?? [:]).values))
+            Extensions.apply(access, to: context, keeping: Array((clickGrants[id] ?? [:]).values),
+                             given: ExtensionOptionalGrants.sites(context, in: defaults))
         }
         buttonsChanged()
     }

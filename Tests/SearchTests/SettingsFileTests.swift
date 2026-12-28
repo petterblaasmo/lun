@@ -1,7 +1,7 @@
 import XCTest
 @testable import Search
 
-/// File › Export Settings… and Import Settings… (SettingsFile): what goes
+/// File › Export › Settings… and Import Settings… (SettingsFile): what goes
 /// into the file and what stays out, a file read back into settings that
 /// moved since, and a file with lines this Lun doesn't take. All in the
 /// unit tests' own settings suite (TestWorld), never the app's.
@@ -35,7 +35,7 @@ final class SettingsFileTests: XCTestCase {
         // The keys Prefs.swift names through a constant, each by its value.
         let constants: [String: String?] = [
             "Self.agentsOffKey": Preferences.agentsOffKey,
-            "DevMode.localKey": DevMode.localKey, "Motion.instantKey": Motion.instantKey, "Motion.lightKey": Motion.lightKey,
+            "DevMode.localKey": DevMode.localKey, "Motion.lightKey": Motion.lightKey,
             "Motion.makesRoomKey": Motion.makesRoomKey,
             "PageTranslator.alwaysKey": PageTranslator.alwaysKey,
             "Preferences.backspaceKey": Preferences.backspaceKey, "Preferences.confirmQuitKey": Preferences.confirmQuitKey,
@@ -83,7 +83,7 @@ final class SettingsFileTests: XCTestCase {
             XCTAssertNotNil(settings[key], key)
         }
         for key in ["bench", "agents", "welcomed", "downloads", "sidebar.width", "sidepanel.width", "sidebar.narrowed",
-                    "home.theme.image", "links.ask.last", "spaces.links.rules", "update.notice.hidden", "sidebar.settled",
+                    "links.ask.last", "panel.recent", "spaces.links.rules", "update.notice.hidden", "sidebar.settled",
                     "passkeys.for", "shortcuts", "icloud.sync", "NSWindow Frame search"] {
             XCTAssertNil(settings[key], key)
         }
@@ -200,35 +200,35 @@ final class SettingsFileTests: XCTestCase {
         let prefs = Preferences()
         let shortcuts = ShortcutStore()
         let was = (prefs.defaultSidebar, prefs.addressLine, prefs.addressPlace, prefs.bookmarksBar, prefs.bookmarksInSidebar,
-                   prefs.homeGrid, prefs.darkensPages)
+                   prefs.darkensPages)
         defer {
             (prefs.defaultSidebar, prefs.addressLine, prefs.addressPlace, prefs.bookmarksBar, prefs.bookmarksInSidebar,
-             prefs.homeGrid, prefs.darkensPages) = was
+             prefs.darkensPages) = was
         }
         prefs.defaultSidebar = true
         prefs.addressBar = .hidden
         prefs.bookmarksPlace = .off
-        let grid = prefs.homeGrid
         let dusk = prefs.darkensPages
         let data = try file([
             // Appearance's: Always show the address bar and Address bar
             // above the page; Show the bookmarks bar and …in the sidebar.
             "address.shown": true, "address.place": "page",
             "bookmarks.bar": true, "bookmarks.side": true,
-            // Lun's call now.
-            "home.grid": !grid, "pages.dusk": !dusk, "bookmarks.iconsOnly": true, "fold.loadingLine": false,
-            "pins.list": false, "tabs.mirror": true, "pageZoom": 1.5, "links.peek": false,
+            // Lun's call then, and a choice again since the offer (DuskOffer).
+            "pages.dusk": !dusk,
+            // Lun's call now, or gone from Lun (home.grid).
+            "home.grid": true, "bookmarks.iconsOnly": true, "fold.loadingLine": false,
+            "pins.list": false, "field.closesTab": true, "pageZoom": 1.5, "links.peek": false,
             "passwords.fill.prove": false, "sites.keep": true,
         ])
         let reading = try XCTUnwrap(SettingsFile.read(data, against: prefs, shortcuts: shortcuts))
-        XCTAssertEqual(Set(reading.ignored), ["home.grid", "pages.dusk", "bookmarks.iconsOnly", "fold.loadingLine",
-                                              "pins.list", "tabs.mirror", "pageZoom", "links.peek",
+        XCTAssertEqual(Set(reading.ignored), ["home.grid", "bookmarks.iconsOnly", "fold.loadingLine",
+                                              "pins.list", "field.closesTab", "pageZoom", "links.peek",
                                               "passwords.fill.prove", "sites.keep"])
         reading.apply()
         XCTAssertEqual(prefs.addressBar, .above)
         XCTAssertEqual(prefs.bookmarksPlace, .side)
-        XCTAssertEqual(prefs.homeGrid, grid)
-        XCTAssertEqual(prefs.darkensPages, dusk)
+        XCTAssertEqual(prefs.darkensPages, !dusk)
     }
 
     func testOnlyALunSettingsFileIsRead() throws {

@@ -16,7 +16,7 @@ final class RetiredSettingsTests: XCTestCase {
     func testRetiredRowsAreNeitherListedNorFound() {
         let listed = Set(SettingsIndex.items.map(\.id))
         XCTAssertTrue(listed.isDisjoint(with: RetiredSettings.rows), "\(listed.intersection(RetiredSettings.rows))")
-        for words in ["downloads button", "shorter tab bar", "backspace", "glass style", "reduce animations", "news by email"] {
+        for words in ["downloads button", "shorter tab bar", "backspace", "glass style", "reduce animations"] {
             XCTAssertTrue(SettingsIndex.find(words).allSatisfy { !RetiredSettings.rows.contains($0.id) }, words)
         }
         XCTAssertTrue(SettingsIndex.find("backspace goes back").isEmpty)
@@ -55,7 +55,7 @@ final class RetiredSettingsTests: XCTestCase {
         store.set(false, forKey: "tabs.give")
 
         RetiredSettings.settle(store)
-        XCTAssertEqual(RetiredSettings.fixed.count, 45)
+        XCTAssertEqual(RetiredSettings.fixed.count, 43)
         // Not HTTPS first: sites without HTTPS stayed blank while it was on.
         XCTAssertFalse(RetiredSettings.fixed.contains { $0.key == "privacy.httpsFirst" })
         XCTAssertTrue(RetiredSettings.keys.contains("privacy.httpsFirst"))
@@ -277,7 +277,7 @@ final class RetiredSettingsTests: XCTestCase {
         // call: off.
         XCTAssertEqual(Set(rows[.tabs] ?? []), ["tabs.close.after", "newtab.floating", "spaces", "profiles", "spaces.links",
                                                  "pins.favorites"])
-        // Links from other apps open in Little Lun came back (Zen has it).
+        // Links from other apps open in a small window came back (Zen has it).
         XCTAssertEqual(rows[.browsing], ["search.engine", "search.keywords", "links.little", "media.click", "launcher.on"])
         // Four choices and five actions, and filling in your contact
         // details, which can't be fixed on without macOS's question.
@@ -383,11 +383,11 @@ final class RetiredSettingsTests: XCTestCase {
             print("ROWS \(page.rawValue) \(rows.count): \(rows.map(\.id).joined(separator: " "))")
         }
         // 41 since the cut of 1 Dec 2026, from 96: about thirty choices,
-        // the actions beside them (Bring Things Over, Clear History…, Your
-        // passwords and the rest) and Developer's three. A row added takes
+        // the actions beside them (Import…, Clear…, Your passwords and the
+        // rest) and Developer's three. A row added takes
         // one of Lun's calls back, so it is counted here. 43 in 0.1.11: App
         // icon, one row that opens the icon picker, and Links from other apps
-        // open in Little Lun (Zen's switch for the same thing), off unless
+        // open in a small window (Zen's switch for the same thing), off unless
         // turned on. 44 with Run your own page scripts (from upstream's
         // #2019), off unless turned on, beside Developer's other switches.
         XCTAssertLessThanOrEqual(drawn.count, 44)

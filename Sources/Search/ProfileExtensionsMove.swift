@@ -25,7 +25,7 @@ enum ProfileExtensionsMove {
     /// Per extension: what you chose for it in Lun, kept under its id.
     static func keys(for id: String) -> [String] {
         [SiteAccess.key(id), "extensions.private.\(id)", "extensions.newtab.\(id)",
-         "extensions.granted.\(id)", ExtensionCapture.key(id)]
+         "extensions.granted.\(id)", ExtensionOptionalGrants.key(id), ExtensionCapture.key(id)]
     }
 
     static let sharedKeys = ["extensions.pinnedOrder"]

@@ -81,6 +81,13 @@ final class TabJoin: ObservableObject {
     private init() {}
 }
 
+/// The time a carried tab's holds go by, when a test tells it (TabDrag.testClock).
+@MainActor
+protocol TabDragClock {
+    var now: TimeInterval { get }
+    func after(_ seconds: TimeInterval, _ work: DispatchWorkItem)
+}
+
 /// Only the Stage observes `preview`; the browser's tab row stays still while
 /// the pointer moves across a page. A marker is weakly kept and checked in
 /// the source window before it can become a target.
@@ -203,7 +210,7 @@ final class TabDrag: ObservableObject {
         guard sourceTab != nil else { return false }
         let point = pointer(in: browser)
         bringBack(browser: browser, at: point)
-        let now = ProcessInfo.processInfo.systemUptime
+        let now = self.now
         trail.append((point, now))
         trail.removeAll { now - $0.at > 0.5 }
         return look(browser: browser, at: point)
@@ -241,7 +248,7 @@ final class TabDrag: ObservableObject {
                 self.look(browser: browser, at: self.pointer(in: browser))
             }
             recheck = work
-            DispatchQueue.main.asyncAfter(deadline: .now() + TabDrag.still, execute: work)
+            wait(TabDrag.still, then: work)
             return true
         }
         preview = wanted
@@ -259,7 +266,7 @@ final class TabDrag: ObservableObject {
         if separation != nil { showSeparation(nil) }
         // Known for less than that, the hand has only just set off: a
         // single point isn't a hand at rest.
-        let now = ProcessInfo.processInfo.systemUptime
+        let now = self.now
         let known = trail.first.map { now - $0.at >= TabDrag.parting } ?? false
         guard known, settled(at: point, for: TabDrag.parting) else {
             recheck?.cancel()
@@ -268,7 +275,7 @@ final class TabDrag: ObservableObject {
                 self.look(browser: browser, at: self.pointer(in: browser))
             }
             recheck = work
-            DispatchQueue.main.asyncAfter(deadline: .now() + TabDrag.parting + 0.02, execute: work)
+            wait(TabDrag.parting + 0.02, then: work)
             return
         }
         showSeparation((half.id, place?.id))
@@ -291,7 +298,7 @@ final class TabDrag: ObservableObject {
         let wanted = TabJoin.Shown(browserID: ObjectIdentifier(browser), targetID: target.id, sourceID: source.id)
         guard TabJoin.shared.shown != wanted else { return }
         let point = pointer(in: browser)
-        let now = ProcessInfo.processInfo.systemUptime
+        let now = self.now
         let known = trail.first.map { now - $0.at >= TabDrag.parting } ?? false
         guard known, settled(at: point, for: TabDrag.parting) else {
             joinCheck?.cancel()
@@ -300,7 +307,7 @@ final class TabDrag: ObservableObject {
                 self.lies(across: target, browser: browser, tab: tab)
             }
             joinCheck = work
-            DispatchQueue.main.asyncAfter(deadline: .now() + TabDrag.parting + 0.02, execute: work)
+            wait(TabDrag.parting + 0.02, then: work)
             return
         }
         joinCheck?.cancel()
@@ -332,7 +339,7 @@ final class TabDrag: ObservableObject {
     }
 
     private func settled(at point: NSPoint, for still: TimeInterval = TabDrag.still) -> Bool {
-        let now = ProcessInfo.processInfo.systemUptime
+        let now = self.now
         let recent = trail.filter { now - $0.at <= still }
         // Nothing new for a while: at rest.
         guard let first = recent.first else { return true }
@@ -387,6 +394,21 @@ final class TabDrag: ObservableObject {
             return window.convertToScreen(NSRect(origin: event.locationInWindow, size: .zero)).origin
         }
         return NSEvent.mouseLocation
+    }
+
+    /// A test's clock, as testPointer is its hand: what the holds above are
+    /// timed by. On a slow Mac one move of a hand that never stops can take
+    /// longer than a hold does.
+    static var testClock: TabDragClock?
+
+    private var now: TimeInterval {
+        if let clock = TabDrag.testClock, Store.testing { return clock.now }
+        return ProcessInfo.processInfo.systemUptime
+    }
+
+    private func wait(_ seconds: TimeInterval, then work: DispatchWorkItem) {
+        if let clock = TabDrag.testClock, Store.testing { return clock.after(seconds, work) }
+        DispatchQueue.main.asyncAfter(deadline: .now() + seconds, execute: work)
     }
 
     private func begin(browser: Browser, tab: Tab, at origin: NSPoint) {

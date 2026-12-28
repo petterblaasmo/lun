@@ -5,14 +5,16 @@ Build first (`./build.sh`), then `python3 Tests/site_panel.py`. It runs in a
 world of its own with split_view.py's harness: started hidden, everything
 removed afterwards. Nothing is shown on any screen.
 
-Off by default: nothing goes into the panel. On: a site goes there as a page
-of the window's space, signed in where that space's tabs are (a cookie set in
+View › Side Panel lists the last sites you put there, none on a new install;
+the one an older Lun kept is its first line. A site goes there as a page of
+the window's space, signed in where that space's tabs are (a cookie set in
 the panel is the tabs' cookie), never a private tab's; the same site again
 closes it; it keeps to the web; it goes into a tab of its own on request;
 and after a switch to a space that starts afresh, it comes again signed in
 as that space is. A site's Boost (its CSS, colour and Darken This Site) is
 worn by its page in the panel as in a tab, from the load and live (#1649).
 """
+import subprocess
 import sys
 import time
 from pathlib import Path
@@ -82,6 +84,13 @@ def window():
     return w["frame"][2], w["frame"][3]
 
 
+def menu():
+    """View › Side Panel's lines, and which of them are greyed out."""
+    view = sv.cmd({"do": "menus", "deep": "View"})["lines"]
+    lines = next(x for x in view if x["title"] == "Side Panel")["lines"]
+    return [x["title"] for x in lines], [x["title"] for x in lines if x.get("enabled") is False]
+
+
 def urls(): return [x["url"] for x in sv.sp("state")["tabs"]]
 
 
@@ -95,9 +104,19 @@ def main():
         t.ok("always on: a site goes into the panel, an old off notwithstanding", panel()["shown"], panel())
         sv.quit()
 
+        # A Lun from before the list kept only the last site.
+        sv.setup(sidebar=True)
+        subprocess.run(["defaults", "write", sv.SUITE, "panel.site", "-string", "https://claude.ai/new"])
+        sv.launch()
+        t.ok("the site an older Lun kept is the list's first line",
+             menu()[0] == ["Show Side Panel", "This Page", "—", "Claude", "—", "Clear List"], menu())
+        sv.quit()
+
         sv.setup(sidebar=True, **{"panel.sites": True})
         sv.launch()
         a = sv.page("a")
+        wait(lambda: menu() == (["Show Side Panel", "This Page"], []))
+        t.ok("nothing put there yet: Show Side Panel and This Page, both live", menu() == (["Show Side Panel", "This Page"], []), menu())
         panel("site", url=f"{sv.BASE}/panel")
         st = panel()
         t.ok("on: the site is in the panel", st["shown"] and st["content"]["kind"] == "site", st)
@@ -148,6 +167,9 @@ def main():
         panel("site", tab=b)
         st = panel()
         t.ok("Open in Side Panel from a tab's menu", st["shown"] and st["content"]["url"].endswith("/b"), st)
+        wait(lambda: "b" in menu()[0])
+        t.ok("and it is in View › Side Panel, one line for the site",
+             menu()[0] == ["Close Side Panel", "This Page", "—", "b", "—", "Clear List"], menu())
 
         # Another site picked with one up (View › Side Panel): the new page
         # is the one in the panel, not a white panel holding the page let go.

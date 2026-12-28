@@ -52,6 +52,24 @@ final class PinsLikeArcTests: XCTestCase {
         assertOnlyIn(browser.spaceID, pins: [tab], browser: browser, other: second)
     }
 
+    /// The same page pinned on two Macs is one pin, iCloud's: the open tab
+    /// is that pin's from then on, page and all, not closed for a new one.
+    func testATabGoesOverToThePinThatTakesItsPinsPlace() {
+        let (browser, second) = makeBrowser()
+        func pin(_ word: String) -> PinDef { PinDef(id: UUID(), letter: "n", home: "https://\(word).example/", title: word, listed: true) }
+        func adopt(_ pins: [PinDef]) { Pins.adopt([second: pins], in: [second], shared: Pins.shared(browser.profileID), profile: browser.profileID) }
+        let ours = pin("news"), gone = pin("gone"), theirs = pin("news")
+        adopt([ours, gone])
+        let row = browser.reconcilePins([], space: second)
+        XCTAssertEqual(row.map(\.pinID), [ours.id, gone.id])
+        adopt([pin("other"), theirs])
+        let after = browser.reconcilePins(row, space: second)
+        XCTAssertEqual(after.map(\.pinID).last, theirs.id)
+        XCTAssertTrue(after.last === row[0], "the tab that was open")
+        XCTAssertFalse(after.contains { $0 === row[1] }, "an unpinned one is still closed")
+        after.forEach { $0.close() }
+    }
+
     func testThePinCommandsKeepItInThisSpace() throws {
         let (browser, second) = makeBrowser()
         var pinned: [Search.Tab] = []

@@ -26,6 +26,8 @@ struct TabSpoken {
     var asleep = false
     var noisy = false
     var muted = false
+    /// Silent because its site is, not by hand (TabSound).
+    var siteMuted = false
     /// The badge on a pin's icon (UnreadBadge).
     var unread: String?
     /// Its half of a split is asking something, over the page.
@@ -62,7 +64,7 @@ struct TabSpoken {
         if asleep { said.append("Asleep") }
         if let unread { said.append("\(unread) unread") }
         if asking { said.append("Asking a question") }
-        if muted { said.append("Muted") } else if noisy { said.append("Playing sound") }
+        if muted { said.append(siteMuted ? "Site muted" : "Muted") } else if noisy { said.append("Playing sound") }
         said += CaptureSign.words(capture)
         if recording { said.append("Recording") }
         if !blocked.isEmpty { said.append(BlockedPopups.said(blocked.count)) }
@@ -143,6 +145,7 @@ extension TabSpoken {
         asleep = tab.asleep
         noisy = tab.noisy
         muted = tab.muted
+        siteMuted = tab.sound.site != nil
         self.unread = unread
         self.asking = asking
         capture = tab.capture

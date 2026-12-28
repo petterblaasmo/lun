@@ -53,6 +53,8 @@ extension Browser {
     /// Every tab left alone past its time, in this space's row and the
     /// others'. At launch, and then with each look for tabs to sleep.
     func closeLeftAlone() {
+        // Not in a launch that is to leave the session as it was (LaunchMark.swift).
+        guard !Launch.careful else { return }
         guard let wait = closeAfter else { return }
         let since = Date().addingTimeInterval(-wait)
         let due = (tabs + parkedTabs).filter { lastLeft($0) <= since && stays(because: $0) == nil }

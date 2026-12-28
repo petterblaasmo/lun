@@ -311,7 +311,7 @@ struct AddressLine: View {
             .shortcutHelp("Type an address or a search", "file.openAddress")
             // The button waits for the pointer.
             .contextMenu {
-                if tab.isWeb { Button("Site Settings") { siteCard() } }
+                if tab.isWeb { Button("Site Settings…") { siteCard() } }
                 // The page's link to another device or app, as from its tab (Sharing.swift).
                 if let link = tab.shareLink { ShareLink(item: link) { Text("Share…") } }
             }

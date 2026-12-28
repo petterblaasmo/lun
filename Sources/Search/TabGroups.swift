@@ -461,9 +461,13 @@ private struct GroupHeadingShared: ViewModifier {
                 }
                 Divider()
                 Button("Ungroup Tabs") { browser.removeTabGroup(group.id) }
+                // Its pages pinned, in a folder of its name among the rows.
+                if browser.canKeepAsFolder(group.id) {
+                    Button("Keep as Folder") { withAnimation(Motion.settle) { browser.keepAsFolder(group.id) } }
+                }
                 // Out of the row with its pages let go, kept to bring back
-                // from Put-Away Groups (#1407).
-                Button("Put Group Away") { browser.putGroupAway(group.id) }
+                // from Archived Groups (#1407).
+                Button("Archive Group") { browser.putGroupAway(group.id) }
                 Button("Close Group") { browser.closeTabGroup(group.id) }
             }
             .popover(isPresented: $choosingColour,

@@ -9,8 +9,8 @@ import SwiftUI
 // tab's offers are (TabOffers.swift): it never takes the keys from the
 // page. It goes once the pointer has been off the heading and the list a
 // moment, at a key or a click elsewhere, as the folder opens or changes, as
-// the column folds away and as Lun goes to the back. Peek into folded
-// folders, found in Settings; off unless turned on.
+// the column folds away and as Lun goes to the back. List a folded
+// folder's pages, found in Settings; off unless turned on.
 
 @MainActor
 enum FolderPeek {

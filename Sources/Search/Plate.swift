@@ -533,25 +533,17 @@ struct IconButton: View {
 /// text.
 struct TextLink: View {
     let title: String
-    /// At rest.
-    var tint: Color = Palette.muted
     /// After the words: an arrow where it leads on.
     var symbol: String?
-    /// Underlined at rest too: one in the middle of a sentence, where only
-    /// the line says it can be pressed.
-    var underlined = false
     /// As large as the words it stands among, and never under twelve.
     var size: CGFloat = 12
     let action: () -> Void
 
     @State private var hovering = false
 
-    init(_ title: String, tint: Color = Palette.muted, symbol: String? = nil, underlined: Bool = false, size: CGFloat = 12,
-         action: @escaping () -> Void) {
+    init(_ title: String, symbol: String? = nil, size: CGFloat = 12, action: @escaping () -> Void) {
         self.title = title
-        self.tint = tint
         self.symbol = symbol
-        self.underlined = underlined
         self.size = size
         self.action = action
     }
@@ -559,13 +551,13 @@ struct TextLink: View {
     var body: some View {
         Button(action: action) {
             HStack(spacing: 5) {
-                Text(title).underline(underlined || hovering)
+                Text(title).underline(hovering)
                 if let symbol {
                     Image(systemName: symbol).font(.system(size: 9, weight: .semibold))
                 }
             }
             .font(.system(size: max(12, size)))
-            .foregroundStyle(hovering ? Palette.ink : tint)
+            .foregroundStyle(hovering ? Palette.ink : Palette.muted)
             .lineLimit(1)
             .padding(.vertical, Self.grown)
             .contentShape(Rectangle())

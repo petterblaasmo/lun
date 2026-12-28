@@ -24,13 +24,19 @@ import WebKit
 // - its cosmetic rules, which only hide a banner that has no way to say
 //   no, stay off: such a banner is left as it is, for ⇧⌘H.
 //
-// It runs in every frame, since Sourcepoint and TrustArc show theirs in a
-// frame of their own, and in a world of its own, so the page sees none of
-// it and it sees none of Lun's own handlers. What it can't do from there,
-// calling a platform's own JavaScript (Didomi's setUserDisagreeToAll()), it
-// hands to Lun, which runs it in that frame's page world and answers
-// whether it worked. That code is always the script's own: a rule only
-// names one of the script's snippets.
+// It runs in every page, and in a frame of a page only where a banner it
+// knows can be (see `mayHoldABanner`): Sourcepoint shows its own in a frame,
+// and so do a dozen sites. An ad's or a video's frame, of which a news page
+// has dozens, gets the question and not the 200 KB behind it. The question
+// is asked in the frame, not of Lun, so a banner waits for no answer and
+// nothing can land in a page that has moved on.
+//
+// It has a world of its own, so the page sees none of it and it sees none
+// of Lun's own handlers. What it can't do from there, calling a platform's
+// own JavaScript (Didomi's setUserDisagreeToAll()), it hands to Lun, which
+// runs it in that frame's page world and answers whether it worked. That
+// code is always the script's own: a rule only names one of the script's
+// snippets.
 //
 // Off, which it is unless turned on, none of this is read from disk and no
 // page gets a line of it (Tab.arm).
@@ -57,14 +63,68 @@ final class Autoconsent: NSObject, WKScriptMessageHandlerWithReply {
         }
     }()
 
-    /// For each page and frame: a few lines of Lun's, then DuckDuckGo's
-    /// script as it comes. Read the first time a page needs it; nil in a
-    /// copy of Lun without Autoconsent/, which then goes without.
+    /// For each page and frame: whether it may hold a banner, and only then
+    /// a few lines of Lun's and DuckDuckGo's script as it comes. Read the
+    /// first time a page needs it; nil in a copy of Lun without
+    /// Autoconsent/, which then goes without.
     @MainActor static let script: WKUserScript? = {
         guard let file = folder?.appendingPathComponent("autoconsent.js"),
               let library = try? String(contentsOf: file, encoding: .utf8) else { return nil }
-        return WKUserScript(source: glue + library, injectionTime: .atDocumentStart, forMainFrameOnly: false, in: world)
+        return WKUserScript(source: guarded(library), injectionTime: .atDocumentStart, forMainFrameOnly: false, in: world)
     }()
+
+    /// The script in a function of its own, behind the question. Where the
+    /// answer is no, WebKit has read past it once for the whole page and
+    /// runs none of it.
+    @MainActor static func guarded(_ library: String) -> String {
+        """
+        if (\(mayHoldABanner)) {
+        \(glue)
+        (function () {
+        \(library)
+        })();
+        }
+
+        """
+    }
+
+    /// Whether the script could do anything in this document, asked as it
+    /// starts. Only the web's pages: a file, or a page of Lun's own, has no
+    /// banner to answer. The page itself always may. A frame may at the
+    /// addresses the script itself goes by, and nowhere else: Sourcepoint's,
+    /// on any site (`detectCmp` in its lib/cmps/sourcepoint-frame.ts, a
+    /// little wider here), and those of the rules for a frame. A frame's
+    /// size says nothing: Sourcepoint's starts out hidden. Not twice in one
+    /// document, which the script would remark on in the page's console.
+    @MainActor static let mayHoldABanner = """
+    (function () {
+      if (window.autoconsentReceiveMessage || !/^https?:$/.test(location.protocol)) return false;
+      if (window.top === window) return true;
+      if (/message_id|requestUUID|consentUUID/.test(location.search) || /\\.sp-prod\\.net$/.test(location.hostname)) return true;
+      return new RegExp(\(SiteStyles.literal(frameAddresses.map { "(?:\($0))" }.joined(separator: "|")))).test(location.href);
+    })()
+    """
+
+    /// Where the rules for a frame run (`frameRuleRange` in rules.json), but
+    /// for the generated ones, which are off. Written out here since the
+    /// rules are read off the main thread, later than the first page starts;
+    /// AutoconsentTests says when a new release has others.
+    static let frameAddresses = [
+        #"^https?://(www\.)?bmedonline\.es/"#,
+        #"^https://cf\.clym-widget\.net/latest/"#,
+        #"^https://www\.dropbox\.com/"#,
+        #"^https://ecoprivacy\.ecocerved\.it/"#,
+        #"^https://cookielaw\.emea\.fcagroup\.com/"#,
+        #"^https://([a-z0-9-]+\.)*figma\.com/"#,
+        #"^https://plus\.gmx\.com/lt(?:[?#]|$)"#,
+        #"^https://www\.mercado(libre|livre|pago)\.[a-z.]+/"#,
+        #"^https://nojazz\.eu/"#,
+        #"^https://consent\.pdf24\.org/"#,
+        #"^https?://(\w+\.)?sicredi\.com\.br/"#,
+        #"^https://cookies\.truecaller\.com/consent/"#,
+        #"^https://(www\.)?tumblr\.com/"#,
+        #"^https://([a-z]*\.)?web\.de/|^https://([a-z]*\.)?gmx\.net/"#,
+    ]
 
     /// The rules, read the first time a page asks for them, off the main
     /// thread (see `init` below).

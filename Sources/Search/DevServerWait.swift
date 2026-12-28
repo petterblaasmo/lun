@@ -53,7 +53,7 @@ final class DevServerWait {
     /// Whether the server answers; how the page is loaded once it does. The
     /// tests put their own in.
     var answers: @Sendable (URL) async -> Bool = { await DevServerWait.answers($0) }
-    var load: (Tab) -> Void = { $0.reload() }
+    var load: (Tab) -> Void = { $0.reload(byHand: false) }
 
     init(tab: Tab) { self.tab = tab }
 
@@ -133,7 +133,17 @@ final class DevServerWait {
         var request = URLRequest(url: url, cachePolicy: .reloadIgnoringLocalCacheData,
                                  timeoutInterval: DevServerWaitPolicy.patience)
         request.httpMethod = "HEAD"
-        guard let (_, response) = try? await session.data(for: request) else { return false }
+        guard let (_, response) = try? await session.data(for: request, delegate: Stay()) else { return false }
         return response is HTTPURLResponse
+    }
+
+    /// A redirect is an answer, and not followed: a site behind a sign-in
+    /// sends its visitors to a server elsewhere, which this session would
+    /// have asked around the proxy.
+    private final class Stay: NSObject, URLSessionTaskDelegate {
+        func urlSession(_ session: URLSession, task: URLSessionTask, willPerformHTTPRedirection response: HTTPURLResponse,
+                        newRequest request: URLRequest, completionHandler: @escaping (URLRequest?) -> Void) {
+            completionHandler(nil)
+        }
     }
 }

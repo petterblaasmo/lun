@@ -492,7 +492,7 @@ struct SettingsPanel: View {
     private func groups(of page: SettingsPanel.Page) -> some View {
         // A group whose every row is left out (SettingsIndex.offered) has
         // no heading either.
-        let every = SettingsIndex.groups(of: page).filter { !SettingsIndex.items(in: $0.id).isEmpty }
+        let every = SettingsIndex.groups(of: page).filter { !SettingsIndex.items(in: $0.id, prefs).isEmpty }
         let groups = every.filter { $0.id != SettingsIndex.developer }
         // The space's colour, first on its page in a card with no heading.
         let first = groups.flatMap { SettingsIndex.items(in: $0.id).filter { $0.id == SettingsPanel.spaceColour } }.filter(shown)
@@ -524,7 +524,7 @@ struct SettingsPanel: View {
     /// either.
     private func blocks(_ groups: [SettingsGroup]) -> some View {
         ForEach(groups) { group in
-            let items = SettingsIndex.items(in: group.id).filter(shown).filter(listed)
+            let items = SettingsIndex.items(in: group.id, prefs).filter(shown).filter(listed)
             if !items.isEmpty {
                 GroupBlock(title: group.untitled ? "" : group.title, icon: group.icon) {
                     Card { rows(items, searched: false) }
@@ -582,7 +582,7 @@ struct SettingsPanel: View {
         var detail: String {
             switch self {
             case .choices: return "Each site will ask again before it uses the camera, the microphone or your location, or sends notifications."
-            case .history: return "The addresses you went to in that time, in every space, and the tabs Lun put away then. Cookies and sign-ins stay. This can't be undone."
+            case .history: return "The addresses you went to in that time, in every space, with the tabs Lun archived, the tabs and windows you closed and the spaces you deleted then. Cookies and sign-ins stay. This can't be undone."
             case .cookies: return "Cookies and everything sites keep on this Mac are removed. Your saved passwords stay."
             case .cache: return "Only what was fetched to draw pages. You stay signed in, and pages take a little longer the first time."
             }
@@ -736,8 +736,9 @@ struct SettingsPanel: View {
         // browser without it, so there is nothing here to connect.
         case "passwords.apple": return ApplePasswords.shared.entitled ? item.detail : ApplePasswords.needsEntitlement
         case "shield": return shield.trouble ?? item.detail
+        case "note.peek": return "Always there: \(prefs.peekClick.title) it"
         case "updates.version": return versionDetail
-        case "arc.import": return arcHere ? item.detail : "Arc isn't on this Mac. Bring Things Over can read an export"
+        case "arc.import": return arcHere ? item.detail : "Arc isn't on this Mac. File › Import from Another Browser… can read an export"
         default: return item.detail
         }
     }
@@ -758,17 +759,13 @@ struct SettingsPanel: View {
     /// so a row keeps its control whichever page it is moved to.
     @ViewBuilder
     private func control(_ item: SettingsItem) -> some View {
-        if item.id == "home.theme" {
-            ThemesPage(prefs: prefs, layout: browser.layout)
-        } else {
-            generalControl(item.id)
-            appearanceControl(item.id)
-            tabsControl(item.id)
-            browsingControl(item.id)
-            spacesControl(item.id)
-            keptControl(item.id)
-            otherControl(item.id)
-        }
+        generalControl(item.id)
+        appearanceControl(item.id)
+        tabsControl(item.id)
+        browsingControl(item.id)
+        spacesControl(item.id)
+        keptControl(item.id)
+        otherControl(item.id)
     }
 
     @ViewBuilder
@@ -813,8 +810,8 @@ struct SettingsPanel: View {
             }
         case "general.import":
             // Coming from another browser, now or any time later: the same
-            // page as File › Bring Things Over… and the Welcome's.
-            Pill("Bring Things Over…") { browser.lead(to: InternalPage(.importing)) }
+            // page as File › Import from Another Browser… and the Welcome's.
+            Pill("Import…") { browser.lead(to: InternalPage(.importing)) }
         case "general.exportSpaces":
             Pill("Export Spaces…") { browser.exportSpaces() }
         case "general.settingsFile":
@@ -886,7 +883,10 @@ struct SettingsPanel: View {
             Segmented(options: TabsLayout.offered(keeping: browser.layout.tabsLayout).map { ($0, $0.title) },
                       selection: Binding(
                         get: { browser.layout.tabsLayout },
-                        set: { layout in withAnimation(Motion.glide) { prefs.tabsLayout = layout } }
+                        set: { layout in
+                            if layout == browser.layout.tabsLayout { Browser.showTabs() }
+                            withAnimation(Motion.glide) { prefs.tabsLayout = layout }
+                        }
                       ))
         case "sidebar.hides": Switch(on: $prefs.sideHides)
         case "sidebar.foldIcons": Switch(on: $prefs.foldsToIcons)
@@ -974,7 +974,6 @@ struct SettingsPanel: View {
                 set: { on in withAnimation(Motion.glide) { prefs.bookmarksInSidebar = on } }
             ))
         case "motion.light": Switch(on: $prefs.lightMotion)
-        case "motion.instant": Switch(on: $prefs.instantMotion)
         case "motion.downloads": Switch(on: $prefs.animatesDownloads)
         case "note.split": Always()
         case "note.textSize": Pill("Open System Settings…") { MacTextSize.openSettings() }
@@ -996,8 +995,6 @@ struct SettingsPanel: View {
         case "tabs.closeWindow": Switch(on: $prefs.closesWindowWithLast)
         case "tabs.closeGoesBack": Switch(on: $prefs.closeGoesBack)
         case "field.closesTab": Switch(on: $prefs.closesTabUnderField)
-        case "home.grid": Switch(on: $prefs.homeGrid)
-        case "home.tiles": Switch(on: $prefs.homeTiles)
         case "tabs.undoReopens": Switch(on: $prefs.undoReopensTab)
         case "tabs.switcherBehindFirst": Switch(on: $prefs.switcherBehindFirst)
         case "tabs.switcherLeavesOutPins": Switch(on: $prefs.switcherLeavesOutPins)
@@ -1033,7 +1030,7 @@ struct SettingsPanel: View {
         case "tabs.clickKeepsName": Switch(on: $prefs.tabClickKeepsName)
         case "tabs.clickRenames": Switch(on: $prefs.tabClickRenames)
         case "tabs.clearKeepsFront": Switch(on: $prefs.clearKeepsFront)
-        case "note.groups", "note.awake": Always()
+        case "note.groups", "note.awake", "note.sleep", "note.rename", "note.closeBack": Always()
         default: EmptyView()
         }
     }
@@ -1102,7 +1099,8 @@ struct SettingsPanel: View {
         case "sites.styles": SiteStylesControl(prefs: prefs)
         case "autocorrect": Switch(on: $prefs.autocorrect)
         case "inlinePredictions": Switch(on: $prefs.inlinePredictions)
-        case "note.panel", "note.translate", "note.sitesearch", "note.links", "note.flick": Always()
+        case "note.panel", "note.translate", "note.sitesearch", "note.links", "note.flick",
+             "note.peek", "note.optionLink", "note.float", "note.topSuggestion": Always()
         default: EmptyView()
         }
     }
@@ -1135,7 +1133,6 @@ struct SettingsPanel: View {
         case "pins.keep": Switch(on: $prefs.pinsKeepSite)
         case "pins.list": Switch(on: $prefs.listsPins)
         case "pins.favorites": Switch(on: $prefs.favorites)
-        case "pins.preview": Switch(on: $prefs.pinPreviews)
         case "pins.colour": Switch(on: $prefs.pinColours)
         case "pins.folders": Switch(on: $prefs.pinFolders)
         case "pins.folderPeek": Switch(on: $prefs.pinFolderPeek)
@@ -1259,8 +1256,6 @@ struct SettingsPanel: View {
         case "bench": Switch(on: $prefs.bench)
         case "sites.scripts": Switch(on: $prefs.userScripts)
         case "agents": Switch(on: Binding(get: { prefs.agents }, set: { turnAgents($0) }))
-        case "news.updates": OptInSettingsField(betaOnly: false) { _ = browser.open($0, foreground: true) }
-        case "news.iphone": OptInSettingsField(betaOnly: true) { _ = browser.open($0, foreground: true) }
         default: EmptyView()
         }
     }
@@ -1322,8 +1317,9 @@ struct SettingsPanel: View {
                 .padding(.leading, SettingsPanel.iconColumn + SettingsPanel.iconGap)
             }
         case "icloud":
-            // Delete Lun's data from iCloud: an action under Sync.
-            if icloud.on {
+            // Delete Lun's data from iCloud: an action under Sync. Still
+            // there after a try that didn't reach iCloud.
+            if icloud.on || icloud.eraseDue {
                 Rule()
                 Line("Delete Lun's data from iCloud", "For every device. What is on each one stays, and sync turns off here") {
                     generalControl("icloud.erase")
@@ -1712,8 +1708,8 @@ struct SettingsPanel: View {
     private var versionDetail: String {
         switch updater.stage {
         case .none:
-            return updater.lastChecked.map { "Checked \($0.formatted(.relative(presentation: .named))), every hour on its own" }
-                ?? "Checked every hour on its own"
+            return updater.lastChecked.map { "Checked \($0.formatted(.relative(presentation: .named))), \(Updater.pace) on its own" }
+                ?? "Checked \(Updater.pace) on its own"
         case .fetching(let next):
             return next.notes ?? "Quietly, in the background. Nothing you have set is touched"
         case .ready(let next):

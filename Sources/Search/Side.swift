@@ -23,6 +23,10 @@ struct SideBar: View {
     @ObservedObject private var agents = AgentControl.shared
     @ObservedObject private var agentsDone = AgentDone.shared
     @ObservedObject private var updater = Updater.shared
+    @ObservedObject private var launches = LaunchNotice.shared
+    /// Its card's height, as its words come over as many lines as they need.
+    @State private var launchHeight: CGFloat = 0
+    @ObservedObject private var week = DefaultForAWeek.shared
     @Environment(\.colorScheme) private var colourScheme
     /// On the window's ground, beside the page's card (see CardEdge): the
     /// ground's colour and no edge of its own, the card's edge being the line.
@@ -85,6 +89,9 @@ struct SideBar: View {
     /// The pinned extensions' rows under the address, as laid out: what
     /// the rows below it start after (rowsEnd).
     @State private var extensionRows: CGFloat = 0
+    /// The card at the foot after a week with Lun, as laid out: a narrow
+    /// column has its two answers one under the other.
+    @State private var weekHeight: CGFloat = 0
     /// The space whose row the scroll last went to: another one is a space
     /// coming in, not a tab picked (see the rows' onChange).
     @State private var scrolledSpace: UUID?
@@ -130,7 +137,7 @@ struct SideBar: View {
     private var stripUp: Bool { strip && prefs.doorsUp }
     /// The foot's doors one above the other, and the margin under them.
     private var stackedDoors: CGFloat {
-        let counted = CGFloat(SideFoot.doors(layout, browser.fetches, hanging: browser.downloadsHanging, spaces: SpaceButtons.count(prefs, browser.everySpace))) * 28 + 8
+        let counted = CGFloat(SideFoot.doors(layout, spaces: SpaceButtons.count(prefs, browser.everySpace))) * 28 + 8
         // With pinned extensions stacked over the puzzle (#1045), what
         // the foot measures is the more.
         return max(counted, layout.toolbar ? 0 : stackedFoot)
@@ -496,7 +503,8 @@ struct SideBar: View {
             .padding(.bottom, CGFloat(browser.players.count) * (rowHeight + SideBar.playerGap)
                      + (agentHere && !icons ? agentCards : 0)
                      + (agentDoneHere ? AgentDoneStatus.height(in: browser, row: rowHeight) + SideBar.playerGap : 0)
-                     + (updateHere ? rowHeight + SideBar.playerGap : 0))
+                     + noticeRoom
+                     + launchRoom)
 
             VStack(spacing: 0) {
                 Spacer()
@@ -523,10 +531,27 @@ struct SideBar: View {
                         .padding(.bottom, SideBar.playerGap)
                         .transition(.opacity)
                 }
+                // How the last launches went, if there is anything to say of
+                // it (LaunchNotice). As tall as its words make it.
+                if launches.shown != nil {
+                    LaunchNoticeRow(prefs: prefs, icons: icons)
+                        .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { launchHeight = $0 }
+                        .padding(.horizontal, icons ? 0 : Metrics.sideInset)
+                        .padding(.bottom, SideBar.playerGap)
+                        .transition(.opacity)
+                }
                 // A newer Search waiting: "Update ready" and Restart, just
                 // above the doors (UpdateNotice).
                 if updateHere {
                     UpdateNoticeRow(prefs: prefs, layout: browser.layout)
+                        .padding(.horizontal, Metrics.sideInset)
+                        .padding(.bottom, SideBar.playerGap)
+                        .transition(.opacity)
+                } else if let had = weekHere {
+                    // Lun the default browser for a week: keep it, or go
+                    // back (DefaultForAWeek).
+                    DefaultWeekCard(had: had, size: prefs.sideTitle, keep: week.keep) { week.goBack(in: browser) }
+                        .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { weekHeight = $0 }
                         .padding(.horizontal, Metrics.sideInset)
                         .padding(.bottom, SideBar.playerGap)
                         .transition(.opacity)
@@ -554,6 +579,8 @@ struct SideBar: View {
             .animation(Motion.settle, value: agentHere)
             .animation(Motion.settle, value: agentDoneHere)
             .animation(Motion.settle, value: updateHere)
+            .animation(Motion.settle, value: launches.shown)
+            .animation(Motion.settle, value: weekHere)
         }
         .onChange(of: width) { _, _ in settleDoors() }
         .onChange(of: live == nil) { _, _ in settleDoors() }
@@ -3006,9 +3033,18 @@ struct SideBar: View {
     /// "Update ready" is showing at the foot (UpdateNotice); not in the
     /// column of icons, where there is no room for its words.
     private var updateHere: Bool { !icons && UpdateNotice.shown(updater, prefs) != nil }
+    /// The browser to go back to, on the card after a week with Lun; that
+    /// waits for the column to have words too.
+    private var weekHere: DefaultForAWeek.Handler? { icons ? nil : week.shown(in: browser) }
+    /// What either of the two takes at the foot, with the gap under it.
+    private var noticeRoom: CGFloat {
+        updateHere ? rowHeight + SideBar.playerGap : weekHere != nil ? weekHeight + SideBar.playerGap : 0
+    }
     /// An agent's card is showing in this window (AgentControl): for as
     /// long as it is connected, quiet while it is idle.
     private var agentHere: Bool { !agents.shown(in: browser).isEmpty }
+    /// What the line about the last launches takes (LaunchNotice).
+    private var launchRoom: CGFloat { launches.shown == nil ? 0 : launchHeight + SideBar.playerGap }
     /// An agent done here (AgentDoneStatus).
     private var agentDoneHere: Bool { !icons && AgentDoneStatus.shown(in: browser) }
 
@@ -3115,11 +3151,15 @@ struct SideFoot: View {
                 // An agent connected in this window: a click on it is Stop.
                 AgentStatus(browser: browser, style: .icon)
                 AgentDoneStatus(browser: browser, style: .icon)
-                if layout.footDownloads { FetchDoor(browser: browser, fetches: fetches, arrowEdge: prefs.sidePosition == .right ? .leading : .trailing, live: live) }
-                if !layout.toolbar { ExtensionSlot(browser: browser, edge: prefs.sidePosition == .right ? .leading : .trailing, puzzle: !prefs.hidesExtensionsDoor, live: live, vertical: true) }
-                if !prefs.hidesBookmarksDoor { BookmarkDoor(browser: browser, arrowEdge: prefs.sidePosition == .right ? .leading : .trailing) }
+                if !layout.toolbar { ExtensionSlot(browser: browser, edge: outward, puzzle: !prefs.hidesExtensionsDoor, live: live, vertical: true) }
                 SpaceButtons(browser: browser, vertical: true)
                 if browser.isPrivate { PrivateMark() } else if prefs.usesSpaces && !prefs.showsSpaceButtons { SpaceDot(browser: browser) }
+                // Under the spaces, over the profile: the corner the row has
+                // it in. As there, it stands for the downloads and the
+                // bookmarks too, which had a button each here.
+                LibraryDoor(browser: browser, fetches: layout.footDownloads ? fetches : nil, arrowEdge: outward, live: live)
+                    .modifier(BookmarkHang(browser: browser, edge: outward))
+                    .modifier(LibraryHang(browser: browser, edge: outward))
                 if prefs.showsProfileDoor { ProfileBadge(browser: browser) }
             }
             .frame(maxWidth: .infinity)
@@ -3180,8 +3220,7 @@ struct SideFoot: View {
     /// One of the foot's doors, in a row.
     enum Part: Hashable {
         case profile
-        /// The Library (Library.swift). Not in the column of icons, which
-        /// has no room for it.
+        /// The Library (Library.swift).
         case library
         /// The private window's mark, the space's dot or a button per space.
         case privateMark, spaceDot, spaces
@@ -3229,13 +3268,11 @@ struct SideFoot: View {
     }
 
     /// How many doors the foot has, stacked: what the rows stop short of.
-    @MainActor static func doors(_ prefs: TabLayout, _ fetches: Fetches, hanging: Bool = false, spaces: Int = 0) -> Int {
-        var kept = spaces  // a button per space (SpaceButtons)
+    @MainActor static func doors(_ prefs: TabLayout, spaces: Int = 0) -> Int {
+        var kept = spaces + 1  // a button per space (SpaceButtons), and the Library
         if prefs.footPuzzle { kept += 1 }  // the puzzle
-        if !prefs.hidesBookmarksDoor { kept += 1 }
         if prefs.usesSpaces && !prefs.showsSpaceButtons { kept += 1 }  // the dot
         if prefs.showsProfileDoor { kept += 1 }
-        if prefs.footDownloads, FetchDoor.shows(fetches, prefs.prefs, hanging: hanging) { kept += 1 }
         return kept
     }
 
@@ -3426,7 +3463,7 @@ private struct PinSquare: View, Equatable {
         lettering = browser.editingPin == tab.id
         selected = browser.selectedTabIDs.contains(tab.id)
         pickedAmongOthers = browser.isPickedAmongOthers(tab)
-        peek = browser.peekFrom == tab.id ? browser.peekTab : nil
+        peek = browser.peek(of: tab)
     }
 
     static func == (a: PinSquare, b: PinSquare) -> Bool {
@@ -3465,7 +3502,7 @@ private struct PinSquare: View, Equatable {
         if inMap {
             // Another space's, ready for a swipe: only its picture (see
             // SideRow's body).
-            face.transition(.row(from: .center))
+            face.cornerSpeaker(tab, shown: !lettering).transition(.row(from: .center))
         } else {
             controls(face)
         }
@@ -3535,12 +3572,6 @@ private struct PinSquare: View, Equatable {
             }
         }
         .animation(Motion.quick, value: peek?.id)
-        // Its page plays sound, or was muted: the icons-only tile's speaker,
-        // in the same corner, a press muting it (idea 1328).
-        .overlay(alignment: .bottomTrailing) {
-            if CornerSpeaker.shows(for: tab), !lettering { CornerSpeaker(tab: tab) }
-        }
-        .animation(Motion.quick, value: CornerSpeaker.shows(for: tab))
     }
 
     private func controls(_ content: some View) -> some View {
@@ -3562,13 +3593,10 @@ private struct PinSquare: View, Equatable {
         })
         .modifier(ModifiedTabClick { browser.extendTabSelection(to: tab, modifiers: $0) })
         .modifier(OptionClick { if !lettering { browser.optionClick(tab) } })
+        .cornerSpeaker(tab, shown: !lettering)
         // Put down, like ⌘W: close() is what knows a pin isn't removed.
         .overlay { MiddleClick(tap: true) { browser.close(tab) } }
-        .onHover { on in
-            hovering = on
-            // A glance at its page, when it is asked for (PinPreview.swift).
-            PinPreview.hover(on, tab: tab, in: browser)
-        }
+        .onHover { on in hovering = on }
         // Its answer to the pointer, for the bench (film's "hover"), as a
         // row's is: a hidden probe has no pointer.
         .onAppear { Bench.rowAppeared(tab.id, hover: { hovering = $0 }) }
@@ -3576,8 +3604,9 @@ private struct PinSquare: View, Equatable {
         // Another space's page draws its squares too: only this space's say
         // where they are.
         .modifier(SiteCardPanel.Square(id: tab.id, on: browser.tabs.contains { $0 === tab }))
-        // The glance says its name, and more.
-        .help(prefs.pinPreviews ? "" : tab.label)
+        // Its name, which a square has no room for. A card with a picture of
+        // the page covered the page for a tab only passed over.
+        .help(tab.label)
         .modifier(SpokenTab(tab, in: browser, live: live, editing: lettering, unread: prefs.showsPinCounts ? tab.unread : nil,
                             peeked: peek != nil) { browser.close(tab) })
         .contextMenu { TabMenu(browser: browser, tab: tab, close: { browser.close(tab) }) }
@@ -3653,7 +3682,7 @@ private struct SideRow: View, Equatable {
         editing = interactive && browser.editingTab == tab.id
         selected = browser.selectedTabIDs.contains(tab.id)
         pickedAmongOthers = browser.isPickedAmongOthers(tab)
-        peek = browser.peekFrom == tab.id ? browser.peekTab : nil
+        peek = browser.peek(of: tab)
         refusals = browser.refusals
         putsAway = browser.putsAway(tab)
         paired = browser.pinnedPair(of: tab) != nil
@@ -3685,9 +3714,10 @@ private struct SideRow: View, Equatable {
     /// The speaker, which can be pressed, and so steps in beside the cross
     /// under the pointer rather than hiding beneath it as the ring does.
     private var speaker: Bool { !tab.loading && (tab.noisy || tab.muted) }
-    /// A pinned row with a peek opened from it: the peek's icon at its end,
-    /// as on a square's corner.
-    private var peeking: Bool { !editing && tab.pin != nil && peek != nil }
+    /// A row with a peek opened from it: the peek's icon at its end, as on a
+    /// square's corner. Said on every tab's, not a pin's alone: it is how a
+    /// peek left behind another tab is found again.
+    private var peeking: Bool { !editing && peek != nil }
     /// Where the page is, said on the row you're on (Settings › Tabs › Show
     /// the address on the tab you're on).
     private var rest: AtRest? { live && !editing ? AtRest.said(tab.restAddress, always: layout.saysAddressOnTab) : nil }
@@ -3913,7 +3943,6 @@ private struct SideRow: View, Equatable {
         // let go on it.
         .overlay { MiddleClick(tap: true, drop: prefs.splitView ? (browser, tab) : nil, act: close) }
         .onHover(perform: hover)
-        .modifier(PinPreview.Row(id: tab.id, on: hovering))
         .onAppear { Bench.rowAppeared(tab.id, hover: hover) }
         .onDisappear { Bench.rowDisappeared(tab.id) }
         // Another space's tab come into this row (Browser.rowKey).
@@ -3936,8 +3965,6 @@ private struct SideRow: View, Equatable {
 
     private func hover(_ over: Bool) {
         hovering = over
-        // A glance at its page, as a pin's square gives (PinPreview.swift).
-        PinPreview.hover(over, tab: tab, in: browser)
     }
 
     @ViewBuilder
@@ -4106,8 +4133,8 @@ struct Speaker: View {
         // tab's row is the row's own press, and the cross's.
         .buttonStyle(Gives(to: 0.85, dims: false))
         .onHover { hovering = $0 }
-        .accessibilityLabel(tab.muted ? "Unmute Tab" : "Mute Tab")
-        .help(tab.muted ? "Unmute Tab" : "Mute Tab")
+        .accessibilityLabel(tab.sound.says)
+        .help(tab.sound.says)
         .animation(Motion.quick, value: hovering)
     }
 }

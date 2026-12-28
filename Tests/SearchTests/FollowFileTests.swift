@@ -25,15 +25,13 @@ final class FollowFileTests: XCTestCase {
         XCTAssertEqual(read, [
             "look", "navigationLeft", "defaultSidebar", "sidePosition", "sideHides", "sideIcons", "sideWidth",
             "sidePanelWidth", "cards", "glyph", "tabsGive", "showsTabShortcuts", "bookmarksBar", "alwaysShowsDownloads",
-            "foldsToIcons", "instantMotion", "compactStrip",
+            "foldsToIcons", "compactStrip",
             // Look and layout settings added since, each read again as it was
             // added: buttons at the top, the card in full screen, the address
             // bar and its width, the scroll bars, the glass window and the
             // Liquid Glass tab, the bounce, and ⌘1–⌘9 for spaces.
             "doorsUp", "cardsInFullScreen", "addressLine", "scrollbarsFade", "addressWidth", "glass", "glassGrain",
             "glassClear", "glassDark", "glassStyle", "liquidTabs", "bounces", "spacesOnCommand",
-            // Themes: the empty tab's background is part of the look.
-            "homeTheme", "homeThemeImage", "homeTuning", "homeShuffle",
             // The column narrowed to icons, and the sidebar button beside the
             // window's buttons (#1360, #1351).
             "narrowed", "narrowsToIcons", "foldButton",

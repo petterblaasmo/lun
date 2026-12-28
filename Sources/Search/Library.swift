@@ -7,7 +7,9 @@ import UniformTypeIdentifiers
 // what Lun put away, as the page before the column's first space. Two
 // fingers sideways past that space bring it, following the fingers as a
 // space does (SpaceSwipe), and so does the door at the column's foot, from
-// any space. Nothing new is kept for it: the files are the downloads list
+// any space. The column of icons is too narrow for it: there it hangs off
+// its door, over the page, as the bookmarks list does (LibraryHang).
+// Nothing new is kept for it: the files are the downloads list
 // (Loot.kept) and whatever else lies in the Downloads folder, the tabs are
 // the archive's (Archive). The Downloads page and Archived Tabs are still
 // where each is managed; this is the place to find one again quickly.
@@ -124,6 +126,8 @@ final class LibrarySlide: ObservableObject {
     /// Open, or on its way to be: what the door at the foot shows and its
     /// next press turns round.
     @Published fileprivate(set) var coming = false
+    /// Hanging off its door, in the column of icons (LibraryHang).
+    @Published var hangs = false
 
     /// The bookmark folders open in it, kept from one time it is in to the
     /// next; nil before the first.
@@ -147,6 +151,7 @@ extension Browser {
 
     /// The door at the foot: the Library in, or out again.
     func toggleLibrary() {
+        if layout.iconColumn { return librarySlide.hangs.toggle() }
         if librarySlide.coming { SpaceSwipe.shared.closeLibrary(self) } else { SpaceSwipe.shared.openLibrary(self) }
     }
 
@@ -168,10 +173,10 @@ extension Browser {
     }
 }
 
-/// The door at the column's foot that brings the Library in. In the foot's
-/// own row it stands for what the Library took in too: a file coming in is
-/// drawn round it, and resting on it brings the downloads card
-/// (FetchDoor), and the card ⇧⌘B opens for a bookmark hangs off it.
+/// The door at the column's foot that brings the Library in. It stands for
+/// what the Library took in too: a file coming in is drawn round it, and
+/// resting on it brings the downloads card (FetchDoor), and the card ⇧⌘B
+/// opens for a bookmark hangs off it.
 struct LibraryDoor: View {
     let browser: Browser
     @ObservedObject private var slide: LibrarySlide
@@ -190,10 +195,38 @@ struct LibraryDoor: View {
 
     var body: some View {
         if let fetches {
-            FetchDoor(browser: browser, fetches: fetches, arrowEdge: edge, live: live, library: slide.coming)
+            FetchDoor(browser: browser, fetches: fetches, arrowEdge: edge, live: live, library: slide.coming || slide.hangs)
         } else {
-            Door(icon: "square.stack", on: slide.coming, help: "Library") { browser.toggleLibrary() }
+            Door(icon: "square.stack", on: slide.coming || slide.hangs, help: "Library") { browser.toggleLibrary() }
         }
+    }
+}
+
+/// The Library off its door in the column of icons: the panel the wide
+/// column shows, over the page, a little wider than it has it there.
+struct LibraryHang: ViewModifier {
+    let browser: Browser
+    @ObservedObject var slide: LibrarySlide
+    let edge: Edge
+
+    init(browser: Browser, edge: Edge) {
+        self.browser = browser
+        slide = browser.librarySlide
+        self.edge = edge
+    }
+
+    func body(content: Content) -> some View {
+        content
+            .popover(isPresented: $slide.hangs, hangingFrom: edge) { Self.panel(browser) }
+            // Its door gone with the column of icons: not up again with the next.
+            .onDisappear { slide.hangs = false }
+    }
+
+    /// As wide as the bookmarks list.
+    static func panel(_ browser: Browser) -> some View {
+        LibraryPanel(browser: browser)
+            .padding(12)
+            .frame(width: 280, height: 440)
     }
 }
 
@@ -259,7 +292,7 @@ struct LibrarySided<Content: View>: View {
 /// (SwipeHides).
 struct LibraryHides: ViewModifier {
     @ObservedObject var slide: LibrarySlide
-    /// False in the column of icons, which has no Library.
+    /// False in the column of icons, whose Library hangs off its door.
     let shows: Bool
 
     func body(content: Content) -> some View {
@@ -335,7 +368,9 @@ struct LibraryPanel: View {
         Binding(get: { browser.libraryPlace }, set: { browser.libraryPlace = $0 })
     }
 
-    private func close() { SpaceSwipe.shared.closeLibrary(browser) }
+    private func close() {
+        if browser.librarySlide.hangs { browser.librarySlide.hangs = false } else { SpaceSwipe.shared.closeLibrary(browser) }
+    }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
@@ -361,6 +396,7 @@ struct LibraryPanel: View {
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
         .accessibilityElement(children: .contain)
         .accessibilityLabel("Library")
+        .asksSitesForIcons(in: browser)
         .onExitCommand(perform: close)
         .task(id: loot.kept.map(\.path) + [browser.downloadsFolder.path]) {
             let kept = loot.kept
@@ -377,15 +413,20 @@ struct LibraryPanel: View {
         switch browser.libraryPlace {
         case .bookmarks:
             // The page in front kept, or the card for it if it was already:
-            // it hangs off the Library's door, below.
+            // it hangs off the Library's door, below. Hanging itself, the
+            // Library goes for it, and for the page of bookmarks.
             if let tab = browser.active {
                 BookmarkDoor.Watched(bookmarks: browser.bookmarks, tab: tab) { kept in
                     Door(icon: kept ? "bookmark.fill" : "bookmark", help: kept ? "Edit This Bookmark\u{2026}" : "Add This Page") {
+                        browser.librarySlide.hangs = false
                         browser.bookmarkCurrent()
                     }
                 }
             }
-            Door(icon: "square.and.pencil", help: "Manage Bookmarks\u{2026}") { browser.bookmarking = true }
+            Door(icon: "square.and.pencil", help: "Manage Bookmarks\u{2026}") {
+                browser.librarySlide.hangs = false
+                browser.bookmarking = true
+            }
         case .downloads, .media:
             Door(icon: "folder", help: "Open the Downloads Folder") {
                 NSWorkspace.shared.open(browser.downloadsFolder)

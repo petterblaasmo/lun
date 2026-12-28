@@ -281,21 +281,15 @@ struct ExtensionsPage: View {
                         // Switched on and not running: said as such, with
                         // WebKit's reason, not a row like any other (#1208).
                         if item.enabled, context == nil, let reason = extensions.notStarted[item.id] {
-                            Text("Couldn’t start: \(reason)")
-                                .font(.system(size: 12))
-                                .foregroundStyle(Palette.unsafe)
-                                .lineLimit(3)
-                                .fixedSize(horizontal: false, vertical: true)
-                                .textSelection(.enabled)
+                            trouble("Couldn’t start: \(reason)")
+                        }
+                        // It kept stopping, and Lun no longer brings it back.
+                        if item.enabled, let line = extensions.stoodDown[item.id] {
+                            trouble(line)
                         }
                         // Running, but without what it is for (#1208).
                         if let limit = context.flatMap({ Extensions.cantDo($0.webExtension.manifest) }) {
-                            Text(limit)
-                                .font(.system(size: 12))
-                                .foregroundStyle(Palette.unsafe)
-                                .lineLimit(3)
-                                .fixedSize(horizontal: false, vertical: true)
-                                .textSelection(.enabled)
+                            trouble(limit)
                         }
                     }
                     Spacer(minLength: 8)
@@ -330,6 +324,15 @@ struct ExtensionsPage: View {
             .background(hovering ? Palette.fillHover : .clear)
             .hovers($hovering)
             .contextMenu { actions(context) }
+        }
+
+        private func trouble(_ text: String) -> some View {
+            Text(text)
+                .font(.system(size: 12))
+                .foregroundStyle(Palette.unsafe)
+                .lineLimit(3)
+                .fixedSize(horizontal: false, vertical: true)
+                .textSelection(.enabled)
         }
 
         @ViewBuilder
@@ -380,7 +383,7 @@ struct ExtensionsPage: View {
         private func detail(_ context: WKWebExtensionContext?) -> String {
             var parts = ["Version \(item.version)", item.fromStore ? "Chrome Web Store" : folder]
             if let held = item.heldUpdate { parts.append("update \(held) waiting for your OK") }
-            if item.enabled, context == nil, extensions.notStarted[item.id] == nil { parts.append("couldn't start") }
+            if item.enabled, context == nil, extensions.notStarted[item.id] == nil { parts.append(Launch.careful ? "starts next time" : "couldn't start") }
             if extensions.newTabPageID == item.id {
                 parts.append("shows in new tabs")
             }

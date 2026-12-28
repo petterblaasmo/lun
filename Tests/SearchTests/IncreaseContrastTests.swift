@@ -100,7 +100,6 @@ final class IncreaseContrastTests: XCTestCase {
         ("fillHover", Palette.NS.fillHover, (0.09, 0.11), (0.93, 0.13)),
         ("rule", Palette.NS.rule, (0.09, 0.10), (0.93, 0.10)),
         ("chip", Palette.NS.chip, (0.09, 0.035), (0.93, 0.04)),
-        ("chipFaint", Palette.NS.chipFaint, (0.09, 0.02), (0.93, 0.025)),
         ("knob", Palette.NS.knob, (1, 1), (1, 0.16)),
         ("fieldDim", Palette.NS.fieldDim, (0, 0.10), (0, 0)),
         ("resting", Palette.NS.resting, (0.80, 1), (0.30, 1)),
@@ -286,7 +285,7 @@ final class IncreaseContrastTests: XCTestCase {
             func steps() throws -> [(String, Double)] {
                 let ground = try drawn(Palette.NS.ground, dark: dark)
                 var found = try [("wash", Palette.wash), ("hover", Palette.hover), ("fill", Palette.fill), ("fillHover", Palette.fillHover),
-                                 ("chip", Palette.chip), ("chipFaint", Palette.chipFaint), ("touched", Palette.touched), ("picked", Palette.picked),
+                                 ("chip", Palette.chip), ("touched", Palette.touched), ("picked", Palette.picked),
                                  ("placeFill", Palette.placeFill), ("selection", Color(nsColor: Palette.NS.selection))]
                     .map { ($0.0, try drawn($0.1, dark: dark).contrast(on: ground)) }
                 for (name, colour, greys) in columns {

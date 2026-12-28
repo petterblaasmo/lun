@@ -9,18 +9,12 @@ import WebKit
 // hosts: DeveloperSourceEditor.
 
 /// The open files of one DevTools session, kept for as long as it lasts,
-/// so switching panels and back finds the same tabs.
+/// so switching panels and back finds the same tabs, and no longer: each
+/// file's text stayed after DevTools closed (DeveloperSessionModels).
 @MainActor
 final class DeveloperSourceTabs: ObservableObject {
-    private static var stores: [ObjectIdentifier: DeveloperSourceTabs] = [:]
-
     static func of(_ session: DeveloperToolsSession) -> DeveloperSourceTabs {
-        let key = ObjectIdentifier(session)
-        if let store = stores[key], store.session === session { return store }
-        stores = stores.filter { $0.value.session != nil }
-        let store = DeveloperSourceTabs(session: session)
-        stores[key] = store
-        return store
+        DeveloperSessionModels.model(for: session, make: DeveloperSourceTabs.init)
     }
 
     private(set) weak var session: DeveloperToolsSession?

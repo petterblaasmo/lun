@@ -629,18 +629,19 @@ struct AgentMark: View {
     }
 }
 
-/// File › Stop Agent: there while one is let in, and stopping every one
-/// let in when there are several; each card's or pill's Stop is for its
+/// File › Stop Agent: there only while one is let in, and stopping every
+/// one let in when there are several; each card's or pill's Stop is for its
 /// own. A question still up is answered in the question, not here.
 struct StopAgentMenuItem: View {
     @ObservedObject private var agents = AgentControl.shared
 
     var body: some View {
-        Button(AgentWords.stop) {
-            AgentControl.shared.stopSession()
+        if agents.shownIn != nil {
+            Button(AgentWords.stop) {
+                AgentControl.shared.stopSession()
+            }
+            .shortcut("file.stopAgent")
         }
-        .shortcut("file.stopAgent")
-        .disabled(agents.shownIn == nil)
     }
 }
 

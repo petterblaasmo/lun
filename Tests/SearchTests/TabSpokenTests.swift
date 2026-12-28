@@ -140,7 +140,7 @@ final class TabSpokenTests: XCTestCase {
         browser.showRow([front, behind], active: front.id)
         XCTAssertEqual(told(behind).words, "Asleep")
         XCTAssertEqual(titles(told(behind)), ["Close Tab", "Pin"])
-        behind.muted = true
+        behind.mutedByHand = true
         XCTAssertEqual(told(behind).words, "Asleep, Muted")
         XCTAssertEqual(titles(told(behind)), ["Close Tab", "Pin", "Unmute Tab"])
     }

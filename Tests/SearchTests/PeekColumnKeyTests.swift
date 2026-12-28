@@ -2,7 +2,7 @@ import AppKit
 import XCTest
 @testable import Search
 
-/// View › Peek at Sidebar (#301): the folded column out over the page from
+/// View › Show Sidebar Briefly (#301): the folded column out over the page from
 /// the keyboard, as the pointer at the edge brings it, nothing docked. Held
 /// out until the key again, a tab picked or ⌘S; with the column beside the
 /// page there is nothing for it to do.
@@ -68,6 +68,31 @@ final class PeekColumnKeyTests: XCTestCase {
             try await settle()
             XCTAssertFalse(browser.peekHeld)
             XCTAssertFalse(browser.peeking)
+        }
+    }
+
+    /// The View menu's line for it and the one above, which hides the tabs
+    /// for good, are told apart in every state, the strip's as well.
+    func testItsLineNeverReadsAsTheOneAboveIt() async throws {
+        try await withBrowser { browser, _ in
+            let folds = browser.prefs.foldsToIcons
+            defer { browser.prefs.foldsToIcons = folds }
+            browser.prefs.foldsToIcons = false
+            for (sidebar, name) in [(true, "Sidebar"), (false, "Tab Bar")] {
+                browser.sidebar = sidebar
+                for (folded, held, fold, peek) in [
+                    (false, false, "Hide \(name)", "Show \(name) Briefly"),
+                    (true, false, "Show \(name)", "Show \(name) Briefly"),
+                    (true, true, "Show \(name)", "Hide \(name)"),
+                    // Never left so, only on the way there.
+                    (false, true, "Hide \(name)", "Show \(name) Briefly"),
+                ] {
+                    (browser.folded, browser.peekHeld) = (folded, held)
+                    XCTAssertEqual(browser.foldTitle, fold)
+                    XCTAssertEqual(browser.peekColumnTitle, peek)
+                }
+            }
+            (browser.folded, browser.peekHeld) = (false, false)
         }
     }
 

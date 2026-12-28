@@ -10,13 +10,18 @@ Idea 1022: a popup that sets its size from its script after it loads came
 up as a narrow strip, then wide; after two seconds the popover only grew, so
 a list that got shorter left blank room; and a list hanging out of a body of
 fixed height (Shazam's) didn't make it taller. Chrome follows the content
-both ways, between 25 × 25 and 800 × 600. Three popups, each measured over
+both ways, between 25 × 25 and 800 × 600. Seven popups, each measured over
 time against what its content spans:
 
 - late: the body's width (380) and a list set by script 0.6 s after load,
   then the list cut to a third at 3 s and made long again at 5 s;
 - hang: a body 120 tall with a list positioned under it, to 420;
 - huge: content 1200 × 1000, held to 800 × 600 and scrolling;
+- startup: picks its layout once, by the height it starts with, as
+  Bitwarden's does: roomy (480 × 600), not cramped (480 × 240);
+- fills, foot, vhroot: a few lines (300 × 200) in a page that fills whatever
+  height it is given (a body or root of 100vh, a footer fixed to the bottom):
+  never shown taller than those lines;
 - after a relaunch, late's popover stands at its last size from the start
   and is never shown as the 25-point square.
 """
@@ -44,7 +49,22 @@ POPUPS = {
 #list{position:absolute;top:120px;left:0;width:300px;height:300px;background:#eee}</style></head>
 <body><div>Now playing</div><div id=list>History</div></body>""",
     "huge": """<!doctype html><html><head><title>huge</title><style>body{margin:0}</style></head><body><div style="width:1200px;height:1000px">Huge</div></body>""",
+    "startup": """<!doctype html><html><head><title>startup</title><style>html{width:480px;height:100%;min-height:600px;overflow:hidden}
+html.compact{min-height:240px} body{margin:0;font:13px system-ui} main{height:180px}</style><script src=startup.js></script></head>
+<body><main>Vault</main></body>""",
 }
+FEW = '<div style="width:300px;height:200px">A few lines</div>'
+SHORT = {
+    "fills": ("body{min-height:100vh}", FEW),
+    "vhroot": ("html{min-height:100vh}", FEW),
+    "foot": ("footer{position:fixed;bottom:0;left:0;right:0;height:20px}", FEW + "<footer>Foot</footer>"),
+}
+for name, (css, body) in SHORT.items():
+    POPUPS[name] = (f"<!doctype html><html><head><title>{name}</title><style>body{{margin:0;font:13px system-ui}} {css}</style></head>"
+                    f"<body>{body}</body>")
+STARTUP_JS = """window.startupHeight = innerHeight;
+document.documentElement.classList.toggle('compact', innerHeight < 600);
+"""
 LATE_JS = f"""
 function rows(N) {{ document.getElementById('list').innerHTML = {ROWS}; }}
 setTimeout(() => {{ document.body.style.width = '380px'; rows(10); }}, 600);
@@ -126,6 +146,7 @@ def main():
                                                           "action": {"default_popup": "popup.html"}}))
         (folder / "popup.html").write_text(html)
         (folder / "late.js").write_text(LATE_JS)
+        (folder / "startup.js").write_text(STARTUP_JS)
     sv.APP = probe_copy()
     try:
         sv.setup(sidebar=True)
@@ -173,6 +194,30 @@ def main():
             print("huge:", s)
             a = s[-1] if s else None
             t.ok("huge: held to 800 × 600", a and a[1] <= 800 and a[2] <= 600 and a[1] >= 780 and a[2] >= 580, a)
+            sv.cmd({"do": "ext-press", "id": id}); time.sleep(0.8)
+
+        if "startup" in ids:
+            id = ids["startup"]
+            sv.cmd({"do": "ext-press", "id": id})
+            s = watch(id, 2.5)
+            print("startup:", s)
+            a = s[-1] if s else None
+            t.ok("startup: roomy, 480 × 600", a and near(a[1], 480) and near(a[2], 600), a)
+            t.ok("startup: never shown cramped first", all(x[1] == 0 or near(x[2], 600) for x in s), s)
+            # Its script runs in the page's own world: the class it set, or not.
+            r = popup(id, "document.documentElement.className") or {}
+            t.ok("startup: found 600 points when it picked its layout", r.get("value") == "", r.get("value"))
+            sv.cmd({"do": "ext-press", "id": id}); time.sleep(0.8)
+
+        for name in SHORT:
+            if name not in ids: continue
+            id = ids[name]
+            sv.cmd({"do": "ext-press", "id": id})
+            s = watch(id, 2.5)
+            print(f"{name}:", s)
+            a = s[-1] if s else None
+            t.ok(f"{name}: as tall as its few lines (300 × 200)", a and near(a[1], 300) and near(a[2], 200), a)
+            t.ok(f"{name}: never shown taller first", all(x[1] == 0 or near(x[2], 200) for x in s), s)
             sv.cmd({"do": "ext-press", "id": id}); time.sleep(0.8)
 
         # Relaunched: the popover stands at the last size from the start,

@@ -133,8 +133,9 @@ final class SettingsIndexTests: XCTestCase {
             XCTAssertFalse(prefs.looksLikeArc)
             // The five from 1.0.7, closing tabs after 12 hours, swipe back
             // closing a link's tab and Favorites; float and peek are on
-            // already. And Send links to a space, off by default.
-            XCTAssertEqual(prefs.setUpLikeArc().count, 9)
+            // already. And Send links to a space and the same tabs in every
+            // window, off by default.
+            XCTAssertEqual(prefs.setUpLikeArc().count, 10)
             XCTAssertTrue(prefs.looksLikeArc)
             prefs.restore(before)
             XCTAssertEqual(prefs.tabsLayout, layout)
@@ -142,6 +143,7 @@ final class SettingsIndexTests: XCTestCase {
             XCTAssertEqual(prefs.tabLife, .never)
             XCTAssertFalse(prefs.swipeBackCloses)
             XCTAssertFalse(prefs.sendsLinksToSpaces)
+            XCTAssertFalse(prefs.mirrorsTabs)
         }
     }
 
@@ -200,6 +202,12 @@ final class SettingsIndexTests: XCTestCase {
         XCTAssertTrue(SettingsIndex.find("autoplay").contains { $0.id == "media.click" })
         XCTAssertTrue(SettingsIndex.find("spelling").contains { $0.id == "autocorrect" })
         XCTAssertTrue(SettingsIndex.find("split").contains { $0.id == "note.split" })
+        // Its switch is gone (RetiredSettings), and the click has to be
+        // found somewhere: said, in no row on the page.
+        for words in ["peek", "shift click", "preview"] {
+            XCTAssertTrue(SettingsIndex.find(words).contains { $0.id == "note.peek" && $0.findOnly && $0.kind == .note }, words)
+        }
+        XCTAssertFalse(SettingsIndex.find("peek").contains { $0.id == "links.peek" })
         // Taken out of Settings in Lun (RetiredSettings): not found either.
         XCTAssertFalse(SettingsIndex.find("shift enter").contains { $0.id == "search.shift" })
         // The loading line is Lun's call now: no row, found by no words.
@@ -213,5 +221,65 @@ final class SettingsIndexTests: XCTestCase {
         XCTAssertEqual(bar?.findOnly, false, "a row drawn on the page")
         XCTAssertTrue(SettingsIndex.find("").isEmpty)
         XCTAssertTrue(SettingsIndex.find("zzzz nothing").isEmpty)
+    }
+
+    /// A row given a new name is still found by the one people learned.
+    func testARenamedRowIsFoundByItsOldName() {
+        for (old, id) in [("bring things over", "general.import"), ("little lun", "links.little"),
+                          ("peek into folded folders", "pins.folderPeek")] {
+            XCTAssertTrue(SettingsIndex.find(old).contains { $0.id == id }, old)
+        }
+    }
+
+    /// No row speaks as Search, which Lun was forked from: not of its menu,
+    /// nor of its makers' signature, which nothing here is checked against.
+    func testNoTextSpeaksAsSearch() {
+        for item in SettingsIndex.items {
+            for text in [item.title, item.detail, item.more ?? ""] {
+                for old in ["Search ›", "Office Commun"] {
+                    XCTAssertFalse(text.contains(old), "\(item.id): \(text)")
+                }
+            }
+        }
+    }
+
+    /// What is always on and has no switch is found by the words someone
+    /// would type for it, said to be there, and in no row on a page.
+    func testWhatIsAlwaysOnIsFoundByItsWords() throws {
+        let asked: [String: [String]] = [
+            "note.optionLink": ["option click", "split", "open beside"],
+            "note.rename": ["rename", "double click"],
+            "note.sleep": ["sleep", "memory", "suspend"],
+            "note.float": ["picture in picture", "pip", "floating"],
+            "note.topSuggestion": ["return", "top hit", "first suggestion"],
+            "note.closeBack": ["previous tab", "goes back"],
+        ]
+        for (id, searches) in asked {
+            let item = try XCTUnwrap(SettingsIndex.item(id), id)
+            XCTAssertTrue(item.kind == .note && item.findOnly && item.keys.isEmpty, id)
+            XCTAssertTrue(item.detail.hasPrefix("Always there: "), item.detail)
+            for words in searches {
+                XCTAssertTrue(SettingsIndex.find(words).contains { $0.id == id }, "\(words) finds \(id)")
+            }
+        }
+    }
+
+    /// Each says only what Lun is fixed at, or does at its default: change
+    /// one of those, and its line here is no longer true.
+    func testWhatIsSaidToBeAlwaysThereIs() {
+        let fixed = Dictionary(uniqueKeysWithValues: RetiredSettings.fixed.map { ($0.key, $0.value) })
+        for key in ["links.optionSplit", "tabs.clickRenames", "field.top", "tabs.closeGoesBack"] {
+            XCTAssertEqual(fixed[key] as? Bool, true, key)
+        }
+        // At their default, a choice from before put aside.
+        for key in ["links.peek", "links.peekClick", "tabs.sleep", SleepPace.key, "float.leave"] {
+            XCTAssertTrue(RetiredSettings.keys.contains(key), key)
+        }
+        fresh {
+            let prefs = Preferences()
+            XCTAssertTrue(prefs.peeksLinks && prefs.sleepsTabs && prefs.floatsOnLeave)
+            XCTAssertEqual(prefs.peekClick, .shift)
+            XCTAssertEqual(SleepPace.normal.wait, 30 * 60)
+        }
     }
 }

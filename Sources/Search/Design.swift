@@ -39,12 +39,9 @@ enum Palette {
     static let fill = Color(nsColor: NS.fill)
     static let fillHover = Color(nsColor: NS.fillHover)
     static let rule = Color(nsColor: NS.rule)
-    /// A site's chip under a new tab's field at rest (HomeTiles.swift): half
-    /// a fill, so a line of them reads as one quiet row on the card. Under
-    /// the pointer or the keys it is a fill.
+    /// Half a fill: what the pointer is over, where the one picked has the
+    /// fill (the address field's rows), so the two aren't taken for each other.
     static let chip = Color(nsColor: NS.chip)
-    /// The chip that adds a site: fainter still, until it is pointed at.
-    static let chipFaint = Color(nsColor: NS.chipFaint)
     /// What a chosen part of a picker lies on.
     static let knob = Color(nsColor: NS.knob)
     /// The only two that aren't grey: a connection nobody can read on the
@@ -188,7 +185,6 @@ enum Palette {
         static let fillHover = shade(0.11, 0.13, more: (0.19, 0.17))
         static let rule = shade(0.10, 0.10, more: (0.50, 0.45))
         static let chip = shade(0.035, 0.04, more: (0.07, 0.08))
-        static let chipFaint = shade(0.02, 0.025, more: (0.045, 0.05))
         static let soft = shade(0.75, 0.75, more: (0.95, 0.96))
         static let ring = shade(0.35, 0.35, more: (0.65, 0.65))
         static let drop = shade(0.16, 0.16, more: (0.55, 0.55))
@@ -702,7 +698,7 @@ enum Metrics {
 /// of rows or a field, what floats over the page from a field (the
 /// launcher, a list under it), and a panel or a question. A shape inside
 /// another takes the outer's less the gap between them, so their curves run
-/// alongside: a theme's ring is 13 round a 10 picture, 3 away.
+/// alongside: a field's ring is 13 round a 10 field, 3 away.
 enum Radius {
     static let control: CGFloat = 6
     static let row: CGFloat = 8
@@ -731,6 +727,9 @@ struct Elevated<S: InsettableShape>: ViewModifier {
     /// (PanelGlass) rather than `fill`, and casts its shadow only round
     /// itself: the shape it is cast from, under the pane, would show through.
     var glass: GlassStyle?
+    /// How much of the shadow and the hairline there is, 0 to 1: a peek
+    /// becoming the page it lay over comes down onto it (PeekPanel).
+    var lift: Double = 1
 
     func body(content: Content) -> some View {
         let dark = scheme == .dark
@@ -750,11 +749,12 @@ struct Elevated<S: InsettableShape>: ViewModifier {
                         PanelGlass(style: glass, shape: shape, fill: fill)
                     }
                 } else {
-                    lifted(shape.fill(fill))
+                    lifted(shape.fill(fill)).opacity(lift)
                 }
             }
             .overlay {
                 shape.strokeBorder(height == .lift ? Palette.edgeLift : Palette.edgeFloat, lineWidth: dark ? 1 : 0.5)
+                    .opacity(lift)
                     .allowsHitTesting(false)
             }
     }
@@ -778,9 +778,10 @@ struct Elevated<S: InsettableShape>: ViewModifier {
 
 extension View {
     /// On a card at `height` over what it lies on (see Elevated), of
-    /// `glass` when it is given.
-    func elevated<S: InsettableShape>(_ height: Elevation, in shape: S, fill: Color = Palette.raised, glass: GlassStyle? = nil) -> some View {
-        modifier(Elevated(height: height, shape: shape, fill: fill, glass: glass))
+    /// `glass` when it is given; with less than a whole `lift`, on its way down.
+    func elevated<S: InsettableShape>(_ height: Elevation, in shape: S, fill: Color = Palette.raised, glass: GlassStyle? = nil,
+                                      lift: Double = 1) -> some View {
+        modifier(Elevated(height: height, shape: shape, fill: fill, glass: glass, lift: lift))
     }
 }
 
@@ -918,29 +919,18 @@ struct EdgeGrip: View {
 // One spring for anything that moves between two places, one for anything that
 // arrives or leaves. Using the same two everywhere is most of why a thing feels
 // like a single piece of software rather than a pile of views.
-// When macOS Reduce Motion is on in System Settings, or Reduce animations in
-// Search's own, transitions become immediate so the interface does not jump
-// or slide.
+// When macOS Reduce Motion is on in System Settings, transitions become
+// immediate so the interface does not jump or slide.
 enum Motion {
     /// Whether interface transitions should be immediate, following the
-    /// Mac's own accessibility setting or Search's Reduce animations.
+    /// Mac's own accessibility setting.
     static var reduced: Bool {
-        instant || (testReduceMotion ?? NSWorkspace.shared.accessibilityDisplayShouldReduceMotion)
+        testReduceMotion ?? NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
     }
 
-    /// A test run's stand-in for the Mac's Reduce Motion, so what Reduce
-    /// animations does alone can be seen on a Mac that has it on.
+    /// A test run's stand-in for the Mac's Reduce Motion, so both ways can
+    /// be seen whatever the Mac running it has chosen.
     nonisolated(unsafe) static var testReduceMotion: Bool?
-
-    /// Settings › Appearance › Reduce animations, for Search alone: every
-    /// transition is immediate, as under Reduce Motion, and so are the fades
-    /// Reduce Motion keeps. The tab ⌘1–⌘9 picks is lit at once, the page
-    /// shows at once, a panel is there or gone. Kept here rather than read
-    /// from the settings each time, since quick is asked for in nearly every
-    /// row's body; Preferences sets it as it reads and writes the switch.
-    nonisolated(unsafe) static var instant = false
-
-    nonisolated static let instantKey = "motion.instant"
 
     /// Whether the Mac is short of power: Low Power Mode is on, or it is hot
     /// enough that macOS is holding its processors back. Then the two springs
@@ -981,12 +971,17 @@ enum Motion {
     }
 
     static var glide: Animation? {
-        reduced ? nil : light ? .easeOut(duration: 0.16) : .spring(response: 0.34, dampingFraction: 0.82)
+        reduced ? nil : light ? .easeOut(duration: 0.16) : .spring(response: gliding.response, dampingFraction: gliding.damping)
     }
 
     static var settle: Animation? {
-        reduced ? nil : light ? .easeOut(duration: 0.16) : .spring(response: 0.30, dampingFraction: 0.86)
+        reduced ? nil : light ? .easeOut(duration: 0.16) : .spring(response: settling.response, dampingFraction: settling.damping)
     }
+
+    /// Their springs' numbers, for SwiftUI above and for Core Animation
+    /// below (`animation`), so the two move alike.
+    static let gliding: (response: Double, damping: Double) = (0.34, 0.82)
+    static let settling: (response: Double, damping: Double) = (0.30, 0.86)
 
     static var quick: Animation? {
         reduced ? nil : .easeOut(duration: 0.14)
@@ -1002,10 +997,15 @@ enum Motion {
 
     /// One thing fading into another with nothing moving: a page's cover,
     /// the line a tab says at rest, a hint. A fade is what Reduce Motion
-    /// asks for in place of movement, so the Mac's setting leaves it; only
-    /// Reduce animations in Settings takes it away.
+    /// asks for in place of movement, so the Mac's setting leaves it.
     static var dissolve: Animation? {
-        instant ? nil : .easeOut(duration: 0.2)
+        .easeOut(duration: 0.2)
+    }
+
+    /// The same kind shorter, for what is to be read as it comes: there
+    /// before what it rides on has come to rest (AnyTransition.peek).
+    static var reveal: Animation? {
+        .easeOut(duration: 0.12)
     }
 
     /// Something meant to be watched arrive, not just to be there: the
@@ -1089,9 +1089,9 @@ enum Motion {
         case .quick: return reduced ? 0 : 0.14
         case .settle: return reduced ? 0 : light ? 0.16 : 0.30
         case .glide: return reduced ? 0 : light ? 0.16 : 0.34
-        case .dissolve: return instant ? 0 : 0.2
+        case .dissolve: return 0.2
         case .slow: return reduced ? 0 : light ? 0.16 : 0.45
-        case .reveal: return instant ? 0 : 0.12
+        case .reveal: return 0.12
         }
     }
 
@@ -1131,15 +1131,15 @@ enum Motion {
     /// fade, so the Mac's Reduce Motion keeps it. Not on a test run, which
     /// reads what a window shows the moment it is up.
     @MainActor static func arrive(_ window: NSWindow) {
-        guard duration(.reveal) > 0, !Store.testing else { return }
+        guard !Store.testing else { return }
         window.alphaValue = 0
         run(.reveal) { window.animator().alphaValue = 1 }
     }
 
     /// The same panel going: faded out, then `gone` (which takes it out of
-    /// order). At once where nothing should move.
+    /// order). At once on a test run, as above.
     @MainActor static func leave(_ window: NSWindow, then gone: @escaping @MainActor () -> Void) {
-        guard duration(.reveal) > 0, !Store.testing, window.isVisible else { return gone() }
+        guard !Store.testing, window.isVisible else { return gone() }
         run(.reveal, { window.animator().alphaValue = 0 }, then: gone)
     }
 
@@ -1200,10 +1200,9 @@ enum Motion {
     /// With the Mac's Reduce Motion on, the column fades in place where it
     /// would slide, as Apple's own sidebars do under Reduce Motion: gone in
     /// one frame while everything else faded, it was hard to see where it
-    /// went. Search's own Reduce animations still means at once (see
-    /// `instant`).
+    /// went.
     static var fadesColumn: Bool {
-        !instant && reduced
+        reduced
     }
 
     /// That fade's length.
@@ -1212,20 +1211,53 @@ enum Motion {
     /// Motion.folding in Core Animation's terms, for the window's buttons,
     /// which a layer carries along with the column (Fold.slide).
     static func folding(out: Bool, keyPath: String) -> CABasicAnimation {
-        let fold = fold(out: out)
+        spring(fold(out: out), keyPath: keyPath)
+    }
+
+    /// A kind in Core Animation's terms, for a view of AppKit's whose layer
+    /// is moved by itself (SlidingHost): SwiftUI's own spring for settle and
+    /// glide rather than the bezier `timing` stands in with, and the short
+    /// ease-out they become when the Mac is short of power. Nil when nothing
+    /// should move; a fade's kind (reveal, dissolve) is there under the Mac's
+    /// Reduce Motion, and whoever asks for it moves nothing else on it.
+    static func animation(_ kind: Kind, keyPath: String) -> CABasicAnimation? {
+        let length = duration(kind)
+        guard length > 0 else { return nil }
+        if !light {
+            if kind == .settle { return spring(settling, keyPath: keyPath) }
+            if kind == .glide { return spring(gliding, keyPath: keyPath) }
+        }
+        let eased = CABasicAnimation(keyPath: keyPath)
+        eased.timingFunction = light ? CAMediaTimingFunction(name: .easeOut) : timing(kind)
+        eased.duration = length
+        return eased
+    }
+
+    /// SwiftUI's spring of these numbers as Core Animation takes one.
+    private static func spring(_ numbers: (response: Double, damping: Double), keyPath: String) -> CASpringAnimation {
         let spring = CASpringAnimation(keyPath: keyPath)
         spring.mass = 1
-        spring.stiffness = pow(2 * .pi / fold.response, 2)
-        spring.damping = 4 * .pi * fold.damping / fold.response
+        spring.stiffness = pow(2 * .pi / numbers.response, 2)
+        spring.damping = 4 * .pi * numbers.damping / numbers.response
         spring.duration = spring.settlingDuration
         return spring
     }
 
+    /// How far above its place the find bar starts as it comes in at the
+    /// page's top, and how far up it gets as it goes: less, since it is on
+    /// its way and faded by then.
+    static let barIn: CGFloat = -12
+    static let barOut: CGFloat = -8
+
+    /// The same both ways for what hangs from a box in the page (the
+    /// accounts, Apple Passwords' code card): out from under it, a little.
+    static let hung: CGFloat = -4
+
     // MARK: lengths that are one surface's own
     //
     // Each was tuned where it is used and keeps its number. They are here
-    // so that no file sets a length of its own, and so the two switches
-    // reach them: nought where nothing should move.
+    // so that no file sets a length of its own, and so Reduce Motion
+    // reaches them: nought where nothing should move.
 
     /// A hint over the page that is read and never pressed (the pointer's
     /// lock, "esc again" in full screen): there a little sooner than it
@@ -1242,9 +1274,7 @@ enum Motion {
 
     /// That line fading once the page is in. A fade, so the Mac's Reduce
     /// Motion keeps it.
-    static var lineFades: TimeInterval {
-        instant ? 0 : 0.3
-    }
+    static let lineFades: TimeInterval = 0.3
 
     /// One space's page fading into the next while the rows slide
     /// (PaneStage.show), on timing(.dissolve).
@@ -1367,7 +1397,7 @@ enum Motion {
     /// The check a finished download shows in its button for a moment,
     /// fading back to the arrow. A fade, as a dissolve is, a little quicker.
     static var checkFade: Animation? {
-        instant ? nil : .easeOut(duration: 0.16)
+        .easeOut(duration: 0.16)
     }
 
     // MARK: what follows the fingers
@@ -1386,26 +1416,14 @@ enum Motion {
     /// for it.
     static let spacePull: Double = 34
 
-    /// The floating video flung to a corner: critically damped, quick away
-    /// and into the corner without going past it, there within `within`.
-    static let fling: (pull: CGFloat, within: CGFloat) = (15, 0.6)
+    /// The floating video flung to a corner: critically damped, away at the
+    /// hand's speed and into the corner without going past it. It is over
+    /// when it has settled (Float.Flight), `within` at the very most.
+    static let fling: (pull: CGFloat, within: CGFloat) = (15, 1)
 
     /// The same let back out from a side: underdamped (`damping` is the
     /// ratio), a little past its place and back to it.
     static let flingBack: (pull: CGFloat, damping: CGFloat, within: CGFloat) = (16, 0.5, 0.9)
-
-    // MARK: what the system moves
-
-    /// Whether a popover comes and goes on the system's own animation:
-    /// `popover.animates = Motion.popovers` wherever an NSPopover is made.
-    /// A popover is the system's to move, and under the Mac's Reduce Motion
-    /// the system changes it itself; only Reduce animations is Lun's to
-    /// apply. One made by SwiftUI's `.popover` (PopoverSide) can't be told
-    /// either way and keeps the system's: the one exception to `instant`,
-    /// with menus, alerts and standard windows.
-    static var popovers: Bool {
-        !instant
-    }
 }
 
 /// Lun's wordmark: three letters from one round-ended stroke, drawn for Lun
@@ -1498,10 +1516,26 @@ extension AnyTransition {
     /// The same from its middle.
     static var card: AnyTransition { card() }
 
+    /// A peek at a link: out of the link, at `anchor`, and back into it.
+    /// It is seen well before it is full size, so its page can be read while
+    /// it settles, and has gone before it is far on its way back.
+    static func peek(from anchor: UnitPoint) -> AnyTransition {
+        .asymmetric(insertion: .scale(scale: 0.86, anchor: anchor)
+                        .combined(with: .opacity.animation(Motion.reduced ? nil : Motion.reveal)),
+                    removal: .scale(scale: 0.92, anchor: anchor).combined(with: .opacity))
+    }
+
     /// What comes in along an edge and leaves by it: a toast at the foot,
     /// the find bar at the top.
     static func bar(_ edge: Edge) -> AnyTransition {
         .move(edge: edge).combined(with: .opacity)
+    }
+
+    /// The find bar over a peek, as far as the stage's own slides over a
+    /// tab's page (SlidingHost).
+    static var findBar: AnyTransition {
+        .asymmetric(insertion: .offset(y: Motion.barIn).combined(with: .opacity),
+                    removal: .offset(y: Motion.barOut).combined(with: .opacity))
     }
 
     /// One page of several replacing another: in from where it is going,
@@ -1910,7 +1944,7 @@ struct CardClip: ViewModifier, Animatable {
 
         func updateNSView(_ view: NSView, context: Context) {
             guard let unseen = view as? Unseen, let window = view.window else { return }
-            // The window's stage: two pages' (PaneStage), or the one page's.
+            // The window's stage (PaneStage), or a page's own where that isn't up.
             if unseen.stage?.window !== window {
                 unseen.stage = Self.find(in: window.contentView)
             }
