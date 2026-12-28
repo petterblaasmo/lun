@@ -850,14 +850,16 @@ final class History: ObservableObject {
             known(site, fit)
         }
 
-        // Room left: a typo (#762), fit 1. Slowest, so only then, from three letters.
-        guard best.count < limit, needle.count >= 3 else { return best.map(\.0) }
+        // Room left: a typo (#762), fit 1. Slowest, so only then, and only
+        // with a word long enough to be forgiven one.
+        let typed = needle.split(whereSeparator: \.isWhitespace).map { Fuzzy.Word($0) }
+        guard best.count < limit, typed.contains(where: { $0.typos > 0 }) else { return best.map(\.0) }
         for (key, text) in pageText {
-            guard Fuzzy.match(words, in: text.findable) == 0, let visit = visits[key] else { continue }
+            guard Fuzzy.match(typed, in: text.findable) == 0, let visit = visits[key] else { continue }
             visited(visit, text, 1)
         }
         for site in History.knownText where !visitedHosts.contains(site.host) {
-            guard Fuzzy.match(words, in: site.findable) == 0 else { continue }
+            guard Fuzzy.match(typed, in: site.findable) == 0 else { continue }
             known(site, 1)
         }
 
