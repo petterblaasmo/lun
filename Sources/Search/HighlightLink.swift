@@ -309,11 +309,11 @@ extension HighlightLink {
             let words = NSSelectorFromString("_getTextFragmentMatchWithCompletionHandler:")
             let ranges = NSSelectorFromString("_textFragmentRangesWithCompletionHandlerForTesting:")
             guard page.responds(to: words), page.responds(to: ranges) else { return answer(["error": "WebKit doesn't say"]) }
-            typealias Ask<Said> = @convention(c) (AnyObject, Selector, @escaping @convention(block) (Said?) -> Void) -> Void
-            unsafeBitCast(page.method(for: words), to: Ask<NSString>.self)(page, words) { text in
-                unsafeBitCast(page.method(for: ranges), to: Ask<NSArray>.self)(page, ranges) { found in
+            typealias Ask = @convention(c) (AnyObject, Selector, @escaping @convention(block) (AnyObject?) -> Void) -> Void
+            unsafeBitCast(page.method(for: words), to: Ask.self)(page, words) { text in
+                unsafeBitCast(page.method(for: ranges), to: Ask.self)(page, ranges) { found in
                     let at = (found as? [NSValue] ?? []).map(\.rangeValue).map { [$0.location, $0.length] }
-                    answer(["words": text as String? ?? "", "at": at])
+                    answer(["words": text as? String ?? "", "at": at])
                 }
             }
             return
