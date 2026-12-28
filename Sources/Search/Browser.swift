@@ -348,7 +348,12 @@ final class Browser: NSObject, ObservableObject {
     }
     /// The dropdown off the button. One overlay at a time (see `sole`).
     @Published var bookmarksOpen = false {
-        didSet { if bookmarksOpen, !oldValue, !sole(.bookmarks) { bookmarksOpen = false } }
+        didSet {
+            guard bookmarksOpen, !oldValue else { return }
+            guard sole(.bookmarks) else { bookmarksOpen = false; return }
+            // In the column of icons both hang off the Library's door.
+            if librarySlide.hangs { librarySlide.hangs = false }
+        }
     }
     /// What hangs off the button instead of the list: the card for one
     /// bookmark, its name and folder, as ⇧⌘B opens it.
