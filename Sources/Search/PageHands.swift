@@ -187,6 +187,57 @@ enum PageScripts {
     })
     """#
 
+    /// The press about to come on `el`, watched: a click's, once touch has
+    /// found where it goes. It takes the focus from the field that has it,
+    /// and a page may draw the button's label again as the field lets go, as
+    /// Apple's contact form does on every blur. WebKit, Safari's too, gives
+    /// no click to a press whose text is gone when it ends (Chrome and
+    /// Firefox do for a new text, w3c/pointerevents#576), so Send message
+    /// did nothing.
+    ///
+    /// `el` is clicked once when it was pressed and let go of, something
+    /// that was under the pointer went in between, and no click came, a
+    /// real one or the page's own: WebKit sends the real one in the same
+    /// turn as the release, so a turn later it isn't coming. Nothing is
+    /// clicked for a page that answers the press itself: one that cancels
+    /// it, or that draws the label again only as it is let go. Your own
+    /// clicks are left as Safari has them.
+    private static let pressWatch = #"""
+    function watchPress(el) {
+      var press = null, under = [], gone = false, clicked = false;
+      // By the path, which goes into open shadow roots: out here, what is
+      // pressed in one is only its host.
+      function on(e) { return e.composedPath().indexOf(el) >= 0; }
+      var heard = {
+        mousedown: function (e) {
+          if (!on(e)) return;
+          press = e;
+          var path = e.composedPath(), spot = path[0];
+          var inside = spot.assignedNodes ? spot.assignedNodes({ flatten: true }) : spot.childNodes;
+          under = path.slice(0, path.indexOf(el)).concat(Array.prototype.slice.call(inside));
+        },
+        pointerup: function () { gone = under.some(function (n) { return !n.isConnected; }); },
+        mouseup: function (e) {
+          if (!press) return;
+          var lost = gone && on(e) && !press.defaultPrevented;
+          setTimeout(function () {
+            if (lost && !clicked && el.isConnected && !el.disabled) el.click();
+            done();
+          }, 0);
+        },
+        click: function (e) { if (on(e)) clicked = true; }
+      };
+      function done() {
+        clearTimeout(late);
+        for (var type in heard) removeEventListener(type, heard[type], true);
+      }
+      for (var type in heard) addEventListener(type, heard[type], true);
+      // A press that never comes: its agent was stopped just then.
+      var late = setTimeout(done, 1000);
+    }
+
+    """#
+
     private static let touchBody = #"""
     (function (key, snap, i, how, text, replace, strict) {
       function no(code, message) { return JSON.stringify({ error: code, message: message }); }
@@ -267,6 +318,7 @@ enum PageScripts {
           q = parts.join(' > ');
           if (document.querySelector(q) !== el) q = null;
         }
+        watchPress(el);
         return JSON.stringify({ ok: true, selector: q, at: [Math.round(x), Math.round(y)], box: boxOf(el) });
       }
       // Ticked or not, as asked, through a click of its own when it isn't.
@@ -483,7 +535,7 @@ enum PageScripts {
     /// fields. A nil text for "verify" checks against what "focus" kept.
     static func touch(key: String, snap: Int, index: Int, how: String, text: String?,
                       replace: Bool, strict: Bool = false) -> String {
-        call(touchBody, [key, snap, index, how, text ?? NSNull(), replace, strict])
+        call(pressWatch + touchBody, [key, snap, index, how, text ?? NSNull(), replace, strict])
     }
 
     static func check(_ condition: [String: Any]) -> String {
