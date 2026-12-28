@@ -1076,6 +1076,8 @@ private struct TabPill: View, Equatable {
     private let pickedAmongOthers: Bool
     /// Bumped when what was typed in a tab can't be gone to (see Shake).
     private let refusals: Int
+    /// The peek opened from it, while it is up.
+    private let peek: Tab?
 
     init(browser: Browser, prefs: Preferences, tab: Tab, live: Bool, width: CGFloat, room: CGFloat,
          pill: Namespace.ID, close: @escaping () -> Void) {
@@ -1092,6 +1094,7 @@ private struct TabPill: View, Equatable {
         selected = browser.selectedTabIDs.contains(tab.id)
         pickedAmongOthers = browser.isPickedAmongOthers(tab)
         refusals = browser.refusals
+        peek = browser.peek(of: tab)
     }
 
     /// The close action is left out: it closes the same tab every time.
@@ -1100,6 +1103,7 @@ private struct TabPill: View, Equatable {
             && a.width == b.width && a.room == b.room && a.pill == b.pill && a.editing == b.editing
             && a.lettering == b.lettering && a.selected == b.selected
             && a.pickedAmongOthers == b.pickedAmongOthers && a.refusals == b.refusals
+            && a.peek === b.peek
     }
 
     @State private var hovering = false
@@ -1205,6 +1209,10 @@ private struct TabPill: View, Equatable {
                 .padding(.horizontal, 7)
                 .padding(.vertical, 6)
                 .frame(width: span)
+                .overlay(alignment: .topTrailing) {
+                    if let peek, !lettering { PeekBadge(page: peek, size: 12).padding(1) }
+                }
+                .animation(Motion.quick, value: peek?.id)
             } else {
                 loose
             }
@@ -1273,6 +1281,16 @@ private struct TabPill: View, Equatable {
         .transition(.row(from: .leading))
     }
 
+    /// On its icon's corner, not at its end as a row has it: the cross and the
+    /// speaker are there, and a narrow tab has no more.
+    private var peekOnMark: some View {
+        ZStack {
+            if let peek { PeekBadge(page: peek, size: 11) }
+        }
+        .offset(x: 5, y: -4)
+        .animation(Motion.quick, value: peek?.id)
+    }
+
     @ViewBuilder
     private var loose: some View {
         if compact {
@@ -1288,6 +1306,7 @@ private struct TabPill: View, Equatable {
                     Mark(icon: prefs.glyph == .icons ? tab.icon : nil, letter: tab.monogram, size: 15, dim: dim,
                          contrast: prefs.highContrastText, globe: prefs.glyph == .icons)
                         .overlay(alignment: .bottomTrailing) { AgentMark(tab: tab) }
+                        .overlay(alignment: .topTrailing) { peekOnMark }
                 }
             }
             .frame(width: 16, height: 16)
@@ -1319,6 +1338,7 @@ private struct TabPill: View, Equatable {
                         Mark(icon: prefs.glyph == .icons ? tab.icon : nil, letter: tab.monogram, size: Metrics.tabMark, dim: dim,
                              contrast: prefs.highContrastText, globe: prefs.glyph == .icons)
                             .overlay(alignment: .bottomTrailing) { AgentMark(tab: tab) }
+                            .overlay(alignment: .topTrailing) { peekOnMark }
                     }
                     if tab.bench, !tab.agent {
                         // A script's tab, not yours.

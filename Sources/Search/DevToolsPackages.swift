@@ -707,8 +707,10 @@ final class DevToolsHostBridge: NSObject, SearchDevToolsHost {
     func invalidate() { DevToolsPackages.shared.invalidate() }
 
     /// Motion's own answer, so the panels hold still when the rest of the
-    /// window does.
+    /// window does, and whether the Mac is short of power, so they go over
+    /// to its short fades with it.
     var reducesMotion: Bool { Motion.reduced }
+    var lightensMotion: Bool { Motion.light }
 
     private func tab(_ web: WKWebView) -> Tab? { DevToolsPackages.shared.tab(for: web) }
 }

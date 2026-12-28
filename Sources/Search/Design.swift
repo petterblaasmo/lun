@@ -571,6 +571,9 @@ struct Elevated<S: InsettableShape>: ViewModifier {
     /// (PanelGlass) rather than `fill`, and casts its shadow only round
     /// itself: the shape it is cast from, under the pane, would show through.
     var glass: GlassStyle?
+    /// How much of the shadow and the hairline there is, 0 to 1: a peek
+    /// becoming the page it lay over comes down onto it (PeekPanel).
+    var lift: Double = 1
 
     func body(content: Content) -> some View {
         let dark = scheme == .dark
@@ -590,13 +593,14 @@ struct Elevated<S: InsettableShape>: ViewModifier {
                         PanelGlass(style: glass, shape: shape, fill: fill)
                     }
                 } else {
-                    lifted(shape.fill(fill))
+                    lifted(shape.fill(fill)).opacity(lift)
                 }
             }
             .overlay {
                 shape.strokeBorder(dark ? Color.white.opacity(height == .lift ? 0.08 : 0.10)
                                         : Color.black.opacity(height == .lift ? 0.05 : 0.08),
                                    lineWidth: dark ? 1 : 0.5)
+                    .opacity(lift)
                     .allowsHitTesting(false)
             }
     }
@@ -620,9 +624,10 @@ struct Elevated<S: InsettableShape>: ViewModifier {
 
 extension View {
     /// On a card at `height` over what it lies on (see Elevated), of
-    /// `glass` when it is given.
-    func elevated<S: InsettableShape>(_ height: Elevation, in shape: S, fill: Color = Palette.raised, glass: GlassStyle? = nil) -> some View {
-        modifier(Elevated(height: height, shape: shape, fill: fill, glass: glass))
+    /// `glass` when it is given; with less than a whole `lift`, on its way down.
+    func elevated<S: InsettableShape>(_ height: Elevation, in shape: S, fill: Color = Palette.raised, glass: GlassStyle? = nil,
+                                      lift: Double = 1) -> some View {
+        modifier(Elevated(height: height, shape: shape, fill: fill, glass: glass, lift: lift))
     }
 }
 
@@ -809,12 +814,17 @@ enum Motion {
     }
 
     static var glide: Animation? {
-        reduced ? nil : light ? .easeOut(duration: 0.16) : .spring(response: 0.34, dampingFraction: 0.82)
+        reduced ? nil : light ? .easeOut(duration: 0.16) : .spring(response: gliding.response, dampingFraction: gliding.damping)
     }
 
     static var settle: Animation? {
-        reduced ? nil : light ? .easeOut(duration: 0.16) : .spring(response: 0.30, dampingFraction: 0.86)
+        reduced ? nil : light ? .easeOut(duration: 0.16) : .spring(response: settling.response, dampingFraction: settling.damping)
     }
+
+    /// Their springs' numbers, for SwiftUI above and for Core Animation
+    /// below (`animation`), so the two move alike.
+    static let gliding: (response: Double, damping: Double) = (0.34, 0.82)
+    static let settling: (response: Double, damping: Double) = (0.30, 0.86)
 
     static var quick: Animation? {
         reduced ? nil : .easeOut(duration: 0.14)
@@ -833,6 +843,12 @@ enum Motion {
     /// asks for in place of movement, so the Mac's setting leaves it.
     static var dissolve: Animation? {
         .easeOut(duration: 0.2)
+    }
+
+    /// The same kind shorter, for what is to be read as it comes: there
+    /// before what it rides on has come to rest (AnyTransition.peek).
+    static var reveal: Animation? {
+        .easeOut(duration: 0.12)
     }
 
     /// Something meant to be watched arrive, not just to be there: the
@@ -1063,14 +1079,47 @@ enum Motion {
             eased.duration = slide
             return eased
         }
-        let fold = fold(out: out)
+        return spring(fold(out: out), keyPath: keyPath)
+    }
+
+    /// A kind in Core Animation's terms, for a view of AppKit's whose layer
+    /// is moved by itself (SlidingHost): SwiftUI's own spring for settle and
+    /// glide rather than the bezier `timing` stands in with, and the short
+    /// ease-out they become when the Mac is short of power. Nil when nothing
+    /// should move; a fade's kind (reveal, dissolve) is there under the Mac's
+    /// Reduce Motion, and whoever asks for it moves nothing else on it.
+    static func animation(_ kind: Kind, keyPath: String) -> CABasicAnimation? {
+        let length = duration(kind)
+        guard length > 0 else { return nil }
+        if !light {
+            if kind == .settle { return spring(settling, keyPath: keyPath) }
+            if kind == .glide { return spring(gliding, keyPath: keyPath) }
+        }
+        let eased = CABasicAnimation(keyPath: keyPath)
+        eased.timingFunction = light ? CAMediaTimingFunction(name: .easeOut) : timing(kind)
+        eased.duration = length
+        return eased
+    }
+
+    /// SwiftUI's spring of these numbers as Core Animation takes one.
+    private static func spring(_ numbers: (response: Double, damping: Double), keyPath: String) -> CASpringAnimation {
         let spring = CASpringAnimation(keyPath: keyPath)
         spring.mass = 1
-        spring.stiffness = pow(2 * .pi / fold.response, 2)
-        spring.damping = 4 * .pi * fold.damping / fold.response
+        spring.stiffness = pow(2 * .pi / numbers.response, 2)
+        spring.damping = 4 * .pi * numbers.damping / numbers.response
         spring.duration = spring.settlingDuration
         return spring
     }
+
+    /// How far above its place the find bar starts as it comes in at the
+    /// page's top, and how far up it gets as it goes: less, since it is on
+    /// its way and faded by then.
+    static let barIn: CGFloat = -12
+    static let barOut: CGFloat = -8
+
+    /// The same both ways for what hangs from a box in the page (the
+    /// accounts, Apple Passwords' code card): out from under it, a little.
+    static let hung: CGFloat = -4
 
     // MARK: lengths that are one surface's own
     //
@@ -1335,10 +1384,26 @@ extension AnyTransition {
     /// The same from its middle.
     static var card: AnyTransition { card() }
 
+    /// A peek at a link: out of the link, at `anchor`, and back into it.
+    /// It is seen well before it is full size, so its page can be read while
+    /// it settles, and has gone before it is far on its way back.
+    static func peek(from anchor: UnitPoint) -> AnyTransition {
+        .asymmetric(insertion: .scale(scale: 0.86, anchor: anchor)
+                        .combined(with: .opacity.animation(Motion.reduced ? nil : Motion.reveal)),
+                    removal: .scale(scale: 0.92, anchor: anchor).combined(with: .opacity))
+    }
+
     /// What comes in along an edge and leaves by it: a toast at the foot,
     /// the find bar at the top.
     static func bar(_ edge: Edge) -> AnyTransition {
         .move(edge: edge).combined(with: .opacity)
+    }
+
+    /// The find bar over a peek, as far as the stage's own slides over a
+    /// tab's page (SlidingHost).
+    static var findBar: AnyTransition {
+        .asymmetric(insertion: .offset(y: Motion.barIn).combined(with: .opacity),
+                    removal: .offset(y: Motion.barOut).combined(with: .opacity))
     }
 
     /// One page of several replacing another: in from where it is going,

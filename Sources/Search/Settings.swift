@@ -736,6 +736,7 @@ struct SettingsPanel: View {
         // browser without it, so there is nothing here to connect.
         case "passwords.apple": return ApplePasswords.shared.entitled ? item.detail : ApplePasswords.needsEntitlement
         case "shield": return shield.trouble ?? item.detail
+        case "note.peek": return "Always there: \(prefs.peekClick.title) it"
         case "updates.version": return versionDetail
         case "arc.import": return arcHere ? item.detail : "Arc isn't on this Mac. Bring Things Over can read an export"
         default: return item.detail
@@ -882,7 +883,10 @@ struct SettingsPanel: View {
             Segmented(options: TabsLayout.offered(keeping: browser.layout.tabsLayout).map { ($0, $0.title) },
                       selection: Binding(
                         get: { browser.layout.tabsLayout },
-                        set: { layout in withAnimation(Motion.glide) { prefs.tabsLayout = layout } }
+                        set: { layout in
+                            if layout == browser.layout.tabsLayout { Browser.showTabs() }
+                            withAnimation(Motion.glide) { prefs.tabsLayout = layout }
+                        }
                       ))
         case "sidebar.hides": Switch(on: $prefs.sideHides)
         case "sidebar.slides": Switch(on: $prefs.slidesColumn)

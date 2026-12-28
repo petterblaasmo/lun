@@ -54,6 +54,9 @@ public protocol SearchDevToolsHost: NSObjectProtocol {
     /// host from before it says nothing, and the package goes by the Mac's
     /// own setting.
     @objc optional var reducesMotion: Bool { get }
+    /// Springs are a short ease-out: the Mac is in Low Power Mode, or too
+    /// hot to keep its pace.
+    @objc optional var lightensMotion: Bool { get }
 }
 
 /// A package, as Search sees it. Every call is on the main thread.

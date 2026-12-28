@@ -205,6 +205,9 @@ private struct SplitTabHalf: View {
     }
     private var atRest: Bool { rest != nil }
     private var dim: Bool { prefs.dimsSleepingTabs && tab.asleep && !focused && !hovering }
+    /// The peek opened from it, up or waiting: at its line's end in the
+    /// column, under the cross, and on its mark across the top.
+    private var peek: Tab? { browser.peek(of: tab) }
 
     private var laidOut: some View {
         row
@@ -321,7 +324,12 @@ private struct SplitTabHalf: View {
                 // one under the other. Across the top the half under the
                 // pointer has its own, taking its place from the title, as a
                 // tab's does (#1030).
-                if interactive && stacked { closeButton }
+                if interactive && stacked {
+                    closeButton
+                        .overlay(alignment: .trailing) {
+                            if let peek { PeekBadge(page: peek, size: 16).opacity(hovering ? 0 : 1).allowsHitTesting(false) }
+                        }
+                }
                 else if interactive && hovering && browser.editingTab == nil {
                     closeButton
                         .help(first ? "Close the left page" : last ? "Close the right page" : "Close this page")
@@ -341,6 +349,9 @@ private struct SplitTabHalf: View {
                 if prefs.glyph == .icons || !tab.isBlank || narrow {
                     Mark(icon: prefs.glyph == .icons ? tab.icon : nil, letter: tab.monogram, size: stacked ? 16 : 13, dim: dim, globe: prefs.glyph == .icons)
                         .frame(width: stacked ? 15 : 13, height: stacked ? 15 : 13)
+                        .overlay(alignment: .topTrailing) {
+                            if !stacked, let peek { PeekBadge(page: peek, size: 11).offset(x: 5, y: -4) }
+                        }
                 }
                 if tab.shy {
                     Image(systemName: "eye.slash")

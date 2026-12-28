@@ -156,7 +156,9 @@ def setup(**prefs):
     for p in pids(): subprocess.run(["kill", p])
     started.clear()
     time.sleep(1); wipe()
-    for k in ["bench", "welcomed"]: subprocess.run(["defaults", "write", SUITE, k, "-bool", "true"])
+    # Someone who knows what ⌘S does (Fold.sayFolded): its line, said once
+    # ever, would come up in the first fold of every probe.
+    for k in ["bench", "welcomed", "fold.told"]: subprocess.run(["defaults", "write", SUITE, k, "-bool", "true"])
     for k, v in prefs.items(): subprocess.run(["defaults", "write", SUITE, k, "-bool", "true" if v else "false"])
 def launch(link=None, measure=False):
     """Started hidden; with `link`, handed it to launch with, where the

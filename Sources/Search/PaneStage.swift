@@ -228,22 +228,39 @@ final class PaneStage: NSView {
     private var focused: Tab.ID?
     private var findBar: FindHost?
     private var findWidth: CGFloat?
+    /// The bar coming next was over a peek, which is now the page here
+    /// (Browser.landPeek): in its place at once.
+    var findStands = false
 
     /// The controls belong to the stage so they stay above WebKit, below
-    /// window panels, and follow every layout of the focused page.
+    /// window panels, and follow every layout of the focused page. Kept
+    /// until the bar has faded; ⌘F before then has the same one turn round.
     func showFind(_ browser: Browser?) {
+        defer { findStands = false }
         guard let browser else {
-            findBar?.removeFromSuperview()
-            findBar = nil
-            findWidth = nil
+            findBar?.go(to: Motion.barOut, on: .quick) { [weak self] in
+                self?.findBar?.removeFromSuperview()
+                self?.findBar = nil
+                self?.findWidth = nil
+            }
             return
         }
-        if findBar == nil {
-            let bar = FindHost(rootView: FindBar(browser: browser))
+        let bar: FindHost
+        if let findBar {
+            bar = findBar
+        } else {
+            bar = FindHost(rootView: FindBar(browser: browser))
             bar.rootView.onPillFrame = { [weak bar] in bar?.pillFrame = $0 }
             findBar = bar
             addSubview(bar, positioned: .above, relativeTo: nil)
         }
+        // Closed and opened again, the words are new ones (FindState).
+        if bar.rootView.seeking !== browser.seeking {
+            var view = FindBar(browser: browser, availableWidth: findWidth)
+            view.onPillFrame = bar.rootView.onPillFrame
+            bar.rootView = view
+        }
+        if findStands { bar.stand() } else { bar.come(from: Motion.barIn, on: .settle) }
         needsLayout = true
     }
 
@@ -256,9 +273,11 @@ final class PaneStage: NSView {
     /// above the pages for the reason the accounts are.
     func showPairing(_ pairing: (browser: Browser, pairing: Browser.ApplePairing)?) {
         guard let pairing else {
-            pairingCard?.removeFromSuperview()
-            pairingCard = nil
-            pairingFor = nil
+            pairingCard?.go(to: Motion.hung, on: .reveal) { [weak self] in
+                self?.pairingCard?.removeFromSuperview()
+                self?.pairingCard = nil
+                self?.pairingFor = nil
+            }
             return
         }
         let view = ApplePairingCard(browser: pairing.browser, apple: pairing.browser.applePasswords, pairing: pairing.pairing)
@@ -272,6 +291,7 @@ final class PaneStage: NSView {
         host.rootView = FromTopLeft(content: view)
         host.spot = pairing.pairing.spot
         pairingFor = pairing.pairing.tab
+        host.come(from: Motion.hung, on: .quick)
         needsLayout = true
     }
 
@@ -280,9 +300,11 @@ final class PaneStage: NSView {
     /// seen, though the list was up and a click on the box did nothing.
     func showAccounts(_ accounts: (browser: Browser, asked: Browser.Suggesting)?) {
         guard let accounts else {
-            accountList?.removeFromSuperview()
-            accountList = nil
-            accountsFor = nil
+            accountList?.go(to: Motion.hung, on: .reveal) { [weak self] in
+                self?.accountList?.removeFromSuperview()
+                self?.accountList = nil
+                self?.accountsFor = nil
+            }
             return
         }
         var view = AccountList(browser: accounts.browser, asked: accounts.asked)
@@ -297,6 +319,7 @@ final class PaneStage: NSView {
         host.spot = accounts.asked.spot
         host.rootView = FromTopLeft(content: view)
         accountsFor = accounts.asked.tab
+        host.come(from: Motion.hung, on: .quick)
         needsLayout = true
     }
     fileprivate var slots: [StageView] = []
@@ -327,6 +350,9 @@ final class PaneStage: NSView {
     private var snapped = false
     /// Just let go of: the pair then told of it is no move to show.
     fileprivate var dragged = false
+    /// A page already drawn where it is about to be, over the stage (a peek
+    /// kept beside its page, Browser.landPeek): coming in is no move to show.
+    var arrived: Tab.ID?
     /// Which change is the latest: a picture that arrives for an older one
     /// is let go.
     fileprivate var generation = 0
@@ -349,8 +375,9 @@ final class PaneStage: NSView {
         if let monitor { NSEvent.removeMonitor(monitor) }
     }
 
+    /// AppKit asks for this again at any time, after `paint` too.
     override func updateLayer() {
-        layer?.backgroundColor = Palette.NS.ground.cgColor
+        paintGround()
     }
 
     // MARK: - what is shown
@@ -462,6 +489,12 @@ final class PaneStage: NSView {
         paint()
     }
 
+    /// The pages' own ground behind them, and none round cards: it showed as
+    /// four square specks outside their round corners.
+    private func paintGround() {
+        layer?.backgroundColor = (corner > 0 ? NSColor.clear : Palette.NS.ground).cgColor
+    }
+
     /// The cards' edges and shadows, in this appearance's colours; nothing
     /// without corners, where the pages fill the stage as they always did.
     private func paint() {
@@ -470,7 +503,7 @@ final class PaneStage: NSView {
         effectiveAppearance.performAsCurrentDrawingAppearance {
             let edge = NSColor.labelColor.withAlphaComponent(CardEdge.edge).cgColor
             let ground = Palette.NS.ground.cgColor
-            layer?.backgroundColor = card ? NSColor.clear.cgColor : ground
+            paintGround()
             let hairline = 1 / max(1, window?.backingScaleFactor ?? 2)
             for slot in slots {
                 slot.layer?.borderWidth = card ? hairline : 0
@@ -579,10 +612,7 @@ final class PaneStage: NSView {
         // (DevStatus.swift): the page that much shorter, and SwiftUI draws
         // the line in the room left — not while the page fills the screen,
         // nor on one too short to spare it.
-        for index in tabs.indices where footed(tabs[index]) {
-            let room = DevFoot.room(tabs[index])
-            if frames[index].height > room + DevStatusLine.height * 3 { frames[index].size.height -= room }
-        }
+        for index in tabs.indices { frames[index].size.height = height(of: tabs[index], in: frames[index].height) }
         for (index, slot) in slots.enumerated() {
             let frame = index < frames.count ? frames[index] : .zero
             let visible = index < tabs.count && shown(index) && frame.width > 0
@@ -627,9 +657,9 @@ final class PaneStage: NSView {
                     findWidth = page.width
                     bar.rootView.availableWidth = page.width
                 }
-                let width = min(440, page.width)
+                let width = min(FindHost.room.width, page.width)
                 bar.frame = CGRect(x: page.maxX - width, y: page.minY,
-                                   width: width, height: min(60, page.height))
+                                   width: width, height: min(FindHost.room.height, page.height))
             }
         }
         if let host = pairingCard {
@@ -662,6 +692,34 @@ final class PaneStage: NSView {
         }
     }
 
+    /// Where `tab`'s page would be in the window, from its top left, if the
+    /// stage showed it now: alone, or as one of `split`. What a peek being
+    /// kept grows to before it is on the stage (Browser.keepPeek), so it is
+    /// worked out as layout() places the pages. None where `split` has no
+    /// room, and the stage would show one page of it alone.
+    func place(for tab: Tab, in split: TabSplit? = nil) -> CGRect? {
+        guard let content = window?.contentView else { return nil }
+        var frame = goalArea
+        if let split {
+            guard let index = split.tabs.firstIndex(of: tab.id), immersedID == nil, fits(split.tabs.count) else { return nil }
+            let gutters = CGFloat(split.tabs.count - 1) * Self.gutter
+            let widths = Self.widths(split.sizes, room: frame.width - gutters)
+            frame.origin.x += widths[..<index].reduce(0, +) + CGFloat(index) * Self.gutter
+            frame.size.width = widths[index]
+        }
+        frame.size.height = height(of: tab, in: frame.height)
+        guard frame.width > 0, frame.height > 0 else { return nil }
+        let seen = convert(frame, to: nil)
+        return CGRect(x: seen.minX, y: content.bounds.height - seen.maxY, width: seen.width, height: seen.height)
+    }
+
+    /// A page's height in a slot `height` tall, less the status line it has.
+    private func height(of tab: Tab, in height: CGFloat) -> CGFloat {
+        guard footed(tab) else { return height }
+        let room = DevFoot.room(tab)
+        return height > room + DevStatusLine.height * 3 ? height - room : height
+    }
+
     /// Whether a page has the status line under it.
     private func footed(_ tab: Tab) -> Bool {
         tab.id != immersedID && page(tab) != nil && DevFoot.footed(tab)
@@ -672,27 +730,35 @@ final class PaneStage: NSView {
     private func room(in area: CGRect) -> CGFloat { area.width - CGFloat(max(0, tabs.count - 1)) * Self.gutter }
 
     /// Neither page narrower than `narrowest` while both are on screen.
-    private func clampLeft(_ left: CGFloat, room: CGFloat) -> CGFloat {
-        min(max(left, Self.narrowest), room - Self.narrowest)
+    private static func clampLeft(_ left: CGFloat, room: CGFloat) -> CGFloat {
+        min(max(left, narrowest), room - narrowest)
     }
 
     /// Each page's width from its share, none narrower than `narrowest`:
     /// what a page under it is short is taken from the others, in
     /// proportion to what they have over it. Of two, the first page's
     /// share clamped, as it always was.
-    private func widths(room: CGFloat) -> [CGFloat] {
-        let shares = self.shares
+    private func widths(room: CGFloat) -> [CGFloat] { Self.widths(shares, room: room) }
+    private static func widths(_ shares: [Double], room: CGFloat) -> [CGFloat] {
         if shares.count == 2 {
             let left = clampLeft(room * CGFloat(shares[0]), room: room)
             return [left, room - left]
         }
         var widths = shares.map { room * CGFloat($0) }
-        let short = widths.reduce(0) { $0 + max(0, Self.narrowest - $1) }
+        let short = widths.reduce(0) { $0 + max(0, narrowest - $1) }
         guard short > 0 else { return widths }
-        let spare = widths.reduce(0) { $0 + max(0, $1 - Self.narrowest) }
+        let spare = widths.reduce(0) { $0 + max(0, $1 - narrowest) }
         guard spare > 0 else { return Array(repeating: room / CGFloat(widths.count), count: widths.count) }
-        widths = widths.map { $0 < Self.narrowest ? Self.narrowest : $0 - ($0 - Self.narrowest) / spare * short }
+        widths = widths.map { $0 < narrowest ? narrowest : $0 - ($0 - narrowest) / spare * short }
         return widths
+    }
+
+    /// The width of each page's card in a stage this wide, or nil where one
+    /// page has it all: what a peek dims (PeekDimming).
+    static func cards(_ shares: [Double], across width: CGFloat) -> [CGFloat]? {
+        let room = width - CGFloat(max(0, shares.count - 1)) * gutter
+        guard shares.count > 1, room >= CGFloat(shares.count) * narrowest else { return nil }
+        return widths(shares, room: room)
     }
 
     // MARK: - a divider, held
@@ -717,7 +783,7 @@ final class PaneStage: NSView {
         // the others stay as they are.
         let start = CGFloat(shares[..<index].reduce(0, +)) * room + CGFloat(index) * Self.gutter
         let both = CGFloat(shares[index] + shares[index + 1]) * room
-        var left = clampLeft(x - area.minX - Self.gutter / 2 - start, room: both)
+        var left = Self.clampLeft(x - area.minX - Self.gutter / 2 - start, room: both)
         let even = both / 2
         if snapped {
             if abs(left - even) > Self.unsnap { snapped = false } else { left = even }
@@ -1137,11 +1203,14 @@ extension PaneStage {
     /// a cut.
     fileprivate func motion(to next: [Tab], split next2: TabSplit?) -> Move? {
         let old = tabs.map(\.id), new = next.map(\.id)
-        defer { dragged = false }
+        defer {
+            dragged = false
+            arrived = nil
+        }
         guard fits(max(2, old.count, new.count)), immersedID == nil, !old.isEmpty else { return nil }
         // One page more, the others as they were: the new one arriving.
         if new.count == old.count + 1, old.allSatisfy(new.contains), let other = new.first(where: { !old.contains($0) }) {
-            return .enter(other)
+            return arrived == other ? nil : .enter(other)
         }
         // One page fewer: that one going, the others taking its room.
         if old.count >= 2, new.count == old.count - 1, new.allSatisfy(old.contains),
@@ -1330,7 +1399,9 @@ extension PaneStage {
 /// The find bar's box over the page's corner is wider and taller than its
 /// pill; a press where the pill isn't goes to the page under it, rather than
 /// to the box, which would have kept the click or carried the window off.
-private final class FindHost: NSHostingView<FindBar> {
+final class FindHost: SlidingHost<FindBar> {
+    /// The most of the page's corner it takes.
+    static let room = CGSize(width: 440, height: 60)
     var pillFrame = CGRect.zero
 
     override func hitTest(_ point: NSPoint) -> NSView? {
@@ -1365,7 +1436,7 @@ struct FromTopLeft<Content: View>: View {
 /// weren't there — the sign-in box itself above all.
 /// The code card's host: as large as the page, but only the card takes a
 /// click; the rest of the page is the page's.
-final class PairingHost: NSHostingView<FromTopLeft<ApplePairingCard>> {
+final class PairingHost: SlidingHost<FromTopLeft<ApplePairingCard>> {
     /// The sign-in box, from the page's top-left (Browser.ApplePairing.spot).
     var spot = CGRect.zero
 
@@ -1378,7 +1449,7 @@ final class PairingHost: NSHostingView<FromTopLeft<ApplePairingCard>> {
     }
 }
 
-final class AccountHost: NSHostingView<FromTopLeft<AccountList>> {
+final class AccountHost: SlidingHost<FromTopLeft<AccountList>> {
     /// The sign-in box, from the page's top-left (Browser.Suggesting.spot).
     var spot = CGRect.zero
     /// Where the card is drawn, from the host's top-left (AccountList.onFrame).
@@ -1425,6 +1496,34 @@ struct CardsOverPage: View {
                 PairingOver(browser: browser, pairing: pairing)
             }
         }
+    }
+}
+
+/// The find bar over a page that isn't on a PaneStage, a peek's (PeekFind):
+/// in a host of its own there too, so it is over WebKit's page, and a press
+/// beside its pill is the page's.
+struct FindOver: NSViewRepresentable {
+    let browser: Browser
+    let pageWidth: CGFloat
+
+    func sizeThatFits(_ proposal: ProposedViewSize, nsView: FindHost, context: Context) -> CGSize? {
+        guard let width = proposal.width, let height = proposal.height, width.isFinite, height.isFinite else { return nil }
+        return CGSize(width: width, height: height)
+    }
+
+    func makeNSView(context: Context) -> FindHost {
+        let host = FindHost(rootView: FindBar(browser: browser, availableWidth: pageWidth))
+        host.sizingOptions = []
+        host.rootView.onPillFrame = { [weak host] in host?.pillFrame = $0 }
+        return host
+    }
+
+    func updateNSView(_ host: FindHost, context: Context) {
+        // Closed, it keeps the words it had while it fades (FindState).
+        guard browser.finding, host.rootView.seeking !== browser.seeking || host.rootView.availableWidth != pageWidth else { return }
+        var bar = FindBar(browser: browser, availableWidth: pageWidth)
+        bar.onPillFrame = host.rootView.onPillFrame
+        host.rootView = bar
     }
 }
 
@@ -1481,7 +1580,7 @@ extension PaneStage {
     /// top-left: for the bench, which asks whether the card hangs under the
     /// box it was drawn for.
     static func accountCard() -> (card: CGRect, host: CGRect)? {
-        guard let host = AccountHost.shown, let window = host.window, !host.isHidden else { return nil }
+        guard let host = AccountHost.shown, !host.leaving, let window = host.window, !host.isHidden else { return nil }
         func top(_ r: CGRect) -> CGRect {
             let w = host.convert(r, to: nil)
             return CGRect(x: w.minX, y: window.frame.height - w.maxY, width: w.width, height: w.height)

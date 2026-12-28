@@ -215,6 +215,8 @@ final class Links: NSObject, NSApplicationDelegate {
             forEventClass: AEEventClass(kInternetEventClass), andEventID: AEEventID(kAEGetURL)
         )
         Links.watchShowing()
+        // Which app you were in, for a small window opened over it.
+        MainActor.assumeIsolated { StayBehind.start() }
         // A test run takes no links from outside (see handle), so it is
         // handed one this way to launch with, taken where the Apple Event
         // would be (Tests/little_window.py).
@@ -533,14 +535,16 @@ final class Links: NSObject, NSApplicationDelegate {
     /// A link in the space chosen for it (see LinkChooser), with that
     /// space's sign-ins from its first request: in a small window, or a tab
     /// of a window showing that space. False when the space is gone or no
-    /// window can show it: it opens nowhere else.
+    /// window can show it: it opens nowhere else. `over`: the app it was
+    /// clicked in, for a small window over it, as the link found it: asked
+    /// once the space is chosen, that is too long ago to tell.
     @MainActor
-    static func open(_ url: URL, in space: UUID, little: Bool) -> Bool {
+    static func open(_ url: URL, in space: UUID, little: Bool, over: StayBehind.Over? = nil) -> Bool {
         if little {
             guard let profile = Spaces.known[space]?.profileID else { return false }
             let front = Browsers.frontBrowser
             let browser = front.profileID == profile ? front : Browsers.outOfSight(profile: profile)
-            LittleWindow.show(url, for: browser, space: space)
+            LittleWindow.show(url, for: browser, space: space, over: over)
             return true
         }
         guard let browser = Browsers.window(showing: space) else { return false }
@@ -599,6 +603,7 @@ final class Links: NSObject, NSApplicationDelegate {
     static func comeForward(lookedAt: Bool = false, showing browser: Browser? = nil) {
         // Never a test run's: a probe started hidden stays off every screen.
         guard live || (lookedAt && !Launcher.benchDriven) else { return }
+        StayBehind.forget()
         if let window = browser?.window {
             pending = window
             pendingSince = Date()
@@ -616,22 +621,25 @@ final class Links: NSObject, NSApplicationDelegate {
         }
     }
 
-    /// Lun in front with only `window` forward: a small window over the app
-    /// a link came from. NSApp's activation brings every window the app has
+    /// Lun in front with only `window` forward: a small window that isn't
+    /// left over the app you are in (StayBehind), or what such a one needs
+    /// Lun in front for. NSApp's activation brings every window the app has
     /// (the browser's came up behind the small one); NSRunningApplication's,
     /// without activateAllWindows, only the key and main window, which this
-    /// one is made.
+    /// one is made. Nil: whichever has the keys, a sheet of it included, left
+    /// with them.
     @MainActor
-    static func comeForward(alone window: NSWindow) {
+    static func comeForward(alone window: NSWindow?) {
         guard live else { return }
+        StayBehind.forget()
         func forward() {
-            window.makeKeyAndOrderFront(nil)
-            window.makeMain()
+            window?.makeKeyAndOrderFront(nil)
+            window?.makeMain()
         }
         NSRunningApplication.current.activate(options: [])
         forward()
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.25) {
-            guard !NSApp.isActive, window.isVisible else { return }
+            guard !NSApp.isActive, window?.isVisible != false else { return }
             NSRunningApplication.current.activate(options: [.activateIgnoringOtherApps])
             forward()
         }
@@ -746,7 +754,7 @@ final class Links: NSObject, NSApplicationDelegate {
         keepWindowsAway()
         // The space and sign-ins of the window in front, on screen or not.
         let browser = asked.flatMap { !$0.isPopup ? $0 : nil } ?? Browsers.frontBrowser
-        LittleWindow.show(url, for: browser, from: pid)
+        LittleWindow.show(url, for: browser, from: pid, over: StayBehind.over)
     }
 
     /// The browser's windows kept away for a link that launched the app, as
@@ -775,7 +783,7 @@ final class Links: NSObject, NSApplicationDelegate {
     private static func goToOpen(_ url: URL) -> Bool {
         if let little = LittleWindow.all.last(where: { Browser.samePage(url, $0.tab.address) }) {
             log.notice("link already open in a small window")
-            little.front()
+            little.front(over: StayBehind.over)
             return true
         }
         let all = Browsers.all
