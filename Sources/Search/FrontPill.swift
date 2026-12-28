@@ -141,6 +141,7 @@ struct FrontPill: View {
         let edge: VerticalEdge
         let compact: Bool
         let go: () -> Void
+        @Environment(\.greys) private var greys
         @State private var hovering = false
 
         var body: some View {
@@ -163,6 +164,9 @@ struct FrontPill: View {
                 }
                 .padding(.horizontal, compact ? 5 : 8)
                 .frame(height: FrontPill.height)
+                // The ground of the row it stands for (LiveGround), on a
+                // card: rows pass under it.
+                .background(greys.raised, in: Capsule())
                 .elevated(.lift, in: Capsule())
                 .contentShape(Capsule())
             }
