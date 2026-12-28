@@ -2654,8 +2654,10 @@ struct ContentView: View {
                 browser.closeFind()
                 return true
             }
-            // One step at a time: the list first, then the field.
-            if browser.picked != nil {
+            // One step at a time: the list first, then the field. Not for the
+            // row ⌘T's empty field comes up on: letting go of that looked
+            // like nothing, and the field took a second Escape to go.
+            if browser.picked != nil, !browser.onRowItCameUpOn {
                 browser.picked = nil
                 return true
             }
