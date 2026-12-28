@@ -18,21 +18,9 @@ final class ICloudPinsMergeTests: XCTestCase {
         super.setUp()
     }
 
-    private var suites: [String] = []
-
-    override func tearDown() {
-        for suite in suites { UserDefaults.standard.removePersistentDomain(forName: suite) }
-        suites = []
-        super.tearDown()
-    }
-
     // MARK: - stand-ins
 
-    private func settings() -> UserDefaults {
-        let suite = "icloud-tests-\(UUID().uuidString)"
-        suites.append(suite)
-        return UserDefaults(suiteName: suite)!
-    }
+    private func settings() -> UserDefaults { SettingsInMemory() }
 
     private func temporary(_ ending: String = "") -> URL {
         let url = FileManager.default.temporaryDirectory.appendingPathComponent("icloud-\(UUID().uuidString)\(ending)")
@@ -72,6 +60,37 @@ final class ICloudPinsMergeTests: XCTestCase {
             return engine
         }
         return (sync, engine)
+    }
+
+    /// Both on, and each with what the first had.
+    private func start(_ macs: [(sync: ICloudSync, engine: ICloudFolderEngine)]) async throws {
+        for mac in macs {
+            mac.sync.turnOn()
+            await mac.sync.join()
+            mac.engine.flush()
+        }
+        try await settle(macs, "at the start")
+    }
+
+    /// Fetched, offered and sent until nobody has anything more to say
+    /// about pins.
+    private func settle(_ macs: [(sync: ICloudSync, engine: ICloudFolderEngine)], _ when: String) async throws {
+        for _ in 0..<8 {
+            var quiet = true
+            for mac in macs {
+                try await mac.engine.fetch()
+                mac.sync.publish()
+                if mac.engine.flush().contains(where: { $0.hasPrefix("pin") }) { quiet = false }
+            }
+            if quiet { return }
+        }
+        XCTFail("still writing \(when)")
+    }
+
+    /// Two pins as one split, under an id nobody else has.
+    private func paired(_ one: PinDef, _ two: PinDef) -> [PinDef] {
+        let id = UUID()
+        return [one, two].map { var pin = $0; pin.pair = id; return pin }
     }
 
     /// A launch with sync on, and a ledger from a Lun before the merge: it
@@ -691,6 +710,124 @@ final class ICloudPinsMergeTests: XCTestCase {
         b.sync.turnOff()
     }
 
+    // MARK: - a split's id
+
+    /// A split is given a new id by each window that reads it back, so a Mac
+    /// that was only opened and quit had "changed" both its pins, and that
+    /// put back the split somebody unpinned on another Mac.
+    func testASplitOnlyReadBackDoesntUndoAnUnpinning() async throws {
+        let cloud = temporary(), one = FakeMac(), two = FakeMac()
+        let split = paired(pin("p", row: true), pin("q", row: true))
+        one.pinList[first] = ["a", "b", "c"].map { pin($0) } + split
+        let a = device(one, cloud), b = device(two, cloud)
+        defer { [a, b].forEach { $0.sync.turnOff() } }
+        try await start([a, b])
+        two.pinList[first] = Array(two.pins(first).prefix(3)) + paired(split[0], split[1])
+        b.sync.publish()
+        one.pinList[first]!.removeLast(2)
+        a.sync.publish()
+        a.engine.flush()
+        try await settle([a, b], "after the split was unpinned")
+        XCTAssertEqual(letters(one), ["a", "b", "c"])
+        XCTAssertEqual(letters(two), ["a", "b", "c"], "the pins two only had under another id")
+    }
+
+    /// Each Mac's windows have an id of their own for the same split:
+    /// nothing goes up for it, and neither list is touched.
+    func testTwoMacsNeverTakeTurnsWithASplitsId() async throws {
+        let cloud = temporary(), one = FakeMac(), two = FakeMac()
+        one.pinList[first] = [pin("a")] + paired(pin("p", row: true), pin("q", row: true))
+        let macs = [device(one, cloud), device(two, cloud)]
+        defer { macs.forEach { $0.sync.turnOff() } }
+        try await start(macs)
+        for _ in 0..<3 {
+            for (mac, side) in zip([one, two], macs) {
+                mac.pinList[first] = [mac.pins(first)[0]] + paired(mac.pins(first)[1], mac.pins(first)[2])
+                side.sync.publish()
+                XCTAssertEqual(side.engine.flush().filter { $0.hasPrefix("pin") }, [], "an id alone is nothing to say")
+            }
+        }
+        let ids = [one, two].map { $0.pins(first)[1].pair }
+        // A name does go, and the split is still each Mac's own.
+        one.pinList[first]![1].name = "Pea"
+        try await settle(macs, "after a name")
+        XCTAssertEqual(two.pins(first)[1].name, "Pea")
+        XCTAssertEqual([one, two].map { $0.pins(first)[1].pair }, ids)
+    }
+
+    /// Which pins stand together is a change, whatever the ids.
+    func testASplitMadeOrTakenApartIsAChange() {
+        let a = pin("a"), b = pin("b"), c = pin("c")
+        let pair = paired(a, b)
+        func met(_ theirs: [PinDef], _ ours: [PinDef], _ base: [PinDef]) -> [[String]] {
+            let out = ICloudMerge.merge(pins: theirs, ours: ours, base: base, theirsNewer: false)
+            return Dictionary(grouping: out.filter { $0.pair != nil }, by: \.pair).values.map { $0.map(\.letter) }
+        }
+        XCTAssertEqual(met(pair + [c], [a, b, c], [a, b, c]), [["a", "b"]], "made there")
+        XCTAssertEqual(met([a, b, c], paired(a, b) + [c], pair + [c]), [], "taken apart there, and only read back here")
+        XCTAssertEqual(met(paired(a, b) + [c], [a] + paired(b, c), pair + [c]), [["b", "c"]], "another one made here")
+    }
+
+    // MARK: - pins shown in every space
+
+    /// Favorites turned on: four of a space's six pins are shown in every
+    /// space of that Mac now, a list that stays there. The other Mac read
+    /// two pins as a list that lost most, and sent the four back; they were
+    /// left out again; and so on for as long as both ran.
+    func testPinsShownInEverySpaceStayInTheirSpaceElsewhere() async throws {
+        let cloud = temporary(), one = FakeMac(), two = FakeMac()
+        one.pinList[first] = ["g", "h", "i", "j"].map { pin($0) } + [pin("r", row: true), pin("s", row: true)]
+        let macs = [device(one, cloud), device(two, cloud)]
+        defer { macs.forEach { $0.sync.turnOff() } }
+        try await start(macs)
+        let taken = Array(one.pins(first).prefix(4))
+        one.everySpace = taken
+        one.pinList[first]!.removeFirst(4)
+        for side in macs {
+            side.sync.publish()
+            XCTAssertEqual(side.engine.flush().filter { $0.hasPrefix("pin") }, [], "nothing was pinned or unpinned")
+        }
+        // A pin more on the other Mac goes where it stands there.
+        two.pinList[first]!.insert(pin("new"), at: 4)
+        try await settle(macs, "after a pin more")
+        XCTAssertEqual(letters(one), ["new", "r", "s"], "the four aren't this space's here")
+        XCTAssertEqual(letters(two), ["g", "h", "i", "j", "new", "r", "s"])
+        // Taken off here, it is unpinned there.
+        one.everySpace.removeFirst()
+        try await settle(macs, "after one was unpinned")
+        XCTAssertEqual(letters(two), ["h", "i", "j", "new", "r", "s"])
+        XCTAssertEqual(one.everySpace.map(\.letter), ["h", "i", "j"])
+    }
+
+    /// The copies a space had of a page shown in every space now, each with
+    /// an id of its own (Pins.gather), stay on the other Mac too.
+    func testACopyOfAPageShownInEverySpaceStaysElsewhere() async throws {
+        let cloud = temporary(), one = FakeMac(), two = FakeMac()
+        one.pinList[first] = [pin("g"), pin("r", row: true)]
+        let macs = [device(one, cloud), device(two, cloud)]
+        defer { macs.forEach { $0.sync.turnOff() } }
+        try await start(macs)
+        one.everySpace = [pin("g")]
+        one.pinList[first]!.removeFirst()
+        try await settle(macs, "after it was gathered")
+        XCTAssertEqual(letters(two), ["g", "r"])
+        XCTAssertEqual(letters(one), ["r"])
+    }
+
+    /// At a launch, a space whose every pin is shown in all of them isn't a
+    /// list that didn't load.
+    func testASpaceLeftWithNoPinsOfItsOwnIsntFilledAtLaunch() async throws {
+        let mac = FakeMac(), engine = FakeEngine()
+        mac.everySpace = ["g", "h", "i", "j"].map { pin($0) }
+        let sync = try launched(mac, engine, [pinsKey: json(mac.everySpace)])
+        await until { sync.joined }
+        sync.publish()
+        XCTAssertEqual(letters(mac), [])
+        XCTAssertFalse(engine.saved.contains(pinsKey))
+        XCTAssertEqual(upstairs(sync), ["g", "h", "i", "j"])
+        sync.turnOff()
+    }
+
     // MARK: - several Macs, in any order
 
     private struct Dice: RandomNumberGenerator {
@@ -777,4 +914,20 @@ final class ICloudPinsMergeTests: XCTestCase {
             for one in devices { one.sync.turnOff() }
         }
     }
+}
+
+/// Settings kept nowhere. A test with several Macs gives each its own, and
+/// a settings file for each fills the service that keeps them for every app.
+final class SettingsInMemory: UserDefaults, @unchecked Sendable {
+    nonisolated(unsafe) private var values: [String: Any] = [:]
+
+    init() { super.init(suiteName: nil)! }
+
+    override func object(forKey key: String) -> Any? { values[key] }
+    override func string(forKey key: String) -> String? { values[key] as? String }
+    override func data(forKey key: String) -> Data? { values[key] as? Data }
+    override func bool(forKey key: String) -> Bool { values[key] as? Bool ?? false }
+    override func set(_ value: Any?, forKey key: String) { values[key] = value }
+    override func set(_ value: Bool, forKey key: String) { values[key] = value }
+    override func removeObject(forKey key: String) { values[key] = nil }
 }

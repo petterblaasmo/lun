@@ -626,6 +626,8 @@ protocol ICloudLocal: AnyObject {
     func adopt(spaces: [Space], removing: Bool)
     func pins(_ space: UUID) -> [PinDef]
     func adopt(pins: [PinDef], space: UUID)
+    /// The pins this Mac shows in every space, in none's own list.
+    func pinsInEverySpace() -> [PinDef]
     /// A space's pin folders (PinFolders.swift), kept whether or not this
     /// Mac draws them: with Folders in pinned rows off they wait for the
     /// switch, as the folders this Mac made itself do.
@@ -655,6 +657,8 @@ extension ICloudLocal {
     func misread() -> Bool { false }
     /// Nothing to copy, for the same.
     func copyLists() -> Bool { true }
+    /// None, for a stand-in whose spaces each have their own.
+    func pinsInEverySpace() -> [PinDef] { [] }
     /// None, for a stand-in that has no groups.
     func openGroups(for pages: [DeviceTabs.Page]) -> [DeviceTabs.Group]? { nil }
     /// Not known, for a stand-in that has no history: none goes up.
@@ -891,8 +895,9 @@ final class ICloudSync: ObservableObject {
         let behind = local.misread()
         if behind || ICloudMerge.isStart(spaces: local.spaces()) { apply("spaces", joining: true) }
         for space in local.spaces() {
-            let folders = local.pinFolders(space.id), pins = local.pins(space.id)
             let foldersKey = ICloudMerge.foldersKey(space.id), pinsKey = "pins." + space.id.uuidString
+            let folders = local.pinFolders(space.id)
+            let pins = ICloudMerge.whole(local.pins(space.id), over: ledger.values[pinsKey], everySpace: local.pinsInEverySpace())
             let knownFolders = ledger.values[foldersKey].flatMap { ICloudMerge.decode([PinFolder].self, $0) } ?? []
             let knownPins = ledger.values[pinsKey].flatMap { ICloudMerge.decode([PinDef].self, $0) } ?? []
             if behind || folders.isEmpty || ICloudMerge.isLost(knownFolders, in: folders) { apply(foldersKey, joining: true) }
@@ -1257,13 +1262,15 @@ final class ICloudSync: ObservableObject {
             if first { ledger.joining = (ledger.joining ?? []).union([key]) }
         }
         put("spaces", spaces.map(ICloudMerge.forCloud), .spaces, nothing: ICloudMerge.isStart(spaces: spaces))
+        let everySpace = local.pinsInEverySpace()
         for space in spaces {
             // The folders before the pins, as they are applied.
-            let folders = local.pinFolders(space.id), pins = local.pins(space.id)
-            let foldersKey = ICloudMerge.foldersKey(space.id)
+            let foldersKey = ICloudMerge.foldersKey(space.id), pinsKey = "pins." + space.id.uuidString
+            let folders = local.pinFolders(space.id)
+            let pins = ICloudMerge.whole(local.pins(space.id), over: ledger.values[pinsKey], everySpace: everySpace)
             put(foldersKey, ICloudMerge.forCloud(folders, over: ledger.values[foldersKey], pins: pinIDs(space.id)), .folders,
                 nothing: folders.isEmpty)
-            put("pins." + space.id.uuidString, pins, .pins, nothing: pins.isEmpty)
+            put(pinsKey, ICloudMerge.forCloud(pins, over: ledger.values[pinsKey]), .pins, nothing: pins.isEmpty)
         }
         let settings = local.settings()
         due += offer(bookmarks: local.bookmarks(), joining: joining, now: now)
@@ -1566,11 +1573,16 @@ final class ICloudSync: ObservableObject {
             engine?.save([key])
         }
         if key.hasPrefix("pins.") {
-            let mine = local.pins(space)
+            let own = local.pins(space), everySpace = local.pinsInEverySpace()
+            let mine = ICloudMerge.whole(own, over: kept, everySpace: everySpace)
+            // Shown in every space here already: in the record, not in this
+            // space's own.
+            let away = Set((mine + everySpace).map(\.id)).subtracting(own.map(\.id))
             let theirs = ICloudMerge.carryRows(ICloudMerge.decode([PinDef].self, canonical) ?? [], raw: came, local: mine)
             let before = base.flatMap { ICloudMerge.decode([PinDef].self, $0) }
             settle(mine, id: \.id, list: { ICloudMerge.merge(pins: theirs, ours: mine, base: before, theirsNewer: $0, keeps: $1) },
-                   up: { ICloudMerge.outgoing($0, over: $1, shape: .pins) }, adopt: { local.adopt(pins: $0, space: space) })
+                   up: { ICloudMerge.outgoing(ICloudMerge.forCloud($0, over: $1), over: $1, shape: .pins) },
+                   adopt: { local.adopt(pins: $0.filter { !away.contains($0.id) }, space: space) })
         } else {
             let mine = local.pinFolders(space), pins = pinIDs(space)
             let theirs = ICloudMerge.decode([PinFolder].self, canonical) ?? []
@@ -1663,6 +1675,8 @@ final class ICloudSync: ObservableObject {
             let mine = local.pins(space)
             defs = ICloudMerge.carryRows(defs, raw: came, local: mine)
             if joining { defs = ICloudMerge.union(pins: defs, mine) }
+            let away = Set(local.pinsInEverySpace().map(\.id)).subtracting(mine.map(\.id))
+            defs.removeAll { away.contains($0.id) }
             // A pin keeps its folder's id even while that folder isn't
             // here yet (its record still to come, or never): it is drawn
             // at the top of the rows until the folder comes, then in it.
@@ -2042,6 +2056,10 @@ final class MacSide: ICloudLocal {
     func adopt(pins defs: [PinDef], space: UUID) {
         Pins.adopt([space: defs], in: [space], shared: Pins.shared(Profile.personalID), profile: Profile.personalID)
     }
+
+    /// Kept with the switch for them off too (Prefs.showsSharedPins): they
+    /// come back with it.
+    func pinsInEverySpace() -> [PinDef] { Pins.shared(Profile.personalID) }
 
     func pinFolders(_ space: UUID) -> [PinFolder] { PinFolders.folders(space) }
 
