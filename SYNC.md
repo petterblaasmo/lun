@@ -100,6 +100,10 @@ PinFolder     { id: UUID, name: String, parent: UUID?, feed: String?, pinsAbove:
 - `PinDef.pair` (optional, from the Mac): a split view pinned as a split.
   The iPhone keeps it untouched on write-back and opens the pin's `home`,
   the split's first page.
+- `PinDef.pairName` (optional, from the Mac): that split's own name, the
+  same on every pin of it; without it the split has none. It counts only
+  when all the pins sharing a `pair` carry the same one: a device that
+  doesn't know it keeps it on a pin it takes out of its split.
 - A pin's `title` is the one it was pinned with; a device doesn't rewrite it
   from the page's current title.
 - Engine values: `google duckduckgo bing ecosia startpage kagi brave qwant

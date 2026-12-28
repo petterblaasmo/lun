@@ -8373,6 +8373,14 @@ final class Bench {
             browser.showHere(page)
             reply()
 
+        case "name":
+            // Rename Split…: the field in its row, or with "name" the name
+            // itself, as Return keeps it.
+            guard let page = tab() else { answer(["error": "split name needs id"]); return }
+            if let name = request["name"] as? String { browser.split(for: page).map { browser.rename(split: $0.id, to: name) } }
+            else { browser.beginSplitRename(page) }
+            reply()
+
         case "detach":
             guard let page = tab() else { answer(["error": "split detach needs id"]); return }
             browser.detachSplit(page)
@@ -8697,6 +8705,7 @@ final class Bench {
                     "axis": pair.axis.rawValue,
                     "focused": short(pair.focused),
                     "together": pair.scrollsTogether,
+                    "name": pair.name ?? "",
                 ] as [String: Any]
             },
             "activeID": short(browser.activeID),

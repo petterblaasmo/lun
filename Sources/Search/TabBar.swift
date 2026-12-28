@@ -577,6 +577,7 @@ struct TabBar: View {
             each: each, room: room, height: height, group: group, band: band, last: last,
             // In the pair's order, not the row's: that is how they are drawn.
             pages: paired.map { $0.tabs.compactMap { id in browser.tabs.first { $0.id == id } }.map(ObjectIdentifier.init) } ?? [],
+            splitName: paired?.name,
             focused: browser.markedID.flatMap { ids.contains($0) ? $0 : nil },
             pinned: tab.pin != nil, splitView: browser.prefs.splitView, inPair: pair != nil,
             grouping: browser.prefs.usesTabGroups,
@@ -616,7 +617,7 @@ struct TabBar: View {
     /// Each place in a run: a pin's width, a pair's or a tab's, and the gap.
     private func steps(_ run: [Tab], each: CGFloat) -> [CGFloat] {
         let pairs = browser.prefs.splitView
-            ? Dictionary(browser.splits.filter { $0.left != $0.right }.map { ($0.left, $0.tabs.count) }, uniquingKeysWith: { first, _ in first })
+            ? Dictionary(browser.splits.filter { $0.left != $0.right }.map { ($0.left, $0.lines) }, uniquingKeysWith: { first, _ in first })
             : [:]
         return run.map { tab in
             (tab.pin != nil ? Metrics.pinWidth : pairs[tab.id].map { splitItemWidth(base: each, pages: $0) } ?? each) + Metrics.tabGap
@@ -639,13 +640,13 @@ struct TabBar: View {
         let pages = pair.map { pair in pair.tabs.compactMap { id in tabs.first { $0.id == id } } } ?? []
         if let pair, pages.count >= 2 {
             let editingPair = pages.contains { browser.editingTab == $0.id }
-            let pairedWidth = splitItemWidth(base: width, pages: pages.count)
+            let pairedWidth = splitItemWidth(base: width, pages: pair.lines)
             let displayedWidth = interactive && editingPair ? min(340, room) : pairedWidth
             SplitTabItem(browser: browser, prefs: browser.prefs, pages: pages,
                          width: displayedWidth, height: height,
                          live: activeID.map { pair.contains($0) } ?? false,
                          focusedID: activeID,
-                         interactive: interactive, pill: pill)
+                         interactive: interactive, pill: pill, name: pair.name)
         } else {
             TabPill(browser: browser, prefs: browser.prefs, tab: tab,
                     live: tab.id == activeID, width: width, room: room, pill: pill,
@@ -843,7 +844,7 @@ struct TabBar: View {
             + headingWidth + CGFloat(max(0, shown - 1)) * Metrics.tabGap
             + (pinLine ? PinLine.space : 0) + bandAir
         if let id = browser.editingTab, let tab = browser.tabs.first(where: { $0.id == id }) {
-            let splitWidth = browser.prefs.splitView ? browser.split(for: tab).map { splitItemWidth(base: each, pages: $0.tabs.count) } : nil
+            let splitWidth = browser.prefs.splitView ? browser.split(for: tab).map { splitItemWidth(base: each, pages: $0.lines) } : nil
             let oldWidth = splitWidth ?? (tab.pin != nil ? Metrics.pinWidth : each)
             total += min(340, strip - lights - leading - 12) - oldWidth
         }
@@ -911,7 +912,10 @@ struct TabBar: View {
 
     /// A split's item across the top: of two, half again as wide as a tab
     /// and a little more; each page past two adds about two thirds of one.
+    /// Under its name (one line of it, TabSplit.lines) as wide as a tab,
+    /// with room for its icons.
     private func splitItemWidth(base: CGFloat, pages: Int = 2) -> CGFloat {
+        guard pages > 1 else { return max(base, 96) }
         let more = CGFloat(max(0, pages - 2))
         return min(210 + 90 * more, max(136 + 60 * more, base * (1.55 + 0.65 * more)))
     }
@@ -921,7 +925,7 @@ struct TabBar: View {
         let ids = Set(tabs.map(\.id))
         return splits.reduce(CGFloat.zero) { total, pair in
             guard pair.left != pair.right, ids.contains(pair.left) else { return total }
-            return total + splitItemWidth(base: base, pages: pair.tabs.count) - base
+            return total + splitItemWidth(base: base, pages: pair.lines) - base
         }
     }
 }
@@ -1187,6 +1191,7 @@ struct StripKey: Equatable {
     let band: TabGroup?
     let last: Bool
     let pages: [ObjectIdentifier]
+    let splitName: String?
     /// The page marked as the one on screen when it is this one, or either
     /// half of this pair: going from one half to the other changes it too.
     let focused: Tab.ID?
@@ -2268,6 +2273,7 @@ struct TabAddressField: NSViewRepresentable {
         field.cell?.isScrollable = true
         field.lineBreakMode = .byClipping
         field.stringValue = browser.tabDraft
+        if browser.renamingSplit { field.placeholderString = "Name of the split" }
         context.coordinator.tab = browser.editingTab
         context.coordinator.watch(field)
         // The site card stands under whichever field the address is in, and
@@ -2679,6 +2685,9 @@ struct TabMenu: View {
                     Button("Remove from Split View") { browser.leaveSplit(tab) }
                 }
                 Button("Separate Split Tabs") { browser.detachSplit(tab) }
+                if pair.name != nil || browser.pinnedPair(of: tab) != nil {
+                    Button("Rename Split…") { browser.beginSplitRename(tab) }
+                }
                 Button(pair.tabs.count > 2 ? "Close All Pages" : "Close Both Pages") {
                     browser.focusPane(tab)
                     browser.closeSplit()
@@ -2720,7 +2729,10 @@ struct TabMenu: View {
                 .disabled(!browser.liftable(tab))
         }
         Divider()
-        Button("Rename") { browser.beginTabRename(tab) }
+        // Under its split's name, no row shows the page's own.
+        if browser.split(for: tab)?.name == nil {
+            Button("Rename") { browser.beginTabRename(tab) }
+        }
         Button("Duplicate") { browser.duplicate(tab) }
         .disabled(!tab.isWeb)
         // Settings › Site tiles on a new tab: this page as one (HomeTiles.swift).

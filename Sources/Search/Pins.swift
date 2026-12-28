@@ -46,6 +46,18 @@ struct PinDef: Codable, Equatable {
     /// was until idea 937. Nil for a pin written before, whose title is
     /// taken once more from its pinned page, then kept.
     var titled: Bool? = nil
+    /// Its Split View's own name (TabSplit.name), on every pin of it as
+    /// `pair` is. Written only for one with a name; a Lun from before there
+    /// were any passes it over.
+    var pairName: String? = nil
+
+    /// The name of the split these pins are: the one they all carry. A Lun
+    /// that doesn't know the field leaves it on a pin taken out of its
+    /// split, and one put beside another later has no name for that.
+    static func splitName(_ pins: [PinDef]) -> String? {
+        guard let name = pins.first?.pairName, !name.isEmpty else { return nil }
+        return pins.allSatisfy { $0.pairName == name } ? name : nil
+    }
 }
 
 @MainActor

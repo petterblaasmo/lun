@@ -36,6 +36,9 @@ struct SplitTabItem: View {
     let interactive: Bool
     let pill: Namespace.ID
 
+    /// The split's own name (TabSplit.name): one line, whatever its pages.
+    var name: String? = nil
+
     @Environment(\.greys) private var greys
     /// The page under the pointer. Not private: a test starts it on a half.
     @State var hovered: Tab.ID? = nil
@@ -43,8 +46,9 @@ struct SplitTabItem: View {
     @ObservedObject private var separation = PairSeparation.shared
 
     private var stacked: Bool { width == nil }
-    /// The whole pair a card, as the tab you're on is: across the top.
-    private var raised: Bool { live && !stacked }
+    /// The whole pair a card, as the tab you're on is: across the top, and
+    /// on one line under its name.
+    private var raised: Bool { live && (!stacked || name != nil) }
     /// Its outline and the lines between its pages, for the ground they lie on.
     private var hairline: Color { raised ? greys.hairlineOnRaised : greys.hairlineOnTile }
     /// Across the top, the outline is as tall as a tab's pill (28 points)
@@ -54,7 +58,13 @@ struct SplitTabItem: View {
 
     var body: some View {
         Group {
-            if stacked {
+            if let name {
+                SplitNameRow(browser: browser, prefs: prefs, name: name, pages: pages, focused: focused,
+                             stacked: stacked, height: height, interactive: interactive,
+                             leaving: pages.contains { $0.id == separation.leaving } ? separation.leaving : nil,
+                             hovered: $hovered)
+                    .frame(width: width)
+            } else if stacked {
                 VStack(spacing: 0) {
                     ForEach(pages.indices, id: \.self) { index in
                         half(at: index)
@@ -112,7 +122,7 @@ struct SplitTabItem: View {
         }
         .contentShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
         .accessibilityElement(children: .contain)
-        .accessibilityLabel("Split tabs")
+        .accessibilityLabel(name ?? "Split tabs")
         .animation(Motion.quick, value: hovered)
     }
 

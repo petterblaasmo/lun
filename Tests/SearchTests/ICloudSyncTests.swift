@@ -323,7 +323,8 @@ final class ICloudSyncTests: XCTestCase {
             let object = try JSONSerialization.jsonObject(with: ICloudMerge.encode(value)!)
             return Set(((object as? [String: Any]) ?? [:]).keys)
         }
-        let pin = PinDef(id: UUID(), letter: "a", home: "h", title: "t", name: "n", listed: true, folder: UUID(), pair: UUID())
+        let pin = PinDef(id: UUID(), letter: "a", home: "h", title: "t", name: "n", listed: true, folder: UUID(), pair: UUID(),
+                         pairName: "s")
         XCTAssertEqual(try keys(pin), ICloudMerge.known[.pins])
         let mark = Bookmark(title: "t", url: "u", children: [])
         XCTAssertEqual(try keys(mark), ICloudMerge.known[.bookmarks])
@@ -1901,6 +1902,43 @@ final class ICloudSyncTests: XCTestCase {
         await until { engine.saved.contains(ICloudMerge.foldersKey(first)) }
         let up = try XCTUnwrap(object(sync.outgoing(ICloudMerge.foldersKey(first))?.data) as? [[String: Any]])
         XCTAssertEqual(up.compactMap { $0["name"] as? String }, ["From A", "Mine"])
+        sync.turnOff()
+    }
+
+    /// A Lun from before a pinned split could have a name kept the one
+    /// another Mac gave it, in the record alone. Updated, it takes it from
+    /// there before its own pins, which have none, go up over it. Once: a
+    /// name taken away here after that is gone.
+    func testAMacUpdatedTakesTheSplitNameItKeptWithoutKnowingIt() async throws {
+        let key = "pins.\(first.uuidString)", pair = UUID()
+        var a = pin("a", "https://a.example/"), b = pin("b", "https://b.example/")
+        (a.pair, b.pair) = (pair, pair)
+        let mine = [a, b, pin("c", "https://c.example/")]
+        var record = mine
+        for at in 0..<2 { record[at].pairName = "Invoices" }
+        // Left on a pin that is in no split here.
+        record[2].pairName = "Stale"
+        var old = ICloudLedger(folders: true)
+        old.joined = true
+        old.values[key] = ICloudMerge.canonical(json(record))
+        old.at[key] = Date(timeIntervalSinceNow: -60)
+        let file = FileManager.default.temporaryDirectory.appendingPathComponent("icloud-\(UUID().uuidString).json")
+        defer { try? FileManager.default.removeItem(at: file) }
+        try JSONEncoder().encode(old).write(to: file)
+
+        let mac = FakeMac(), engine = FakeEngine()
+        mac.pinList[first] = mine
+        defaults.set(true, forKey: ICloudSync.onKey)
+        let sync = ICloudSync(local: mac, defaults: defaults, file: file, available: true) { owner, _ in
+            engine.sync = owner
+            return engine
+        }
+        sync.start()
+        await until { sync.ledger.pairNames == true }
+        XCTAssertEqual(mac.pins(first).map(\.pairName), ["Invoices", "Invoices", nil])
+        for at in 0..<2 { mac.pinList[first]![at].pairName = nil }
+        sync.publish()
+        XCTAssertFalse(text(sync.outgoing(key)?.data).contains("Invoices"), "taken away here, and there")
         sync.turnOff()
     }
 

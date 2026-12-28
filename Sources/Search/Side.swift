@@ -1250,7 +1250,7 @@ struct SideBar: View {
         let front = row.splits.first { pair in row.active.map(pair.tabs.contains) ?? false }?.left ?? row.active
         let heading = icons ? GroupHeading.compactHeight : GroupHeading.height
         let lines: (Tab) -> CGFloat = { tab in
-            CGFloat(self.prefs.splitView ? (row.splits.first { $0.left == tab.id }?.tabs.count ?? 1) : 1)
+            CGFloat(self.prefs.splitView ? (row.splits.first { $0.left == tab.id }?.lines ?? 1) : 1)
         }
         var out: [PreviewLine] = []
         var tints: [PreviewTint] = []
@@ -1383,9 +1383,9 @@ struct SideBar: View {
         let groups = prefs.usesTabGroups ? browser.shownTabGroups : []
         let grouped = groups.map { browser.visibleTabs(in: $0) }
         let rows = ungroupedTabs + grouped.flatMap { $0 }
-        // A split is a line for each page (see SplitTabItem): the lines
-        // past the first.
-        let pairs = rows.reduce(0) { $0 + max(0, (browser.split(for: $1)?.tabs.count ?? 1) - 1) }
+        // A split is a line for each page, or one with its name (see
+        // SplitTabItem): the lines past the first.
+        let pairs = rows.reduce(0) { $0 + max(0, (browser.split(for: $1)?.lines ?? 1) - 1) }
         let heading = icons ? GroupHeading.compactHeight : GroupHeading.height
         // A folded group showing none of its tabs still has its empty stack
         // of them under its heading, and the gap after it.
@@ -1431,7 +1431,7 @@ struct SideBar: View {
             if let pair, pages.count >= 2 {
                 IconPair(browser: browser, prefs: prefs, pages: pages,
                          live: activeID.map { pair.contains($0) } ?? false,
-                         focusedID: activeID, interactive: interactive, pill: pill)
+                         focusedID: activeID, interactive: interactive, pill: pill, name: pair.name)
             } else {
                 IconTile(browser: browser, prefs: prefs, tab: tab, live: tab.id == activeID,
                          pill: pill, close: close, interactive: interactive)
@@ -1441,7 +1441,7 @@ struct SideBar: View {
                          width: nil, height: rowHeight,
                          live: activeID.map { pair.contains($0) } ?? false,
                          focusedID: activeID,
-                         interactive: interactive, pill: pill)
+                         interactive: interactive, pill: pill, name: pair.name)
                 .frame(maxWidth: .infinity)
         } else {
             SideRow(browser: browser, prefs: prefs, tab: tab,
@@ -1454,7 +1454,7 @@ struct SideBar: View {
     /// stands as two lines (see Carried). Worked out once for the list.
     private func steps(_ rows: [Tab]) -> [CGFloat] {
         let pairs = prefs.splitView
-            ? Dictionary(browser.splits.filter { $0.left != $0.right }.map { ($0.left, $0.tabs.count) }, uniquingKeysWith: { first, _ in first })
+            ? Dictionary(browser.splits.filter { $0.left != $0.right }.map { ($0.left, $0.lines) }, uniquingKeysWith: { first, _ in first })
             : [:]
         return rows.map { rowHeight * CGFloat(pairs[$0.id] ?? 1) + SideBar.gap }
     }
@@ -1602,7 +1602,7 @@ struct SideBar: View {
         let lineSteps = lines.map { line -> CGFloat in
             switch line {
             case .folder: return heading + SideBar.gap
-            case .pin(let tab, _): return rowHeight * CGFloat(browser.split(for: tab)?.tabs.count ?? 1) + SideBar.gap
+            case .pin(let tab, _): return rowHeight * CGFloat(browser.split(for: tab)?.lines ?? 1) + SideBar.gap
             case .item: return rowHeight + SideBar.gap
             }
         }
@@ -2870,9 +2870,9 @@ struct SideBar: View {
         return nil
     }
 
-    /// How tall a ghost stands: a pair is two lines, as its row is.
+    /// How tall a ghost stands: as tall as a pair's row is.
     private func ghostHeight(_ tab: Tab) -> CGFloat {
-        browser.split(for: tab) != nil ? rowHeight * 2 : rowHeight
+        rowHeight * CGFloat(browser.split(for: tab)?.lines ?? 1)
     }
 
     /// The tab being carried across, while it is.
@@ -2954,7 +2954,7 @@ struct SideBar: View {
             let top = frames.rows.minY + columnPlan(rest: tab.pin == nil).looseTop
             let ghost: (Int, CGFloat)? = if tab.pin == nil { nil }
                 else if case .loose(let at)? = crossing?.target { (at, rowHeight) } else { nil }
-            let heights = loose.map { browser.split(for: $0) != nil ? rowHeight * 2 : rowHeight }
+            let heights = loose.map { rowHeight * CGFloat(browser.split(for: $0)?.lines ?? 1) }
             return .loose(PinDrop.rowSlot(y: point.y - top, heights: heights, gap: SideBar.gap, ghost: ghost))
         }
     }
@@ -3514,6 +3514,8 @@ private struct PinSquare: View, Equatable {
     private let pickedAmongOthers: Bool
     /// The peek opened from it, while it is up.
     private let peek: Tab?
+    /// Its split's own name (TabSplit.name), said before its title.
+    private let splitName: String?
 
     init(browser: Browser, prefs: Preferences, tab: Tab, live: Bool, pill: Namespace.ID,
          width: CGFloat = 32, height: CGFloat = 32, tile: Bool = false) {
@@ -3530,13 +3532,14 @@ private struct PinSquare: View, Equatable {
         selected = browser.selectedTabIDs.contains(tab.id)
         pickedAmongOthers = browser.isPickedAmongOthers(tab)
         peek = browser.peekFrom == tab.id ? browser.peekTab : nil
+        splitName = browser.split(for: tab)?.name
     }
 
     static func == (a: PinSquare, b: PinSquare) -> Bool {
         a.browser === b.browser && a.prefs === b.prefs && a.tab === b.tab && a.live == b.live
             && a.pill == b.pill && a.width == b.width && a.height == b.height && a.tile == b.tile
             && a.lettering == b.lettering && a.selected == b.selected
-            && a.pickedAmongOthers == b.pickedAmongOthers && a.peek === b.peek
+            && a.pickedAmongOthers == b.pickedAmongOthers && a.peek === b.peek && a.splitName == b.splitName
     }
 
     @State private var hovering = false
@@ -3680,7 +3683,7 @@ private struct PinSquare: View, Equatable {
         // where they are.
         .modifier(SiteCardPanel.Square(id: tab.id, on: browser.tabs.contains { $0 === tab }))
         // The glance says its name, and more.
-        .help(prefs.pinPreviews ? "" : tab.label)
+        .help(prefs.pinPreviews ? "" : [splitName, tab.label].compactMap { $0 }.joined(separator: "\n"))
         .animation(nil, value: hovering)
         .transition(.row(from: .center))
     }

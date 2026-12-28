@@ -119,6 +119,16 @@ final class RowPreviewTests: XCTestCase {
         }
     }
 
+    /// Two squares side by side show nothing of their split's name
+    /// (TabSplit.name): the glance does, over the page's title.
+    func testTheGlanceSaysTheSplitsName() {
+        let tab = Search.Tab()
+        func height(_ split: String?) -> CGFloat {
+            NSHostingView(rootView: PinPreviewCard(tab: tab, unread: nil, picture: nil, split: split)).fittingSize.height
+        }
+        XCTAssertGreaterThan(height("Money"), height(nil) + 10)
+    }
+
     // MARK: - making
 
     private func makeBrowser() -> (Browser, pinned: Search.Tab, loose: Search.Tab) {

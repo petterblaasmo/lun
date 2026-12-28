@@ -174,7 +174,7 @@ enum PinPreview {
         shownTab = tab
         last["pictured"] = picture != nil
 
-        let card = PinPreviewCard(tab: tab, unread: glance(tab), picture: picture)
+        let card = PinPreviewCard(tab: tab, unread: glance(tab), picture: picture, split: browser.split(for: tab)?.name)
         let host = NSHostingView(rootView: card)
         host.sizingOptions = [.intrinsicContentSize]
         let size = host.fittingSize
@@ -255,6 +255,9 @@ struct PinPreviewCard: View {
     let tab: Tab
     let unread: String?
     let picture: NSImage?
+    /// The name of the split it is pinned in (TabSplit.name), first: two
+    /// squares side by side show nothing of it.
+    var split: String? = nil
 
     static let width: CGFloat = 260
 
@@ -279,9 +282,15 @@ struct PinPreviewCard: View {
                     .clipped()
             }
             VStack(alignment: .leading, spacing: 3) {
+                if let split {
+                    Text(split)
+                        .font(.system(size: 12, weight: .medium))
+                        .foregroundStyle(Palette.ink)
+                        .lineLimit(1)
+                }
                 Text(Self.heading(tab))
-                    .font(.system(size: 12, weight: .medium))
-                    .foregroundStyle(Palette.ink)
+                    .font(.system(size: 12, weight: split == nil ? .medium : .regular))
+                    .foregroundStyle(split == nil ? Palette.ink : Palette.muted)
                     .lineLimit(2)
                     .fixedSize(horizontal: false, vertical: true)
                 HStack(spacing: 6) {

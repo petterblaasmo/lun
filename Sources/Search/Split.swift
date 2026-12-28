@@ -31,13 +31,18 @@ struct TabSplit: Identifiable, Equatable {
     /// go by as much (see Browser.scrollTogether). Off until asked for, and
     /// this split's alone.
     var scrollsTogether: Bool
+    /// A pinned split's own name, in its row in place of its pages' titles
+    /// (see Browser.beginSplitRename). Nil until it is given one. Taken out
+    /// of the pins, the split keeps it for as long as it stands.
+    var name: String?
 
     init(id: UUID = UUID(), tabs: [Tab.ID], axis: Axis = .horizontal,
-         sizes: [Double]? = nil, focused: Tab.ID? = nil, scrollsTogether: Bool = false) {
+         sizes: [Double]? = nil, focused: Tab.ID? = nil, scrollsTogether: Bool = false, name: String? = nil) {
         self.id = id
         self.tabs = tabs
         self.axis = axis
         self.scrollsTogether = scrollsTogether
+        self.name = name
         self.sizes = TabSplit.even(tabs.count)
         self.focused = focused.flatMap { tabs.contains($0) ? $0 : nil }
         if let sizes, sizes.count == tabs.count { self.sizes = TabSplit.clamp(sizes) }
@@ -57,6 +62,10 @@ struct TabSplit: Identifiable, Equatable {
         get { sizes.first ?? 0.5 }
         set { sizes = TabSplit.clamp([newValue, 1 - newValue]) }
     }
+
+    /// The lines it takes in the column: one for each page, or the one its
+    /// name is on.
+    var lines: Int { name == nil ? tabs.count : 1 }
 
     /// No room for another page.
     var isFull: Bool { tabs.count >= TabSplit.most }
