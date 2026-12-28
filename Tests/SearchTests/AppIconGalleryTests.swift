@@ -238,7 +238,7 @@ final class AppIconGalleryTests: XCTestCase {
         let host = NSHostingView(rootView: view.frame(width: size.width).background(Palette.ground))
         window.contentView = host
         // The icons are drawn off the main thread, then shown.
-        try await Task.sleep(for: .milliseconds(2500))
+        try await waitToLookRight(.milliseconds(2500), keptIn: "LUN_PICTURES")
         host.layoutSubtreeIfNeeded()
         let rep = try XCTUnwrap(host.bitmapImageRepForCachingDisplay(in: host.bounds))
         host.cacheDisplay(in: host.bounds, to: rep)

@@ -53,6 +53,14 @@ func stillPicture(of view: NSView, in rect: NSRect? = nil, within limit: TimeInt
     return last
 }
 
+/// Before a picture nothing is asked of but that it can be drawn: `wait`,
+/// for it to look as it should, only where somebody keeps the pictures (the
+/// environment variable `folder` names a place for them).
+func waitToLookRight(_ wait: Duration, keptIn folder: String) async throws {
+    let kept = ProcessInfo.processInfo.environment[folder] != nil
+    try await Task.sleep(for: kept ? wait : .milliseconds(150))
+}
+
 extension NSBitmapImageRep {
     /// How many pixels are further apart than `least`, the difference in red,
     /// green and blue added up, in these rows of points from the top; every
