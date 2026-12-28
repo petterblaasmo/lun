@@ -16,17 +16,31 @@ final class LocalDownloadServer {
     private var requests: [Request] = []
     private var completedPaths: [String] = []
     private var stopped = false
-    private let cancelTransferGate = DispatchSemaphore(value: 0)
+    /// The paths that stop after 256 KB until they are let go (hold, letGo),
+    /// those let go, and how often each hung up.
+    private let gate = NSCondition()
+    private var held: Set = ["/cancel.bin"]
+    private var freed: Set<String> = []
+    private var hangUps: [String: Int] = [:]
     private let payload: Data
     let port: UInt16
 
     private let acceptQueue = DispatchQueue(label: "search.download-fixture.accept")
     private let clientsQueue = DispatchQueue(label: "search.download-fixture.clients", attributes: .concurrent)
 
-    init(size: Int = 4 * 1024 * 1024) throws {
-        payload = Data((0..<size).map { index in
+    /// The usual file, made once: half a second of a test each time.
+    private static let usualSize = 4 * 1024 * 1024
+    private static let usual = file(of: usualSize)
+
+    private static func file(of size: Int) -> Data {
+        Data((0..<size).map { index in
             UInt8(truncatingIfNeeded: (index &* 31) ^ (index >> 8) ^ (index >> 17))
         })
+    }
+
+    init(size: Int? = nil) throws {
+        let size = size ?? Self.usualSize
+        payload = size == Self.usualSize ? Self.usual : Self.file(of: size)
 
         let server = Darwin.socket(AF_INET, SOCK_STREAM, 0)
         guard server >= 0 else { throw Self.socketError("socket") }
@@ -111,13 +125,53 @@ final class LocalDownloadServer {
 
     func expectedBytes() -> Data { payload }
 
+    /// From here on an answer to it stops after its first 256 KB: a download
+    /// that is still coming in for as long as a test needs one.
+    func hold(_ path: String) {
+        gate.lock()
+        defer { gate.unlock() }
+        held.insert(path)
+        freed.remove(path)
+    }
+
+    /// The rest of it, and of every answer to it after this, at once.
+    func letGo(_ path: String) {
+        gate.lock()
+        defer { gate.unlock() }
+        held.remove(path)
+        freed.insert(path)
+        gate.broadcast()
+    }
+
+    /// How often the server has hung up on it (see `serve`).
+    func hungUp(_ path: String) -> Int {
+        gate.lock()
+        defer { gate.unlock() }
+        return hangUps[path, default: 0]
+    }
+
+    private func waitWhileHeld(_ path: String) {
+        gate.lock()
+        defer { gate.unlock() }
+        while held.contains(path) { gate.wait() }
+    }
+
+    private func isFreed(_ path: String) -> Bool {
+        gate.lock()
+        defer { gate.unlock() }
+        return freed.contains(path)
+    }
+
     func stop() {
         requestsLock.lock()
         let shouldStop = !stopped
         stopped = true
         requestsLock.unlock()
         guard shouldStop else { return }
-        cancelTransferGate.signal()
+        gate.lock()
+        held.removeAll()
+        gate.broadcast()
+        gate.unlock()
         source.cancel()
         shutdown(socket, SHUT_RDWR)
         Darwin.close(socket)
@@ -173,13 +227,19 @@ final class LocalDownloadServer {
             return
         }
 
+        // Two answered in the same moment: neither until both have asked.
+        if request.path == "/pair.bin" {
+            let end = Date().addingTimeInterval(5)
+            while count(request.path) < 2, Date() < end { Thread.sleep(forTimeInterval: 0.001) }
+        }
+
         // Servers that hang up. "impatient": the first time, on a line nobody
-        // reads, a second after what the line takes; "gone": the same every
+        // reads, a moment after what the line takes; "gone": the same every
         // time; "silent": keeps the line the first time and sends no more.
         // "instant": with the first bytes; "empty": before them; "unsaid":
         // with them, the file's length not said. The last three once.
         let hangsUp: (bytes: Int, wait: TimeInterval)? = switch request.path {
-        case "/impatient.bin" where attempt == 1, "/gone.bin": (1024 * 1024, 1)
+        case "/impatient.bin" where attempt == 1, "/gone.bin": (1024 * 1024, 0.3)
         case "/silent.bin" where attempt == 1: (1024 * 1024, 30)
         case "/instant.bin" where attempt == 1, "/unsaid.bin" where attempt == 1: (128 * 1024, 0)
         case "/empty.bin" where attempt == 1: (0, 0)
@@ -194,6 +254,10 @@ final class LocalDownloadServer {
                 + (unsaid ? String(hangsUp.bytes, radix: 16) + "\r\n" : "")
             _ = sendAll(client, Data(headers.utf8) + payload.prefix(hangsUp.bytes) + (unsaid ? Data("\r\n".utf8) : Data()))
             Thread.sleep(forTimeInterval: hangsUp.wait)
+            shutdown(client, SHUT_RDWR)
+            gate.lock()
+            hangUps[request.path, default: 0] += 1
+            gate.unlock()
             return
         }
 
@@ -217,6 +281,13 @@ final class LocalDownloadServer {
 
         let length = shouldTruncate ? min(128 * 1024, remaining) : remaining
         let chunkSize = 16 * 1024
+        // The one a test pauses, and one about to fail, come in over a while,
+        // so there is time to see them on their way: five seconds for the
+        // whole file, by the clock. A sleep after each piece was woken late
+        // on GitHub's Macs, and every file took eleven. The rest go as fast
+        // as they are read: nothing is asked about them half-way.
+        let slow = request.path == "/range.bin" || shouldTruncate
+        let began = Date()
         var offset = lower
         let end = lower + length
         while offset < end {
@@ -227,11 +298,10 @@ final class LocalDownloadServer {
             // WebKit process can publish its first progress after the original
             // two-second response already finished. Hold the response open;
             // fixture.stop() releases this client during test teardown.
-            if request.path == "/cancel.bin", offset - lower == 256 * 1024 {
-                cancelTransferGate.wait()
+            if offset - lower == 256 * 1024 { waitWhileHeld(request.path) }
+            if slow, !isFreed(request.path) {
+                Thread.sleep(until: began.addingTimeInterval(5 * Double(offset - lower) / Double(payload.count)))
             }
-            // Leave enough time for the test to pause after real bytes arrive.
-            Thread.sleep(forTimeInterval: 0.008)
         }
         if !shouldTruncate {
             requestsLock.lock()

@@ -93,6 +93,7 @@ final class DownloadLifecycleTests: XCTestCase {
             try writePanelSnapshot(to: URL(fileURLWithPath: snapshotPath))
         }
 
+        fixture.hold("/failure.bin")
         browser.resumeDownload(entry)
         // A repeated click while WebKit is creating the resumed download must
         // not start a second attempt or replace the row.
@@ -100,6 +101,7 @@ final class DownloadLifecycleTests: XCTestCase {
         try await waitUntil { entry.state == .downloading }
         XCTAssertEqual(entry.id, originalID)
         XCTAssertEqual(entry.destination, destination)
+        fixture.letGo("/failure.bin")
 
         try await waitUntil {
             browser.loot.kept.contains { $0.path == destination.path }
@@ -112,6 +114,7 @@ final class DownloadLifecycleTests: XCTestCase {
 
     func testPauseResumeKeepsBytesAndDestination() async throws {
         let tab = try await openFixturePage()
+        fixture.hold("/range.bin")
         let entry = try await startDownload("/range.bin", in: tab)
         try await waitUntil { entry.completedBytes >= 64 * 1024 && entry.destination != nil }
 
@@ -144,6 +147,7 @@ final class DownloadLifecycleTests: XCTestCase {
         }
         XCTAssertEqual(entry.id, originalID)
         XCTAssertEqual(entry.destination, destination)
+        fixture.letGo("/range.bin")
         try await waitUntil { browser.loot.kept.contains { $0.path == destination.path } }
 
         XCTAssertFalse(browser.fetches.entries.contains { $0.id == originalID })
@@ -163,10 +167,12 @@ final class DownloadLifecycleTests: XCTestCase {
         XCTAssertFalse(entry.canResume)
         XCTAssertTrue(entry.canRetry)
 
+        fixture.hold("/retry.bin")
         browser.retryDownload(entry)
         XCTAssertEqual(entry.id, originalID)
         try await waitUntil { entry.state == .downloading }
         XCTAssertNil(entry.errorDescription)
+        fixture.letGo("/retry.bin")
         try await waitUntil { browser.loot.kept.contains { $0.name.hasPrefix("fixture") } }
 
         let keep = try XCTUnwrap(browser.loot.kept.first { $0.name.hasPrefix("fixture") })
@@ -187,21 +193,29 @@ final class DownloadLifecycleTests: XCTestCase {
         try FileManager.default.setAttributes([.posixPermissions: 0o555], ofItemAtPath: refused.path)
         Browser.checksFolderForTest = { _ in true }
         var asked = 0
-        Browser.picksForTest = { name, _ in asked += 1; return picked.appendingPathComponent(name) }
+        // Both refused before the answer: the first question holds until the
+        // second download has failed too. Left to chance, the second could
+        // be given its name after the folder had moved and before the first
+        // one's file was there, and got the same name.
+        Browser.picksForTest = { [unowned self] name, _ in
+            asked += 1
+            Self.hold(until: Date().addingTimeInterval(10)) { browser.fetches.entries.filter { $0.state == .failed }.count == 2 }
+            return picked.appendingPathComponent(name)
+        }
         defer {
             Browser.checksFolderForTest = nil; Browser.picksForTest = nil
             try? FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: refused.path)
         }
 
         let tab = try await openFixturePage()
-        let entry = try await startDownload("/range.bin", in: tab)
-        let alongside = try await startDownload("/range.bin", in: tab)
+        let entry = try await startDownload("/pair.bin", in: tab)
+        let alongside = try await startDownload("/pair.bin", in: tab)
         try await waitUntil { browser.loot.kept.filter { $0.path.hasPrefix(picked.path) }.count == 2 }
         XCTAssertEqual(asked, 1, "two refused at once: one question")
         XCTAssertEqual(browser.prefs.downloads.standardizedFileURL, picked.standardizedFileURL)
         XCTAssertFalse(browser.fetches.entries.contains { $0.id == entry.id || $0.id == alongside.id })
 
-        let next = try await startDownload("/range.bin", in: tab)
+        let next = try await startDownload("/pair.bin", in: tab)
         try await waitUntil { browser.loot.kept.count == 3 }
         XCTAssertEqual(asked, 1, "the folder picked is kept: not asked again")
         XCTAssertFalse(browser.fetches.entries.contains { $0.id == next.id })
@@ -213,7 +227,7 @@ final class DownloadLifecycleTests: XCTestCase {
     /// extension's is still the extension's.
     @available(macOS 15.4, *)
     func testAServerThatHungUpBehindTheSavePanelIsAskedAgain() async throws {
-        let picked = answersTheSavePanel { Self.hold(until: Date().addingTimeInterval(2.5)) }
+        let picked = answersTheSavePanel(held: holdUntilHungUp(on: "/impatient.bin"))
         defer { Browser.picksForTest = nil; browser.prefs.asksWhereToSave = false }
         let extensions = Extensions.of(browser.profileID)
         defer { extensions.askedDownloads = [:]; extensions.ownDownloads["saver"] = nil }
@@ -231,12 +245,13 @@ final class DownloadLifecycleTests: XCTestCase {
     }
 
     func testAServerThatHangsUpEachTimeIsAskedAgainOnce() async throws {
-        let picked = answersTheSavePanel { Self.hold(until: Date().addingTimeInterval(1.5)) }
+        let picked = answersTheSavePanel(held: holdUntilHungUp(on: "/gone.bin"))
         defer { Browser.picksForTest = nil; browser.prefs.asksWhereToSave = false }
         let tab = try await openFixturePage()
         let entry = try await startDownload("/gone.bin", in: tab)
         try await waitUntil { entry.state == .failed && fixture.count("/gone.bin") == 2 }
-        try await Task.sleep(for: .milliseconds(500))
+        // Asked again is asked on the next turn (download(_:didFailWithError:)).
+        try await Task.sleep(for: .milliseconds(200))
         XCTAssertEqual(fixture.count("/gone.bin"), 2)
         XCTAssertEqual(entry.state, .failed)
         XCTAssertEqual(entry.destination, picked)
@@ -244,7 +259,7 @@ final class DownloadLifecycleTests: XCTestCase {
     }
 
     func testAPrivateDownloadIsNotAskedForAgain() async throws {
-        _ = answersTheSavePanel { Self.hold(until: Date().addingTimeInterval(1.5)) }
+        _ = answersTheSavePanel(held: holdUntilHungUp(on: "/impatient.bin"))
         defer { Browser.picksForTest = nil; browser.prefs.asksWhereToSave = false }
         let tab = try privateTab()
         page = tab
@@ -253,7 +268,7 @@ final class DownloadLifecycleTests: XCTestCase {
         try await waitUntil { tab.committed == fixture.url("/page") && !tab.loading }
         _ = try await requestDownload("/impatient.bin", from: tab.web)
         try await waitUntil { browser.downloading.isEmpty }
-        try await Task.sleep(for: .milliseconds(500))
+        try await Task.sleep(for: .milliseconds(200))
         XCTAssertEqual(fixture.count("/impatient.bin"), 1)
         XCTAssertTrue(browser.fetches.entries.isEmpty)
         XCTAssertEqual(try filesSaved(), [], "what it left half-written goes")
@@ -362,6 +377,15 @@ final class DownloadLifecycleTests: XCTestCase {
     /// As the save panel holds a download: WebKit is still heard meanwhile.
     private static func hold(until end: Date, or done: () -> Bool = { false }) {
         while Date() < end, !done() { RunLoop.current.run(mode: .modalPanel, before: Date().addingTimeInterval(0.05)) }
+    }
+
+    /// The panel up until the server has hung up on it, and a moment more for
+    /// WebKit to hear of it.
+    private func holdUntilHungUp(on path: String) -> () -> Void {
+        { [unowned self] in
+            Self.hold(until: Date().addingTimeInterval(10)) { fixture.hungUp(path) > 0 }
+            Self.hold(until: Date().addingTimeInterval(0.3))
+        }
     }
 
     private func filesSaved() throws -> [String] {
@@ -524,6 +548,7 @@ final class DownloadLifecycleTests: XCTestCase {
         let tab = try await openFixturePage()
         // Every window shares one Fetches, so earlier tests have counted too.
         let before = browser.fetches.started
+        fixture.hold("/range.bin")
         let entry = try await startDownload("/range.bin", in: tab)
         XCTAssertEqual(browser.fetches.started, before + 1, "a new download should be counted once")
 
@@ -542,6 +567,7 @@ final class DownloadLifecycleTests: XCTestCase {
         try await waitUntil { entry.state == .failed }
         XCTAssertEqual(browser.fetches.started, before + 1)
 
+        fixture.hold("/retry.bin")
         browser.retryDownload(entry)
         try await waitUntil { entry.state == .downloading && fixture.count("/retry.bin") == 2 }
         XCTAssertEqual(browser.fetches.started, before + 1, "a retry is the same download going on")
@@ -578,6 +604,7 @@ final class DownloadLifecycleTests: XCTestCase {
 
     func testRemovingPausedDownloadPreservesAReplacementFile() async throws {
         let tab = try await openFixturePage()
+        fixture.hold("/range.bin")
         let entry = try await startDownload("/range.bin", in: tab)
         try await waitUntil { entry.completedBytes >= 64 * 1024 && entry.destination != nil }
         let destination = try XCTUnwrap(entry.destination)
@@ -705,6 +732,7 @@ final class DownloadLifecycleTests: XCTestCase {
 
     func testADownloadPausedAcrossClearHistoryKeepsNoAddress() async throws {
         let tab = try await openFixturePage()
+        fixture.hold("/range.bin")
         let entry = try await startDownload("/range.bin", in: tab)
         try await waitUntil { entry.completedBytes >= 64 * 1024 && entry.destination != nil }
         let destination = try XCTUnwrap(entry.destination)
@@ -714,6 +742,7 @@ final class DownloadLifecycleTests: XCTestCase {
         browser.clearHistory()
         XCTAssertNil(entry.address)
 
+        fixture.letGo("/range.bin")
         browser.resumeDownload(entry)
         try await waitUntil { browser.loot.kept.contains { $0.path == destination.path } }
         XCTAssertNil(browser.loot.kept.first { $0.path == destination.path }?.address)
