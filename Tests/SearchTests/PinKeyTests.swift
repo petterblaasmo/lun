@@ -44,8 +44,10 @@ final class PinKeyTests: XCTestCase {
     /// or row; one at its page stays, its letter let be; no other tab moves.
     func testBackToPinnedPageTakesAPinHome() throws {
         for rows in [true, false] {
-            try withBrowser(rows: rows) { browser, tab in
-                // Sites: WebKit spells about:blank's # as %23 once it goes there.
+            // Sites, the page it is pinned at as well: WebKit spells
+            // about:blank's # as %23 once it goes there.
+            let start = URL(string: "https://pin.invalid/home#part")!
+            try withBrowser(rows: rows, at: start) { browser, tab in
                 let away = URL(string: "https://pin.invalid/away#part")!
                 tab.setAddressOptimistically(away)
                 press("tabs.pinHome", browser)
@@ -74,7 +76,8 @@ final class PinKeyTests: XCTestCase {
         command.run(browser)
     }
 
-    private func withBrowser(rows: Bool, _ body: (Browser, Tab) throws -> Void) throws {
+    private func withBrowser(rows: Bool, at start: URL = URL(string: "about:blank#pin")!,
+                             _ body: (Browser, Tab) throws -> Void) throws {
         _ = NSApplication.shared
         NSApp.setActivationPolicy(.prohibited)
         let browser = Browser(record: WindowRecord())
@@ -90,7 +93,7 @@ final class PinKeyTests: XCTestCase {
         prefs.listsPins = rows
         browser.newTab()
         let tab = try XCTUnwrap(browser.tabs.last)
-        tab.restore(url: URL(string: "about:blank#pin")!, title: "Pin")
+        tab.restore(url: start, title: "Pin")
         browser.select(tab)
         try body(browser, tab)
     }
