@@ -109,7 +109,8 @@ final class SwipeWatchTests: XCTestCase {
         var root = { nodeType: 1, parentElement: null, scrollWidth: 800, clientWidth: 800, scrollLeft: 0 };
         var inside = [];
         var host = { nodeType: 1, parentElement: root, scrollWidth: 800, clientWidth: 800, scrollLeft: 0 };
-        var shadow = { host: host, addEventListener: function (name, listener) { if (name === 'scroll') inside.push(listener); } };
+        // As in a page: a listener added again is the one already there.
+        var shadow = { host: host, addEventListener: function (name, listener) { if (name === 'scroll' && inside.indexOf(listener) < 0) inside.push(listener); } };
         host.shadowRoot = shadow;
         var box = { nodeType: 1, parentElement: null, scrollWidth: 1600, clientWidth: 800, scrollLeft: \(left), getRootNode: function () { return shadow; } };
         shadow.elementFromPoint = function () { return box; };

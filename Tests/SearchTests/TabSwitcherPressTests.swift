@@ -41,13 +41,21 @@ final class TabSwitcherPressTests: XCTestCase {
     private func differs(_ a: NSBitmapImageRep, _ b: NSBitmapImageRep, in frame: CGRect) -> Int {
         guard a.pixelsWide == b.pixelsWide, a.pixelsHigh == b.pixelsHigh else { return Int.max }
         let scale = CGFloat(a.pixelsWide) / a.size.width
+        let across = max(0, Int(frame.minX * scale))..<min(a.pixelsWide, Int(frame.maxX * scale))
+        let down = max(0, Int(frame.minY * scale))..<min(a.pixelsHigh, Int(frame.maxY * scale))
+        // The bytes themselves: a colour object for every pixel took a slow
+        // Mac seconds a picture.
+        guard a.bitsPerSample == 8, b.bitsPerSample == 8, !a.isPlanar, !b.isPlanar,
+              a.bitsPerPixel == b.bitsPerPixel, a.bitmapFormat == b.bitmapFormat,
+              let p = a.bitmapData, let q = b.bitmapData else { return Int.max }
+        let size = a.bitsPerPixel / 8
         var count = 0
-        for y in max(0, Int(frame.minY * scale))..<min(a.pixelsHigh, Int(frame.maxY * scale)) {
-            for x in max(0, Int(frame.minX * scale))..<min(a.pixelsWide, Int(frame.maxX * scale)) {
-                guard let p = a.colorAt(x: x, y: y)?.usingColorSpace(.deviceRGB),
-                      let q = b.colorAt(x: x, y: y)?.usingColorSpace(.deviceRGB) else { continue }
-                if abs(p.redComponent - q.redComponent) + abs(p.greenComponent - q.greenComponent)
-                    + abs(p.blueComponent - q.blueComponent) > 0.06 { count += 1 }
+        for y in down {
+            for x in across {
+                let one = p + y * a.bytesPerRow + x * size, other = q + y * b.bytesPerRow + x * size
+                var apart = 0
+                for at in 0..<size { apart += abs(Int(one[at]) - Int(other[at])) }
+                if apart > 15 { count += 1 }
             }
         }
         return count
@@ -184,14 +192,15 @@ final class TabSwitcherPressTests: XCTestCase {
     /// The panel is there at once and whole, its cover coming in behind it;
     /// put away, both fade over the page under them, which takes the clicks
     /// from the first moment; and raised again meanwhile, the panel is whole
-    /// again, with its cards where they say. A busy Mac can be past the fade
-    /// before the test has looked: then it is raised and put away again.
+    /// again, with its cards where they say. Each fade looked at is held open
+    /// (Motion.testReveal), so none is over before a slow Mac has pictured it.
     func testOnlyTheCoverFadesInAndNothingFadingTakesAClick() async throws {
         _ = NSApplication.shared
-        let was = Motion.testReduceMotion
+        let was = (Motion.testReduceMotion, Motion.testReveal)
         // Reduce Motion keeps a fade: CI's Macs have it on.
         Motion.testReduceMotion = true
-        defer { Motion.testReduceMotion = was }
+        defer { (Motion.testReduceMotion, Motion.testReveal) = was }
+        let held: TimeInterval = 30, quick: TimeInterval = 0.01
         let tabs = (1...3).map { number in
             let tab = Search.Tab()
             tab.restore(url: URL(string: "about:blank#\(number)")!, title: "Tab \(number)")
@@ -214,16 +223,35 @@ final class TabSwitcherPressTests: XCTestCase {
         window.orderFrontRegardless()
         windows.append(window)
 
-        func pause(_ milliseconds: Int) async throws { try await Task.sleep(for: .milliseconds(milliseconds)) }
+        func until(_ what: String, line: UInt = #line, _ met: () throws -> Bool) async throws {
+            let end = Date().addingTimeInterval(20)
+            while Date() < end {
+                if try met() { return }
+                try await Task.sleep(for: .milliseconds(20))
+            }
+            XCTFail("never: \(what)", line: line)
+        }
         func drawn() throws -> NSBitmapImageRep {
             host.layoutSubtreeIfNeeded()
             let rep = try XCTUnwrap(host.bitmapImageRepForCachingDisplay(in: host.bounds))
             host.cacheDisplay(in: host.bounds, to: rep)
             return rep
         }
-        func raise(from current: Search.Tab.ID) {
+        /// Up, a reveal taking `length`, and every card saying where it is.
+        func raise(from current: Search.Tab.ID, _ length: TimeInterval) async throws {
+            Motion.testReveal = length
             switcher.step(row: ids, current: current, backwards: false)
             switcher.step(row: ids, current: current, backwards: false)
+            XCTAssertTrue(switcher.visible)
+            try await until("every card says where it is") {
+                host.layoutSubtreeIfNeeded()
+                return Set(switcher.cardFrames.keys) == Set(ids) && switcher.panelFrame != .zero
+            }
+        }
+        func putAway() async throws {
+            Motion.testReveal = quick
+            switcher.cancel()
+            try await until("gone once it has faded") { switcher.board == nil && reachesThePage(size.width / 2, size.height / 2) }
         }
         /// What a click there lands on is the page (points, from the top left).
         func reachesThePage(_ x: CGFloat, _ y: CGFloat) -> Bool {
@@ -232,60 +260,57 @@ final class TabSwitcherPressTests: XCTestCase {
         }
         let corner = CGRect(x: 4, y: 4, width: 20, height: 20)
 
-        try await pause(100)
-        XCTAssertTrue(reachesThePage(12, 12), "Nothing up: the page's")
-        var seen = (coming: false, going: false, again: false)
-        for _ in 0..<12 where !(seen.coming && seen.going && seen.again) {
-            raise(from: ids[0])
-            try await pause(16)
-            let first = try drawn()
-            try await pause(400)
-            let up = try drawn()
-            let panel = switcher.panelFrame.insetBy(dx: 8, dy: 8)
-            XCTAssertGreaterThan(panel.width, 100)
-            XCTAssertEqual(Set(switcher.cardFrames.keys), Set(ids))
-            XCTAssertEqual(differs(first, up, in: panel), 0, "The panel is whole from its first frame")
-            if differs(first, up, in: corner) > 0 { seen.coming = true }
-            XCTAssertFalse(reachesThePage(panel.midX, panel.midY))
-            XCTAssertFalse(reachesThePage(12, 12), "Up, a click beside the panel is the cover's")
+        try await until("nothing up: the page's") { reachesThePage(12, 12) }
+        let bare = try drawn()
 
-            switcher.cancel()
-            try await pause(16)
-            let onPanel = reachesThePage(panel.midX, panel.midY), beside = reachesThePage(12, 12)
-            if switcher.fading {
-                XCTAssertTrue(onPanel && beside, "Fading, a click is the page's: \(onPanel), \(beside)")
-            }
-            // The first frame of the fade is still whole, so it is pictured
-            // until it is over, and looked at after: telling two pictures
-            // apart takes a slow Mac longer than the whole fade. Seen going
-            // once, it is raised again sooner the next time round.
-            var going: [NSBitmapImageRep] = []
-            while switcher.fading, !seen.going, going.count < 12 {
-                going.append(try drawn())
-                try await pause(8)
-            }
-            if going.contains(where: { differs($0, up, in: panel) > 0 }) { seen.going = true }
+        // Coming, held: the panel is whole while its cover has hardly begun.
+        try await raise(from: ids[0], held)
+        let first = try drawn()
+        try await putAway()
+        try await raise(from: ids[0], quick)
+        try await until("the cover comes in") { differs(first, try drawn(), in: corner) > 0 }
+        let up = try drawn()
+        let panel = switcher.panelFrame.insetBy(dx: 8, dy: 8)
+        XCTAssertGreaterThan(panel.width, 100)
+        XCTAssertGreaterThan(differs(bare, up, in: panel), 0)
+        XCTAssertEqual(differs(first, up, in: panel), 0, "The panel is whole from its first frame")
+        XCTAssertFalse(reachesThePage(panel.midX, panel.midY))
+        XCTAssertFalse(reachesThePage(12, 12), "Up, a click beside the panel is the cover's")
+        try await putAway()
 
-            let fading = switcher.fading
-            raise(from: ids[2])
-            XCTAssertTrue(switcher.visible)
-            try await pause(16)
-            let again = try drawn()
-            try await pause(250)
-            if fading {
-                XCTAssertEqual(differs(again, try drawn(), in: panel), 0, "Raised again while it fades, it is whole at once")
-                seen.again = true
-            }
-            XCTAssertTrue(switcher.visible, "The last fade's end takes nothing down")
-            XCTAssertEqual(Set(switcher.cardFrames.keys), Set(ids), "and every card says where it is again")
-            XCTAssertFalse(reachesThePage(panel.midX, panel.midY))
-            switcher.cancel()
-            try await pause(400)
-            XCTAssertNil(switcher.board)
-            XCTAssertTrue(reachesThePage(panel.midX, panel.midY))
+        // The same three raised from the last, as they are once at rest.
+        try await raise(from: ids[2], quick)
+        let other = try drawn()
+        try await putAway()
+
+        // Going, held: seen on its way, neither whole nor gone.
+        try await raise(from: ids[0], quick)
+        Motion.testReveal = held
+        switcher.cancel()
+        try await until("fading, a click is the page's") {
+            reachesThePage(panel.midX, panel.midY) && reachesThePage(12, 12)
         }
-        XCTAssertTrue(seen.coming, "The cover was never seen coming in")
-        XCTAssertTrue(seen.going, "The panel was never seen going")
-        XCTAssertTrue(seen.again, "It was never raised while it faded")
+        try await until("the panel is seen going") { differs(up, try drawn(), in: panel) > 0 }
+        XCTAssertGreaterThan(differs(bare, try drawn(), in: panel), 0, "It fades, and isn't gone at once")
+        XCTAssertTrue(switcher.fading, "All that while it was fading")
+
+        // Raised again in the middle of that: whole at once, though a reveal
+        // still takes as long.
+        try await raise(from: ids[2], held)
+        XCTAssertEqual(differs(other, try drawn(), in: panel), 0, "Raised again while it fades, it is whole at once")
+        XCTAssertFalse(reachesThePage(panel.midX, panel.midY))
+
+        // Put away and raised in one turn, so the last fade ends under it.
+        Motion.testReveal = quick
+        switcher.cancel()
+        XCTAssertTrue(switcher.fading)
+        try await raise(from: ids[2], quick)
+        try await Task.sleep(for: .milliseconds(200))
+        XCTAssertTrue(switcher.visible, "The last fade's end takes nothing down")
+        XCTAssertEqual(Set(switcher.cardFrames.keys), Set(ids), "and every card says where it is again")
+        XCTAssertEqual(differs(other, try drawn(), in: panel), 0, "and is whole")
+        XCTAssertFalse(reachesThePage(panel.midX, panel.midY))
+        try await putAway()
+        XCTAssertNil(switcher.board)
     }
 }

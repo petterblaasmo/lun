@@ -22,10 +22,16 @@ final class HistoryLastSlashTests: XCTestCase {
 
     /// A history whose file held `saved`, read.
     private func made(_ saved: [Saved] = []) throws -> History {
-        let data = try JSONEncoder().encode(saved)
-        let history = History(file: "last-slash-\(UUID().uuidString).json", read: { _ in data })
+        // A file of its own: a history asks whether there is one first.
+        let name = "last-slash-\(UUID().uuidString).json", file = Store.file(name)
+        try FileManager.default.createDirectory(at: Store.folder, withIntermediateDirectories: true)
+        try JSONEncoder().encode(saved).write(to: file)
+        let history = History(file: name)
         history.settleLoad()
-        addTeardownBlock { @MainActor in history.retire() }
+        addTeardownBlock { @MainActor in
+            history.retire()
+            try? FileManager.default.removeItem(at: file)
+        }
         return history
     }
 
