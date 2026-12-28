@@ -1945,6 +1945,8 @@ final class Bench {
                 "import": browser.bringingIn != nil,
                 // The line at the foot while nothing can be saved (SavingLine).
                 "cantSave": SavingTrouble.shared.trouble?.words ?? "",
+                // "quit": what Quit would say is lost, which tries once more.
+                "quitLoses": request["quit"] as? Bool == true ? Disk.unsaved()?.loss ?? "" : "",
                 "field": browser.editing,
                 "suggesting": browser.suggesting != nil,
                 "offering": browser.offering != nil,
