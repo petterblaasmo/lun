@@ -22,8 +22,10 @@ enum Reader {
         // Light, or dark as the window is or as chosen in the corner
         // (ReaderLook puts it on <html>, which the reader keeps). The dark
         // ground is the window's own (Palette.ground); the text a shade
-        // softer than Palette.ink, there being a lot of it.
-        ":root{color-scheme:light;--r-ground:#fff;--r-ink:#171717;--r-quiet:#a3a3a3;",
+        // softer than Palette.ink, there being a lot of it. The quiet grey
+        // is a caption's and the site's, at 12 and 13 px: over 4.5:1 on
+        // either ground (ReadableGreysTests).
+        ":root{color-scheme:light;--r-ground:#fff;--r-ink:#171717;--r-quiet:#6b6b6b;",
         "--r-aside:#555;--r-rule:#e8e8e8;--r-code:#f5f5f5;--r-picture:none}",
         "@media (prefers-color-scheme:dark){:root:not([data-office-look=light]){" + dark + "}}",
         ":root[data-office-look=dark]{" + dark + "}",

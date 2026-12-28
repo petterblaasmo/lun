@@ -35,6 +35,31 @@ final class ReadableGreysTests: XCTestCase {
         }
     }
 
+    // MARK: Reading Mode
+
+    /// A caption and the line that says which site it is, on the reading
+    /// page's own ground: light, dark as the window is, and dark as chosen
+    /// in the corner, each as the sheet says it.
+    func testTheReadersQuietGreyReadsInEveryLook() throws {
+        let looks = Reader.sheet.components(separatedBy: ":root").filter { $0.contains("--r-ground:") }
+        XCTAssertEqual(looks.count, 3)
+        for look in looks {
+            let ground = try colour("--r-ground", in: look), quiet = try colour("--r-quiet", in: look), aside = try colour("--r-aside", in: look)
+            XCTAssertGreaterThanOrEqual(quiet.contrast(ground), 4.5, look)
+            XCTAssertGreaterThan(aside.contrast(ground), quiet.contrast(ground), "a quote is nearer the text than a caption: \(look)")
+        }
+    }
+
+    /// The grey NAME is set to in a stretch of the sheet, "#fff" or "#1c1c1c".
+    private func colour(_ name: String, in look: String) throws -> Paint {
+        let after = try XCTUnwrap(look.range(of: name + ":#"), name).upperBound
+        var hex = String(look[after...].prefix { $0.isHexDigit })
+        if hex.count == 3 { hex = hex.map { "\($0)\($0)" }.joined() }
+        XCTAssertEqual(hex.count, 6, name)
+        let value = try XCTUnwrap(UInt32(hex, radix: 16), name)
+        return Paint(r: Double(value >> 16 & 0xFF) / 255, g: Double(value >> 8 & 0xFF) / 255, b: Double(value & 0xFF) / 255)
+    }
+
     // MARK: - what it is worked out with
 
     private struct Paint {
