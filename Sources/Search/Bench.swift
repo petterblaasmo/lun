@@ -7597,6 +7597,8 @@ final class Bench {
         case "split":
             splitCommand(request, browser: browser, answer)
 
+        case "openandtidy": OpenAndTidyBench.run(request, in: browser, answer)
+
         case "edgebar":
             // Back, forward and the address down from the top edge with the
             // column folded away (EdgeBar.swift), told where the pointer is
