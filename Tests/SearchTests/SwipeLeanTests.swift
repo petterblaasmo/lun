@@ -111,6 +111,8 @@ final class SwipeLeanTests: XCTestCase {
         XCTAssertEqual(page.frame, frame)
     }
 
+    private struct NothingDrawn: Error {}
+
     /// As it is drawn: the near side comes along by as much as the page,
     /// with what is behind it showing there, and the far side stays put.
     func testTheCutIsWhereThePageIsSeen() throws {
@@ -130,12 +132,17 @@ final class SwipeLeanTests: XCTestCase {
         stage.show(page)
         around.layoutSubtreeIfNeeded()
 
-        /// The first and last points across that anything is drawn at.
+        /// The first and last points across that anything is drawn at. A Mac
+        /// still making ready to draw gives an empty picture: asked again.
         func seen() throws -> ClosedRange<Int> {
-            let image = try XCTUnwrap(LayerPicture.composited(XCTUnwrap(around.layer), scale: 1))
-            let rep = NSBitmapImageRep(cgImage: image)
-            let drawn = (0..<400).filter { (rep.colorAt(x: $0, y: 50)?.alphaComponent ?? 0) > 0.5 }
-            return try XCTUnwrap(drawn.first)...XCTUnwrap(drawn.last)
+            for _ in 0..<60 {
+                let image = try XCTUnwrap(LayerPicture.composited(XCTUnwrap(around.layer), scale: 1))
+                let rep = NSBitmapImageRep(cgImage: image)
+                let drawn = (0..<400).filter { (rep.colorAt(x: $0, y: 50)?.alphaComponent ?? 0) > 0.5 }
+                if let first = drawn.first, let last = drawn.last { return first...last }
+                RunLoop.current.run(until: Date(timeIntervalSinceNow: 0.05))
+            }
+            throw NothingDrawn()
         }
         XCTAssertEqual(try seen(), 50...349)
         stage.lean(by: 8)
