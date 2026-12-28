@@ -10140,7 +10140,7 @@ final class Browser: NSObject, ObservableObject {
         // An archive of a feed or JSON held Lun's drawing of it.
         if let data = tab.showsData {
             let file = file.pathExtension.lowercased() != "webarchive" ? file
-                : Browser.free(DataPages.name(of: tab.web.url, data), in: file.deletingLastPathComponent())
+                : DownloadNames.free(DataPages.name(of: tab.web.url, data), in: file.deletingLastPathComponent())
             return Browser.sent(in: tab) { [weak self] bytes in
                 guard let self else { finished?(false); return }
                 keep(bytes.map { .success($0) } ?? .failure(CocoaError(.fileReadUnknown)), at: file,
