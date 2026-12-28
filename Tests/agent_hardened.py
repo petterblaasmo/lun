@@ -21,7 +21,7 @@ a picture work. performance_trace and lighthouse load the page without it and
 say so, with a real trace; the history is as it was; the page isn't loaded
 again by a jump within it; it is hardened from the next address. Measured as
 it is, the answer says it ran hardened. A window keeps its opener's mode, and
-with it its opener.
+with it its opener. A hardened page closed while it spins is ended (Stuck).
 
 `/usr/bin/python3 Tests/agent_hardened.py tools` runs all of
 agent_devtools.py on hardened pages instead: the same checks, its pages asked
@@ -68,6 +68,9 @@ OPENS = """<!doctype html><html lang=en><title>opens</title><p id=heard>nothing 
 <script>addEventListener('message', function (e) { document.getElementById('heard').textContent = 'heard ' + e.data; });</script></html>"""
 ANSWER = "<!doctype html><title>answer</title><p>answer</p><script>if (window.opener) window.opener.postMessage('a token', '*');</script>"
 
+# Spins for good soon after it loads, as in stuck_process.py.
+SPIN = "<!doctype html><title>spin</title><script>setTimeout(function(){for(;;){}},1500)</script>"
+
 WASM = """(async () => {
   const bytes = new Uint8Array([0,97,115,109,1,0,0,0,1,7,1,96,2,127,127,1,127,3,2,1,0,7,7,1,3,97,100,100,0,0,10,9,1,7,0,32,0,32,1,106,11]);
   return (await WebAssembly.instantiate(bytes)).instance.exports.add(2, 40);
@@ -94,6 +97,8 @@ class Page(BaseHTTPRequestHandler):
             body = ANSWER
         elif path == "/plain":
             body = "<!doctype html><title>plain</title><p>plain</p>"
+        elif path == "/spin":
+            body = SPIN
         else:
             body, status = "not here", 404
         data = body.encode()
@@ -332,6 +337,15 @@ def main():
         t.ok("a page on this Mac traced as ever", not err and traced.get("hardened") is False
              and any(f["name"] == "busyWork" for f in traced.get("functions", [])), traced)
 
+        # ---- closed while it spins; looked at again at the end
+        spins, err = a.tool("open_tab", url=f"{web}/spin")
+        stuck = next((x["process"] for x in agents().get("processes", []) if x["url"].startswith(f"{web}/spin")), 0)
+        time.sleep(3)
+        a.tool("close_tab", page=spins.get("page", ""))
+        closed = time.time()
+        time.sleep(2)
+        t.ok("a page closed while it spins leaves its process", program(stuck) == HARD, (spins, stuck, program(stuck)))
+
         # ---- windows a page opens
         for name, home, to, hard in (("from the web to this Mac", web, here, True), ("from this Mac to the web", here, web, False)):
             opens, err = a.tool("open_tab", url=f"{home}/opens?{to}")
@@ -349,6 +363,8 @@ def main():
             for x in a.tool("list_tabs")[0].get("tabs", []):
                 if x["url"].startswith(f"{to}/plain") or x.get("page") == handle:
                     a.tool("close_tab", page=x["page"])
+        until(lambda: program(stuck) != HARD, max(1, closed + 20 - time.time()))
+        t.ok("and that is ended", stuck and program(stuck) != HARD, (stuck, program(stuck)))
         a.tool("disconnect")
     finally:
         for c in clients:
