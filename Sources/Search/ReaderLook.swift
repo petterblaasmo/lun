@@ -37,7 +37,10 @@ struct ReaderLook: View {
         .buttonStyle(Gives())
         .help(Self.name)
         .accessibilityLabel(Self.name)
-        .popover(isPresented: $open, hangingFrom: .bottom) { ReaderChoices() }
+        .popover(isPresented: $open, hangingFrom: .bottom) {
+            // In the window's colours, as the popover round it is.
+            ReaderChoices().environment(\.colorScheme, window)
+        }
         // In the article's colours, which may not be the window's.
         .environment(\.colorScheme, ground == .system ? window : ground == .dark ? .dark : .light)
         .opacity(open || hovering ? 1 : 0.55)
