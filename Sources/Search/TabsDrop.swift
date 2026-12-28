@@ -88,9 +88,15 @@ struct TabsDrop: DropDelegate {
 extension Browser {
     /// The tabs standing at `rect` as one item of the row, `id` the first of
     /// them, and where each is: one alone, or a pair's side by side, or one
-    /// over the other down the column (`stacked`).
+    /// over the other down the column (`stacked`), or all of a named one's.
     func standing(_ id: Tab.ID, at rect: CGRect, stacked: Bool) -> [(id: Tab.ID, rect: CGRect)] {
         guard prefs.splitView, let pair = splits.first(where: { $0.left == id }) else { return [(id, rect)] }
+        // Under a name of its own it is one line (SplitNameRow), and stands
+        // for the page last gone to first.
+        guard pair.name == nil else {
+            let front = pair.focused ?? pair.left
+            return ([front] + pair.tabs.filter { $0 != front }).map { ($0, rect) }
+        }
         let each = (stacked ? rect.height : rect.width) / CGFloat(pair.tabs.count)
         return pair.tabs.enumerated().map { at, id in
             (id, stacked ? CGRect(x: rect.minX, y: rect.minY + each * CGFloat(at), width: rect.width, height: each)
