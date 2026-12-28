@@ -95,10 +95,11 @@ def main():
         sv.cmd({"do": "group", "name": "Reading", "fold": True})
         t.ok("Reading folded", folded("Reading"))
         dc.drawn(kind, "warm2")
-        hold(kind, "folder", 40, heading=0, **{"for": 1.3})
-        shown = [cc.marks(cc.OUT / f"folder-{at:02d}.png", scale, False) for at in (AT, AT + 22)]
-        t.ok("a folded group held over: its tabs are drawn", (0, "row") not in shown[0] and (0, "row") in shown[1],
-             [sorted(s) for s in shown])
+        scale, frames = hold(kind, "folder", 40, heading=0, **{"for": 1.3})
+        # By when each was taken: a busy Mac takes fewer.
+        shown = [round(ms) for n, (ms, _) in enumerate(frames) if (0, "row") in cc.marks(cc.OUT / f"folder-{n:02d}.png", scale, False)]
+        t.ok("a folded group held over: its tabs are drawn, and not before its time", shown and min(shown) >= 700,
+             (shown, [round(ms) for ms, _ in frames]))
         t.ok("…and it folds again, nothing let go in it", folded("Reading"))
 
         hold(kind, "link", 16, heading=0, carrying=f"{sv.BASE}/link", drop=True, **{"for": 0.3})

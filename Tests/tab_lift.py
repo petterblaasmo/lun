@@ -62,8 +62,10 @@ def main():
                         reduceMotion=args.reduce)
         hands, frames = shot["hands"], shot["frames"]
         let_go = hands[-1][0]
-        held = [f for f in frames if "lift" in f and let_go - 200 < f["t"] < let_go - 20]
-        t.ok("the card is out while it is held", len(held) >= 5, len(held))
+        # Held still from the hand's last step on; a busy Mac takes few pictures.
+        still = [f for f in frames if hands[steps + 1][0] < f["t"] < let_go - 20]
+        held = [f for f in still if "lift" in f]
+        t.ok("the card is out while it is held", held and len(held) == len(still), (len(held), len(still)))
         card = lambda f: (f["lift"]["x"] + MARGIN, f["lift"]["y"] + MARGIN, f["lift"]["w"] - 2 * MARGIN, f["lift"]["h"] - 2 * MARGIN)
         x, y, w, h = card(held[-1])
         t.ok("as wide as its row, 140 to 240 points", 140 <= w <= 240, w)
