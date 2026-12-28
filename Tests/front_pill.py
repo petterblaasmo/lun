@@ -45,8 +45,9 @@ def walk(label, id, by=90, drawn=True, order=("bottom", None, "top")):
     `drawn`, where the bench can't say where the row is, only its order."""
     select(id); top()
     wrong, seen, last = [], [], -1
-    for _ in range(60):
-        c = col(wheel=by); time.sleep(0.12); c = col()
+    for step in range(60):
+        if step: col(wheel=by); time.sleep(0.12)
+        c = col()
         is_, want = edge(c), where(c)
         if want == "away": want = is_ if is_ else "a pill"
         if drawn and want != "?" and is_ != want: wrong.append((round(c["offset"]), is_, want))
@@ -71,12 +72,12 @@ def click(label, by, id):
 def main():
     try:
         sv.setup(**{"tabs.groups": True, "sidebar": True, "spaces": True, "pins.list": True}); sv.launch()
-        sv.cmd({"do": "resize", "width": 1000, "height": 640, "steps": 1})
+        sv.cmd({"do": "resize", "width": 1000, "height": 560, "steps": 1})
         ids = [sv.page(f"t{n}") for n in range(30)]
         for n in range(4): sv.cmd({"do": "pin", "id": ids[n], "listed": True})
         for n in range(4, 8): sv.cmd({"do": "group", "id": ids[n], "name": "Trip", **({"new": True} if n == 4 else {})})
         time.sleep(0.6)
-        walk("a loose tab", ids[20])
+        walk("a loose tab", ids[14])
         click("a loose tab", 3000, ids[10])
         walk("a pinned row", ids[1], order=(None, "top"))
         walk("in a group", ids[5], order=(None, "top"))
@@ -85,7 +86,7 @@ def main():
         sv.cmd({"do": "pin", "id": ids[0], "listed": False}); time.sleep(0.5)
         walk("a pinned square", ids[0], drawn=False, order=(None,))
         sv.cmd({"do": "settings", "set": "tabs.layout", "value": "icons"}); time.sleep(0.8)
-        walk("icons only", ids[20], drawn=False)
+        walk("icons only", ids[14], drawn=False)
         sv.cmd({"do": "settings", "set": "tabs.layout", "value": "left"}); time.sleep(0.8)
 
         select(ids[10]); top(); col(wheel=3000); time.sleep(0.8)
