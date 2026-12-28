@@ -7859,11 +7859,11 @@ final class Bench {
                 else { answer(["error": "Site Information… isn't offered for that tab"]); return }
             }
             // The card's Block Ads and Trackers line, switched as a click on
-            // its switch does: the setting for the site, the page reloaded.
+            // its switch does: the setting for the site, the page reloaded,
+            // asked about first with something typed in it.
             if let on = request["cardblocker"] as? Bool, let tab = SiteCardPanel.shownTab,
                let host = SiteCard.blockerHost(tab, browser) {
-                Shield.shared.pause(host, !on)
-                tab.reload()
+                browser.block(on, on: host, reloading: tab, asking: SiteCardPanel.hide)
             }
             // Rename, as the tab's right-click menu and Tabs › Rename Tab begin it.
             if request["renametab"] as? Bool == true, let tab = browser.active { browser.beginTabRename(tab) }

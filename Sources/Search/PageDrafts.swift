@@ -12,15 +12,27 @@ final class PageDrafts: NSObject, WKScriptMessageHandler {
         web.draftFrames.append(message.frameInfo)
     }
 
-    static func unsaved(in web: PageView?, _ done: @escaping (Bool) -> Void) {
+    /// Whether the page holds something typed and not sent. A field the page
+    /// has taken out, still with words in it, can't be told: a site swapping
+    /// its views may put it back, or it went with a form that was sent. The
+    /// clock lets that count, and leaves the tab awake; a question put to a
+    /// person counts only what is `onPage`, or it would ask about a comment
+    /// already posted.
+    static func unsaved(in web: PageView?, onPage: Bool = false, _ done: @escaping (Bool) -> Void) {
         guard let web, !web.draftFrames.isEmpty else { return done(false) }
         let asked = DispatchGroup()
+        let check = "globalThis.__officeDrafts ? globalThis.__officeDrafts() : false"
+        var away = Set<ObjectIdentifier>()
         for frame in web.draftFrames {
             asked.enter()
-            web.evaluateJavaScript("!!globalThis.__officeDrafts?.()", in: frame, in: Web.world) { result in
+            web.evaluateJavaScript(check, in: frame, in: Web.world) { result in
                 defer { asked.leave() }
                 switch result {
                 case .success(let answer):
+                    if answer is NSNull {
+                        if onPage { away.insert(ObjectIdentifier(frame)) }
+                        return
+                    }
                     guard answer as? Bool == false else { return }
                 case .failure(let error as WKError):
                     guard [.javaScriptInvalidFrameTarget, .webContentProcessTerminated, .webViewInvalidated].contains(error.code) else { return }
@@ -30,7 +42,9 @@ final class PageDrafts: NSObject, WKScriptMessageHandler {
             }
         }
         // A frame first edited while the others answered counts too.
-        asked.notify(queue: .main) { done(!web.draftFrames.isEmpty) }
+        asked.notify(queue: .main) {
+            done(web.draftFrames.contains { !away.contains(ObjectIdentifier($0)) })
+        }
     }
 
     static let script = """
@@ -39,7 +53,7 @@ final class PageDrafts: NSObject, WKScriptMessageHandler {
       // Held weakly: on a site that swaps its views without loading a page,
       // a field held here kept the whole view it was in. The marker, seen
       // only in Search's world, finds a field's reference again and stays
-      // on it for as long as it is on the page.
+      // on it for as long as the page has the field, in sight or put aside.
       const marker = Symbol();
       const fields = new Set();
       let registered = false;
@@ -47,28 +61,39 @@ final class PageDrafts: NSObject, WKScriptMessageHandler {
         return el instanceof HTMLTextAreaElement || el.isContentEditable ||
           (el instanceof HTMLInputElement && ['text','email','url','tel','number'].includes(el.type));
       }
+      // Told by what the field is, not by whether it can be written in:
+      // off the page, WebKit calls nothing editable.
+      function holds(el) {
+        return el instanceof HTMLTextAreaElement || el instanceof HTMLInputElement
+          ? el.value.trim() !== '' && el.value !== el.defaultValue
+          : el.textContent.trim() !== '';
+      }
       function register() {
         if (registered || !fields.size) return;
         registered = true;
         window.webkit.messageHandlers.officeDrafts.postMessage(true);
       }
       document.addEventListener('input', event => {
-        const el = event.target;
-        if (!event.isTrusted || !el || fields.has(el[marker])) return;
+        if (!event.isTrusted) return;
+        // Typed inside a web component, the event says its host here: the
+        // field itself is first in the path, for an open shadow root.
+        const el = event.composedPath()[0];
+        if (!el || fields.has(el[marker])) return;
         if (!eligible(el)) return;
-        for (const old of fields) if (!old.deref()?.isConnected) fields.delete(old);
+        for (const old of fields) if (!old.deref()) fields.delete(old);
         el[marker] = new WeakRef(el);
         fields.add(el[marker]);
         register();
       }, true);
+      // True for a draft on the page, null when the only ones are in fields
+      // the page has taken out, false for none.
       globalThis.__officeDrafts = () => {
         for (const ref of fields) {
           const el = ref.deref();
-          if (!el?.isConnected || !eligible(el)) continue;
-          if (el.isContentEditable ? el.textContent.trim() :
-              el.value.trim() && el.value !== el.defaultValue) return true;
+          if (!el || !holds(el) || (el.isConnected && !eligible(el))) fields.delete(ref);
+          else if (el.isConnected) return true;
         }
-        fields.clear();
+        if (fields.size) return null;
         registered = false;
         return false;
       };

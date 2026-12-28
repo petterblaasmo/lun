@@ -9,8 +9,174 @@ final class PageDraftTests: XCTestCase {
         super.setUp()
     }
 
+    /// Whether the tab holds something typed: as a person is asked about it,
+    /// and as the clock takes it.
+    private func answers(_ tab: Tab) async -> (asked: Bool, clock: Bool) {
+        let asked = await withCheckedContinuation { c in tab.unsaved(onPage: true) { c.resume(returning: $0) } }
+        let clock = await withCheckedContinuation { c in tab.unsaved { c.resume(returning: $0) } }
+        return (asked, clock)
+    }
+
+    /// A page with `html` in it, and `type(field)` for its scripts: words put
+    /// in as the keyboard puts them, so WebKit says a person did.
+    private func page(_ html: String) async throws -> Tab {
+        _ = NSApplication.shared
+        let configuration = WKWebViewConfiguration()
+        configuration.websiteDataStore = .nonPersistent()
+        let tab = Tab(configuration: configuration)
+        let web = tab.web
+        let url = try XCTUnwrap(URL(string: "https://draft.example/"))
+        tab.setAddressOptimistically(url)
+        web.loadHTMLString("""
+            <title>Ready</title><section>\(html)</section><script>
+            function type(field) {
+              field.focus();
+              document.execCommand('insertText', false, 'draft');
+              return (field.value ?? field.textContent) === 'draft';
+            }
+            </script>
+            """, baseURL: url)
+        let deadline = Date().addingTimeInterval(10)
+        while (web.title != "Ready" || web.isLoading) && Date() < deadline {
+            try await Task.sleep(for: .milliseconds(20))
+        }
+        XCTAssertEqual(web.title, "Ready")
+        return tab
+    }
+
+    /// An editor inside a web component, as many comment boxes are: the
+    /// event says the component at the document, not the box (#2503).
+    func testADraftInsideAWebComponentCounts() async throws {
+        let tab = try await page("")
+        defer { tab.close() }
+        for html in ["<textarea></textarea>", "<input>", "<div contenteditable></div>"] {
+            for deep in [1, 3] {
+                let said = "\(html), \(deep) deep"
+                let typed = try await tab.web.callAsyncJavaScript("""
+                    let place = document.querySelector('section');
+                    for (let i = 0; i < deep; i++) {
+                      const host = document.createElement('x-editor');
+                      place.append(host);
+                      place = host.attachShadow({mode: 'open'});
+                    }
+                    place.innerHTML = html;
+                    return type(place.firstElementChild);
+                    """, arguments: ["html": html, "deep": deep], in: nil, contentWorld: .page)
+                XCTAssertEqual(typed as? Bool, true, said)
+                let there = await answers(tab)
+                XCTAssertTrue(there.asked && there.clock, said)
+                _ = try await tab.web.evaluateJavaScript("document.querySelector('section').replaceChildren(); 0")
+                let gone = await answers(tab)
+                XCTAssertFalse(gone.asked, said)
+            }
+        }
+    }
+
+    /// An editor the page takes out and holds on to, as a site swapping its
+    /// views does: it may come back with no word of it, so the tab stays
+    /// awake, but nobody is asked about a field that isn't there (#2508).
+    func testAnEditorTakenOutKeepsTheTabAwakeUntilItIsEmpty() async throws {
+        let browser = Browser(record: WindowRecord())
+        defer { browser.closeAll() }
+        for html in ["<textarea></textarea>", "<input>", "<div contenteditable></div>"] {
+            let tab = try await page(html)
+            defer { tab.close() }
+            let web = tab.web
+            func run(_ js: String) async throws { _ = try await web.evaluateJavaScript(js + "; 0") }
+
+            try await run("window.editor = document.querySelector('section').firstElementChild; type(editor)")
+            var now = await answers(tab)
+            XCTAssertTrue(now.asked && now.clock, html)
+            try await run("editor.remove()")
+            now = await answers(tab)
+            XCTAssertFalse(now.asked, "\(html): not there to ask about")
+            XCTAssertTrue(now.clock, "\(html): may come back")
+            let kept = await withCheckedContinuation { c in browser.sleep(tab) { c.resume(returning: $0) } }
+            XCTAssertEqual(kept, "holding something typed", html)
+            XCTAssertNotNil(tab.built, html)
+            try await run("document.querySelector('section').append(editor)")
+            now = await answers(tab)
+            XCTAssertTrue(now.asked && now.clock, "\(html): back, with what was typed")
+            // Taken out again, and emptied there, as an editor used again
+            // for the next comment is.
+            try await run("editor.remove(); 'value' in editor ? editor.value = '' : editor.textContent = ''")
+            now = await answers(tab)
+            XCTAssertFalse(now.asked || now.clock, "\(html): nothing in it")
+            XCTAssertTrue(web.draftFrames.isEmpty, html)
+        }
+    }
+
+    /// Something typed elsewhere while one editor is out doesn't lose it.
+    func testAnotherFieldTypedInDoesNotForgetTheOneTakenOut() async throws {
+        let tab = try await page("<textarea></textarea><input>")
+        defer { tab.close() }
+        _ = try await tab.web.evaluateJavaScript("""
+            window.editor = document.querySelector('textarea');
+            window.other = document.querySelector('input');
+            type(editor);
+            editor.remove();
+            type(other);
+            other.value = '';
+            0
+            """)
+        let out = await answers(tab)
+        XCTAssertFalse(out.asked)
+        XCTAssertTrue(out.clock)
+        _ = try await tab.web.evaluateJavaScript("document.body.append(editor); 0")
+        let back = await answers(tab)
+        XCTAssertTrue(back.asked && back.clock)
+    }
+
+    /// A form sent, and its boxes taken off the page for good: nobody is
+    /// asked about it, and nothing of Lun's keeps a box, so the tab sleeps.
+    /// The form script used to: the box the caret was in last, the last
+    /// password box typed in, the box a code was offered under. The same
+    /// form, put aside by a page that still has it, counts.
+    func testAFormSentAndGoneLetsTheTabSleep() async throws {
+        let comment = "<form><textarea></textarea></form>"
+        let signIn = "<form><input type=email autocomplete=username><input type=password></form>"
+        let code = "<form><label>Verification code <input autocomplete=one-time-code></label></form>"
+        // Where the caret goes after: nowhere, or on to another box.
+        for (html, on) in [(comment, false), (comment, true), (signIn, true), (code, true)] {
+            for kept in [false, true] {
+                let said = "\(html), caret \(on ? "elsewhere" : "left where it was"), \(kept ? "put aside" : "gone")"
+                let tab = try await page(html + "<input id=next>")
+                defer { tab.close() }
+                let web = tab.web
+                _ = try await web.evaluateJavaScript("for (const f of document.querySelectorAll('form :is(input, textarea)')) type(f); 0")
+                let typed = await answers(tab)
+                XCTAssertTrue(typed.asked && typed.clock, said)
+                _ = try await web.evaluateJavaScript("""
+                    \(kept ? "window.aside = document.querySelector('form');" : "")
+                    document.querySelector('form').remove();
+                    \(on ? "document.querySelector('#next').focus();" : "")
+                    0
+                    """)
+                var now = await answers(tab)
+                XCTAssertFalse(now.asked, said)
+                // WebKit is told to let go of what nothing holds, rather than
+                // waited for. More than once: a timer of the page's scripts
+                // may still have the box in hand.
+                for _ in 0..<10 where kept || now.clock {
+                    try collect(in: web)
+                    try await Task.sleep(for: .milliseconds(50))
+                    now = await answers(tab)
+                }
+                XCTAssertEqual(now.clock, kept, said)
+            }
+        }
+    }
+
+    /// WebKit's own way, for its tests, to collect in every page at once.
+    private func collect(in web: WKWebView) throws {
+        let now = NSSelectorFromString("_garbageCollectJavaScriptObjectsForTesting")
+        let pool = web.configuration.processPool
+        try XCTSkipUnless(pool.responds(to: now), "this WebKit can't be told to collect")
+        pool.perform(now)
+    }
+
     /// Fields are held weakly (the view one went with has to be able to
-    /// go): a draft still counts for as long as it is on the page.
+    /// go): a draft is asked about for as long as it is on the page.
     func testReplacingAnEditorKeepsOnlyTheDraftStillOnThePage() async throws {
         _ = NSApplication.shared
         let configuration = WKWebViewConfiguration()
@@ -28,7 +194,7 @@ final class PageDraftTests: XCTestCase {
 
         func check(_ js: String, unsaved expected: Bool, line: UInt = #line) async throws {
             _ = try await web.evaluateJavaScript(js + "; 0")
-            let draft = await withCheckedContinuation { c in tab.unsaved { c.resume(returning: $0) } }
+            let draft = await withCheckedContinuation { c in tab.unsaved(onPage: true) { c.resume(returning: $0) } }
             XCTAssertEqual(draft, expected, line: line)
         }
 

@@ -2554,15 +2554,22 @@ final class Browser: NSObject, ObservableObject {
     /// a sign-in gone wrong or a site stuck in a bad state needs a fresh
     /// start without signing out of every other site, as Clear Browsing
     /// Data does. Only the store the tab loads from, as another space keeps
-    /// a sign-in of its own. The page then loads again, from nothing.
+    /// a sign-in of its own. The page then loads again, from nothing: asked
+    /// first, before anything is cleared, when it has unsaved form entries.
     func clearSiteData(of tab: Tab) {
         guard let url = tab.pageAddress, let host = url.host() else { return }
         let store = tab.store
         let site = SiteCard.site(url)
-        Task { @MainActor [weak self, weak tab] in
-            await Self.clearSite(host, in: store)
-            tab?.reload()
-            self?.say("Cookies and data cleared for \(site)", of: tab)
+        askUnsaved(
+            reloading: tab, "Clear Site Data?",
+            detail: "This page has unsaved form entries. It will reload without \(site)’s cookies and data, so the entries may be lost.",
+            confirm: "Clear"
+        ) { [weak self, weak tab] in
+            Task { @MainActor in
+                await Self.clearSite(host, in: store)
+                tab?.reload()
+                self?.say("Cookies and data cleared for \(site)", of: tab)
+            }
         }
     }
 
@@ -7625,7 +7632,7 @@ final class Browser: NSObject, ObservableObject {
             return
         }
         let from = spaceID
-        tab.unsaved { [weak self, weak tab] unsaved in
+        tab.unsaved(onPage: true) { [weak self, weak tab] unsaved in
             guard let self, let tab, self.spaceID == from,
                   self.tabs.contains(where: { $0.id == tab.id }),
                   let destination = self.spaces.first(where: { $0.id == id })
@@ -7820,7 +7827,7 @@ final class Browser: NSObject, ObservableObject {
         var unsaved = false
         var waiting = reopening.count
         for tab in reopening {
-            tab.unsaved { typed in
+            tab.unsaved(onPage: true) { typed in
                 if typed { unsaved = true }
                 waiting -= 1
                 guard waiting == 0 else { return }
@@ -13360,6 +13367,33 @@ extension Browser: WKNavigationDelegate, WKUIDelegate {
         // "it didn't load until I reloaded" can then be traced to why. The
         // kind of failure only, never the site.
         Browser.loadLog.info("A page didn't load: \(nsError.domain, privacy: .public) \(code, privacy: .public), \(provisional ? "before it arrived" : "while it arrived", privacy: .public)")
+        // A page that arrived and lost its connection before the last of it
+        // came: WebKit has shown and run what did come. With something on it,
+        // it stays, and is as finished as it will get: its icon, its place in
+        // History. Covered, a YouTube page went on playing under "No
+        // connection." until a reload (several videos opened in new tabs at
+        // once). Only a blank one says what happened in its place.
+        if !provisional, let tab, let web = tab.built {
+            let document = tab.documentGeneration
+            web.evaluateInSearch(CutShort.script) { [weak self, weak tab] answer in
+                // Another page may have come meanwhile, or this one failed
+                // some other way.
+                guard let self, let tab, tab.built === web, tab.documentGeneration == document, tab.failure == nil else { return }
+                if CutShort.keepsPage(answer) {
+                    self.webView(web, didFinish: nil)
+                } else {
+                    self.sayFailed(tab, nsError, provisional: false)
+                }
+            }
+            return
+        }
+        sayFailed(tab, nsError, provisional: provisional)
+    }
+
+    /// What went wrong, said in place of the page, and what is tried about
+    /// it by itself.
+    private func sayFailed(_ tab: Tab?, _ nsError: NSError, provisional: Bool) {
+        let code = nsError.code
         // A page that never arrived: the tab says where it was going, as
         // WebKit's error has it (idea 1080), before the failure goes up.
         if provisional { tab?.failed(at: nsError.userInfo[NSURLErrorFailingURLErrorKey] as? URL) }
