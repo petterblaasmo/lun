@@ -2,7 +2,8 @@
 """Sync with iCloud between two Macs, played by two hidden probes: pin folders
 (idea 903) made, renamed, nested, deleted, a pin moved in and out, pins
 that arrive before their folder, a change made on each Mac while one of them
-is offline, and two Macs that both have pins turned on at the same moment.
+is offline, two Macs that both have pins turned on at the same moment, and
+pins one of them shows in every space.
 
 Build first (`./build.sh`), then `python3 Tests/icloud_two_macs.py`. Two test
 worlds stand for two Macs. CloudKit is never reached: each probe's bench
@@ -168,6 +169,24 @@ try:
     t.ok("B keeps its pins and has A's", sorted(saved(B)) == pins, saved(B))
     t.ok("the folders both had are there once", sorted(folders(A)) == sorted(folders(B)) == ["Later on B", "Made on A", "Office"], (folders(A), folders(B)))
     t.ok("…with its pin in it on both", saved(A).get("b") == "Later on B" and saved(B).get("b") == "Later on B", (saved(A), saved(B)))
+
+    # Half of the space's pins shown in every space on A: a list of A's own.
+    # B has them in this one still, and neither Mac says anything of it. B
+    # took A's shorter list for a lost one and sent them back, A's windows
+    # left them out again, and so on.
+    pair(B, "sync"); pair(A, "fetch"); pair(A, "sync"); pair(B, "fetch")
+    away = {"a", "made-on-a", "x"}
+    for id in (a, mine, x): A.cmd({"do": "pin", "id": id, "everywhere": True})
+    time.sleep(2)
+    t.ok("three pins are in every space on A, not in this one's own", not away & set(saved(A)), saved(A))
+    sent = []
+    for one, other in [(A, B), (B, A)] * 3:
+        sent += [key for key in pair(one, "sync")["sent"] if key.startswith("pin")]
+        pair(other, "fetch")
+        time.sleep(1.5)
+    t.ok("…and nobody writes for it, round after round", sent == [], sent)
+    t.ok("…B still has them", sorted(saved(B)) == pins, saved(B))
+    t.ok("…and A hasn't got them twice", not away & set(saved(A)) and away <= tabs(A), (saved(A), sorted(tabs(A))))
 finally:
     t.done()
     for sv in (A, B):
