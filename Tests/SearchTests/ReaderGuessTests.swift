@@ -67,6 +67,14 @@ final class ReaderGuessTests: XCTestCase {
             </div>
             </body></html>
             """),
+            "/table": .init(type: Self.html, body: """
+            <!doctype html><html lang="nb"><head><title>Ferjetider</title></head><body>
+            <article><h1>Arbeidsmiljøundersøkelsen om bord på ferjene</h1>\(Self.prose)
+              <table><tr>\(String(repeating: "<th>Kystruteferjesambandet</th>", count: 5))</tr>
+              <tr><td><table><tr><td>08:15</td></tr></table></td></tr></table>
+            </article>
+            </body></html>
+            """),
             "/bloomberg": .init(type: Self.html, body: """
             <!doctype html><html><head><title>Bloomberg</title></head><body>
             <h1>The headline</h1>
@@ -175,6 +183,30 @@ final class ReaderGuessTests: XCTestCase {
         XCTAssertEqual(found?["comments"] as? Bool, false, "and the comments below it stay out")
         XCTAssertEqual(found?["names"] as? Bool, false, "with the names of whoever left them")
         XCTAssertGreaterThanOrEqual(found?["paragraphs"] as? Int ?? 0, 36)
+    }
+
+    /// A table wider than the page scrolls in a box of its own and the article
+    /// stays where it is; a heading's long word is hyphenated only where the
+    /// window is narrow.
+    func testNothingTakesTheArticleSideways() async throws {
+        let web = try await read("/table")
+        for (width, hyphens) in [(1000.0, "manual"), (460.0, "auto")] {
+            web.setFrameSize(NSSize(width: width, height: 700))
+            let found = try await call(web, """
+            document.documentElement.setAttribute('data-office-size', '32');
+            for (var i = 0; i < 100 && innerWidth !== wanted; i++) await new Promise(function (go) { setTimeout(go, 50); });
+            var boxes = document.querySelectorAll('#office-reader .office-wide'), head = document.querySelector('#office-reader h1');
+            return { wide: document.documentElement.scrollWidth - innerWidth, boxes: boxes.length, tables: document.querySelectorAll('table').length,
+                     scrolls: boxes[0].scrollWidth > boxes[0].clientWidth, hyphens: getComputedStyle(head).getPropertyValue('-webkit-hyphens'),
+                     cut: head.scrollWidth > head.clientWidth };
+            """, ["wanted": width]) as? [String: Any]
+            XCTAssertEqual(found?["wide"] as? Double, 0, "\(width)")
+            XCTAssertEqual(found?["boxes"] as? Int, 1, "none for the table inside the other")
+            XCTAssertEqual(found?["tables"] as? Int, 2)
+            XCTAssertEqual(found?["scrolls"] as? Bool, true, "\(width)")
+            XCTAssertEqual(found?["hyphens"] as? String, hyphens, "\(width)")
+            XCTAssertEqual(found?["cut"] as? Bool, false, "\(width)")
+        }
     }
 
     /// White unless reading mode follows the window: then dark when asked,
