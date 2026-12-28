@@ -606,10 +606,10 @@ final class MCPServer {
              description: "Tidy the person's own open tabs, when they ask you to: one plan for the window and space list_tabs "
                  + "shows. Lun shows them the plan and waits; nothing moves until they say yes, and then all of it is done in one "
                  + "step that ⌘Z takes back. Call list_tabs first, and send the whole plan in one call: groups (tabs into a "
-                 + "group; a name that is already a group there adds to it), rename (a short name for a tab's row, only where its "
+                 + "group, in order; a name that is already a group there adds to it, or puts its tabs in that order), rename (a short name for a tab's row, only where its "
                  + "title says little) and archive (out of the way, kept under History › Archived Tabs). Leave out the tabs that are "
                  + "fine where they are. There is no closing. Needs their “Let it see my open tabs”. The tab in front, pins, tabs "
-                 + "playing sound or on a call and tabs with something typed in them stay, and left says which and why. "
+                 + "playing sound or on a call and tabs with something filled in stay, and left says which and why. "
                  + "waiting_for_person: call again with the same plan; declined: they said no.",
              schema: ["type": "object", "properties": [
                  "groups": ["type": "array", "maxItems": 40, "items": [
@@ -617,7 +617,7 @@ final class MCPServer {
                          "name": ["type": "string", "description": "Short, as a heading: Work, Trip to Rome"],
                          "colour": ["type": "string", "enum": ["none", "blue", "green", "orange", "red", "violet"],
                                     "description": "A new group has none, and one that is there keeps its own, unless given"],
-                         "tabs": ["type": "array", "items": ["type": "string"], "description": "Page handles from list_tabs, in order"],
+                         "tabs": ["type": "array", "items": ["type": "string"], "description": "Page handles from list_tabs, in order; the group's other tabs stand before them"],
                      ] as [String: Any], "required": ["name", "tabs"],
                  ] as [String: Any]] as [String: Any],
                  "rename": ["type": "array", "items": [

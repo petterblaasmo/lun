@@ -878,7 +878,7 @@ final class Bench {
                              "group": browser.group(of: tab).flatMap { id in browser.tabGroups.first { $0.id == id }?.name } ?? ""] as [String: Any]
                         },
                         "archived": browser.archive.tabs.map(\.url.absoluteString), "front": browser.active.map { Bench.short($0) } ?? "",
-                        "canUndo": browser.canUndoMove, "undoDrawn": browser.announcedUndo.map(browser.canUndo) ?? false,
+                        "canUndo": browser.canUndoPlan, "undoDrawn": browser.announcesPlan,
                         "announced": browser.announcement ?? "", "arrange": AgentArrange.shared.state])
                 return
             // "touch": a scroll or key of yours in a tab, by "id", with

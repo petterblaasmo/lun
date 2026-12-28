@@ -100,7 +100,7 @@ final class Archive: ObservableObject {
         return Step(added: are.subtracting(were), out: before.filter { !are.contains($0.id) })
     }
 
-    /// Taken back with the tabs (Browser.undo): out of the archive again. What
+    /// Taken back with the tabs (Browser.undoPlan): out of the archive again. What
     /// they pushed out comes back only if nobody has taken any of them out,
     /// or cleared the archive, since.
     func undo(_ step: Step) {

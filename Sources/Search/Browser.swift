@@ -3665,8 +3665,8 @@ final class Browser: NSObject, ObservableObject {
     /// clicked, the line opens it as the tab's sign would (PopUnders.swift).
     @Published private(set) var announcedPopup: (tab: Tab.ID, popup: BlockedPopup)?
     /// The plan of a coding agent's a line says was carried out: Undo on the
-    /// line takes it back (AgentArrange).
-    @Published private(set) var announcedUndo: MoveUndo?
+    /// line takes it back (PlanUndo).
+    @Published private(set) var announcedPlan: UUID?
     /// "Always open notion.so in Work?", after a tab was moved there (see
     /// SpaceRoutes.offer).
     @Published var ruleOffer: RuleOffer?
@@ -3763,9 +3763,9 @@ final class Browser: NSObject, ObservableObject {
     }
 
     func announce(_ text: String, file: URL? = nil, tab: Tab.ID? = nil,
-                  popup: (tab: Tab.ID, popup: BlockedPopup)? = nil, undo: MoveUndo? = nil) {
+                  popup: (tab: Tab.ID, popup: BlockedPopup)? = nil, plan: UUID? = nil) {
         announcement = text
-        announcedUndo = undo
+        announcedPlan = plan
         announcedFile = file
         announcedTab = tab
         announcedPopup = popup
@@ -3776,7 +3776,7 @@ final class Browser: NSObject, ObservableObject {
         // longest, as its name is read first.
         // Longer still for one that undoes what you just said yes to: the row
         // it changed is looked over first.
-        let stay: TimeInterval = undo != nil ? 8 : file != nil ? 4 : tab != nil || popup != nil ? 3 : 1.7
+        let stay: TimeInterval = plan != nil ? 8 : file != nil ? 4 : tab != nil || popup != nil ? 3 : 1.7
         DispatchQueue.main.asyncAfter(deadline: .now() + stay, execute: work)
     }
 
@@ -3785,17 +3785,19 @@ final class Browser: NSObject, ObservableObject {
         announcedFile = nil
         announcedTab = nil
         announcedPopup = nil
-        announcedUndo = nil
+        announcedPlan = nil
     }
 
-    /// Undo on the line that says a plan was carried out (AgentArrange):
-    /// what ⌘Z does, also once something else has been clicked.
+    /// Undo on the line that says a plan was carried out: what ⌘Z does.
     func undoAnnounced() {
-        guard let last = announcedUndo else { return }
+        guard announcesPlan else { return }
         hush?.cancel()
         unsay()
-        undo(last)
+        undoPlan()
     }
+
+    /// Whether that line has an Undo.
+    var announcesPlan: Bool { announcedPlan != nil && announcedPlan == lastPlan?.id && canUndoPlan }
 
     /// A line no longer true, taken down if it is still up.
     func takeBack(_ text: String) {
@@ -3850,6 +3852,10 @@ final class Browser: NSObject, ObservableObject {
         var scene: [Tab.ID]?
     }
     static var lastClose: LastClose?
+    /// The coding agent's plan carried out last in this window (PlanUndo),
+    /// and whether nothing has been pressed or clicked since.
+    var lastPlan: PlanUndo?
+    static var planJustDone = false
 
     /// What `LastClose.scene` compares: the tab in front, then the row.
     private var closeScene: [Tab.ID] { [activeID].compactMap { $0 } + tabs.map(\.id) }
@@ -7437,9 +7443,10 @@ final class Browser: NSObject, ObservableObject {
     /// front; the empty tab Clear left there goes, if nothing has been
     /// typed into it. Closed from somewhere else, a pin say, you stay there.
     /// The tabs made, by the ones they were.
+    /// `kept`: what a plan's undo holds of them itself (PlanUndo).
     @discardableResult
-    func reopen(batch: UUID) -> [Tab.ID: Tab] {
-        let members = ghosts.filter { $0.batch == batch }
+    func reopen(batch: UUID, kept: [Ghost]? = nil) -> [Tab.ID: Tab] {
+        let members = kept ?? ghosts.filter { $0.batch == batch }
         ghosts.removeAll { $0.batch == batch }
         var back: [Tab.ID: Tab] = [:]
         var front: Tab?
@@ -7482,6 +7489,7 @@ final class Browser: NSObject, ObservableObject {
         // Only this Clear's own undo lets its empty tab go: a Close Group
         // made after it, undone first, leaves the Clear's still to undo.
         if lastClear?.batch == batch { lastClear = nil }
+        lastPlan?.follow(back.mapValues(\.id))
         rememberSession()
         return back
     }
@@ -7509,6 +7517,7 @@ final class Browser: NSObject, ObservableObject {
         leaving()
         tabs.insert(tab, at: safeInsertionIndex(ghost.index))
         if group.back { arrangeGroupedTabs() }
+        if let was = ghost.was { lastPlan?.follow([was: tab.id]) }
         activeID = tab.id
         editing = false
         typed = ""
@@ -7597,6 +7606,7 @@ final class Browser: NSObject, ObservableObject {
     /// with their history. A bulk close is one act: closed across `since`,
     /// it counts as after it.
     private func forgetGhosts(since: Date, where going: (Ghost) -> Bool) {
+        if let plan = lastPlan, plan.at >= since, plan.away.contains(where: going) { lastPlan = nil }
         let batches = Set(ghosts.filter { $0.at >= since }.compactMap(\.batch))
         let gone = Set(ghosts.filter { going($0) && ($0.at >= since || $0.batch.map(batches.contains) == true) }.map(\.id))
         guard !gone.isEmpty else { return }

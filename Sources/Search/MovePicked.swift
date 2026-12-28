@@ -10,11 +10,6 @@ import Foundation
 // Tabs put side by side, however it was done, and a divider let go are one
 // step back the same way (#1569): apart again where they were, every one
 // still open, or the sizes there were.
-//
-// And a coding agent's plan you said yes to (AgentArrange): names and all,
-// the tabs it put into Archived Tabs open again where they were, whatever
-// that setting says. The line that says it is done undoes it too, for as
-// long as it is up and nothing in the row has changed.
 
 extension Browser {
     /// What makes a tab the pin it is, to make it that pin again.
@@ -45,8 +40,7 @@ extension Browser {
     /// folder, the space's groups and folders, its splits and its pins.
     struct MoveUndo {
         /// `split`: tabs put side by side. `resize`: a divider moved.
-        /// `arrange`: a coding agent's plan, carried out.
-        enum Kind { case move, split, resize, arrange }
+        enum Kind { case move, split, resize }
         let id = UUID()
         let kind: Kind
         weak var browser: Browser?
@@ -62,17 +56,6 @@ extension Browser {
         /// The row as the move left it: ⌘Z undoes it only while nothing
         /// has changed since.
         var scene: [String] = []
-        /// The names you or a plan gave the tabs, for a plan alone.
-        var names: [Tab.ID: String?] = [:]
-        /// The tabs a plan put into Archived Tabs.
-        var away: Away?
-
-        struct Away {
-            /// Closed as one (closingTogether), and how many.
-            let batch: UUID
-            let count: Int
-            let archive: Archive.Step
-        }
     }
 
     /// The last move, while it is the last thing done: any key but ⌘Z, a
@@ -82,16 +65,9 @@ extension Browser {
 
     /// The row as compared for ⌘Z: order, groups, folders and splits; for a
     /// split or its sizes the tab in front too, as for a close (closeScene),
-    /// whichever page of a split has the keys. For a plan, what it can
-    /// change: the names too, but not which groups are folded, which undoing
-    /// it leaves as they are.
+    /// whichever page of a split has the keys.
     private func moveScene(_ kind: MoveUndo.Kind) -> [String] {
-        if kind == .arrange {
-            return [spaceID.uuidString] + tabs.map { "\($0.id)/\($0.groupID?.uuidString ?? "")/\($0.name ?? "")" }
-                + tabGroups.map { "\($0.id)/\($0.name)/\($0.colour ?? 0)/\($0.parent?.uuidString ?? "")" }
-                + splits.map { "\($0.id)/\($0.tabs.map(\.uuidString))/\($0.sizes)" }
-        }
-        return [spaceID.uuidString] + tabs.map { "\($0.id)/\($0.groupID?.uuidString ?? "")/\($0.pinFolder?.uuidString ?? "")" }
+        [spaceID.uuidString] + tabs.map { "\($0.id)/\($0.groupID?.uuidString ?? "")/\($0.pinFolder?.uuidString ?? "")" }
             + tabGroups.map { "\($0.id)/\($0.collapsed)" } + pinFolders.map { "\($0.id)/\($0.parent?.uuidString ?? "")" }
             + splits.map { "\($0.id)/\($0.tabs.map(\.uuidString))/\($0.sizes)" }
             + (kind == .move ? [] : [(activeSplit?.id ?? activeID)?.uuidString ?? ""])
@@ -108,7 +84,6 @@ extension Browser {
                               pins: Dictionary(tabs.compactMap { tab in PinMarks(tab).map { (tab.id, $0) } },
                                                uniquingKeysWith: { a, _ in a }),
                               active: activeID)
-        if kind == .arrange { before.names = Dictionary(tabs.map { ($0.id, $0.name) }, uniquingKeysWith: { a, _ in a }) }
         let was = moveScene(kind)
         Browser.moving = true
         change()
@@ -128,46 +103,23 @@ extension Browser {
         }
     }
 
-    var canUndoMove: Bool { Browser.lastMove.map(canUndo) ?? false }
-
-    /// Whether a move is still the last thing that changed the row, and the
-    /// tabs a plan archived are still there to bring back.
-    func canUndo(_ last: MoveUndo) -> Bool {
-        guard last.browser === self, last.space == spaceID, last.scene == moveScene(last.kind) else { return false }
-        guard let away = last.away else { return true }
-        return ghosts.filter { $0.batch == away.batch }.count == away.count
+    var canUndoMove: Bool {
+        guard let last = Browser.lastMove, last.browser === self, last.space == spaceID else { return false }
+        return last.scene == moveScene(last.kind)
     }
 
     /// ⌘Z, just after a move: every tab it moved back where it was. After a
     /// split, the tab that was in front is again.
     func undoMove() {
-        if let last = Browser.lastMove { undo(last) }
-    }
-
-    /// The same for a move kept by the line that said it (announcedUndo).
-    func undo(_ move: MoveUndo) {
-        guard canUndo(move) else { return }
+        guard canUndoMove, let last = Browser.lastMove else { return }
         Browser.lastMove = nil
         objectWillChange.send()
-        // A private window's move saw no folders: none to put back. Nor does
-        // a plan touch any.
-        if !isPrivate, move.kind != .arrange { PinFolders.set(spaceID, move.folders, from: self) }
-        if move.kind == .arrange {
-            // Folded or not as they are now: you may have since.
-            let folded = Dictionary(tabGroups.map { ($0.id, $0.collapsed) }, uniquingKeysWith: { a, _ in a })
-            tabGroups = move.groups.map { group in
-                var group = group
-                group.collapsed = folded[group.id] ?? group.collapsed
-                return group
-            }
-        } else {
-            tabGroups = move.groups
-        }
-        let last = bringBack(move)
+        // A private window's move saw no folders: none to put back.
+        if !isPrivate { PinFolders.set(spaceID, last.folders, from: self) }
+        tabGroups = last.groups
         for tab in tabs {
             if let group = last.groupOf[tab.id] { tab.groupID = group }
-            if last.kind != .arrange, let folder = last.folderOf[tab.id] { tab.pinFolder = folder }
-            if let name = last.names[tab.id] { tab.name = name }
+            if let folder = last.folderOf[tab.id] { tab.pinFolder = folder }
         }
         let were = Set(last.row)
         if last.kind == .split {
@@ -198,29 +150,7 @@ extension Browser {
         case .move: announce("Move undone")
         case .split: announce("Split undone")
         case .resize: announce("Resize undone")
-        case .arrange: announce("Tabs put back")
         }
-    }
-
-    /// The tabs a plan archived, open again, asleep and with their own
-    /// history, and out of the archive; the step by the tabs they are now.
-    private func bringBack(_ last: MoveUndo) -> MoveUndo {
-        guard let away = last.away else { return last }
-        let back = reopen(batch: away.batch).mapValues(\.id)
-        archive.undo(away.archive)
-        func now(_ id: Tab.ID) -> Tab.ID { back[id] ?? id }
-        func kept<T>(_ of: [Tab.ID: T]) -> [Tab.ID: T] { Dictionary(of.map { (now($0.key), $0.value) }, uniquingKeysWith: { a, _ in a }) }
-        let splits = last.splits.map { split in
-            var split = split
-            split.tabs = split.tabs.map(now)
-            split.focused = split.focused.map(now)
-            return split
-        }
-        var step = MoveUndo(kind: last.kind, browser: last.browser, space: last.space, row: last.row.map(now),
-                            groupOf: kept(last.groupOf), folderOf: kept(last.folderOf), groups: last.groups, folders: last.folders,
-                            splits: splits, pins: last.pins, active: last.active)
-        step.names = kept(last.names)
-        return step
     }
 
     /// Pinned rows into a folder (nil: the top) together, in the order the
