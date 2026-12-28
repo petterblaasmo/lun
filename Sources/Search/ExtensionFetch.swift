@@ -159,18 +159,52 @@ enum ExtensionFetch {
         storeKnown || credentials == "omit" || loopback(url)
     }
 
+    // MARK: - which way out
+
+    /// The way out for what an extension asks for (SpaceProxy): that of the
+    /// space its windows show, whose store the cookies come from, so a site
+    /// never sees a space's sign-in arrive from anywhere but the space's own
+    /// proxy. With windows on different spaces it isn't known whose it is,
+    /// and it goes its profile's way, as what WebKit fetches for the
+    /// extension's own pages does. Never with no route at all, which is
+    /// Settings' proxy or none, whatever the space says.
+    static func route(for store: WKWebsiteDataStore?, profile: UUID) -> String {
+        store.flatMap { BrowserProxy.shared.route(of: $0) } ?? SpaceProxy.key(profile: profile)
+    }
+
+    static func route(for context: WKWebExtensionContext?, store: WKWebsiteDataStore?) -> String {
+        route(for: store, profile: context.flatMap(Extensions.owner(of:))?.profile ?? Profile.personalID)
+    }
+
     // MARK: - which cookies go
 
-    /// Whether a top-level request to `url` would carry `cookie`, SameSite
-    /// aside. Never a partitioned one: its partition is another site's top
-    /// level, never this request's.
-    nonisolated static func sends(_ cookie: HTTPCookie, to url: URL, at now: Date) -> Bool {
-        guard let host = url.host?.lowercased(), !host.isEmpty else { return false }
-        if partitioned(cookie) { return false }
+    /// What of a request decides which cookies go with it, worked out once
+    /// for the whole store. Nil for an address without a host, which none do.
+    struct CookieRequest {
+        let host: String
+        let path: String
+        let secure: Bool
+
+        init?(_ url: URL) {
+            guard let host = url.host?.lowercased(), !host.isEmpty else { return nil }
+            self.host = host
+            path = rawPath(url)
+            secure = url.scheme?.lowercased() == "https"
+        }
+    }
+
+    /// Whether a top-level request would carry `cookie`, SameSite aside.
+    /// Never a partitioned one: its partition is another site's top level,
+    /// never this request's. The cheap tests first: a store holds thousands
+    /// of cookies, nearly all other sites', and asking each for its
+    /// partition, which builds its whole dictionary of properties, held up
+    /// the window at every request a busy extension made.
+    nonisolated static func sends(_ cookie: HTTPCookie, with request: CookieRequest, at now: Date) -> Bool {
+        guard domainMatches(request.host, cookie.domain) else { return false }
+        if cookie.isSecure && !request.secure { return false }
         if let expires = cookie.expiresDate, expires <= now { return false }
-        if cookie.isSecure && url.scheme?.lowercased() != "https" { return false }
-        guard domainMatches(host, cookie.domain) else { return false }
-        return pathMatches(rawPath(url), cookie.path)
+        guard pathMatches(request.path, cookie.path) else { return false }
+        return !partitioned(cookie)
     }
 
     /// The request's path as sent, percent-encoded, its trailing slash kept.
@@ -279,8 +313,9 @@ enum ExtensionFetch {
     }
 
     static func cookies(for url: URL, in store: WKWebsiteDataStore) async -> [HTTPCookie] {
+        guard let request = CookieRequest(url) else { return [] }
         let now = Date()
-        return await store.httpCookieStore.allCookies().filter { sends($0, to: url, at: now) }
+        return await store.httpCookieStore.allCookies().filter { sends($0, with: request, at: now) }
     }
 
     /// What a response from a granted address sets, into the store; each
@@ -708,6 +743,21 @@ enum ExtensionFetch {
         return request
     }
 
+    /// What a request's own session is made with. Every redirect it follows
+    /// is in that session, and so goes the same way.
+    nonisolated static func configuration(route: String) -> URLSessionConfiguration {
+        let configuration = URLSessionConfiguration.ephemeral
+        configuration.httpShouldSetCookies = false
+        configuration.httpCookieAcceptPolicy = .never
+        configuration.httpCookieStorage = nil
+        configuration.urlCache = nil
+        // A stream of server-sent events can be quiet for long; the
+        // page ends it (abort, or its reader let go) when it wants.
+        configuration.timeoutIntervalForRequest = 24 * 3600
+        ProxyNetwork.stamp(configuration, route: route)
+        return configuration
+    }
+
     @MainActor
     final class Exchange: NSObject, URLSessionDataDelegate {
         private let port: WKWebExtension.MessagePort
@@ -773,12 +823,14 @@ enum ExtensionFetch {
             // then goes with none when it isn't known whose to send.
             popup = message["popup"] as? Bool == true
             let credentials = message["credentials"] as? String
-            let store = credentials == "omit" ? nil : ExtensionFetch.store(for: context, popup: popup)
+            let known = ExtensionFetch.store(for: context, popup: popup)
+            let store = credentials == "omit" ? nil : known
             guard ExtensionFetch.maySend(url, credentials: credentials, storeKnown: store != nil) else {
                 ExtensionFetch.note(["pass": address, "extension": context.uniqueIdentifier])
                 return pass()
             }
             self.store = store
+            let route = ExtensionFetch.route(for: context, store: known)
             var request = URLRequest(url: url)
             request.httpMethod = method
             for pair in message["headers"] as? [[String]] ?? [] where pair.count == 2 && sendable(pair[0])
@@ -801,16 +853,7 @@ enum ExtensionFetch {
                 await self.sign(&request)
                 guard !self.ended else { return }
                 self.tellSent(request)
-                let configuration = URLSessionConfiguration.ephemeral
-                configuration.httpShouldSetCookies = false
-                configuration.httpCookieAcceptPolicy = .never
-                configuration.httpCookieStorage = nil
-                configuration.urlCache = nil
-                // A stream of server-sent events can be quiet for long; the
-                // page ends it (abort, or its reader let go) when it wants.
-                configuration.timeoutIntervalForRequest = 24 * 3600
-                ProxyNetwork.stamp(configuration)
-                let session = URLSession(configuration: configuration, delegate: self, delegateQueue: .main)
+                let session = URLSession(configuration: ExtensionFetch.configuration(route: route), delegate: self, delegateQueue: .main)
                 self.session = session
                 let task = session.dataTask(with: request)
                 self.task = task

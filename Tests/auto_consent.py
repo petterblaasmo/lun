@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Refuse cookie banners (Autoconsent.swift), on local stand-ins for two
+"""Refuse cookie banners (Autoconsent.swift), on local stand-ins for three
 consent platforms, in a hidden probe of the built app: the script and the
 rules it runs are the ones build.sh put in it.
 
@@ -9,8 +9,10 @@ started hidden, everything removed afterwards.
 
 Complianz's banner is answered by a click on its own Deny button; Didomi's,
 with no button to say no, through Didomi's own setUserDisagreeToAll(), which
-the script asks Lun to call in the page's world. A banner no rule knows is
-left alone, Accept and all. Off, nothing is touched.
+the script asks Lun to call in the page's world. Sourcepoint's is in a frame
+of another site that is 0 by 0 until it has loaded, and one that comes into
+a frame which held an ad before it is answered too. A banner no rule knows
+is left alone, Accept and all. Off, nothing is touched.
 """
 import sys
 import threading
@@ -46,12 +48,32 @@ UNKNOWN = """<!doctype html><title>unknown</title><p>A blog.</p>
 This site uses cookies. <button onclick="window.__choice='accept'">Accept all</button>
 <button onclick="window.__choice='deny'">Reject all</button></div>"""
 
-PAGES = {"/complianz": COMPLIANZ, "/didomi": DIDOMI, "/unknown": UNKNOWN}
+# Sourcepoint's message, in a frame: the page around it is told the answer.
+MESSAGE = """<!doctype html><title>message</title><p>We value your privacy.</p>
+<button class="message-component sp_choice_type_11" onclick="parent.postMessage('accept', '*')">Accept</button>
+<button class="message-component sp_choice_type_13" onclick="parent.postMessage('deny', '*')">Reject all</button>"""
+
+NEWS = """<!doctype html><title>news</title><p>A newspaper.</p>
+<iframe id=message style="width:0;height:0;border:0"></iframe>
+<script>
+addEventListener('message', function (e) { window.__choice = e.data; });
+var frame = document.getElementById('message'), there = 'http://localhost:' + location.port;
+var message = there + '/index.html?message_id=1&consentUUID=2';
+frame.onload = function () {
+  if (FIRST_AN_AD && !frame.moved) { frame.moved = true; frame.src = message; return; }
+  setTimeout(function () { frame.style.cssText = 'width:400px;height:300px'; }, 300);
+};
+frame.src = FIRST_AN_AD ? there + '/ad' : message;
+</script>"""
+
+PAGES = {"/complianz": COMPLIANZ, "/didomi": DIDOMI, "/unknown": UNKNOWN, "/index.html": MESSAGE,
+         "/ad": "<!doctype html><title>ad</title><p>An ad.</p>",
+         "/sourcepoint": NEWS.replace("FIRST_AN_AD", "false"), "/after-an-ad": NEWS.replace("FIRST_AN_AD", "true")}
 
 
 class H(BaseHTTPRequestHandler):
     def do_GET(self):
-        body = PAGES.get(self.path)
+        body = PAGES.get(self.path.partition("?")[0])
         if body is None:
             self.send_response(404); self.end_headers(); return
         body = body.encode()
@@ -87,12 +109,15 @@ try:
     start(True)
     t.ok("Complianz: its Deny button, not Accept", choice("/complianz") == "deny")
     t.ok("Didomi with no button to say no: Didomi's own refusal, in the page's world", choice("/didomi") == "deny")
+    t.ok("Sourcepoint, in a frame that starts at 0 by 0: its Reject all", choice("/sourcepoint") == "deny")
+    t.ok("Sourcepoint, in a frame that held an ad: its Reject all", choice("/after-an-ad") == "deny")
     t.ok("a banner no rule knows: left alone", choice("/unknown", within=5) is None)
     sv.quit()
 
     start(False)
     t.ok("off: Complianz untouched", choice("/complianz", within=5) is None)
     t.ok("off: Didomi untouched", choice("/didomi", within=5) is None)
+    t.ok("off: Sourcepoint untouched", choice("/sourcepoint", within=5) is None)
     sv.quit()
 finally:
     t.done(); sv.finish()

@@ -24,6 +24,8 @@ would land wears its colour faded.
   carried to every line;
 - group: tab groups on, four tabs in a group and four loose under it,
   carried within it, into it and out of it;
+- tall: the same with 120 more tabs in the group above those four, so that
+  only what is in sight of it is drawn (SideBar.groupRows);
 - strip: eight tabs across the top.
 
 Checked, for every row carried to every other place:
@@ -54,6 +56,8 @@ import argparse
 import json
 import os
 import sys
+import time
+import uuid
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
@@ -99,6 +103,9 @@ class Kind:
 
     def prefs(self):
         return {"sidebar": True, "tabs.groups": self.groups}
+
+    def world(self):
+        """What the probe starts on, written before it does."""
 
     def make(self):
         made = [sv.page(n) for n in NAMES]
@@ -205,6 +212,30 @@ class Grouped(Kind):
         return made
 
 
+class Tall(Grouped):
+    name = "tall"
+
+    def world(self):
+        group = str(uuid.UUID(int=7)).upper()
+        tabs = [{"url": f"{sv.BASE}/more{n}", "title": f"more {n}", "groupID": group} for n in range(120)]
+        tabs += [{"url": f"{sv.BASE}/{name}", "title": name, **({"groupID": group} if n < 4 else {})}
+                 for n, name in enumerate(NAMES)]
+        os.makedirs(sv.SUPPORT, exist_ok=True)
+        with open(f"{sv.SUPPORT}/session.json", "w") as f:
+            json.dump({"tabs": tabs, "active": 120 + 5, "groups": [{"id": group, "name": "Reading", "collapsed": False}]}, f)
+
+    def make(self):
+        tabs = sv.cmd({"do": "tabs"})["tabs"][-len(NAMES):]
+        self.paint = {tab["id"]: n for n, tab in enumerate(tabs)}
+        made = list(self.paint)
+        # Each opened once, the one the window came up on last: a tab never
+        # opened is drawn faint, its mark too.
+        for id in made[:5] + made[6:] + [made[5]]:
+            sv.sp("select", id=id)
+            time.sleep(0.3)
+        return made
+
+
 class Strip(Kind):
     name = "strip"
     across = True
@@ -213,7 +244,7 @@ class Strip(Kind):
         return {"sidebar": False, "tabs.groups": False}
 
 
-KINDS = {k.name: k for k in (Kind, Pinned, Folders, Heads, Grouped, Strip)}
+KINDS = {k.name: k for k in (Kind, Pinned, Folders, Heads, Grouped, Tall, Strip)}
 
 
 def shoot(kind, path, frames, **req):
@@ -402,6 +433,7 @@ KIND = Kind()
 def start(kind):
     """The kind's rows made afresh, painted and read at rest."""
     sv.setup(**kind.prefs())
+    kind.world()
     sv.launch()
     # Made after the setup, which clears the world's folder it lies in.
     os.makedirs(OUT, exist_ok=True)

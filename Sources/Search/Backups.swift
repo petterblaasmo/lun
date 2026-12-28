@@ -112,6 +112,12 @@ struct Backups: Sendable {
 
     /// `file` was replaced by `size` bytes (Disk.write).
     static func wrote(_ file: URL, _ size: Int) {
+        lock.lock()
+        let waited = owing[file] != nil && exists(file)
+        if waited { owing[file] = nil }
+        lock.unlock()
+        // A deleted space's, there at last.
+        if waited { return tell() }
         keeping(file)?.wrote(file.lastPathComponent, size)
     }
 
@@ -214,20 +220,36 @@ struct Backups: Sendable {
     static let keptChanged = Notification.Name("SearchDeletedSpacesChanged")
     private static func tell() { NotificationCenter.default.post(name: keptChanged, object: nil) }
 
+    /// The deleted spaces whose file there was no room for, by that file:
+    /// whose each was, and when it went. The lock's, as the copies are.
+    nonisolated(unsafe) private static var owing: [URL: (profile: UUID, at: Date)] = [:]
+
     /// A space about to be deleted, in a file of its own: on disk once this
-    /// returns true, before anything of it is torn down.
+    /// returns true, before anything of it is torn down. One deleted on
+    /// another Mac goes here whatever this returns, so not written now it is
+    /// written once there is room, as any other save (Disk).
     @discardableResult
     func keep(_ space: DeletedSpace, bySync: Bool, now: Date = Date()) -> Bool {
         guard let data = try? JSONEncoder().encode(space) else { return false }
         let into = bySync ? removed : deleted
-        defer { Self.tell() }
-        Self.lock.lock()
-        defer { Self.lock.unlock() }
-        try? FileManager.default.createDirectory(at: into, withIntermediateDirectories: true)
         let file = into.appendingPathComponent("\(space.space.id.uuidString).\(Self.stamp(now)).json")
-        guard (try? data.write(to: file, options: .atomic)) != nil else { return false }
-        letGo(now: now)
-        return true
+        Self.lock.lock()
+        try? FileManager.default.createDirectory(at: into, withIntermediateDirectories: true)
+        let kept = (try? data.write(to: file, options: .atomic)) != nil
+        if kept { letGo(now: now) } else if bySync { Self.owing[file] = (space.space.profileID, now) }
+        Self.lock.unlock()
+        if kept { Self.tell() } else if bySync { Disk.write(file) { data } }
+        return kept
+    }
+
+    /// Those waiting for room that `those` are, written no more. With the
+    /// lock let go of: Disk has one of its own.
+    private static func disown(_ those: ((profile: UUID, at: Date)) -> Bool) {
+        lock.lock()
+        let going = owing.filter { those($0.value) }.map(\.key)
+        for file in going { owing[file] = nil }
+        lock.unlock()
+        for file in going { Disk.remove(file, now: true) }
     }
 
     /// The spaces that can be brought back, the last deleted first. One
@@ -295,7 +317,7 @@ struct Backups: Sendable {
         // on screen to be seen left behind. Only with all of it: what is
         // older isn't to go because it can't be read.
         guard since == .distantPast else { return }
-        for name in mine {
+        for name in mine + ["closed-windows"] {
             let file = Store.file(name + ".json")
             if Store.held(file) || Store.held(file.standardizedFileURL) { Disk.remove(file, now: true) }
         }
@@ -311,6 +333,7 @@ struct Backups: Sendable {
 
     /// The spaces a profile deleted from `since` on.
     func wipeDeleted(of profile: UUID, since: Date = .distantPast) {
+        Self.disown { $0.profile == profile && $0.at >= since }
         Self.lock.lock()
         for kept in everyKept() where kept.at >= since {
             // One that can't be looked into may be that profile's, and goes.
@@ -331,7 +354,7 @@ struct Backups: Sendable {
         for copy in everything() where Self.date(copy) >= since { Self.remove(copy) }
         for url in Self.list(home, hidden: true) {
             let name = url.lastPathComponent, date = Self.date(url)
-            let going = Self.aside(name).map { Self.keeps($0 + ".json") } ?? (name.hasPrefix(".") && name.hasSuffix(".writing") && date < now - 60)
+            let going = Self.aside(name).map(Self.tells) ?? (name.hasPrefix(".") && name.hasSuffix(".writing") && date < now - 60)
             if going, date >= since { Self.remove(url) }
         }
         Self.lock.unlock()
@@ -360,11 +383,13 @@ struct Backups: Sendable {
             .compactMap { try? JSONDecoder().decode([Space].self, from: $0) }.joined()
         let theirs = known.filter { space in space.profile.map { ids.contains($0) } ?? false }.map(\.id)
         let all = Set(ids + theirs).map(\.uuidString)
+        Self.disown { ids.contains($0.profile) }
         let spaces = everyKept().map(\.url)
         func names(_ url: URL) -> Bool {
             let name = url.lastPathComponent
             if all.contains(where: { name.contains($0) }) { return true }
-            guard let stem = name.split(separator: ".").first, Self.lists.contains(stem + ".json") || spaces.contains(url) else { return false }
+            guard let stem = name.split(separator: ".").first.map(String.init),
+                  Self.lists.contains(stem + ".json") || stem == "closed-windows" || spaces.contains(url) else { return false }
             guard let data = try? Data(contentsOf: url) else { return true }
             return all.contains { data.range(of: Data($0.utf8)) != nil }
         }
@@ -387,6 +412,11 @@ struct Backups: Sendable {
     private static func aside(_ name: String) -> String? {
         name.range(of: ".unreadable-").map { String(name[..<$0.lowerBound]) }
     }
+
+    /// Whether one set aside goes with the copies: of a file that is kept, or
+    /// the windows closed (ClosedWindows.swift), which is cleared as history
+    /// is and has no copies, but tells of the same tabs.
+    private static func tells(_ stem: String) -> Bool { keeps(stem + ".json") || stem == "closed-windows" }
 
     /// Every copy of a file, half made ones included.
     private func everything() -> [URL] {

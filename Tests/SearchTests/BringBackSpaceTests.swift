@@ -425,7 +425,7 @@ final class BringBackSpaceTests: XCTestCase {
     }
 
     /// With no room for the copy it is brought back from, a space stays, and
-    /// all that is in it. One deleted on another Mac goes.
+    /// all that is in it.
     func testASpaceThatCantBeKeptIsNotDeleted() throws {
         let (first, other) = fill(work)
         // The question before it asks what would be kept, and the pins are
@@ -448,8 +448,37 @@ final class BringBackSpaceTests: XCTestCase {
         XCTAssertEqual(Pins.defs(work.id).map(\.id), before.2)
         XCTAssertEqual(PinFolders.folders(work.id).map(\.id), before.3)
         XCTAssertTrue(Spaces.read().contains { $0.id == work.id })
+    }
+
+    /// One deleted on another Mac goes with no room for its copy too, which
+    /// is written once there is some.
+    func testTheCopyOfASpaceAnotherMacDeletedWaitsForRoom() throws {
+        try deletedElsewhereWithNoRoom { _ in }
+        let kept = try XCTUnwrap(Backups.own.deletedSpaces().first)
+        XCTAssertEqual(kept.name, "Work")
+        XCTAssertTrue(kept.bySync)
+        XCTAssertTrue(sites(try XCTUnwrap(DeletedSpace.read(kept.file)).row).contains("one"))
+        XCTAssertNil(Disk.unsaved())
+    }
+
+    func testACopyThatWaitsForRoomGoesWithTheHistory() throws {
+        try deletedElsewhereWithNoRoom { $0.clearHistory() }
+        XCTAssertEqual(Backups.own.deletedSpaces(), [])
+    }
+
+    private func deletedElsewhereWithNoRoom(_ meanwhile: (Browser) -> Void) throws {
+        let (first, _) = fill(work)
+        let removed = Backups.own.folder.appendingPathComponent("removed")
+        try files.createDirectory(at: Backups.own.folder, withIntermediateDirectories: true)
+        try? files.removeItem(at: removed)
+        try Data().write(to: removed)
         first.deleteSpace(work.id, bySync: true)
         XCTAssertFalse(first.spaces.contains { $0.id == work.id })
+        Disk.drain()
+        XCTAssertEqual(Backups.own.deletedSpaces(), [])
+        meanwhile(first)
+        try files.removeItem(at: removed)
+        Disk.drain()
     }
 
     /// Another profile's isn't this window's to bring back, and with Spaces

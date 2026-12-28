@@ -95,6 +95,9 @@ final class DNSRetry {
         if let tried = self.url, !Self.same(tried, url) { stop() }
     }
 
+    /// Whether that page was only asked for, and sent nothing.
+    var asksByGET: Bool { asked.map { ["GET", "HEAD"].contains(($0.method ?? "GET").uppercased()) } ?? false }
+
     /// The field sent the tab to an address it made from what was typed.
     func typedGuess(_ url: URL) { guessed = url }
 
@@ -145,7 +148,7 @@ final class DNSRetry {
     /// Whether the tab's page is in a window that shows (LoadTurns), and
     /// how a try is made; the tests put their own in.
     var sight: (Tab) -> Bool = { tab in tab.built.map(LoadTurns.inSight) ?? false }
-    var load: (Tab) -> Void = { $0.reload() }
+    var load: (Tab) -> Void = { $0.reload(byHand: false) }
     /// The wait the last failure was given before its next try, nil when
     /// none is to come.
     private(set) var nextWait: TimeInterval?

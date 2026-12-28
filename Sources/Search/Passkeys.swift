@@ -231,7 +231,7 @@ final class Passkeys: NSObject {
         guard FormRelay.passkeysOffered, let waiting = conditional[key], waiting.web === web,
               waiting.offered.contains(where: { $0.id == id }),
               waiting.origin == Passkeys.origin(of: web.url),
-              Store.testing || (NSApp.isActive && web.window?.isKeyWindow == true)
+              Store.testing || Passkeys.isInFront(web.window)
         else { return }
         conditional[key] = nil
         Passkeys.changed(web)
@@ -297,7 +297,7 @@ final class Passkeys: NSObject {
         // (PageRoom). Right after the agent's own click or key in it, its
         // request comes up in the window the agent works in (see forAgent).
         let agent = underField ? nil : caller.web.flatMap { Passkeys.forAgent($0, origin: caller.origin) }
-        guard underField || Store.testing || agent != nil || (NSApp.isActive && caller.window?.isKeyWindow == true) else {
+        guard underField || Store.testing || agent != nil || Passkeys.isInFront(caller.window) else {
             return refuse(answer, "NotAllowedError", "The document is not focused.")
         }
         // A frame from another site can't ask on the page's behalf. One of
@@ -482,7 +482,16 @@ final class Passkeys: NSObject {
         }
     }
 
+    /// The window in front of you: the one with the keys, in the app in
+    /// front or in a small window over that app (StayBehind).
+    private static func isInFront(_ window: NSWindow?) -> Bool {
+        guard let window, window.isKeyWindow else { return false }
+        return NSApp.isActive || LittleWindow.owning(window)?.staysBehind == true
+    }
+
     private func begin(_ requests: [ASAuthorizationRequest], token: String?, in window: NSWindow?, answer: @escaping ([String: Any]) -> Void) {
+        // The Mac's sheet takes keys, which it has only over the app in front.
+        if let little = LittleWindow.owning(window), little.needsFront { little.takeFront() }
         if let running = controller {
             let previous = self.answer
             clear()

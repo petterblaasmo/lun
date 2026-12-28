@@ -411,6 +411,10 @@ enum Spaces {
     /// it go: a space's own, or a profile's (see Profiles.delete).
     /// `store`: nil for one never opened this run, removed by its id alone.
     @MainActor static func eraseStore(_ store: WKWebsiteDataStore?, id: UUID) {
+        // A website kept since the side panel closed may be signed in there:
+        // it would hold the store, and could write to it again. Here for a
+        // space deleted on another Mac too, with no window showing it.
+        SidePanelPages.shared.forgetKept()
         // Its saved session cookies, by id: the store may never have been opened.
         SessionCookies.forget(identifier: Store.webKitID(id))
         if let store {
@@ -634,8 +638,9 @@ extension Browser {
         }
         guard id != spaceID else { return }
         // A peek that stays with its tab belongs to a tab on this space. The
-        // next space doesn't keep that page running out of sight.
-        if prefs.peekStays, peekTab != nil { closePeek() }
+        // next space doesn't keep that page, or those waiting on other tabs
+        // here, running out of sight.
+        if prefs.peekStays { closeAllPeeks() }
         cancelTabEdit()
         // A pin kept in every space has one page in this window, and it
         // comes along (see pinPages). The row it comes to is read now if it
@@ -729,7 +734,7 @@ extension Browser {
         // With a button per space there is no dot to say it: at the bottom.
         if !arrivedQuietly(at: id), prefs.showsSpaceButtons || folded && !peeking
             || SideBar.doorsUp(layout, width: layout.columnWidth, fullScreen: fullScreen, spaces: SpaceButtons.count(prefs, everySpace)) {
-            announce(space.name)
+            announce(space.name, about: "space")
         }
     }
 
@@ -749,8 +754,15 @@ extension Browser {
     }
 
     /// The tabs the column draws loose, out of any group (SideBar.looseTabs).
+    /// With groups on, from the row already split up by them: asked of each
+    /// tab, its group was looked up among all of them, for every tab, each
+    /// time the column was measured.
     var looseRow: [Tab] {
-        displayedTabs.filter { $0.pin == nil && (!prefs.usesTabGroups || group(of: $0) == nil) }
+        guard prefs.usesTabGroups else { return displayedTabs.filter { $0.pin == nil } }
+        let loose = tabs(in: nil)
+        guard prefs.splitView, !splits.isEmpty else { return loose }
+        let off = pairedOff
+        return loose.filter { !off.contains($0.id) }
     }
 
     /// The rows of `leaving`, the loose tabs of the space gone, for the
@@ -1066,17 +1078,20 @@ extension Browser {
         return Spaces.icons.first { !used.contains($0) } ?? "briefcase"
     }
 
-    /// A new space — signed in where the others are, or starting afresh with
-    /// its own cookies and sign-ins. By default it starts empty and on screen.
-    func addSpace(named name: String, icon: String? = nil, colour: Int = 0, sharesSignIns: Bool = true) {
+    /// A new space — signed in where the others are, or with its own cookies
+    /// and sign-ins, starting with a copy of theirs or afresh. By default it
+    /// starts empty and on screen.
+    func addSpace(named name: String, icon: String? = nil, colour: Int = 0, signIns: SignInStart = .shared) {
         makingSpace = false
-        let made = Space(id: UUID(), name: name, colour: colour, icon: icon ?? freeIcon, sharesSignIns: sharesSignIns,
+        let made = Space(id: UUID(), name: name, colour: colour, icon: icon ?? freeIcon, sharesSignIns: signIns == .shared,
                          profile: profileID == Profile.personalID ? nil : profileID)
         // The profile's first space is its home, not its permanent leftmost
         // position. A newly made space belongs at the right-hand end, even
         // after the home has been moved away from the start.
         spaces.append(made)
         Spaces.write(spaces, profile: profileID)
+        // Before anything is loaded there, a tab moved to it included.
+        if signIns == .copied { copySignIns(to: made) }
         if let afterSpaceCreated {
             self.afterSpaceCreated = nil
             afterSpaceCreated(made)
@@ -1113,7 +1128,7 @@ extension Browser {
             SpaceSwipe.shared.slide(self, to: spaces.count, from: here)
         } else {
             Ask.newSpace(
-                then: { name, shared in self.addSpace(named: name, sharesSignIns: shared) },
+                then: { name, signIns in self.addSpace(named: name, signIns: signIns) },
                 cancelled: { self.cancelSpaceCreation() }
             )
         }
@@ -1350,6 +1365,8 @@ extension Browser {
         // Gone from the other windows too: their rows there, and the space
         // itself if one was showing it (the list's change moves it).
         for other in Browsers.all where other !== self { other.forget(space: id) }
+        // And from the windows closed: its tabs don't come back with them.
+        Browsers.forgetClosed(of: profileID, in: [id], since: .distantPast)
         Pins.forget(id)
         // A space signed in with the others has nothing of its own to erase:
         // its cookies are theirs.
@@ -1570,25 +1587,23 @@ struct PageGround: View {
 /// The deep ground under what stands above the page in its card (the
 /// address row, the tab standing on the card), where the tab in front lies
 /// on it: one surface from the row down, where the row's own grey was a
-/// lighter band across the top of a deep page. Nothing over a web page, or
-/// a blank tab under a wall of the user's (HomeTheme): the card's ground
-/// shows there, as it did.
+/// lighter band across the top of a deep page. Nothing over a web page: the
+/// card's ground shows there, as it did.
 struct DeepUnder: View {
     @ObservedObject var browser: Browser
 
     var body: some View {
-        if let tab = browser.active { Front(tab: tab, prefs: browser.prefs, browser: browser) }
+        if let tab = browser.active { Front(tab: tab, browser: browser) }
     }
 
     /// Watches the tab: it goes from blank to a page of the web without
     /// the window announcing anything.
     private struct Front: View {
         @ObservedObject var tab: Tab
-        @ObservedObject var prefs: Preferences
         let browser: Browser
 
         var body: some View {
-            if tab.liesDeep(walled: prefs.homeTheme != .off) { PageGround(browser: browser) }
+            if tab.liesDeep { PageGround(browser: browser) }
         }
     }
 }
@@ -2433,17 +2448,28 @@ enum Ask {
         }
     }
 
-    /// A new space's name, and whether it keeps the sign-ins the others
-    /// have — for when the column isn't there to hold the card.
-    static func newSpace(then: @escaping (String, Bool) -> Void, cancelled: @escaping () -> Void) {
-        let question = Question("New Space", detail: "Its own tabs. Signed in where your other spaces are, unless it starts afresh.",
-                                confirm: "Create", fields: [.init(placeholder: "Work")],
-                                check: "Start signed out, with its own cookies")
+    /// A new space's name, and what it is signed in to — for when the
+    /// column isn't there to hold the card.
+    static func newSpace(then: @escaping (String, SignInStart) -> Void, cancelled: @escaping () -> Void) {
+        let question = newSpace()
         question.ask(over: Links.window) { ok in
             let name = question.text.trimmingCharacters(in: .whitespacesAndNewlines)
             guard ok, !name.isEmpty else { cancelled(); return }
-            then(name, !question.checked)
+            then(name, signIns(picked: question))
         }
+    }
+
+    static func newSpace() -> Question {
+        Question("New Space",
+                 detail: "Its own tabs. With a copy it starts signed in to most sites, and signing out there leaves your other spaces as they are.",
+                 confirm: "Create", fields: [.init(placeholder: "Work")],
+                 choice: .init(label: "Sign-ins:", options: SignInStart.allCases.map(\.nameInMenu)))
+    }
+
+    /// The choice in newSpace's menu.
+    static func signIns(picked question: Question) -> SignInStart {
+        let picked = question.choice?.picked ?? 0
+        return SignInStart.allCases.indices.contains(picked) ? SignInStart.allCases[picked] : .shared
     }
 
     /// Something to say, with nothing to answer but OK.
