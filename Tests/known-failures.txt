@@ -3,7 +3,4 @@
 # One per line: SearchTests' class/test (or a whole class), then # and why.
 # Each passes on a Mac and fails only on CI's runners, which are slower
 # and have a screen of their own.
-NoWindowsTests/testWindowsPanelsAndPopoversAreTransparentOnScreen  # the runner's screen moves the window 63 points
-PeekSkeletonTests/testSweepAppearsOnlyWithMotionAndStopsOutsideAWindow  # no sweep animation on the runner
-OptionClickTests/testOptionClickAcrossTheTopPutsTheTabBesideThePage  # fails twice in a row on the runner now and then: timing
 DownloadLifecycleTests/testARefusedDownloadsFolderAsksOnceAndKeepsThePick  # times out waiting for the download on the runner now and then, twice in a row: seen on main and on an unrelated pull request, 28 Nov 2026
