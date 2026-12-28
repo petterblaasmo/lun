@@ -277,6 +277,42 @@ final class SpaceProxyTests: XCTestCase {
         XCTAssertTrue(ProxyNetwork.kept("space-proxy-test", route: work, make: make) === works)
     }
 
+    /// Asked for from several threads at once, there is one session for all
+    /// of them. Each made its own, and the last one in had the others shut
+    /// down: a request made on one of those is an exception that ends Lun.
+    nonisolated func testThreadsAskingAtOnceGetTheSameSession() {
+        for round in 0..<50 {
+            let got = Got()
+            DispatchQueue.concurrentPerform(iterations: 8) { _ in
+                got.add(ProxyNetwork.kept("at-once-test-\(round)") { URLSession(configuration: .ephemeral) })
+            }
+            XCTAssertEqual(Set(got.sessions.map(ObjectIdentifier.init)).count, 1, "round \(round)")
+        }
+    }
+
+    /// The session from before the proxy changed still takes the request of
+    /// a caller that had just been handed it.
+    func testASessionJustHandedOutOutlivesAProxyChange() throws {
+        let make = { URLSession(configuration: .ephemeral) }
+        let before = ProxyNetwork.kept("handed-out-test", make: make)
+        // Counts as a change of what sessions are made with.
+        let stand = ProxyNetwork.testProtocols
+        ProxyNetwork.testProtocols = stand
+        XCTAssertFalse(ProxyNetwork.kept("handed-out-test", make: make) === before, "made again after the change")
+        // Shut down already, this would end the test run.
+        before.dataTask(with: try XCTUnwrap(URL(string: "http://127.0.0.1:9/"))).cancel()
+    }
+
+    private final class Got: @unchecked Sendable {
+        private let lock = NSLock()
+        private(set) var sessions: [URLSession] = []
+        func add(_ session: URLSession) {
+            lock.lock()
+            sessions.append(session)
+            lock.unlock()
+        }
+    }
+
     /// A live folder's feed goes its space's way, its session is made again
     /// when the proxy changes, and it never falls back to going direct.
     func testALiveFoldersFeedGoesItsSpacesWay() throws {
