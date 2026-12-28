@@ -19,8 +19,9 @@ click is made up for a button that its own press disables or takes away, nor
 for a page that answers the press itself. On a site you are asked about, the
 button isn't pressed before you say Submit, and never when you don't, and one
 yes sends a form that leaves its page. And of the bench's own presses, two
-watched for and one made is one click, one that comes two seconds after it was
-watched for is one too, and one only hovered before is left as WebKit has it.
+watched for and one made is one click, so is one that comes two seconds after
+it was watched for and one made while you hold your own mouse button down, and
+one only hovered before is left as WebKit has it.
 """
 
 import json
@@ -164,10 +165,25 @@ def questions():
     return ac.agents().get("ask", {}).get("questions", [])
 
 
-def bench(hows, wait=0.0):
+# What WebKit sends for a press while a button of your own mouse is down: the
+# release comes as a move, then as a mouseup (no pointerup).
+HELD = """(function () {
+  var b = button(), r = b.getBoundingClientRect();
+  function send(Kind, type) {
+    label().dispatchEvent(new Kind(type, { bubbles: true, cancelable: true, composed: true, buttons: 1,
+      clientX: r.left + r.width / 2, clientY: r.top + r.height / 2 }));
+  }
+  send(PointerEvent, 'pointerdown'); send(MouseEvent, 'mousedown');
+  document.getElementById('msg').blur();
+  send(PointerEvent, 'pointermove'); send(MouseEvent, 'mouseup');
+})()"""
+
+
+def bench(hows, wait=0.0, held=False):
     """With the bench's own page scripts, in a tab of yours: the message
     focused, the button touched in each of these ways, then pressed for real
-    once, so many seconds later."""
+    once, so many seconds later. `held`: as if you held your mouse down, by
+    the events that gives, as no test may press your mouse."""
     tab = sv.sp("open", url=f"{BASE}/text")["resultID"]
     ac.until(lambda: sv.ev(tab, "document.readyState === 'complete' && typeof n === 'object'"))
     read = sv.cmd({"do": "page", "id": tab, "script": "read", "snap": 1})["value"]
@@ -176,7 +192,10 @@ def bench(hows, wait=0.0):
     for how in hows:
         sv.cmd({"do": "page", "id": tab, "script": "touch", "snap": 1, "index": at, "how": how})
     time.sleep(wait)
-    sv.cmd({"do": "tap", "id": tab, "selector": "button"})
+    if held:
+        sv.ev(tab, HELD)
+    else:
+        sv.cmd({"do": "tap", "id": tab, "selector": "button"})
     time.sleep(0.7)
     return sv.ev(tab, "document.getElementById('said').textContent")
 
@@ -246,6 +265,8 @@ def main():
         # On a busy Mac the press can be this long in coming.
         seen = bench(["click"], wait=2)
         t.ok("a press two seconds after it was watched for: one click", seen == ONE, seen)
+        seen = bench(["click"], held=True)
+        t.ok("pressed while you hold your own mouse button down: one click", seen == ONE, seen)
         lost = "presses 1, clicks 0, sent 0"
         seen = bench(["hover"])
         t.ok("only hovered before: the press is left as WebKit has it", seen == lost, seen)

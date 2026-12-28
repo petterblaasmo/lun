@@ -208,6 +208,8 @@ enum PageScripts {
       // By the path, which goes into open shadow roots: out here, what is
       // pressed in one is only its host.
       function on(e) { return e.composedPath().indexOf(el) >= 0; }
+      // Before the page hears of the release.
+      function look() { gone = under.some(function (n) { return !n.isConnected; }); }
       var heard = {
         mousedown: function (e) {
           if (!on(e)) return;
@@ -216,7 +218,10 @@ enum PageScripts {
           var inside = spot.assignedNodes ? spot.assignedNodes({ flatten: true }) : spot.childNodes;
           under = path.slice(0, path.indexOf(el)).concat(Array.prototype.slice.call(inside));
         },
-        pointerup: function () { gone = under.some(function (n) { return !n.isConnected; }); },
+        pointerup: look,
+        // While you hold your own mouse button down, WebKit sends the
+        // release as a move: it asks the mouse, not the event.
+        pointermove: look,
         mouseup: function (e) {
           if (!press) return;
           var lost = gone && on(e) && !press.defaultPrevented;
