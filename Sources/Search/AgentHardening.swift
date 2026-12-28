@@ -1,7 +1,7 @@
 import WebKit
 
 // The pages a coding agent opens in no window (headless) are pages nobody
-// has looked at. From macOS 26.4 they load in WebKit's hardened mode
+// has looked at. From macOS 26.5 they load in WebKit's hardened mode
 // (WKSecurityRestrictionMode.maximizeCompatibility): no just-in-time
 // compiler, more of the page's memory tagged, and processes of their own.
 // Sites work as before, WebAssembly too; long scripts take longer.
@@ -38,14 +38,16 @@ enum AgentHardening {
 
     /// Before a headless page's view is made: its first process is one of
     /// the hardened already, not one thrown away at its first load.
+    /// (macOS 26.5: Xcode 27 says the mode came in 26.4, Xcode 26, which the
+    /// tests on GitHub are built with, says 26.5.)
     static func begin(_ configuration: WKWebViewConfiguration, at url: URL) {
-        guard #available(macOS 26.4, *), wants(url, headless: true) else { return }
+        guard #available(macOS 26.5, *), wants(url, headless: true) else { return }
         configuration.defaultWebpagePreferences.securityRestrictionMode = .maximizeCompatibility
     }
 
     /// For one top-level load, from Browser's policy decision.
     static func apply(to preferences: WKWebpagePreferences, for action: WKNavigationAction, in tab: Tab?, of browser: Browser?) {
-        guard #available(macOS 26.4, *), let tab, let web = tab.built, let url = action.request.url else { return }
+        guard #available(macOS 26.5, *), let tab, let web = tab.built, let url = action.request.url else { return }
         let headless = tab.agent && !tab.asYou
         // Any other tab is left as WebKit has it, unless it began as one of
         // these. Lockdown Mode is stricter, and stays.
