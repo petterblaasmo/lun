@@ -96,12 +96,13 @@ try:
     press(UP); up = state()["activeID"]
     press(DOWN); down = state()["activeID"]
     t.ok("⌃⌘↑ and ⌃⌘↓ go between them", (up, down) == (a, b), (up, down))
+    # The keys are in the lower page: the upper one takes it all the same.
     r = carry(c, a, 0.02, 0.5); side = r["edge"]
     r = carry(c, a, 0.5, 0.05)
     t.ok("a third goes above or below, not to a side", (r["edges"], side, r["edge"]) == (["bottom", "top"], "", "top"), (r["edges"], side, r["edge"]))
     carry(c, a, 0.5, 0.05, drop=True); time.sleep(0.8)
     t.ok("let go over the first: a column of three", pair().get("tabs") == [c, a, b] and stands(c, a, b), pair())
-    sv.sp("detach", id=c); time.sleep(0.6)
+    sv.sp("leave", id=c); time.sleep(0.6)
 
     # Rotated.
     sv.sp("fraction", split=pair()["id"], fraction=0.6); sv.sp("select", id=a); time.sleep(0.6)
@@ -115,15 +116,17 @@ try:
     if y is not None: menu(60, y, pick="Rotate Split"); time.sleep(0.8)
     t.ok("…and it turns them back", pair()["axis"] == "vertical" and stands(a, b), pair())
 
-    # Too low for two: the page with the keys alone, and both again after.
-    sv.cmd({"do": "resize", "width": 1100, "height": 320, "steps": 1}); time.sleep(0.6)
-    low = list(sv.frames(state()))
-    sv.sp("rotate"); time.sleep(0.6); sv.sp("rotate"); time.sleep(0.6)
-    still = pair()["axis"]
+    # The lowest window there is has no room for three one above the other:
+    # a row of them stays a row.
+    sv.sp("rotate"); time.sleep(0.6)
+    sv.sp("pair", id=c, **{"with": b}, side="right"); time.sleep(0.6)
+    sv.cmd({"do": "resize", "width": 1100, "height": 420, "steps": 1}); time.sleep(0.6)
+    sv.sp("rotate"); time.sleep(0.6)
+    t.ok("no room for three in a column: not turned", pair()["axis"] == "horizontal" and len(sv.frames(state())) == 3, pair())
     sv.cmd({"do": "resize", "width": 1100, "height": 760, "steps": 1}); time.sleep(0.6)
-    t.ok("a window too low shows the one with the keys", low == [a], low)
-    t.ok("…turned side by side it stays so, with no room to go back", still == "horizontal", still)
-    sv.sp("rotate"); time.sleep(0.8)
+    sv.sp("leave", id=c); time.sleep(0.4)
+    sv.sp("select", id=a); sv.sp("rotate"); time.sleep(0.6)
+    sv.sp("fraction", split=pair()["id"], fraction=0.6); time.sleep(0.6)
 
     # Relaunched.
     sv.sp("save"); sv.quit(); sv.launch(); time.sleep(0.5)
