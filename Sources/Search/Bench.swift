@@ -1299,15 +1299,25 @@ final class Bench {
             // A pin's glance (PinPreview.swift) as it stands: why a card
             // would not show now, what it says is waiting, and with "picture"
             // the picture it would show — fetched as the card fetches it,
-            // and the pin's sleep after. Test runs only.
+            // and the pin's sleep after. With "card" the card itself, drawn
+            // to that path. Test runs only.
             guard Store.testing else { answer(["error": "pinpreview only works on a --test run"]); return }
             guard let tab = find(request, in: browser) else { answer(missing(request)); return }
             if request["hover"] as? Bool == true { PinPreview.hover(true, tab: tab, in: browser) }
             var out: [String: Any] = ["refusal": PinPreview.refusal(tab, in: browser) ?? "", "unread": PinPreview.glance(tab) ?? "",
+                                      "meeting": NextMeeting.shared.says(tab).sign?.line ?? "",
                                       "title": tab.title, "asleep": tab.asleep, "built": tab.built != nil,
                                       "shown": PinPreview.isShown, "on": browser.prefs.pinPreviews, "last": PinPreview.last]
             guard request["picture"] as? Bool == true else { answer(out); return }
             tab.preview(width: PinPreviewCard.width) { image in
+                if let path = request["card"] as? String {
+                    let dark = NSApp.effectiveAppearance.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua
+                    let card = ImageRenderer(content: PinPreviewCard(tab: tab, unread: PinPreview.glance(tab), picture: image)
+                        .environment(\.colorScheme, dark ? .dark : .light))
+                    card.scale = 2
+                    let png = card.nsImage?.tiffRepresentation.flatMap(NSBitmapImageRep.init(data:))?.representation(using: .png, properties: [:])
+                    try? png?.write(to: URL(fileURLWithPath: path))
+                }
                 out["picture"] = image.map { NSStringFromSize($0.size) } ?? ""
                 out["asleepAfter"] = tab.asleep
                 out["builtAfter"] = tab.built != nil

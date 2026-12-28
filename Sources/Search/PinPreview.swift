@@ -284,6 +284,14 @@ struct PinPreviewCard: View {
                     .foregroundStyle(Palette.ink)
                     .lineLimit(2)
                     .fixedSize(horizontal: false, vertical: true)
+                // The next meeting on a calendar's (NextMeeting.swift).
+                if let meeting = NextMeeting.shared.says(tab).sign?.line {
+                    Text(meeting)
+                        .font(.system(size: 12))
+                        .foregroundStyle(Palette.ink)
+                        .lineLimit(2)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
                 HStack(spacing: 6) {
                     if let host = tab.pageAddress.map(SiteCard.site) {
                         Text(host).lineLimit(1)

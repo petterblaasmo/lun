@@ -162,6 +162,11 @@ def main():
         t.ok("Show Next Meeting just before Unpin", "Show Next Meeting" in items and items.index("Show Next Meeting") + 1 == items.index("Unpin"), items)
         print("       menu:", items)
         other = sv.page("notes"); time.sleep(1.2)
+        for look in ("light", "dark") if PICTURES else ("light",):
+            sv.cmd({"do": "ui", "look": look}); time.sleep(0.6)
+            card = sv.cmd({"do": "pinpreview", "id": cal, "picture": True, **({"card": f"{PICTURES}/card-{look}.png"} if PICTURES else {})})
+        sv.cmd({"do": "ui", "look": "light"})
+        t.ok("the card beside the pin says which and when", card["meeting"].startswith("Team sync, "), card)
         sv.cmd({"do": "pin", "id": other}); time.sleep(0.8)
         # The count and the word never at once: quiet, it is the count again.
         meetings("08:00"); time.sleep(0.6); shot("square-count")
