@@ -165,7 +165,7 @@ def other_browsers():
     time.sleep(0.6)
     t.ok("…with it in front", [x["private"] for x in do()["tabs"] if x["front"]] == [True], do()["tabs"])
     file = do("browsers")["file"]
-    t.ok("…nor in File", "Share…" in file and not any("Another Browser" in m for m in file), file)
+    t.ok("…nor in File", "Share…" in file and not any("Open in Another Browser" in m or m.startswith("Open in Safari") for m in file), file)
     sv.cmd({"do": "close", "id": shy})
 
 

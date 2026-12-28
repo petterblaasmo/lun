@@ -173,7 +173,8 @@ final class SplitAxisTests: XCTestCase {
     // MARK: - Rotate
 
     func testRotateKeepsTheOrderAndTheShares() throws {
-        try withBrowser { browser, t in
+        // Sites, as the session has no blank page in it, nor a split of two.
+        try withBrowser(sites: true) { browser, t in
             browser.rotateSplit()
             XCTAssertTrue(browser.splits.isEmpty, "nothing to turn")
             browser.pair(t[1], with: t[0], at: .right)
@@ -299,15 +300,15 @@ final class SplitAxisTests: XCTestCase {
 
         try hand(.leftMouseDown, 303.5)
         try hand(.leftMouseDragged, 318.5)
-        XCTAssertEqual(upper(), 300, "even holds on for a bit")
+        XCTAssertEqual(upper(), 300, accuracy: 0.001, "even holds on for a bit")
         try hand(.leftMouseDragged, 423.5)
-        XCTAssertEqual(upper(), 420)
+        XCTAssertEqual(upper(), 420, accuracy: 0.001)
         try hand(.leftMouseDragged, 600)
-        XCTAssertEqual(upper(), 440, "the lower page keeps its 160")
+        XCTAssertEqual(upper(), 440, accuracy: 0.001, "the lower page keeps its 160")
         try hand(.leftMouseDragged, 5)
-        XCTAssertEqual(upper(), 160, "and so does the upper")
+        XCTAssertEqual(upper(), 160, accuracy: 0.001, "and so does the upper")
         try hand(.leftMouseDragged, 313)
-        XCTAssertEqual(upper(), 300, "near even, it settles there")
+        XCTAssertEqual(upper(), 300, accuracy: 0.001, "near even, it settles there")
         try hand(.leftMouseDragged, 243.5)
         try hand(.leftMouseUp, 243.5)
         XCTAssertEqual(try XCTUnwrap(kept.last)[0], 0.4, accuracy: 0.0001)
@@ -390,7 +391,7 @@ final class SplitAxisTests: XCTestCase {
         return (stage, tabs)
     }
 
-    private func withBrowser(_ body: (Browser, [Search.Tab]) throws -> Void) rethrows {
+    private func withBrowser(sites: Bool = false, _ body: (Browser, [Search.Tab]) throws -> Void) rethrows {
         _ = NSApplication.shared
         let browser = Browser(record: WindowRecord())
         browsers.append(browser)
@@ -401,7 +402,7 @@ final class SplitAxisTests: XCTestCase {
         prefs.splitView = true
         for number in 1...5 {
             if browser.tabs.last?.isBlank == false { browser.newTab() }
-            browser.tabs.last?.restore(url: URL(string: "about:blank#\(number)")!, title: "Tab \(number)")
+            browser.tabs.last?.restore(url: URL(string: sites ? "https://tab\(number).example/" : "about:blank#\(number)")!, title: "Tab \(number)")
         }
         let tabs = Array(browser.tabs.suffix(5))
         browser.select(tabs[0])

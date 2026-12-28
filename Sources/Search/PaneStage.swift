@@ -76,10 +76,10 @@ final class PaneStage: NSView {
     /// The rows above the pages are in the page's colour, one surface with
     /// it (PageColour.swift): no page is round at the top against them, or
     /// the window's ground showed as two notches in the colour (#1701).
-    /// Kept here and handed to each slot as it is made. The card's own word
-    /// (`clip`'s squareTop) reaches only the slots there are when it comes,
-    /// and none until the window next moves its card if it came before the
-    /// window did (CardClip's Rider).
+    /// Kept here and handed to each slot as it is made, as the card's own
+    /// word (`squareTop`) is: either makes a page square there, and that one
+    /// says nothing until the window next moves its card if it came before
+    /// the window did (CardClip's Rider).
     var joined = false {
         didSet {
             guard joined != oldValue else { return }
@@ -1500,15 +1500,14 @@ extension PaneStage {
             old?.removeFromSuperview()
             self?.pictures.removeAll { $0 === old }
         }
-        let length = Motion.duration(.reveal)
-        guard length > 0 else { return gone() }
+        guard Motion.duration(.reveal) > 0 else { return gone() }
         CATransaction.begin()
         CATransaction.setCompletionBlock { MainActor.assumeIsolated { gone() } }
         let fade = CABasicAnimation(keyPath: "opacity")
         fade.fromValue = 1
         fade.toValue = 0
         fade.beginTime = layer.convertTime(CACurrentMediaTime(), from: nil) + wait
-        fade.duration = length
+        fade.duration = Motion.duration(.reveal)
         fade.timingFunction = Motion.timing(.reveal)
         // Seen until it begins, and not again once it is over.
         fade.fillMode = .both
