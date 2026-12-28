@@ -195,11 +195,11 @@ struct PinFolderHeading: View {
         return shut ? "folder" : "folder.fill"
     }
 
-    /// Soft grey by default; full ink with Settings › Appearance › Tabs ›
-    /// High contrast text, as a tab's title is.
+    /// As a group's heading (GroupHeading.titleColour): the ground's soft
+    /// grey; full ink with Settings › Appearance › Tabs › High contrast text.
     private func titleColour(hovering: Bool) -> Color {
         if prefs.highContrastText { return Palette.ink }
-        return hovering ? Palette.ink : Palette.muted
+        return hovering ? Palette.ink : greys.muted
     }
 
     /// A live folder's feed, or that its last fetch failed: nothing louder.

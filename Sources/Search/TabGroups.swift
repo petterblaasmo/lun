@@ -104,11 +104,12 @@ struct GroupHeading: View {
 
     private var editing: Bool { !inMap && browser.editingGroupID == group.id }
 
-    /// Soft grey by default; full ink with Settings › Appearance › Tabs ›
-    /// High contrast text, as a tab's title is.
+    /// The ground's soft grey, as a tab's title is, so a space's Vivid colour
+    /// leaves it over 4.5:1 where the opaque grey fell under 4; full ink with
+    /// Settings › Appearance › Tabs › High contrast text.
     private func titleColour(hovering: Bool) -> Color {
         if browser.prefs.highContrastText { return Palette.ink }
-        return hovering ? Palette.ink : Palette.muted
+        return hovering ? Palette.ink : greys.muted
     }
 
     /// Its height in the column, a little under a tab's.
