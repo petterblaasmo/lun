@@ -5047,9 +5047,9 @@ final class Browser: NSObject, ObservableObject {
     /// for each, relettered and in order, one made asleep at its page for a
     /// pin new to this window, and the tab of a pin taken away closed. A
     /// pinned tab from before pins had ids is matched by letter and page,
-    /// then by place. One whose pin gave way to another for the same page
-    /// (pinned on two Macs, ICloudMerge.merge(pins:)) is that pin's now,
-    /// with the page as it stands.
+    /// then by place. One whose pin gave way to another of the space's own
+    /// for the same page (pinned on two Macs, ICloudMerge.merge(pins:)) is
+    /// that pin's now, with the page as it stands.
     func reconcilePins(_ row: [Tab], space: UUID) -> [Tab] {
         let showing = prefs.showsSharedPins
         let shared = showing ? Pins.shared(profileID) : []
@@ -5061,7 +5061,8 @@ final class Browser: NSObject, ObservableObject {
         for def in defs {
             let found = pinned.first { $0.pinID == def.id }
                 ?? pinned.first { tab in
-                    tab.home?.absoluteString == def.home && tab.pinID.map { id in !defs.contains { $0.id == id } } ?? false
+                    !sharedIDs.contains(def.id) && tab.home?.absoluteString == def.home
+                        && tab.pinID.map { id in !defs.contains { $0.id == id } } ?? false
                 }
                 ?? pinned.first { $0.pinID == nil && $0.pin == def.letter && ($0.home?.absoluteString ?? "") == def.home }
                 ?? pinned.first { $0.pinID == nil }
