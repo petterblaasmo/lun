@@ -27,12 +27,15 @@ final class LocalPageServer {
         static func basic(_ user: String, _ password: String) -> String {
             "Basic " + Data("\(user):\(password)".utf8).base64EncodedString()
         }
+        /// More of the answer's headers: a redirect's Location.
+        var headers: [String: String] = [:]
     }
 
     private let socket: Int32
     private let source: DispatchSourceRead
     private let lock = NSLock()
     private var asked: [String] = []
+    private var heads: [String: String] = [:]
     private var sentBodies: [String: Int] = [:]
     private var names: [String] = []
     private var stopped = false
@@ -102,6 +105,16 @@ final class LocalPageServer {
         return names
     }
 
+    /// A header the last ask for `path` came with; nil without it.
+    func header(_ name: String, of path: String) -> String? {
+        lock.lock()
+        defer { lock.unlock() }
+        let prefix = name.lowercased() + ":"
+        return heads[path]?.components(separatedBy: "\r\n").dropFirst().first {
+            $0.lowercased().hasPrefix(prefix)
+        }.map { String($0.dropFirst(prefix.count)).trimmingCharacters(in: .whitespaces) }
+    }
+
     func bytesSent(_ path: String) -> Int {
         lock.lock()
         defer { lock.unlock() }
@@ -163,6 +176,7 @@ final class LocalPageServer {
         let again = asked.contains(path)
         asked.append(path)
         if let name { names.append(name) }
+        heads[path] = header
         lock.unlock()
 
         let page = pages[path].flatMap { $0.once && again ? nil : $0 } ?? Page(status: "404 Not Found", type: "text/html",
@@ -175,6 +189,7 @@ final class LocalPageServer {
         let body = Data(page.body.utf8)
         let head = "HTTP/1.1 \(page.status)\r\n"
             + "Content-Type: \(page.type)\r\n"
+            + page.headers.map { "\($0.key): \($0.value)\r\n" }.joined()
             + (page.withoutLength ? "" : "Content-Length: \(body.count)\r\n")
             + "Connection: close\r\n\r\n"
         guard send(client, Data(head.utf8)) else { return }

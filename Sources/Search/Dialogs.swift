@@ -449,8 +449,9 @@ extension Browser {
             askTrust(webView, host, trust, trouble, excuse, settle)
             return
         }
+        let route = BrowserProxy.shared.route(of: tab.store)
         Task { @MainActor [weak self, weak webView] in
-            let verdict = await CaptivePortal.look()
+            let verdict = await CaptivePortal.look(route: route)
             // The look can take seconds. The tab closed or gone elsewhere
             // meanwhile, there is no page left to ask about.
             guard let self, let webView, let tab = self.askingForItself(webView, host), tab.id == id else {

@@ -497,6 +497,9 @@ final class Tab: ObservableObject, Identifiable, HandsKeysBack {
     }
     let extensionReturn = ExtensionReturnNavigation()
 
+    /// The address typed to get here, until its page is in (TypedVisit.swift).
+    var typedVisit: TypedVisit?
+
     /// Whether its page was made with the extension controller in it — every
     /// ordinary tab, and a private one only when extensions were allowed
     /// there as it was made (a controller can't be added to a page later).
@@ -532,6 +535,14 @@ final class Tab: ObservableObject, Identifiable, HandsKeysBack {
     }
     /// The stylesheet a page not yet built is to be armed with.
     private var veils = ""
+    /// What a private tab took off its page, written down nowhere and kept
+    /// for that page only: a new document, a reload of it too, starts with
+    /// none, and one that only changes its own address (#, pushState) keeps
+    /// them. Kept by the tab in its window, they were put on the next page
+    /// too as soon as something was taken off there, where the same name can
+    /// mean another thing (upstream Search #2593).
+    var passingVeils: [Veil] = []
+    var passingCSS: String { passingVeils.map { "\n" + $0.rule }.joined() }
 
     @Published private(set) var title = ""
     @Published private(set) var address: URL?
@@ -586,6 +597,7 @@ final class Tab: ObservableObject, Identifiable, HandsKeysBack {
 
     func didCommit() {
         documentGeneration &+= 1
+        passingVeils = []
         brokeOff = false
         if showingPDF { showingPDF = false }
         lastHeard = nil
@@ -3352,6 +3364,8 @@ final class Tab: ObservableObject, Identifiable, HandsKeysBack {
     private func discard() {
         DevTabRecorder.shared.forget(id)
         loadGeneration &+= 1
+        typedVisit = nil
+        passingVeils = []
         seekingTwin = false
         sent = nil
         popupGesture.clear()

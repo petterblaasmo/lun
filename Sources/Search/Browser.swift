@@ -1151,7 +1151,7 @@ final class Browser: NSObject, ObservableObject {
             // Dark by the Boost, or back to what Darken This Site says.
             redusk(tab, on: here)
             // What is hidden, back or gone again with the switch.
-            tab.applyVeils(curtain.css(on: here) + passingCSS(tab.id))
+            tab.applyVeils(curtain.css(on: here) + tab.passingCSS)
         }
         // The website in the side panel wears the site's Boost too (#1649).
         SidePanelPages.shared.restyleSite(host, in: self)
@@ -1233,24 +1233,15 @@ final class Browser: NSObject, ObservableObject {
         picking = nil
     }
 
-    /// What a private tab took off its page, kept for that page only.
-    private var passingVeils: [Tab.ID: [Veil]] = [:]
-
     /// Said when the page keeps what you picked on screen whatever its
     /// stylesheet says. ↑ is usually the way past it: the thing around it.
     static let keptOnScreen = "The page keeps that on screen — try ↑ for what's around it"
 
-    private func passingCSS(_ id: Tab.ID) -> String {
-        (passingVeils[id] ?? []).map { "\n" + $0.rule }.joined()
-    }
-
     /// ⌘Z, while pointing: the last thing you took off comes back.
     func undoHiding() {
         if let tab = active, tab.shy {
-            guard var list = passingVeils[tab.id], !list.isEmpty else { return }
-            list.removeLast()
-            passingVeils[tab.id] = list
-            tab.applyVeils(curtain.css(on: hereHost) + passingCSS(tab.id))
+            guard tab.passingVeils.popLast() != nil else { return }
+            tab.applyVeils(curtain.css(on: hereHost) + tab.passingCSS)
             announce("It's back")
             return
         }
@@ -1301,8 +1292,7 @@ final class Browser: NSObject, ObservableObject {
             guard curtain.host(of: tab.address) == host else { return }
             tab.arm(hiding: css)
             guard tab.built != nil else { return }
-            let passing = Browsers.all.lazy.map { $0.passingCSS(tab.id) }.first { !$0.isEmpty } ?? ""
-            tab.applyVeils(css + passing)
+            tab.applyVeils(css + tab.passingCSS)
         }
         for browser in Browsers.all {
             for tab in browser.tabs + browser.parkedTabs + [browser.peekTab].compactMap({ $0 }) { dress(tab) }
@@ -2753,9 +2743,6 @@ final class Browser: NSObject, ObservableObject {
     private(set) static var displayAnswered: Int?
     private var askedAbout = ""
     private var askedRevision: UInt?
-    /// An address typed into the field, by the tab it was sent to, until
-    /// that tab's page has come in (see didFinish).
-    private var typedTo: [Tab.ID: (url: URL, at: Date)] = [:]
 
     func allowCapture() { answerCapture(.grant) }
     func allowCaptureOnce() { answerCapture(.grant, keep: false) }
@@ -4582,8 +4569,23 @@ final class Browser: NSObject, ObservableObject {
     /// time Return is pressed, as it did when the page was made a second
     /// after launch. Once: a tab's page is never made twice.
     private func warmBlank() {
-        guard !typed.isEmpty, let tab = active, tab.isBlank, tab.built == nil else { return }
-        _ = tab.web
+        serverAhead.stop()
+        guard !typed.isEmpty, let tab = active, tab.isBlank else { return }
+        if tab.built == nil { _ = tab.web }
+        serverAhead.typed(in: tab, of: self)
+    }
+    let serverAhead = ServerAhead()
+
+    /// The address Return would go to as the field stands: the row picked,
+    /// the one finished in grey, or the one typed out. Nil for words to
+    /// search for, a command and a page already open.
+    var returnPlace: URL? {
+        guard !summoning, siteChip == nil else { return nil }
+        if let picked, offers.indices.contains(picked) {
+            let row = offers[picked]
+            return row.tab == nil && row.kind.isPlace ? row.url : nil
+        }
+        return ending != nil ? endingPlace : Address.url(from: typed)
     }
 
     /// The few settings that something else has to be told about. The rest are
@@ -10448,13 +10450,14 @@ final class Browser: NSObject, ObservableObject {
             // A private tab writes nothing down, hidden.json included: taken
             // off this page only.
             if tab.shy {
-                passingVeils[tab.id, default: []].append(veil)
-                tab.applyVeils(curtain.css(on: host) + passingCSS(tab.id))
+                tab.passingVeils.append(veil)
+                tab.applyVeils(curtain.css(on: host) + tab.passingCSS)
                 tab.stillShows(veil.target) { [weak self, weak tab] shows in
-                    guard let self, let tab else { return }
+                    // Its page may be gone by now, and the pick with it.
+                    guard let self, let tab, tab.passingVeils.contains(veil) else { return }
                     guard shows else { return announce("Hidden on this page — ⌘Z puts it back") }
-                    passingVeils[tab.id]?.removeAll { $0.selector == selector }
-                    tab.applyVeils(curtain.css(on: host) + passingCSS(tab.id))
+                    tab.passingVeils.removeAll { $0.selector == selector }
+                    tab.applyVeils(curtain.css(on: host) + tab.passingCSS)
                     announce(Self.keptOnScreen)
                 }
                 return
@@ -10480,9 +10483,9 @@ final class Browser: NSObject, ObservableObject {
             let done = veil.shape?.resized == true ? "Resized" : "Moved"
             // A private tab writes nothing down: changed on this page only.
             if tab.shy {
-                guard let list = Curtain.reshaped(veil, in: passingVeils[tab.id] ?? []) else { return }
-                passingVeils[tab.id] = list
-                tab.applyVeils(curtain.css(on: host) + passingCSS(tab.id))
+                guard let list = Curtain.reshaped(veil, in: tab.passingVeils) else { return }
+                tab.passingVeils = list
+                tab.applyVeils(curtain.css(on: host) + tab.passingCSS)
                 return announce(done + " on this page only. ⌘Z puts it back")
             }
             curtain.shape(veil, on: host)
@@ -11563,7 +11566,7 @@ final class Browser: NSObject, ObservableObject {
             going = active ?? tabs.first
             going?.go(to: url)
         }
-        if typedAddress, let going { typedTo[going.id] = (url, Date()) }
+        going?.typedVisit = typedAddress ? TypedVisit(url) : nil
         if guessed, let going { going.dnsRetry.typedGuess(url) }
         going?.httpsGuess = guessed && url.scheme == "https" ? url : nil
         editing = false
@@ -12075,6 +12078,7 @@ extension Browser: WKNavigationDelegate, WKUIDelegate {
             held.forEach { $0.dismiss() }
         }
         guard let navigation else { return }
+        if let tab = anyTab(for: webView), tab.typedVisit?.began(navigation, to: webView.url) == false { tab.typedVisit = nil }
         tab(for: webView)?.extensionReturn.started(navigation, at: webView.url)
     }
 
@@ -13178,6 +13182,7 @@ extension Browser: WKNavigationDelegate, WKUIDelegate {
         }
         // A page arrived: the typed guess is spent (HTTPSGuess).
         anyTab(for: webView)?.httpsGuess = nil
+        anyTab(for: webView)?.typedVisit?.came(navigation)
         if websitePopup { cancelCapture() }
         popupTab(for: webView)?.popupGesture.clear()
         guard let tab = tab(for: webView) else {
@@ -13283,7 +13288,8 @@ extension Browser: WKNavigationDelegate, WKUIDelegate {
         tab.tint.changed(tab.built)
         tab.notePDF()
         if ownBoxWatch == tab.id { watchOwnBox(tab) }
-        let typed = typedTo.removeValue(forKey: tab.id)
+        let typed = tab.typedVisit?.led(to: navigation) == true ? tab.typedVisit?.url : nil
+        if typed != nil { tab.typedVisit = nil }
         tab.uncover()
         // The find bar still open over a page that has just come in: look
         // for the same words on it.
@@ -13309,9 +13315,8 @@ extension Browser: WKNavigationDelegate, WKUIDelegate {
         // to x.com — is kept too, as Chrome keeps it, so its first letters
         // finish it next time: otherwise only the site it went to was ever
         // in History, and "tw" never became twitter.com again.
-        if let typed, Date().timeIntervalSince(typed.at) < 30,
-           History.stripped(typed.url.host() ?? "") != History.stripped(url.host() ?? "") {
-            history(of: tab).record(typed.url, title: tab.title)
+        if let typed, History.stripped(typed.host() ?? "") != History.stripped(url.host() ?? "") {
+            history(of: tab).record(typed, title: tab.title)
         }
         // A site's home page that says where its search is (OpenSearch):
         // with Search a site on, it joins the list (see SiteSearch.learn).
@@ -13390,6 +13395,8 @@ extension Browser: WKNavigationDelegate, WKUIDelegate {
             tab.httpsGuess = nil
             if let plain = HTTPSGuess.fallback(failing: nsError.userInfo[NSURLErrorFailingURLErrorKey] as? URL,
                                                guess: guess, domain: nsError.domain, code: code) {
+                // Kept by the address that works, if it leads elsewhere.
+                if tab.typedVisit != nil { tab.typedVisit = TypedVisit(plain) }
                 tab.go(to: plain)
                 return
             }
@@ -13409,7 +13416,7 @@ extension Browser: WKNavigationDelegate, WKUIDelegate {
         else { return }
         let failedAt = tab.failedAt
         Task { @MainActor in
-            guard case .signIn(let page) = await CaptivePortal.look(),
+            guard case .signIn(let page) = await CaptivePortal.look(route: BrowserProxy.shared.route(of: tab.store)),
                   tab.failure != nil, tab.failureCode == code, tab.failedAt == failedAt
             else { return }
             tab.wifiSignIn = CaptivePortal.signInPage(page)

@@ -7241,7 +7241,7 @@ final class Bench {
                 guard let url = Feed.address(request["url"] as? String ?? "") else { answer(["error": "live needs a url"]); return }
                 let parent = named("in")?.id
                 Task { @MainActor in
-                    switch await Feed.load(url) {
+                    switch await Feed.load(url, route: SpaceProxy.key(for: browser.spaceID)) {
                     case .success(let read):
                         if let made = browser.newLiveFolder(read, in: parent) { answer(state(["made": made.uuidString])) }
                         else { answer(state(["error": "a private window keeps no folders"])) }

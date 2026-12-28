@@ -277,6 +277,75 @@ final class SpaceProxyTests: XCTestCase {
         XCTAssertTrue(ProxyNetwork.kept("space-proxy-test", route: work, make: make) === works)
     }
 
+    /// Asked for from several threads at once, there is one session for all
+    /// of them. Each made its own, and the last one in had the others shut
+    /// down: a request made on one of those is an exception that ends Lun.
+    nonisolated func testThreadsAskingAtOnceGetTheSameSession() {
+        for round in 0..<50 {
+            let got = Got()
+            DispatchQueue.concurrentPerform(iterations: 8) { _ in
+                got.add(ProxyNetwork.kept("at-once-test-\(round)") { URLSession(configuration: .ephemeral) })
+            }
+            XCTAssertEqual(Set(got.sessions.map(ObjectIdentifier.init)).count, 1, "round \(round)")
+        }
+    }
+
+    /// The session from before the proxy changed still takes the request of
+    /// a caller that had just been handed it.
+    func testASessionJustHandedOutOutlivesAProxyChange() throws {
+        let make = { URLSession(configuration: .ephemeral) }
+        let before = ProxyNetwork.kept("handed-out-test", make: make)
+        // Counts as a change of what sessions are made with.
+        let stand = ProxyNetwork.testProtocols
+        ProxyNetwork.testProtocols = stand
+        XCTAssertFalse(ProxyNetwork.kept("handed-out-test", make: make) === before, "made again after the change")
+        // Shut down already, this would end the test run.
+        before.dataTask(with: try XCTUnwrap(URL(string: "http://127.0.0.1:9/"))).cancel()
+    }
+
+    private final class Got: @unchecked Sendable {
+        private let lock = NSLock()
+        private(set) var sessions: [URLSession] = []
+        func add(_ session: URLSession) {
+            lock.lock()
+            sessions.append(session)
+            lock.unlock()
+        }
+    }
+
+    /// A live folder's feed goes its space's way, its session is made again
+    /// when the proxy changes, and it never falls back to going direct.
+    func testALiveFoldersFeedGoesItsSpacesWay() throws {
+        let (defaults, suite) = try settings()
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let proxy = BrowserProxy(defaults: defaults, password: "", keep: { _ in }, forget: {},
+                                 keepRoute: { _, _ in }, forgetRoute: { _ in }, readRoute: { _ in "" })
+        let work = SpaceProxy.key(space: UUID()), home = SpaceProxy.key(space: UUID()), other = SpaceProxy.key(space: UUID())
+        defer {
+            try? proxy.setRoute(nil, for: work)
+            try? proxy.setRoute(nil, for: home)
+            try? proxy.save(ProxySettingsValue(mode: .system), password: "")
+        }
+        let direct = Feed.session(route: work)
+        XCTAssertTrue(direct.configuration.proxyConfigurations.isEmpty, "no proxy anywhere")
+
+        try proxy.setRoute(.custom(socks), for: work)
+        try proxy.setRoute(.direct, for: home)
+        XCTAssertFalse(Feed.session(route: work) === direct, "one made before the proxy isn't used after it")
+        XCTAssertEqual(Feed.session(route: work).configuration.proxyConfigurations.count, 1)
+        XCTAssertTrue(Feed.session(route: work) === Feed.session(route: work))
+        XCTAssertTrue(Feed.session(route: other).configuration.proxyConfigurations.isEmpty, "nothing set for that space, nor in Settings")
+
+        try proxy.save(http, password: "")
+        XCTAssertEqual(Feed.session(route: other).configuration.proxyConfigurations.count, 1)
+        XCTAssertEqual(Feed.session(route: work).configuration.proxyConfigurations.count, 1)
+        XCTAssertTrue(Feed.session(route: home).configuration.proxyConfigurations.isEmpty, "No Proxy in that space")
+        XCTAssertEqual(ProxyNetwork.own(work), work)
+        XCTAssertNil(ProxyNetwork.own(other), "it goes the browser's way, and shares what is kept for it")
+        XCTAssertNil(ProxyNetwork.own(nil))
+        XCTAssertEqual(proxy.effective(route: work)?.allowFailover, false, "one that can't be reached fails")
+    }
+
     // MARK: - never synced
 
     func testNothingOfARouteGoesInTheSpacesListOrToICloud() throws {
