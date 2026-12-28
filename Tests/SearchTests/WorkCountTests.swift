@@ -22,15 +22,16 @@ final class WorkCountTests: XCTestCase {
     /// The views that count themselves (Bench.count), "told" for the window
     /// saying it changed, and what each action may cost at most.
     private static let limits: [String: [String: Int]] = [
-        "a tab picked": ["row": 8, "sidebar": 1, "content": 1, "told": 1],
+        // The two rows it changes, and the page of the one picked loading.
+        "a tab picked": ["row": 14, "sidebar": 1, "content": 1, "told": 1],
         "the tab in front picked": ["row": 0, "sidebar": 0, "content": 0, "told": 0],
         "⌘ pressed and let go": ["row": 0, "sidebar": 0, "content": 0, "tabNumber": 0, "told": 0],
-        "⌘ held": ["row": 0, "sidebar": 0, "content": 0, "tabNumber": 40, "told": 0],
-        "a page loading": ["row": 12, "sidebar": 0, "content": 0, "told": 0],
+        "⌘ held": ["row": 0, "sidebar": 0, "content": 0, "tabNumber": 30, "told": 0],
+        "a page loading": ["row": 10, "sidebar": 0, "content": 0, "told": 0],
         "a title changing": ["row": 2, "sidebar": 0, "content": 0, "told": 0],
         "scrolled back": ["row": 0, "sidebar": 0, "content": 0, "told": 0],
-        "a space changed": ["row": 40, "sidebar": 2, "content": 2, "told": 20],
-        "a tab picked, tabs across the top": ["stripSlot": 4, "tabbar": 1, "content": 1, "told": 1],
+        "a space changed": ["row": 30, "sidebar": 1, "content": 1, "told": 18],
+        "a tab picked, tabs across the top": ["stripSlot": 2, "tabbar": 1, "content": 1, "told": 1],
     ]
 
     private var browsers: [Browser] = []
