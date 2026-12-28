@@ -58,7 +58,7 @@ ICON = "data:image/svg+xml," + "%3Csvg xmlns='http://www.w3.org/2000/svg' viewBo
 def google(events, first, lang="en", card=""):
     columns = "".join(f"<div role=gridcell data-datekey={key(first + timedelta(days=n))}>"
                       + "".join(html for day, html in events if day == first + timedelta(days=n)) + "</div>" for n in range(7))
-    return (f"<!doctype html><html lang={lang}><title>(3) Calendar</title><link rel=icon href=\"{ICON}\">"
+    return (f"<!doctype html><html lang={lang}><title>{Page.title}</title><link rel=icon href=\"{ICON}\">"
             "<style>body{margin:0;font:12px Helvetica;color:#444}.said{position:absolute;width:1px;height:1px;overflow:hidden}"
             "[role=grid]{display:flex;gap:1px;height:100vh;background:#e4e4e4}[role=gridcell]{flex:1;background:#fff;padding:60px 4px}"
             "[data-eventchip],[data-eventid]{background:#4285f4;color:#fff;border-radius:4px;padding:6px;margin:0 0 8px}</style>"
@@ -66,7 +66,7 @@ def google(events, first, lang="en", card=""):
 
 
 class Page(BaseHTTPRequestHandler):
-    events, first, lang, card, outlook = GOOGLE, MONDAY, "en", "", []
+    events, first, lang, card, outlook, title = GOOGLE, MONDAY, "en", "", [], "(3) Calendar"
 
     def do_GET(self):
         if self.path.startswith("/outlook"):
@@ -161,16 +161,22 @@ def main():
         t.ok("Join Meeting first in its menu, and Show Next Meeting", items[:1] == ["Join Meeting"] or "Join Meeting" in items[:2], items)
         t.ok("Show Next Meeting just before Unpin", "Show Next Meeting" in items and items.index("Show Next Meeting") + 1 == items.index("Unpin"), items)
         print("       menu:", items)
-        other = sv.sp("open", url=f"http://{HOST}/notes")["resultID"]; time.sleep(1.2)
+        other = sv.page("notes"); time.sleep(1.2)
         sv.cmd({"do": "pin", "id": other}); time.sleep(0.8)
-        shot("square-12m"); meetings("10:05"); time.sleep(0.6); shot("square-now")
+        # The count and the word never at once: quiet, it is the count again.
+        meetings("08:00"); time.sleep(0.6); shot("square-count")
+        again(cal, title="Calendar"); meetings("08:00"); time.sleep(0.6); shot("square-quiet")
+        meetings("09:48"); time.sleep(0.6); shot("square-12m"); meetings("10:05"); time.sleep(0.6); shot("square-now")
         for colour, name in ((3, "orange"), (1, "blue")):
             sv.cmd({"do": "space", "action": "colour", "colour": colour}); time.sleep(0.6); meetings("09:48"); time.sleep(0.5)
             shot(f"square-12m-{name}")
         meetings("10:05"); time.sleep(0.5); shot("square-now-blue")
         sv.cmd({"do": "pin", "id": cal, "listed": True}); sv.cmd({"do": "pin", "id": other, "listed": True}); time.sleep(0.8)
-        shot("row-now"); meetings("09:48"); time.sleep(0.6); shot("row-12m")
+        shot("row-now"); meetings("09:48"); time.sleep(0.6); shot("row-12m"); meetings("08:00"); time.sleep(0.6); shot("row-quiet"); meetings("09:48")
         sv.cmd({"do": "pin", "id": cal, "listed": False}); sv.cmd({"do": "pin", "id": other, "listed": False}); time.sleep(0.6)
+        if PICTURES:
+            sv.cmd({"do": "ui", "sidebar": False}); time.sleep(1); shot("strip-12m")
+            sv.cmd({"do": "ui", "sidebar": True}); time.sleep(1)
 
         # Changed on the page.
         moved = [chip("e1", "11am to 11:30am, Team sync, Ada Lovelace, Accepted, No location", "Team sync")] + GOOGLE[1:]
@@ -234,6 +240,7 @@ def main():
         sv.ev(cal, "location.href = '/calendar'; true"); time.sleep(1.2)
         meetings("09:00", id=cal, read=True); now = meetings("09:55")
         t.ok("a call in the location", now["signs"] and now["signs"][0]["link"] == "https://acme.webex.com/meet/ada", now)
+        t.ok("a pin that is no calendar says nothing", [s["id"] for s in now["signs"]] == [cal[:8].lower()], now["signs"])
         sv.cmd({"do": "pin", "id": cal, "off": True}); time.sleep(0.5)
         now = meetings(minute=True)
         t.ok("unpinned: the timer stops on the next minute", now["ticking"] is False and now["known"] == [], now)

@@ -121,9 +121,9 @@ final class NextMeeting: ObservableObject {
     /// that shows today says all there is of it: a meeting moved is where it
     /// now is, and one taken away is gone. One turned to another week says
     /// nothing. `sure`: that it is empty, which a calendar also is for a
-    /// moment before its events have come.
+    /// moment before its events have come; `blank` says it was, this time.
     nonisolated static func merged(_ old: [Meeting], with reading: CalendarPage.Reading, now: Date, sure: Bool,
-                                   calendar: Calendar = .current) -> [Meeting] {
+                                   calendar: Calendar = .current) -> (meetings: [Meeting], blank: Bool) {
         let read = CalendarPage.events(in: reading, now: now, calendar: calendar)
         var out = old
         if read.today, !read.meetings.isEmpty || sure {
@@ -137,7 +137,7 @@ final class NextMeeting: ObservableObject {
         for at in out.indices where out[at].link == nil {
             out[at].link = out[at].id.flatMap { reading.calls[$0] }?.lazy.compactMap(CalendarPage.call).first
         }
-        return kept(out, now: now, calendar: calendar)
+        return (kept(out, now: now, calendar: calendar), read.today && read.meetings.isEmpty)
     }
 
     /// Today's that aren't over, and what comes just past midnight.
@@ -231,12 +231,10 @@ final class NextMeeting: ObservableObject {
                   let reading = try? JSONDecoder().decode(CalendarPage.Reading.self, from: Data(text.utf8)) else { done?(); return }
             let old = self.known[id] ?? [], sure = self.blank.contains(id)
             Task {
-                let (new, empty) = await Task.detached {
-                    (Self.merged(old, with: reading, now: now, sure: sure), reading.said.isEmpty)
-                }.value
+                let new = await Task.detached { Self.merged(old, with: reading, now: now, sure: sure) }.value
                 if self.on {
-                    self.known[id] = new
-                    if empty { self.blank.insert(id) } else { self.blank.remove(id) }
+                    self.known[id] = new.meetings
+                    if new.blank { self.blank.insert(id) } else { self.blank.remove(id) }
                     self.say()
                 }
                 done?()
@@ -304,6 +302,7 @@ struct PinBadge: ViewModifier {
     private let count: String?
     private let tab: Tab
     private let loading: Bool
+    private let calendar: Bool
     private let shown: Bool
     private let icon: CGFloat
     private let ring: Color?
@@ -313,6 +312,7 @@ struct PinBadge: ViewModifier {
         self.count = count
         self.tab = tab
         loading = tab.loading
+        calendar = NextMeeting.calendar(tab)
         self.shown = shown
         self.icon = icon
         self.ring = ring
@@ -320,26 +320,46 @@ struct PinBadge: ViewModifier {
 
     func body(content: Content) -> some View {
         let sign = shown ? says.sign : nil
-        content
+        cut(content, for: sign)
             .unreadBadge(sign == nil ? count : nil, icon: icon, ring: ring)
             .overlay(alignment: .topTrailing) {
-                if let sign {
-                    // By its end, not its middle: a word is wider than a
-                    // count, and from the middle it left the square. Its end
-                    // is where a one-digit count's is.
-                    Color.clear
-                        .frame(width: 0, height: 0)
-                        .overlay(alignment: .trailing) {
-                            UnreadBadge(count: sign.word, icon: icon, ring: ring, fill: tint ?? Palette.ink,
-                                        ink: tint.map(PinBadge.ink) ?? Palette.ground, says: sign.spoken)
-                        }
-                        .offset(x: icon * 0.5, y: -icon * 0.12)
-                        .transition(.pop)
-                }
+                if let sign { hung(sign, ring: .clear) }
             }
             // Its coming and going, not each minute's new number.
             .animation(Motion.quick, value: sign == nil)
             .modifier(Looks(tab: tab, loading: loading))
+    }
+
+    /// By its end, not its middle: a word is wider than a count, and from the
+    /// middle it left the square. Its end is where a one-digit count's is.
+    private func hung(_ sign: NextMeeting.Sign, ring: Color) -> some View {
+        Color.clear
+            .frame(width: 0, height: 0)
+            .overlay(alignment: .trailing) {
+                UnreadBadge(count: sign.word, icon: icon, ring: ring, fill: tint ?? Palette.ink,
+                            ink: tint.map(PinBadge.ink) ?? Palette.ground, says: sign.spoken)
+            }
+            .offset(x: icon * 0.5, y: -icon * 0.12)
+            .transition(.pop)
+    }
+
+    /// The icon with room taken out of it for the word and a ring around it.
+    /// The count's ring is the square's grey laid over the icon, which lets it
+    /// through: a blue word on a calendar's blue icon ran into it.
+    @ViewBuilder
+    private func cut(_ icon: Content, for sign: NextMeeting.Sign?) -> some View {
+        if calendar {
+            icon.mask {
+                Rectangle()
+                    .padding(-self.icon)
+                    .overlay(alignment: .topTrailing) {
+                        if let sign { hung(sign, ring: .black).blendMode(.destinationOut) }
+                    }
+                    .compositingGroup()
+            }
+        } else {
+            icon
+        }
     }
 
     /// White, as on the count, unless the space's colour is too light for it.

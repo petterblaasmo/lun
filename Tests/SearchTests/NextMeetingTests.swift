@@ -242,14 +242,14 @@ final class NextMeetingTests: XCTestCase {
     }
 
     private func merged(_ old: [Meeting], _ new: CalendarPage.Reading, sure: Bool = false, now: Date? = nil) -> [String] {
-        NextMeeting.merged(old, with: new, now: now ?? at("09:00"), sure: sure, calendar: Self.oslo).map { "\($0.title) \(span($0))" }
+        NextMeeting.merged(old, with: new, now: now ?? at("09:00"), sure: sure, calendar: Self.oslo).meetings.map { "\($0.title) \(span($0))" }
     }
 
     func testAMeetingMovedIsWhereItNowIs() {
         let old = NextMeeting.merged([], with: reading(["10am to 11am, Sync, December 28, 2026"], calls: ["e0": ["https://zoom.us/j/1"]]),
-                                     now: at("09:00"), sure: false, calendar: Self.oslo)
+                                     now: at("09:00"), sure: false, calendar: Self.oslo).meetings
         XCTAssertEqual(old.first?.link?.host(), "zoom.us", "its call, from the event opened on the page")
-        let moved = NextMeeting.merged(old, with: reading(["2pm to 3pm, Sync, December 28, 2026"]), now: at("09:01"), sure: false, calendar: Self.oslo)
+        let moved = NextMeeting.merged(old, with: reading(["2pm to 3pm, Sync, December 28, 2026"]), now: at("09:01"), sure: false, calendar: Self.oslo).meetings
         XCTAssertEqual(moved.map(span), ["28/12 14:00 28/12 15:00"])
         XCTAssertEqual(moved.first?.link?.host(), "zoom.us", "kept, with the card closed again")
     }
@@ -266,6 +266,11 @@ final class NextMeetingTests: XCTestCase {
         XCTAssertEqual(merged(old, reading([])).count, 1, "the columns come before the events do")
         XCTAssertEqual(merged(old, reading([]), sure: true), [])
         XCTAssertEqual(merged(old, reading([], days: []), sure: true).count, 1)
+        func blank(_ days: [String]) -> Bool {
+            NextMeeting.merged(old, with: reading([], days: days), now: at("09:00"), sure: false, calendar: Self.oslo).blank
+        }
+        XCTAssertTrue(blank(["29084"]))
+        XCTAssertFalse(blank(["29221"]), "another week with nothing in it is not today empty")
     }
 
     func testTodayOnly() {

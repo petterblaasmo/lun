@@ -294,23 +294,23 @@ struct FirstPinsRow: View {
         // what is known of the days comes a moment after the history.
         VStack(spacing: 0) {
             if first.offers(browser) {
-                VStack(spacing: 14) {
-                    VStack(spacing: 3) {
-                        Text("Pin the sites you use most")
-                            .font(.system(size: 14, weight: .medium))
-                            .foregroundStyle(Palette.ink)
-                            .accessibilityAddTraits(.isHeader)
-                        Text("They stay at the top, asleep until you open them.")
-                            .font(.system(size: 12.5))
-                            .foregroundStyle(Palette.muted)
-                    }
+                VStack(spacing: 10) {
+                    Text("Pin the sites you use most")
+                        .font(.system(size: 14, weight: .medium))
+                        .foregroundStyle(Palette.ink)
+                        .accessibilityAddTraits(.isHeader)
                     HStack(alignment: .top, spacing: 4) {
                         ForEach(first.sites) { site in
                             Tile(site: site, prefs: browser.prefs, on: first.chosen.contains(site.host)) { first.turn(site) }
+                                // Eight side by side in the page's column;
+                                // fewer, with more room for their names.
+                                .frame(width: first.sites.count > 6 ? 53 : 72)
                         }
                     }
                     .accessibilityElement(children: .contain)
                 }
+                // A new window is just tall enough for the whole page.
+                .padding(.vertical, -4)
                 .transition(.row())
             }
         }
@@ -327,17 +327,20 @@ struct FirstPinsRow: View {
         private var icon: NSImage? { prefs.glyph == .icons ? Favicons.shared.cached(for: site.url) : nil }
         /// What its pin wears until it has an icon (Browser.takeArc).
         private var letter: String { site.host.first.map { String($0).uppercased() } ?? "•" }
-        /// A site known by name says it all, on two lines if it has to; an
-        /// address is its site without the ending, as it is said aloud.
+        /// One line's worth: "Calendar" of Google Calendar, whose icon says
+        /// the rest; an address is its site without the ending, as it is
+        /// said aloud. The tooltip has all of it.
         private var short: String {
-            guard site.name == site.host else { return site.name }
+            guard site.name == site.host else {
+                return site.name.hasPrefix("Google ") ? String(site.name.dropFirst(7)) : site.name
+            }
             return Vault.registrable(site.host).split(separator: ".").first.map(String.init) ?? site.host
         }
 
         var body: some View {
             let shape = RoundedRectangle(cornerRadius: Radius.card, style: .continuous)
             Button(action: turn) {
-                VStack(spacing: 7) {
+                VStack(spacing: 5) {
                     Group {
                         if let icon {
                             Mark(icon: icon, letter: letter, size: Metrics.favoriteIcon)
@@ -373,11 +376,9 @@ struct FirstPinsRow: View {
                     Text(short)
                         .font(.system(size: 12))
                         .foregroundStyle(on ? Palette.ink : Palette.muted)
-                        .multilineTextAlignment(.center)
-                        .lineLimit(short.contains(" ") ? 2 : 1)
-                        .fixedSize(horizontal: false, vertical: true)
+                        .lineLimit(1)
                 }
-                .frame(width: 53)
+                .frame(maxWidth: .infinity)
                 .contentShape(Rectangle())
             }
             .buttonStyle(Gives())
