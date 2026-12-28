@@ -598,8 +598,10 @@ struct Breath: NSViewRepresentable {
     func makeNSView(context: Context) -> NSView { Lung() }
     func updateNSView(_ view: NSView, context: Context) {}
 
-    private final class Lung: NSView {
-        private let glow = CALayer()
+    /// What breathes and rests, whatever its glow looks like: the field's
+    /// here, an empty page's hearth in a class of its own (Hearth.swift).
+    class Lung: NSView {
+        let glow: CALayer
         private var breathed: CGSize = .zero
         /// Its breaths taken: it holds still until the window is looked at
         /// again, however its size changes meanwhile.
@@ -610,12 +612,10 @@ struct Breath: NSViewRepresentable {
         private var phase: CFTimeInterval = 0
         private var began: CFTimeInterval = 0
 
-        override init(frame: NSRect) {
-            super.init(frame: frame)
+        init(glow: CALayer = CALayer()) {
+            self.glow = glow
+            super.init(frame: .zero)
             wantsLayer = true
-            glow.shadowOpacity = Breath.strength
-            glow.shadowOffset = .zero
-            glow.shadowRadius = 26
             layer?.addSublayer(glow)
             NSWorkspace.shared.notificationCenter.addObserver(
                 self, selector: #selector(breathe),
@@ -630,10 +630,23 @@ struct Breath: NSViewRepresentable {
 
         override func hitTest(_ point: NSPoint) -> NSView? { nil }
 
-        /// The ink is the look's: light on a dark window, dark on a light one.
+        /// The glow's shape and place in this view, at its size now.
+        func lay() {
+            glow.bounds = bounds
+            glow.position = CGPoint(x: bounds.midX, y: bounds.midY)
+            glow.shadowOpacity = Breath.strength
+            glow.shadowOffset = .zero
+            glow.shadowRadius = 26
+            glow.shadowPath = CGPath(roundedRect: bounds, cornerWidth: 26, cornerHeight: 26, transform: nil)
+        }
+
+        /// Its colour in the look now. The ink is the look's: light on a dark
+        /// window, dark on a light one.
+        func colour() { glow.shadowColor = Palette.NS.ink.cgColor }
+
         override func viewDidChangeEffectiveAppearance() {
             super.viewDidChangeEffectiveAppearance()
-            effectiveAppearance.performAsCurrentDrawingAppearance { glow.shadowColor = Palette.NS.ink.cgColor }
+            effectiveAppearance.performAsCurrentDrawingAppearance { colour() }
         }
 
         /// Its window covered, minimised or shown again: it rests, or
@@ -654,10 +667,8 @@ struct Breath: NSViewRepresentable {
             breathed = bounds.size
             CATransaction.begin()
             CATransaction.setDisableActions(true)
-            glow.bounds = bounds
-            glow.position = CGPoint(x: bounds.midX, y: bounds.midY)
-            glow.shadowPath = CGPath(roundedRect: bounds, cornerWidth: 26, cornerHeight: 26, transform: nil)
-            effectiveAppearance.performAsCurrentDrawingAppearance { glow.shadowColor = Palette.NS.ink.cgColor }
+            lay()
+            effectiveAppearance.performAsCurrentDrawingAppearance { colour() }
             CATransaction.commit()
             breathe()
         }

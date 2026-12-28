@@ -914,6 +914,8 @@ struct ContentView: View {
             // (FoldHold): written down, not published.
             let _ = (hold.laid = (roomed, laidFar))
             stage
+                // For the glow under a page with nothing to show yet (Hearth).
+                .environment(\.spaceTint, browser.washSpace.tint)
                 .modifier(DevToolsStage(browser: browser))
                 // A line along the page's top says the page is coming, as
                 // Arc's (idea 269), clear of the card's round corners: with

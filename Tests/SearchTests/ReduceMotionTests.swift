@@ -114,16 +114,13 @@ final class ReduceMotionTests: XCTestCase {
     }
 
     /// The ring in a loading tab turns whatever is asked, since a ring
-    /// standing still says the page has stopped; the light over a peeked
-    /// page and the glow under the field hold still.
+    /// standing still says the page has stopped; the glow under the field
+    /// and an empty page's hold still.
     func testOnlyTheLoadingRingStillGoesRound() throws {
         let spin = try XCTUnwrap(Motion.loop(.spin, CABasicAnimation(keyPath: "transform.rotation.z")))
         XCTAssertEqual(spin.duration, 0.85)
         XCTAssertEqual(spin.repeatCount, .infinity)
         XCTAssertNil(spin.timingFunction)
-        let sweep = try XCTUnwrap(Motion.loop(.sweep, CABasicAnimation(keyPath: "position.x")))
-        XCTAssertEqual(sweep.duration, 1.3)
-        XCTAssertFalse(sweep.autoreverses)
         let breath = try XCTUnwrap(Motion.loop(.breathe, CAAnimationGroup()))
         XCTAssertEqual(breath.duration, 2.6)
         XCTAssertTrue(breath.autoreverses)
@@ -131,7 +128,6 @@ final class ReduceMotionTests: XCTestCase {
 
         Motion.testReduceMotion = true
         XCTAssertNotNil(Motion.loop(.spin, CABasicAnimation()))
-        XCTAssertNil(Motion.loop(.sweep, CABasicAnimation()))
         XCTAssertNil(Motion.loop(.breathe, CAAnimationGroup()))
         XCTAssertEqual(Motion.pulse().peak, 1)
     }

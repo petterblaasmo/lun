@@ -137,18 +137,20 @@ final class WakeLatencyTests: XCTestCase {
         var off: CFTimeInterval?
         var stillOn: Bool?
         tab.$committed.dropFirst().sink { if $0 != nil, arrived == nil { arrived = CACurrentMediaTime() } }.store(in: &watching)
-        tab.$painted.dropFirst().sink {
-            guard $0, drawn == nil else { return }
+        tab.$cover.dropFirst().sink { if $0 == nil, off == nil { off = CACurrentMediaTime() } }.store(in: &watching)
+
+        tab.wake()
+        XCTAssertNotNil(tab.cover, "The picture covers the page while it comes back")
+        let told = tab.web.onFirstFrame
+        tab.web.onFirstFrame = {
+            told?()
+            guard drawn == nil else { return }
             drawn = CACurrentMediaTime()
             // Looked at by a timer of the test's own, due after the one that
             // takes the picture off and before the half second is up. A busy
             // Mac runs them both late, and still one before the other.
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) { stillOn = tab.cover != nil }
-        }.store(in: &watching)
-        tab.$cover.dropFirst().sink { if $0 == nil, off == nil { off = CACurrentMediaTime() } }.store(in: &watching)
-
-        tab.wake()
-        XCTAssertNotNil(tab.cover, "The picture covers the page while it comes back")
+        }
         attach(tab)
         spin(for: 15) { off != nil && stillOn != nil }
 
@@ -159,6 +161,25 @@ final class WakeLatencyTests: XCTestCase {
         // Unless the page took longer to draw than its half second.
         let ranOut = arrived.map { gone - $0 > 0.4 } ?? false
         XCTAssertTrue(gone >= first || ranOut, "Not before there is a page to see")
+    }
+
+    /// The view the tab had before it slept can say it has drawn after it is
+    /// let go of. That is not the page coming back.
+    func testTheViewBeforeItSleptTakesNoPictureOff() throws {
+        let tab = browser.benchOpen(server.url("/page"))
+        attach(tab)
+        let old = try XCTUnwrap(tab.built)
+        spin(for: 10) { old.isLoading == false && old.url?.path == "/page" }
+        let rep = try XCTUnwrap(NSBitmapImageRep(
+            bitmapDataPlanes: nil, pixelsWide: 40, pixelsHigh: 30, bitsPerSample: 8, samplesPerPixel: 4,
+            hasAlpha: true, isPlanar: false, colorSpaceName: .deviceRGB, bytesPerRow: 0, bitsPerPixel: 0))
+        tab.sleep(picture: rep.representation(using: .jpeg, properties: [:]))
+        // No window for the new view: nothing is loaded in it for a second.
+        tab.wake()
+        XCTAssertNotNil(tab.cover)
+        old.onFirstFrame?()
+        spin(for: 0.3) { tab.cover == nil }
+        XCTAssertNotNil(tab.cover, "The picture went for a page that is gone")
     }
 }
 
