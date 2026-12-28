@@ -66,7 +66,7 @@ final class AgentHardeningTests: XCTestCase {
     /// Its first process is a hardened one already; a live tab's isn't, nor
     /// one opened on this Mac.
     func testAPageBeginsInItsMode() throws {
-        guard #available(macOS 26.4, *) else { throw XCTSkip("no hardened mode before macOS 26.4") }
+        guard #available(macOS 26.5, *) else { throw XCTSkip("no hardened mode before macOS 26.5") }
         let browser = Browser(record: WindowRecord())
         defer { browser.closeAll() }
         func mode(_ address: String, extensions: Bool = false) -> WKSecurityRestrictionMode {
