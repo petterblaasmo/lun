@@ -313,6 +313,10 @@ private struct PaneLayers: View {
                     .transition(.card)
             }
         }
+        // As large as the page whatever is in it: with the keys in another
+        // page nothing here filled it, and a tab let go on this one was
+        // let go on nothing (SplitDropZone).
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
         // Gone to another page: what the last one asked goes unanswered no
         // longer.
         .onChange(of: tab.committed) { _, _ in browser.dropPaneQuestions(for: tab.id) }
