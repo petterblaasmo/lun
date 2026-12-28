@@ -29,6 +29,8 @@ final class ExtensionLedgerTests: XCTestCase {
         XCTAssertEqual(steps.dropFirst().first?.step, .pause)
         XCTAssertEqual(steps.dropFirst().first?.at, 29, "half a minute in all, where it ran for a hundred seconds")
         XCTAssertEqual(ledger.pace, 4_615)
+        XCTAssertGreaterThanOrEqual(ledger.passed, 2)
+        XCTAssertGreaterThan(ledger.slowings, 0)
     }
 
     func testABurstIsNoLoopHoweverHigh() {
@@ -281,6 +283,35 @@ final class ExtensionPauseTests: XCTestCase {
         var item = try JSONDecoder().decode(Installed.self, from: before)
         item.paused = 1_500
         XCTAssertEqual(try JSONDecoder().decode(Installed.self, from: JSONEncoder().encode(item)).paused, 1_500, "the row says why after a relaunch, too")
+    }
+
+    /// The first release only counts and logs (ExtensionLedger.acts): goes
+    /// with the constant once it is turned on.
+    func testOneInALoopIsOnlyCountedForNow() async throws {
+        XCTAssertFalse(ExtensionLedger.acts)
+        _ = NSApplication.shared
+        let extensions = Extensions.shared
+        let id = try await install()
+        defer { extensions.remove(id) }
+        let context = extensions.contexts[id]
+        // As the loop reported, up to now: restarted and then paused by it,
+        // and answered slowly, were the brake on.
+        let now = ProcessInfo.processInfo.systemUptime.rounded(.down)
+        for second in 0..<32 {
+            for one in 0..<1_500 { extensions.costs.asked(id, at: now - 31 + Double(second) + Double(one) / 1_500) }
+        }
+        let ledger = try XCTUnwrap(extensions.costs.ledgers[id])
+        XCTAssertGreaterThanOrEqual(ledger.passed, 2, "the limit is seen")
+        XCTAssertTrue(ledger.slowed(at: now), "and that it would be answered slowly")
+        let start = ProcessInfo.processInfo.systemUptime
+        await extensions.costs.holdBack(id)
+        XCTAssertLessThan(ProcessInfo.processInfo.systemUptime - start, 0.5, "no answer waits")
+        // What would act does so in the next turn.
+        try await Task.sleep(for: .milliseconds(200))
+        let item = try XCTUnwrap(extensions.installed.first { $0.id == id })
+        XCTAssertTrue(item.enabled)
+        XCTAssertNil(item.paused)
+        XCTAssertTrue(extensions.contexts[id] === context, "nor restarted")
     }
 
     /// Its process is looked at, as WebKit may have given it up. Enough asks

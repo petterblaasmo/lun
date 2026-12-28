@@ -9183,6 +9183,7 @@ final class Bench {
                     "paused": item.paused ?? 0,
                     "costs": [
                         "starts": extensions.costs.ledgers[item.id]?.starts ?? 0, "asks": extensions.costs.ledgers[item.id]?.asks ?? 0,
+                        "passed": extensions.costs.ledgers[item.id]?.passed ?? 0, "acts": ExtensionLedger.acts,
                         "busiest": extensions.costs.ledgers[item.id]?.busiest ?? 0, "holds": extensions.costs.weights[item.id]?.total ?? 0,
                         "line": extensions.costs.weights[item.id]?.line ?? "", "more": extensions.costs.more(item.id),
                     ] as [String: Any],

@@ -2,7 +2,8 @@ import Foundation
 import os
 import WebKit
 
-// What an extension costs, and a brake for one stuck in a loop.
+// What an extension costs, and a brake for one stuck in a loop, which only
+// logs for now (ExtensionLedger.acts).
 //
 // Everything an extension does in a page or its worker is charged to Lun:
 // each connection it opens is Lun's to route, and its scripts are held in
@@ -49,6 +50,21 @@ import WebKit
 ///   it anything: a page is dead to its tab. So a wild second is followed
 ///   by a look at who made it (`cutOff`).
 struct ExtensionLedger {
+    /// Whether Lun acts on a loop: answers it slowly, holds its ports that
+    /// keep closing (ExtensionShims), ends a process WebKit gave up, restarts
+    /// it and pauses it. Off for the first release: a limit that is too tight
+    /// would break a busy but honest extension, so it is only counted, and
+    /// logged as it is passed. No switch in Settings.
+    ///
+    /// Before it is turned on, on Macs with extensions in daily use:
+    ///
+    ///     log show --last 7d --predicate 'subsystem == "com.lunbrowser.lun" AND category == "ExtensionCosts"'
+    ///
+    /// Each "would" there must be an extension that really was stuck. An
+    /// honest one with a "would", or with more than 2,500 asks in ten seconds
+    /// (the limit takes 5,000), means the numbers below are too tight. Then
+    /// Tests/extension_runaway.py, which checks whichever way this is set.
+    static let acts = false
     /// This many asks make a second a wild one. A ninth of the loop reported,
     /// so a slower Mac, which can't answer as many, reaches it too.
     static let wild = 500
@@ -85,7 +101,11 @@ struct ExtensionLedger {
     private(set) var asks = 0
     /// The most it asked for in ten seconds.
     private(set) var busiest = 0
-    /// When Lun restarted it for a loop.
+    /// How often it passed the limit, and how often it would be answered
+    /// slowly: for the log, and the tests.
+    private(set) var passed = 0
+    private(set) var slowings = 0
+    /// When Lun restarted it for a loop, or would have.
     private(set) var restarted: TimeInterval?
 
     /// What it has written to `chrome.storage`, about, in bytes.
@@ -120,6 +140,7 @@ struct ExtensionLedger {
             if now >= until, wilds.filter({ $0 > this - 8 }).count >= Self.slow {
                 held = min(Self.slowed.upperBound, max(Self.slowed.lowerBound, held * 2))
                 until = now + held
+                slowings += 1
             }
             return .look
         }
@@ -136,6 +157,7 @@ struct ExtensionLedger {
 
     private mutating func stepIn(at now: TimeInterval) -> Step {
         wilds = []
+        passed += 1
         if let restarted, now - restarted < Self.again { return .pause }
         restarted = now
         return .restart
@@ -310,21 +332,32 @@ final class ExtensionCosts: ObservableObject {
     /// It opened a connection, or called an app or one of Lun's own APIs.
     /// Acted on in the next turn: this is called from inside WebKit's own
     /// call about the very extension that is then unloaded.
-    func asked(_ id: String, from page: WKWebView? = nil) {
-        let now = ProcessInfo.processInfo.systemUptime
+    func asked(_ id: String, from page: WKWebView? = nil, at now: TimeInterval = ProcessInfo.processInfo.systemUptime) {
         if let page { asked(id, from: page, in: Int(now)) }
+        let slowings = ledgers[id]?.slowings ?? 0
         let step = ledgers[id, default: ExtensionLedger()].asked(at: now)
         if step == .nothing { return }
+        if !ExtensionLedger.acts, let ledger = ledgers[id], ledger.slowings > slowings {
+            Self.log.notice("\(id, privacy: .public) would be answered slowly from now, asking Lun for something \(ledger.pace, privacy: .public) times a second; only logged")
+        }
         switch step {
         case .nothing: break
         case .look: look(at: id)
         case .note(let lately):
-            Self.log.notice("\(id, privacy: .public) asked Lun for something \(lately, privacy: .public) times in ten seconds, its most so far; one that keeps to \(ExtensionLedger.wild, privacy: .public) a second for \(ExtensionLedger.limit, privacy: .public) seconds is restarted")
+            Self.log.notice("\(id, privacy: .public) asked Lun for something \(lately, privacy: .public) times in ten seconds, its most so far; the limit is \(ExtensionLedger.wild, privacy: .public) a second for \(ExtensionLedger.limit, privacy: .public) seconds")
         case .restart, .pause: act(step, on: id, pace: ledgers[id]?.pace ?? 0)
         }
     }
 
     private func act(_ step: ExtensionLedger.Step, on id: String, pace: Int) {
+        guard ExtensionLedger.acts else {
+            // Nothing ends the loop, so it passes the limit every fifteen
+            // seconds: said the first time, the second, the fourth and so on.
+            let passed = ledgers[id]?.passed ?? 0
+            guard passed & (passed - 1) == 0 else { return }
+            Self.log.error("\(id, privacy: .public) passed the limit, \(passed, privacy: .public) in all, asking Lun for something \(pace, privacy: .public) times a second: it would be \(step == .pause ? "paused" : "restarted", privacy: .public); only logged")
+            return
+        }
         if step == .pause {
             Self.log.error("\(id, privacy: .public) is in a loop again after a restart, asking Lun for something \(pace, privacy: .public) times a second: pausing it")
             DispatchQueue.main.async { [weak owner = self.owner] in owner?.pause(id, asking: pace) }
@@ -392,7 +425,11 @@ final class ExtensionCosts: ObservableObject {
                 let answering = Set(await Self.answering(asked, within: Stuck.wait).compactMap(Stuck.process(of:)))
                 let gone = running.keys.filter { !answering.contains($0) && Stuck.started($0) == known[$0] }
                 guard !gone.isEmpty, let step = self.ledgers[id]?.cutOff(at: ProcessInfo.processInfo.systemUptime) else { break }
-                Self.log.error("\(id, privacy: .public) asked so fast that WebKit gave up \(gone.count, privacy: .public) of its processes, still running: ending them")
+                Self.log.error("\(id, privacy: .public) asked so fast that WebKit gave up \(gone.count, privacy: .public) of its processes, still running\(ExtensionLedger.acts ? ": ending them" : "; they would be ended, only logged", privacy: .public)")
+                guard ExtensionLedger.acts else {
+                    self.act(step, on: id, pace: self.ledgers[id]?.burst ?? 0)
+                    break
+                }
                 // A page is then loaded again, as after any crash; WebKit,
                 // which thinks it ended the process itself, has to be told.
                 let dead = asked.filter { view in Stuck.process(of: view).map(gone.contains) ?? false }
@@ -440,7 +477,7 @@ final class ExtensionCosts: ObservableObject {
     /// What it asked for is done first and at once: held back itself, two
     /// changes to one thing could land in the wrong order.
     func holdBack(_ id: String) async {
-        guard ledgers[id]?.slowed(at: ProcessInfo.processInfo.systemUptime) == true else { return }
+        guard ExtensionLedger.acts, ledgers[id]?.slowed(at: ProcessInfo.processInfo.systemUptime) == true else { return }
         try? await Task.sleep(for: .seconds(1))
     }
 

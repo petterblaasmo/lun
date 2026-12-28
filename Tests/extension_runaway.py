@@ -2,6 +2,11 @@
 """An extension stuck in a loop is slowed, restarted and then paused; a busy
 one never is (#1785, #1804) — in a hidden probe.
 
+For now the brake only counts and logs (ExtensionLedger.acts, off for its
+first release). The app says which way it was built, and this checks that way:
+the loops are then left running, not slowed, restarted or paused, and seen to
+pass the limit. What follows is for the day it is on.
+
 Build first (`./build.sh`), then `python3 Tests/extension_runaway.py`. Same
 harness as split_view.py: started hidden in a world of its own, removed
 afterwards. Takes about five minutes. Another build can be named:
@@ -119,6 +124,7 @@ def add(name, page, worker, frames=False):
         if any(e["name"] == name and e["loaded"] for e in sv.cmd({"do": "extensions"})["extensions"]): return
         time.sleep(0.25)
 def now(name): return next((e for e in sv.cmd({"do": "extensions"})["extensions"] if e["name"] == name), {})
+def loops(e): return any("loop" in r for r in e["reported"])
 def costs(name): return now(name).get("costs") or {}
 def tabs(n, page): return [sv.cmd({"do": "open", "url": f"{sv.BASE}/{page}{i}"})["id"] for i in range(n)]
 def count(ids): return sum(int(sv.ev(i, "document.documentElement.dataset.n") or 0) for i in ids)
@@ -157,8 +163,10 @@ def main():
         ids = tabs(4, "broken")
         watch("Broken worker", lambda: count(ids), 25)
         before = count(ids); time.sleep(10); rate = (count(ids) - before) / 10
-        t.ok("held back in the page: under two connects a second from four tabs", rate < 2, f"{rate}/s")
-        e = now("Broken worker")
+        e = now("Broken worker"); acts = e["costs"]["acts"]
+        print(f"        the brake {'acts' if acts else 'only logs'}", flush=True)
+        if acts: t.ok("held back in the page: under two connects a second from four tabs", rate < 2, f"{rate}/s")
+        else: t.ok("not held back, and seen to pass the limit", rate > 20 and e["costs"]["passed"] > 0, f"{rate}/s {e['costs']}")
         t.ok("neither restarted nor paused for it", e["enabled"] and not e.get("paused") and not any("loop" in r for r in e["reported"]), str(e.get("reported")))
         close(ids); sv.cmd({"do": "ext-remove", "id": e["id"], "yes": True})
 
@@ -166,43 +174,40 @@ def main():
         add("Looper", LOOP, KEEPS)
         time.sleep(2)
         ids = tabs(2, "looper")
-        took, worst = watch("Looper", lambda: sum(heard.values()), 90, lambda e: not e.get("enabled", True))
-        e = now("Looper"); said = sv.sp("state")["announced"]
-        t.ok(f"paused after {took:.0f} s of about {worst:.0f} connects a second", not e["enabled"], str(e))
-        t.ok("restarted first", any("loop" in r for r in e["reported"]), str(e["reported"]))
-        t.ok("its row has the pace to tell", (e.get("paused") or 0) > 500, str(e.get("paused")))
-        t.ok("the window said so once", said == "Looper was paused: it was stuck in a loop", said)
-        cpu, _ = usage(); time.sleep(10); used, _ = usage()
-        print(f"        paused: Lun {10 * (used - cpu):4.0f} % CPU", flush=True)
-        t.ok("Lun is at rest again", (used - cpu) / 10 < 0.25, f"{100 * (used - cpu) / 10:.0f} %")
-        t.ok("its tabs answer", all(answers(i) for i in ids))
-        close(ids)
-        sv.cmd({"do": "ext-enable", "id": e["id"], "on": True})
-        for _ in range(40):
+        took, worst = watch("Looper", lambda: sum(heard.values()), 90 if acts else 45, lambda e: not e.get("enabled", True))
+        if not acts:
             e = now("Looper")
-            if e["loaded"]: break
-            time.sleep(0.25)
-        t.ok("the switch brings it back, with nothing held against it", e["enabled"] and e["loaded"] and not e.get("paused"), str(e))
-        page = sv.cmd({"do": "ext-page", "id": e["id"], "path": "own.html"}).get("id")
-        kept = None
-        for _ in range(40):
-            time.sleep(0.25)
-            # It has nothing to answer with until the page is there.
-            try: kept = page and sv.ev(page, "globalThis.chrome?.storage && chrome.storage.local.get('mine').then((v) => { document.title = v.mine || 'gone' }), document.title")
-            except RuntimeError: continue
-            if kept in ("still here", "gone"): break
-        t.ok("what it had stored is still there", kept == "still here", str(kept))
-        if page: close([page])
-        sv.cmd({"do": "ext-remove", "id": e["id"], "yes": True})
-
-        print("Flat out, its worker alone", flush=True)
-        add("Flat out", "", FLOOD)
-        took, _ = watch("Flat out", lambda: costs("Flat out").get("asks") or 0, 150, lambda e: not e.get("enabled", True))
-        e = now("Flat out")
-        t.ok(f"paused after {took:.0f} s, restarted first", not e["enabled"] and (e.get("paused") or 0) > 500 and any("loop" in r for r in e["reported"]), str(e))
-        time.sleep(5); cpu, _ = usage(); busy = pages(); time.sleep(5); used, _ = usage()
-        t.ok("nothing of it runs on", (used - cpu) / 5 < 0.25 and not any(b - a > 2.5 for a, b in ((busy.get(p, 0), c) for p, c in pages().items())), f"{busy} {pages()}")
-        sv.cmd({"do": "ext-remove", "id": e["id"], "yes": True})
+            t.ok(f"seen to pass the limit at {worst:.0f} connects a second", e["costs"]["passed"] > 0, str(e["costs"]))
+            t.ok("neither restarted nor paused", e["enabled"] and e["loaded"] and not e.get("paused") and not loops(e), str(e))
+            close(ids); sv.cmd({"do": "ext-remove", "id": e["id"], "yes": True})
+        else:
+            e = now("Looper"); said = sv.sp("state")["announced"]
+            t.ok(f"paused after {took:.0f} s of about {worst:.0f} connects a second", not e["enabled"], str(e))
+            t.ok("restarted first", any("loop" in r for r in e["reported"]), str(e["reported"]))
+            t.ok("its row has the pace to tell", (e.get("paused") or 0) > 500, str(e.get("paused")))
+            t.ok("the window said so once", said == "Looper was paused: it was stuck in a loop", said)
+            cpu, _ = usage(); time.sleep(10); used, _ = usage()
+            print(f"        paused: Lun {10 * (used - cpu):4.0f} % CPU", flush=True)
+            t.ok("Lun is at rest again", (used - cpu) / 10 < 0.25, f"{100 * (used - cpu) / 10:.0f} %")
+            t.ok("its tabs answer", all(answers(i) for i in ids))
+            close(ids)
+            sv.cmd({"do": "ext-enable", "id": e["id"], "on": True})
+            for _ in range(40):
+                e = now("Looper")
+                if e["loaded"]: break
+                time.sleep(0.25)
+            t.ok("the switch brings it back, with nothing held against it", e["enabled"] and e["loaded"] and not e.get("paused"), str(e))
+            page = sv.cmd({"do": "ext-page", "id": e["id"], "path": "own.html"}).get("id")
+            kept = None
+            for _ in range(40):
+                time.sleep(0.25)
+                # It has nothing to answer with until the page is there.
+                try: kept = page and sv.ev(page, "globalThis.chrome?.storage && chrome.storage.local.get('mine').then((v) => { document.title = v.mine || 'gone' }), document.title")
+                except RuntimeError: continue
+                if kept in ("still here", "gone"): break
+            t.ok("what it had stored is still there", kept == "still here", str(kept))
+            if page: close([page])
+            sv.cmd({"do": "ext-remove", "id": e["id"], "yes": True})
 
         print("Busy but honest, thirty tabs at once and four reloaded every second", flush=True)
         add("Busy but honest", HONEST, ANSWERS, frames=True)
@@ -215,6 +220,24 @@ def main():
         e = now("Busy but honest")
         print(f"        {costs('Busy but honest')}", flush=True)
         t.ok("never restarted or paused", quiet and e["enabled"] and not e.get("paused") and not any("loop" in r for r in e["reported"]), str(e["reported"]))
+
+        if not acts:
+            # Last: what WebKit gave up runs on until this Lun quits.
+            print("Flat out, its worker alone", flush=True)
+            add("Flat out", "", FLOOD)
+            watch("Flat out", lambda: costs("Flat out").get("asks") or 0, 90, lambda e: (e.get("costs") or {}).get("passed"))
+            e = now("Flat out")
+            t.ok("seen to pass the limit, or to be given up by WebKit", (e["costs"].get("passed") or 0) > 0, str(e["costs"]))
+            t.ok("neither restarted nor paused", e["enabled"] and not e.get("paused") and not loops(e), str(e))
+        else:
+            print("Flat out, its worker alone", flush=True)
+            add("Flat out", "", FLOOD)
+            took, _ = watch("Flat out", lambda: costs("Flat out").get("asks") or 0, 150, lambda e: not e.get("enabled", True))
+            e = now("Flat out")
+            t.ok(f"paused after {took:.0f} s, restarted first", not e["enabled"] and (e.get("paused") or 0) > 500 and any("loop" in r for r in e["reported"]), str(e))
+            time.sleep(5); cpu, _ = usage(); busy = pages(); time.sleep(5); used, _ = usage()
+            t.ok("nothing of it runs on", (used - cpu) / 5 < 0.25 and not any(b - a > 2.5 for a, b in ((busy.get(p, 0), c) for p, c in pages().items())), f"{busy} {pages()}")
+            sv.cmd({"do": "ext-remove", "id": e["id"], "yes": True})
     finally:
         sv.finish(); shutil.rmtree(work, ignore_errors=True)
     t.done()
