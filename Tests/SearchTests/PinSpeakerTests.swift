@@ -143,10 +143,7 @@ final class PinSpeakerTests: XCTestCase {
     }
 
     private func picture(_ host: NSView, _ name: String?) async throws -> Picture {
-        try await Task.sleep(for: .milliseconds(450))
-        host.layoutSubtreeIfNeeded()
-        let rep = try XCTUnwrap(host.bitmapImageRepForCachingDisplay(in: host.bounds))
-        host.cacheDisplay(in: host.bounds, to: rep)
+        let rep = try await stillPicture(of: host)
         if let name, let folder = ProcessInfo.processInfo.environment["SEARCH_RENDER_DIR"] {
             try? rep.representation(using: .png, properties: [:])?
                 .write(to: URL(fileURLWithPath: folder).appendingPathComponent("pin-speaker-\(name).png"))
@@ -154,17 +151,5 @@ final class PinSpeakerTests: XCTestCase {
         return Picture(rep: rep)
     }
 
-    private func differs(_ a: Picture, _ b: Picture) -> Int {
-        guard a.rep.pixelsWide == b.rep.pixelsWide, a.rep.pixelsHigh == b.rep.pixelsHigh else { return Int.max }
-        var count = 0
-        for y in 0..<a.rep.pixelsHigh {
-            for x in 0..<a.rep.pixelsWide {
-                guard let p = a.rep.colorAt(x: x, y: y)?.usingColorSpace(.deviceRGB),
-                      let q = b.rep.colorAt(x: x, y: y)?.usingColorSpace(.deviceRGB) else { continue }
-                if abs(p.redComponent - q.redComponent) + abs(p.greenComponent - q.greenComponent)
-                    + abs(p.blueComponent - q.blueComponent) > 0.06 { count += 1 }
-            }
-        }
-        return count
-    }
+    private func differs(_ a: Picture, _ b: Picture) -> Int { a.rep.pixels(apartFrom: b.rep, by: 0.06) }
 }
