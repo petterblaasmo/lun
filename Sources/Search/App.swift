@@ -405,6 +405,13 @@ struct SearchApp: App {
                     .shortcut("tabs.next")
                 Button("Previous Tab") { run("tabs.previous") }
                     .shortcut("tabs.previous")
+                // A small window has no row to go back along.
+                Button("Previous Visited Tab") { browser.jumpTab(back: true) }
+                    .shortcut("tabs.visitedBack")
+                    .disabled(little != nil || !browser.canJumpTab(back: true))
+                Button("Next Visited Tab") { browser.jumpTab(back: false) }
+                    .shortcut("tabs.visitedForward")
+                    .disabled(little != nil || !browser.canJumpTab(back: false))
                 Button("Move Tab Up") { browser.nudgeTab(-1) }
                     .shortcut("tabs.moveUp")
                     .disabled(browser.active == nil || browser.active?.pin != nil)

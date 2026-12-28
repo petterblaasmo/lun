@@ -177,6 +177,8 @@ enum AddressCommand: Equatable {
         if id == "view.clearSiteData", !browser.canClearSiteData { return false }
         if id == "tabs.backHistory", !Rewind.any(back: true, in: browser) { return false }
         if id == "tabs.forwardHistory", !Rewind.any(back: false, in: browser) { return false }
+        if id == "tabs.visitedBack", !browser.canJumpTab(back: true) { return false }
+        if id == "tabs.visitedForward", !browser.canJumpTab(back: false) { return false }
         if id == "view.foldGroups", !browser.canFoldAllGroups { return false }
         if id == "view.unfoldGroups", !browser.canUnfoldAllGroups { return false }
         if needsPage.contains(id), browser.active?.isWeb != true { return false }

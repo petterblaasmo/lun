@@ -243,6 +243,7 @@ extension Browser {
         } else if let parked, var kept = other.parked[parked], let at = kept.tabs.firstIndex(where: { $0 === theirs }) {
             kept.replaceTab(at: at, with: mine)
             other.parked[parked] = kept
+            other.tabJumps[parked]?.replace(theirs.id, with: mine.id)
         }
         other.prepare(mine)
         prepare(theirs)

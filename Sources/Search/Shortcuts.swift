@@ -329,6 +329,10 @@ struct Command: Identifiable {
             $0.switchTabs(backwards: false)
         },
         Command("tabs.previous", "Previous Tab", .tabs, KeyCombo("[", shift: true)) { $0.step(-1) },
+        // Back and forward through the tabs you were on, one a press. No key
+        // until you give one: ⌃Tab has the tab before this one.
+        Command("tabs.visitedBack", "Previous Visited Tab", .tabs, nil) { $0.jumpTab(back: true) },
+        Command("tabs.visitedForward", "Next Visited Tab", .tabs, nil) { $0.jumpTab(back: false) },
         // ⇧⌘\, Safari's for its own tab overview.
         Command("tabs.all", "Show All Tabs", .tabs, KeyCombo("\\", shift: true)) { $0.showAllTabs() },
         // Reordering from the keys. With ⌃, so a page's own ⇧ and arrows

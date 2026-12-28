@@ -118,6 +118,8 @@ final class Browser: NSObject, ObservableObject {
             // sight, loads at once (LoadTurns).
             if let activeID { tabs.first { $0.id == activeID }?.hurry() }
             cameFrom = (oldValue, ProcessInfo.processInfo.systemUptime)
+            // The trail Previous and Next Visited Tab walk (see jumpTab).
+            if let here = activeSplit?.left ?? activeID { tabJumps[spaceID, default: TabJumps()].visit(here) }
             // A Meet call left gets Meet's own little window, as in Chrome;
             // the one come back to loses it (see MeetPiP.swift).
             MeetPiP.switched(from: oldValue.flatMap { id in tabs.first { $0.id == id } },
@@ -243,6 +245,9 @@ final class Browser: NSObject, ObservableObject {
     }
 
     let tabSwitcher = TabSwitcher()
+    /// The tabs you were on, space by space, for Previous and Next Visited
+    /// Tab: going to another space and back finds the trail where it was.
+    var tabJumps: [UUID: TabJumps] = [:]
 
     /// The tab whose page is currently out in the little window. Nothing
     /// floating means no window: the two are checked against each other rather
@@ -8775,6 +8780,34 @@ final class Browser: NSObject, ObservableObject {
         tabSwitcher.showAll(row: openRow(leavingOutPins: false), current: current)
     }
 
+    /// Where Previous or Next Visited Tab goes: the next tab of this space's
+    /// trail still in the row, and the trail walked there. A split is one
+    /// place, under its first page. Walked from the tab on screen, which a
+    /// split taken apart may have moved off the trail.
+    private func jump(back: Bool) -> (tab: Tab, trail: TabJumps)? {
+        guard let here = activeSplit?.left ?? activeID else { return nil }
+        var trail = tabJumps[spaceID] ?? TabJumps()
+        trail.visit(here)
+        func standing(_ id: Tab.ID) -> Tab? { tabs.first { $0.id == id && standsInRow($0) && !putDown($0) } }
+        return trail.step(back: back) { standing($0) != nil }.flatMap(standing).map { ($0, trail) }
+    }
+
+    /// A pin or a grouped tab ⌘W put down: closed, as far as you can tell.
+    /// One that fell asleep by itself still has its page's history to wake to.
+    private func putDown(_ tab: Tab) -> Bool {
+        tab.asleep && tab.keepsake == nil && (tab.pin != nil || prefs.usesTabGroups && group(of: tab) != nil)
+    }
+
+    func canJumpTab(back: Bool) -> Bool { jump(back: back) != nil }
+
+    /// Previous or Next Visited Tab: one step along the tabs you were on, at
+    /// once and with no switcher. The tab wakes as a click on it wakes it.
+    func jumpTab(back: Bool) {
+        guard let (tab, trail) = jump(back: back) else { return }
+        tabJumps[spaceID] = trail
+        select(entry(tab))
+    }
+
     /// The row's tabs the switcher offers: not a pin put down, nor a grouped
     /// tab put away, which hold no page and are drawn dimmed in the column as
     /// closed (#1092). With `tabs.switcherLeavesOutPins` on, pinned tabs are
@@ -9794,6 +9827,7 @@ final class Browser: NSObject, ObservableObject {
         guard let index = tabs.firstIndex(where: { $0 === old }) else { return }
         tabs[index] = new
         replaceSplitMember(old.id, with: new.id)
+        tabJumps[spaceID]?.replace(old.id, with: new.id)
     }
 
     private func replaceSplitMember(_ old: Tab.ID, with new: Tab.ID) {
