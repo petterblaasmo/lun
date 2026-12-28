@@ -610,8 +610,13 @@ final class Tab: ObservableObject, Identifiable, HandsKeysBack {
     /// stopped. Until the next page.
     var brokeOff = false
 
+    /// The page on screen was only asked for, not the answer to something
+    /// sent: it can be asked for again (SlowPage.swift).
+    private(set) var arrivedByGET = false
+
     func didCommit() {
         documentGeneration &+= 1
+        arrivedByGET = dnsRetryMade && dnsRetry.asksByGET
         passingVeils = []
         brokeOff = false
         if showingPDF { showingPDF = false }

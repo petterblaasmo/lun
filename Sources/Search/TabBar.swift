@@ -305,6 +305,8 @@ struct TabBar: View {
                         // Stop, here rather than over the page (AgentBanner).
                         AgentStatus(browser: browser, style: .door)
                         AgentDoneStatus(browser: browser, style: .door)
+                        // How the last launches went (LaunchNotice).
+                        LaunchNoticePill()
                         // A newer Search waiting (UpdateNotice).
                         UpdateNoticePill(prefs: browser.prefs)
                         // A week as the default browser (DefaultForAWeek).

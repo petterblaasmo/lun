@@ -1,0 +1,72 @@
+name: Same code
+
+# Builds a release's commit again on one of GitHub's Macs and says, in the
+# run's summary, whether the app people download is the same code
+# (scripts/compare_builds.py; docs/BUILD.md says what that means). Started by
+# hand, with the release's tag: it takes a Mac for a while, and GitHub gives
+# this account five. It only reads: the release is left as it is.
+on:
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: The release to build again, such as v0.6.15
+        required: true
+
+permissions:
+  contents: read
+
+jobs:
+  compare:
+    name: Build ${{ inputs.tag }} again
+    # The Macs that have Xcode 27, which releases are built with. ci.yml's
+    # have 26: another compiler, so other code.
+    runs-on: xcode-27
+    timeout-minutes: 60
+    env:
+      GH_TOKEN: ${{ github.token }}
+      TAG: ${{ inputs.tag }}
+    defaults:
+      run:
+        shell: bash
+    steps:
+      # The comparison as it is on the branch this runs from: an older tag
+      # hasn't got it.
+      - uses: actions/checkout@v4
+        with:
+          path: tools
+      - uses: actions/checkout@v4
+        with:
+          ref: refs/tags/${{ inputs.tag }}
+          path: code
+      - name: What people download
+        run: |
+          gh release download "$TAG" -R "$GITHUB_REPOSITORY" -p Lun.zip -D released
+          ditto -x -k released/Lun.zip released
+      - name: The Xcode it was built with
+        # The app says which macOS SDK it was built with, and each Xcode has
+        # one. Where Xcode lies ends up in the app too (an LC_RPATH), so it
+        # is moved to where a release's Mac has it.
+        run: |
+          sdk="$(otool -l released/Lun.app/Contents/MacOS/Lun | awk '$1 == "sdk" { print $2; exit }')"
+          xcode="$(realpath "/Applications/Xcode_$sdk.app")" || { echo "::error::GitHub's Mac has no Xcode $sdk"; ls -d /Applications/Xcode*; exit 1; }
+          if [ "$xcode" != /Applications/Xcode.app ]; then
+            sudo rm -rf /Applications/Xcode.app
+            sudo mv "$xcode" /Applications/Xcode.app
+          fi
+          sudo xcode-select -s /Applications/Xcode.app
+          xcodebuild -version
+          swift --version
+      - name: Build it
+        run: cd code && ./build.sh
+      - name: Compare
+        run: |
+          code=0
+          python3 tools/scripts/compare_builds.py released/Lun.app code/build/Lun.app > result.md || code=$?
+          {
+            echo "## $TAG, built again"
+            echo
+            cat result.md
+            echo
+            echo "Built from $(git -C code rev-parse HEAD) with $(xcodebuild -version | paste -sd ' ' -). For Apple silicon; the Intel build isn't compared."
+          } | tee -a "$GITHUB_STEP_SUMMARY"
+          exit "$code"

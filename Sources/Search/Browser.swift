@@ -338,6 +338,8 @@ final class Browser: NSObject, ObservableObject {
         if overlay != .tabField, editingTab != nil { cancelTabEdit() }
         return true
     }
+    /// The tab left asleep that would have been in front (LaunchMark.swift).
+    var heldBack: Tab.ID?
 
     // MARK: - bookmarks
 
@@ -4639,6 +4641,14 @@ final class Browser: NSObject, ObservableObject {
         let front = saved.tabs.isEmpty || saved.active < 0 ? nil
             : restored.active.flatMap { id in tabs.first { $0.id == id } } ?? tabs.first { $0.pin == nil } ?? tabs.first
         guard let first = front else {
+            frontBlank()
+            return
+        }
+        // After two launches that died as they opened, no page is loaded by
+        // itself: this one waits asleep in the row with the others, and an
+        // empty tab is in front (LaunchMark.swift).
+        if Launch.careful {
+            heldBack = first.id
             frontBlank()
             return
         }

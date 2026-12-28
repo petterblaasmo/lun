@@ -27,6 +27,26 @@ final class Question: ObservableObject {
         var picked = 0
     }
 
+    /// Words of their own under the question, to read whole and take along:
+    /// an address to copy, or a report as it would be sent (Report.swift).
+    struct Reading {
+        let text: String
+        /// What the button that copies it says.
+        var copy = "Copy"
+        /// Many lines, in the letters code is set in, scrolled past a
+        /// screenful, and a wider card for them.
+        var long = false
+        /// Told when it was copied.
+        var copied: @MainActor () -> Void = {}
+    }
+
+    /// Something else to do instead, between Cancel and `confirm`: a no to
+    /// the question, and then its own doing.
+    struct Way {
+        let title: String
+        let act: @MainActor () -> Void
+    }
+
     /// Something to look at before answering, as quiet words under the
     /// detail: it leaves the question up and unanswered.
     struct Aside {
@@ -54,6 +74,8 @@ final class Question: ObservableObject {
     let other: String?
     /// The yes was `other`'s.
     private(set) var tookOther = false
+    let reading: Reading?
+    let way: Way?
 
     @Published var texts: [String]
     @Published var choice: Choice?
@@ -67,7 +89,7 @@ final class Question: ObservableObject {
     init(_ title: String, detail: String? = nil, confirm: String, cancel: String? = "Cancel",
          destructive: Bool = false, returnCancels: Bool = false, icon: NSImage? = nil,
          fields: [Field] = [], choice: Choice? = nil, check: String? = nil, aside: Aside? = nil,
-         other: String? = nil) {
+         other: String? = nil, reading: Reading? = nil, way: Way? = nil) {
         self.title = title
         self.detail = detail
         self.aside = aside
@@ -78,6 +100,8 @@ final class Question: ObservableObject {
         self.icon = icon
         self.fields = fields
         self.check = check
+        self.reading = reading
+        self.way = way
         self.other = other
         self.texts = fields.map(\.initial)
         self.choice = choice
@@ -106,6 +130,29 @@ final class Question: ObservableObject {
         self.done = nil
         done?(ok)
     }
+
+    /// The way taken: not what `done` waits for, so it is told no, and the
+    /// way is done once the sheet has gone.
+    func takeWay() {
+        guard answered == nil, let way else { return }
+        answer(false)
+        way.act()
+    }
+
+    /// What it has to read, on the clipboard.
+    func copyReading() {
+        guard let reading else { return }
+        Question.copy(reading.text)
+        reading.copied()
+    }
+
+    static func copy(_ text: String) {
+        board.clearContents()
+        board.setString(text, forType: .string)
+    }
+
+    /// The clipboard; a test run's own, never what the person beside it copied.
+    static let board = Store.testing ? NSPasteboard(name: .init("com.lunbrowser.lun.test.copied")) : .general
 
     /// Taken down from outside (its tab closed): answered as cancelled.
     func dismiss() { answer(false) }
@@ -222,10 +269,21 @@ final class QuestionSheet: NSPanel {
 struct QuestionCard: View {
     @ObservedObject var question: Question
     @FocusState private var focus: Int?
+    @State private var copied = false
 
     static let width: CGFloat = 360
     /// With a third button: at 360 the longest of them lost its last word.
     static let wide: CGFloat = 400
+    /// With a way beside the two, whose words are longer; and with lines of
+    /// code to read.
+    static let wider: CGFloat = 440
+    static let reading: CGFloat = 600
+
+    private var width: CGFloat {
+        if question.reading?.long == true { return Self.reading }
+        if question.way != nil { return Self.wider }
+        return question.other == nil ? Self.width : Self.wide
+    }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
@@ -267,16 +325,25 @@ struct QuestionCard: View {
                 }
             }
             if question.choice != nil { choice }
+            if let words = question.reading {
+                if words.long { page(words) } else { line(words) }
+            }
             if let check = question.check {
                 Ticked(check, on: $question.checked)
             }
             HStack(spacing: 8) {
+                if let words = question.reading, words.long {
+                    Pill(copied ? "Copied" : words.copy, large: true, action: copy)
+                }
                 if let other = question.other {
                     Pill(other, large: true) { question.pressOther() }
                 }
                 Spacer(minLength: 0)
                 if let cancel = question.cancel {
                     Pill(cancel, filled: question.returnCancels, large: true) { question.answer(false) }
+                }
+                if let way = question.way {
+                    Pill(way.title, large: true) { question.takeWay() }
                 }
                 if question.destructive {
                     Pill(question.confirm, tint: Palette.danger, large: true) { question.answer(true) }
@@ -288,7 +355,7 @@ struct QuestionCard: View {
             }
         }
         .padding(18)
-        .frame(width: question.other == nil ? Self.width : Self.wide)
+        .frame(width: width)
         .elevated(.float, in: RoundedRectangle(cornerRadius: Radius.panel, style: .continuous))
         .padding(QuestionSheet.shadowRoom)
         .onAppear {
@@ -299,6 +366,43 @@ struct QuestionCard: View {
         }
         .accessibilityElement(children: .contain)
         .accessibilityLabel(question.title)
+    }
+
+    private func copy() {
+        question.copyReading()
+        copied = true
+    }
+
+    /// One line to take along, in a field's fill, with what copies it.
+    private func line(_ words: Question.Reading) -> some View {
+        HStack(spacing: 8) {
+            Text(words.text)
+                .font(.system(size: 13))
+                .foregroundStyle(Palette.ink)
+                .textSelection(.enabled)
+            Spacer(minLength: 8)
+            TextLink(copied ? "Copied" : words.copy, action: copy)
+        }
+        .padding(.horizontal, 10)
+        .padding(.vertical, 7)
+        .background(Palette.fill, in: RoundedRectangle(cornerRadius: Radius.card, style: .continuous))
+    }
+
+    /// Lines of code, whole: they wrap rather than run out of sight, and
+    /// scroll past what the card has room for.
+    private func page(_ words: Question.Reading) -> some View {
+        ScrollView {
+            Text(words.text)
+                .font(.system(size: 12, design: .monospaced))
+                .lineSpacing(2)
+                .foregroundStyle(Palette.ink)
+                .textSelection(.enabled)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(12)
+        }
+        .frame(height: 280)
+        .background(Palette.fill, in: RoundedRectangle(cornerRadius: Radius.card, style: .continuous))
+        .clipShape(RoundedRectangle(cornerRadius: Radius.card, style: .continuous))
     }
 
     /// Settings' field: the fill, a card's corner, no ring.

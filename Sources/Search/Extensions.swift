@@ -393,6 +393,9 @@ final class Extensions: NSObject, ObservableObject {
 
     func start(for browser: Browser) {
         attach(browser)
+        // None of them after two launches that died as they opened: one of
+        // them may be why (LaunchMark.swift). They start at the next launch.
+        guard !Launch.careful else { return }
         guard !startingUp, !started, !retired else { return }
         startingUp = true
         let begin: @MainActor () -> Void = { [weak self] in
@@ -2888,11 +2891,13 @@ final class Extensions: NSObject, ObservableObject {
 
         /// What its line says under the pointer, where there is no button's
         /// own label to say.
+        @MainActor
         func says(_ name: String) -> String {
             switch self {
             case .button: return name
             case .silent: return "\(name) is on. It has no button: it works on its own."
-            case .stopped(let reason): return reason.map { "\(name) couldn’t start: \($0)" } ?? "\(name) is starting"
+            case .stopped(let reason?): return "\(name) couldn’t start: \(reason)"
+            case .stopped(nil): return Launch.careful ? "\(name) starts the next time you open Lun" : "\(name) is starting"
             case .off: return "\(name) is off"
             }
         }

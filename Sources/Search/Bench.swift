@@ -2797,12 +2797,56 @@ final class Bench {
             edit(0)
 
         case "mail":
-            // Search's own Send Feedback, as its button sends it, and what
-            // email links did (Webmail.swift). Only on a SEARCH_PROBE run:
+            // Search's own Send Feedback, as its button asks it (the card is
+            // then `sheet`'s to read and answer), and what email links did
+            // (Webmail.swift). Only on a SEARCH_PROBE run:
             // with no webmail chosen it would open the Mac's mail app.
             guard Store.testing else { answer(["error": "mail only works on a --test run"]); return }
+            // "slow": Help › Report a Slow Page…, whose card is `sheet`'s too.
             if request["action"] as? String == "feedback" { Links.writeFeedback() }
+            if request["action"] as? String == "slow" { SlowPage.ask() }
             answer(["seen": Mail.seen, "webmail": browser.prefs.webmail.rawValue])
+
+        case "sheet":
+            // Lun's own question up on the window (LunDialog.swift): what it
+            // says and offers, drawn to "path" ("dark": as in the dark), and
+            // then "answer": "confirm", "other", "copy" or "cancel", as its
+            // buttons do. Test runs only.
+            guard Store.testing else { answer(["error": "sheet only works on a --test run"]); return }
+            guard let sheet = (browser.window ?? Links.window)?.attachedSheet as? QuestionSheet, let card = sheet.contentView else {
+                answer(["up": false]); return
+            }
+            if let path = request["path"] as? String {
+                if let dark = request["dark"] as? Bool { sheet.appearance = NSAppearance(named: dark ? .darkAqua : .aqua) }
+                card.layoutSubtreeIfNeeded()
+                guard let drawn = card.bitmapImageRepForCachingDisplay(in: card.bounds) else { answer(["error": "nothing drawn"]); return }
+                card.cacheDisplay(in: card.bounds, to: drawn)
+                try? drawn.representation(using: .png, properties: [:])?.write(to: URL(fileURLWithPath: path))
+            }
+            let asked = sheet.question
+            switch request["answer"] as? String {
+            case "confirm": asked.pressReturn()
+            case "other": if asked.way == nil { asked.pressOther() } else { asked.takeWay() }
+            case "copy": asked.copyReading()
+            case "cancel": asked.pressEscape()
+            default: break
+            }
+            answer(["up": true, "title": asked.title, "detail": asked.detail ?? "", "confirm": asked.confirm,
+                    "cancel": asked.cancel ?? "", "other": asked.way?.title ?? asked.other ?? "", "reading": asked.reading?.text ?? "",
+                    "size": [Int(sheet.frame.width), Int(sheet.frame.height)], "copied": Question.board.string(forType: .string) ?? ""])
+
+        case "launch":
+            // How the last launches went, as this one took it: its mark, and
+            // the line about it (LaunchNotice.swift). "act" presses its
+            // button, "away" its ×. Test runs only.
+            guard Store.testing else { answer(["error": "launch only works on a --test run"]); return }
+            switch request["action"] as? String {
+            case "act": LaunchNotice.shared.act()
+            case "away": LaunchNotice.shared.putAway()
+            default: break
+            }
+            answer(["careful": Launch.careful, "unfinished": Launch.mark.unfinished, "line": LaunchNotice.shared.shown?.line ?? "",
+                    "offered": Launch.mark.offered.map(\.timeIntervalSinceReferenceDate) ?? 0])
 
         case "keeppage":
             // The page on screen kept, or let go ("keep": false), on the

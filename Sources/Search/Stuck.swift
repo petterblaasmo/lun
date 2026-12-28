@@ -70,7 +70,7 @@ enum Stuck {
 
     /// CPU time the process has used, in nanoseconds. The kernel counts it
     /// in Mach ticks, which on Apple silicon aren't nanoseconds.
-    private static func cpu(_ pid: pid_t) -> UInt64? {
+    static func cpu(_ pid: pid_t) -> UInt64? {
         var usage = rusage_info_v2()
         let read = withUnsafeMutablePointer(to: &usage) {
             $0.withMemoryRebound(to: rusage_info_t?.self, capacity: 1) {
