@@ -1220,8 +1220,6 @@ enum Motion {
     enum Loop {
         /// The ring in a tab while its page loads.
         case spin
-        /// The light passing over a peeked page's bones.
-        case sweep
         /// The glow under the address field, and an empty page's (Hearth).
         case breathe
     }
@@ -1229,16 +1227,12 @@ enum Motion {
     /// `animation` made to go round as `loop` does (how long, at what pace,
     /// and for the breath its way back), or nil where it should hold still.
     /// The ring turns whatever is asked: it says a page is still coming,
-    /// and a ring standing still says the page has stopped. The light and
-    /// the breath are only there to be looked at, and stop with the rest.
+    /// and a ring standing still says the page has stopped. The breath is
+    /// only there to be looked at, and stops with the rest.
     static func loop<Turn: CAAnimation>(_ loop: Loop, _ animation: Turn) -> Turn? {
         switch loop {
         case .spin:
             animation.duration = 0.85
-        case .sweep:
-            guard !reduced else { return nil }
-            animation.duration = 1.3
-            animation.timingFunction = CAMediaTimingFunction(name: .easeInEaseOut)
         case .breathe:
             guard !reduced else { return nil }
             animation.duration = 2.6

@@ -133,9 +133,6 @@ final class ReduceAnimationsTests: XCTestCase {
         XCTAssertEqual(spin.duration, 0.85)
         XCTAssertEqual(spin.repeatCount, .infinity)
         XCTAssertNil(spin.timingFunction)
-        let sweep = try XCTUnwrap(Motion.loop(.sweep, CABasicAnimation(keyPath: "position.x")))
-        XCTAssertEqual(sweep.duration, 1.3)
-        XCTAssertFalse(sweep.autoreverses)
         let breath = try XCTUnwrap(Motion.loop(.breathe, CAAnimationGroup()))
         XCTAssertEqual(breath.duration, 2.6)
         XCTAssertTrue(breath.autoreverses)
@@ -144,7 +141,6 @@ final class ReduceAnimationsTests: XCTestCase {
         for stilled in [{ Motion.testReduceMotion = true }, { Motion.testReduceMotion = false; Motion.instant = true }] {
             stilled()
             XCTAssertNotNil(Motion.loop(.spin, CABasicAnimation()))
-            XCTAssertNil(Motion.loop(.sweep, CABasicAnimation()))
             XCTAssertNil(Motion.loop(.breathe, CAAnimationGroup()))
             XCTAssertEqual(Motion.pulse().peak, 1)
         }

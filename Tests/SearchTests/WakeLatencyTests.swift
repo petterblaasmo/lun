@@ -120,11 +120,15 @@ final class WakeLatencyTests: XCTestCase {
         let tab = try asleep()
         var drawn: CFTimeInterval?
         var off: CFTimeInterval?
-        tab.$painted.dropFirst().sink { if $0, drawn == nil { drawn = CACurrentMediaTime() } }.store(in: &watching)
         tab.$cover.dropFirst().sink { if $0 == nil, off == nil { off = CACurrentMediaTime() } }.store(in: &watching)
 
         tab.wake()
         XCTAssertNotNil(tab.cover, "The picture covers the page while it comes back")
+        let told = tab.web.onFirstFrame
+        tab.web.onFirstFrame = {
+            if drawn == nil { drawn = CACurrentMediaTime() }
+            told?()
+        }
         attach(tab)
         spin(for: 6) { off != nil }
 

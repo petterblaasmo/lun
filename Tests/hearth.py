@@ -19,7 +19,8 @@ shows. Checked:
   reload, a link followed in it, a sleeping tab's picture;
 - nor a new tab, a page of Lun's own, or one that never came;
 - stopped with Escape, it goes;
-- a tab from last time, a small window and each page of a split have it;
+- a tab from last time, a small window, each page of a split and a peek
+  have it, and a peek kept as a tab takes it along;
 - it breathes where it is looked at, and holds still under Reduce Motion.
 """
 import json
@@ -196,6 +197,23 @@ def small_window():
     sv.cmd({"do": "little", "what": "close"})
 
 
+def peek():
+    # Over a page of its own, so that only the peek's can glow.
+    sv.sp("open", url=BASE + "/now")
+    time.sleep(0.6)
+    by = watched(HELD + 1, lambda: sv.cmd({"do": "peek", "url": BASE + "/silent-peek"}))
+    whole("a peek", by.get("/silent-peek", []))
+    never("the page behind it", by.get("/now", []))
+    sv.cmd({"do": "peek", "url": "close"})
+    time.sleep(0.4)
+    sv.cmd({"do": "peek", "url": BASE + "/silent-kept"})
+    time.sleep(0.6)
+    kept = watched(HELD, lambda: sv.cmd({"do": "ui", "peeklink": "keep"})).get("/silent-kept", [])
+    there = next((i for i, f in enumerate(kept) if f["page"] >= 0.999), None)
+    t.ok("kept as a tab: it never goes until the page is all there", bool(there) and all(f["glow"] >= 0.99 for f in kept[:there]),
+         (there, len(kept), [f for f in kept[:there] if f["glow"] < 0.99][:3]))
+
+
 def breath():
     def breathes():
         """Of the page in front, once its glow is up."""
@@ -239,6 +257,7 @@ def main():
         stopped()
         side_by_side()
         small_window()
+        peek()
         breath()
     finally:
         t.done()

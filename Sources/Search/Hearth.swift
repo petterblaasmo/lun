@@ -10,7 +10,8 @@ import SwiftUI
 /// It lies under the page's view, never over it. A page that has drawn
 /// nothing is kept unseen (PageView.holdForFirstFrame) and fades in once it
 /// has, so the first drawing covers the glow by itself, and nothing waits
-/// for the glow to be taken away.
+/// for the glow to be taken away. The same in a tab, in half of a split, in
+/// a small window and in a peek: they are all StageViews.
 final class Hearth: Breath.Lung {
     var tint: Color? {
         didSet {
@@ -110,7 +111,6 @@ struct HearthWait {
 @MainActor
 final class HearthKeeper {
     private weak var web: PageView?
-    private weak var tab: Tab?
     private var page = HearthWait.Page()
     private var wait = HearthWait()
     private(set) var glow: Hearth?
@@ -120,7 +120,6 @@ final class HearthKeeper {
 
     init(_ web: PageView, of tab: Tab) {
         self.web = web
-        self.tab = tab
         told = tab.$loading.combineLatest(tab.$failure, tab.$cover).sink { [weak self] loading, failure, cover in
             guard let self else { return }
             page.loading = loading
@@ -148,8 +147,7 @@ final class HearthKeeper {
         guard let web, page.drawing != .drawn else { return }
         let stage = web.superview as? StageView
         page.drawing = web.arriving ? .arriving : web.unpainted ? .nothing : .drawn
-        // Not in a peek, which has bones of its own (PeekSkeleton).
-        page.staged = stage?.window != nil && (tab?.delegate as? Browser)?.peekTab !== tab
+        page.staged = stage?.window != nil
         switch wait.look(at: page, now: CACurrentMediaTime()) {
         case .none:
             // Off the stage and still coming, it is kept to go on from.

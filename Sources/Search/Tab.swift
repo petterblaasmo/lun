@@ -524,10 +524,6 @@ final class Tab: ObservableObject, Identifiable, HandsKeysBack {
     /// connection, and which passwords a sign-in box is offered, go by this
     /// one, set when the new page has arrived.
     @Published private(set) var committed: URL?
-    /// The view has drawn its first frame; until then the peek shows its
-    /// skeleton (see PeekSkeleton). True from the start on a WebKit that
-    /// doesn't say when.
-    @Published private(set) var painted = false
     var pageAddress: URL? { committed ?? address }
     /// What the tab says at rest about where its page is (AtRest.swift):
     /// the document that arrived, never one only on its way. A page that
@@ -1532,7 +1528,6 @@ final class Tab: ObservableObject, Identifiable, HandsKeysBack {
         web.onSeen = { [weak self] in self?.tint.refresh(self?.built) }
         web.onLook = { [weak self] in self?.tint.changesSoon(self?.built) }
         web.onFirstFrame = { [weak self] in
-            self?.painted = true
             self?.tint.changed(self?.built)
             // A tab waking from sleep: this view is the page coming back.
             // WebKit puts a page back where it was scrolled to as it first
@@ -1545,7 +1540,6 @@ final class Tab: ObservableObject, Identifiable, HandsKeysBack {
             self?.uncover(after: Motion.duration(.reveal))
         }
         web.holdForFirstFrame()
-        painted = !web.unpainted
         if web.unpainted { web.hearth = HearthKeeper(web, of: self) }
         // Pages follow the appearance of the window they are drawn in, and the
         // window follows Settings › Appearance — so a site that honours

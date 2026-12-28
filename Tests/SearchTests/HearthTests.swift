@@ -347,4 +347,41 @@ final class HearthTests: XCTestCase {
         XCTAssertTrue(hearth(on: stage) === glow)
         XCTAssertEqual(glow.alphaValue, 1)
     }
+
+    // MARK: - in a peek
+
+    private final class Host: NSHostingView<PeekPanel> {
+        var layouts = 0
+
+        override func layout() {
+            layouts += 1
+            super.layout()
+        }
+    }
+
+    /// A peek waits as a tab does, and its breath, Core Animation's, has the
+    /// window laid out for none of its frames.
+    func testAPeekWaitsWithTheSameGlow() async throws {
+        Breath.looked = { _ in true }
+        let server = try LocalPageServer(["/late": .init(type: "text/html", body: "late", breaksOff: 0, holds: 20)])
+        self.server = server
+        let browser = Browser(record: WindowRecord())
+        defer { browser.closeAll() }
+        let tab = Search.Tab(configuration: Web.configuration())
+        tabs.append(tab)
+        tab.go(to: server.url("/late"))
+        let room = CGRect(x: 0, y: 0, width: 1000, height: 700)
+        let host = Host(rootView: PeekPanel(browser: browser, tab: tab, corner: 10, squareTop: false, room: room))
+        host.frame = room
+        _ = window(host)
+        try await until("the glow") { (tab.web.superview as? StageView).flatMap(hearth(on:)) != nil }
+        let stage = try XCTUnwrap(tab.web.superview as? StageView)
+        let glow = try XCTUnwrap(hearth(on: stage))
+        XCTAssertEqual(glow.bounds.size, PeekPanel.rest(in: room.size).size)
+        XCTAssertEqual(glow.tint, browser.washSpace.tint)
+        XCTAssertNotNil(try light(glow).animation(forKey: "breath"))
+        let before = host.layouts
+        try await Task.sleep(for: .seconds(2))
+        XCTAssertLessThan(host.layouts - before, 10)
+    }
 }
