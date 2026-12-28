@@ -84,6 +84,10 @@ struct AddressLine: View {
     /// the window rather than editing the address, as Arc's does (#396).
     var movesWindow = false
 
+    /// The size it is said in: a tab title's in the column, and the same
+    /// whatever the column has above the page.
+    private var size: CGFloat { inColumn ? browser.prefs.sideTitle : 13 }
+
     /// The line's own coordinates, for what is drawn in it at rest
     /// (DrawnAtRest).
     static let space = "addressLine"
@@ -98,10 +102,10 @@ struct AddressLine: View {
     var body: some View {
         // The tab says when its address changes; the browser only which tab.
         if let tab = browser.active {
-            Shown(browser: browser, tab: tab, height: height, inColumn: inColumn, row: row, trailing: trailing,
+            Shown(browser: browser, tab: tab, height: height, size: size, inColumn: inColumn, row: row, trailing: trailing,
                   movesWindow: movesWindow).id(tab.id)
         } else {
-            Empty(browser: browser, height: height, row: row, trailing: trailing, movesWindow: movesWindow)
+            Empty(browser: browser, height: height, size: size, row: row, trailing: trailing, movesWindow: movesWindow)
         }
     }
 
@@ -124,6 +128,7 @@ struct AddressLine: View {
     private struct Empty: View {
         let browser: Browser
         let height: CGFloat
+        let size: CGFloat
         let row: Bool
         let trailing: AnyView?
         let movesWindow: Bool
@@ -136,7 +141,7 @@ struct AddressLine: View {
                 Spacer(minLength: 0)
                 if let trailing { trailing }
             }
-            .font(.system(size: 13))
+            .font(.system(size: size))
             .padding(.leading, row ? 8 : 12)
             .padding(.trailing, trailing == nil ? 12 : 4)
             .frame(maxWidth: .infinity, alignment: .leading)
@@ -158,6 +163,7 @@ struct AddressLine: View {
         @ObservedObject var browser: Browser
         @ObservedObject var tab: Tab
         let height: CGFloat
+        let size: CGFloat
         let inColumn: Bool
         let row: Bool
         let trailing: AnyView?
@@ -221,12 +227,12 @@ struct AddressLine: View {
                             .accessibilityLabel("Not secure")
                     }
                     HStack(spacing: 0) {
-                        AtRestLine(rest: rest, size: 13, ink: greys.ink, dim: greys.muted, says: false, weight: .regular)
+                        AtRestLine(rest: rest, size: size, ink: greys.ink, dim: greys.muted, says: false, weight: .regular)
                             .layoutPriority(1)
                             .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { site = $0 }
                             // Its whole width, uncut, to tell when it is cut.
                             .background {
-                                AtRestLine(rest: rest, size: 13, ink: greys.ink, dim: greys.muted, says: false, weight: .regular)
+                                AtRestLine(rest: rest, size: size, ink: greys.ink, dim: greys.muted, says: false, weight: .regular)
                                     .fixedSize()
                                     .hidden()
                                     .accessibilityHidden(true)
@@ -285,7 +291,7 @@ struct AddressLine: View {
             // "12….0.1"). The status line under the page has the rest
             // (DevStatus.swift).
             .environment(\.devMarkSlot, !dev || row ? .none : puzzleEnds ? .puzzle : .door)
-            .font(.system(size: 13))
+            .font(.system(size: size))
             .padding(.leading, row ? 8 : 12)
             .padding(.trailing, trailing != nil || tab.isWeb && !row ? 4 : 12)
             .frame(maxWidth: .infinity, alignment: .leading)
@@ -629,13 +635,16 @@ struct AddressCard: View {
     let width: CGFloat
     /// The line's own width, which the card keeps until something is typed.
     let line: CGFloat
+    /// The size the line says the address in, kept until then too.
+    let size: CGFloat
 
-    init(browser: Browser, height: CGFloat, width: CGFloat, line: CGFloat) {
+    init(browser: Browser, height: CGFloat, width: CGFloat, line: CGFloat, size: CGFloat = 13) {
         self.browser = browser
         self.typing = browser.typing
         self.height = height
         self.width = width
         self.line = line
+        self.size = size
     }
 
     /// The card's width for a line this wide, in a window this wide: half
@@ -680,7 +689,7 @@ struct AddressCard: View {
                             .frame(width: 16)
                     }
                 }
-                AddressField(browser: browser, size: untouched ? 13 : 15)
+                AddressField(browser: browser, size: untouched ? size : 15)
             }
             .padding(.horizontal, untouched ? 12 : 16)
             .frame(height: untouched ? max(height, 32) : 48)

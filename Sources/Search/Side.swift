@@ -95,14 +95,15 @@ struct SideBar: View {
         /// The rows' own height, the bookmarks over them included, as last
         /// laid out.
         var drawn: CGFloat = 0
-        /// The tab in front and the room when the rows last fitted in a
-        /// room measured: the column on screen, a plain stack at its top.
-        var fitted: (active: Tab.ID?, height: CGFloat)?
+        /// The tab in front, the room and whether the rows were the taller
+        /// ones when they last fitted in a room measured: the column on
+        /// screen, a plain stack at its top.
+        var fitted: (active: Tab.ID?, height: CGFloat, roomy: Bool)?
         /// When a space last came into the scroll (the rows' onChange).
         var arrived: Date?
     }
 
-    /// A tab's line: taller with roomier tabs turned on.
+    /// A tab's line: taller while the Mac's text size is larger.
     private var rowHeight: CGFloat { layout.sideRow }
     /// The column's width: the setting, or where the edge is while it is held.
     private var width: CGFloat { live ?? layout.columnWidth }
@@ -634,7 +635,7 @@ struct SideBar: View {
                 if let place, browser.editingInline {
                     let line = geometry[place]
                     let width = AddressCard.width(for: line.width)
-                    AddressCard(browser: browser, height: layout.sideRow, width: width, line: line.width)
+                    AddressCard(browser: browser, height: layout.sideRow, width: width, line: line.width, size: prefs.sideTitle)
                         .offset(x: prefs.sidePosition == .right ? line.maxX - width : line.minX, y: line.minY)
                 }
             }
@@ -983,6 +984,14 @@ struct SideBar: View {
                                     // scroll stopped where its first one left it.
                                     withAnimation(Store.testing ? nil : Motion.glide) { scroll(proxy, to: representative) }
                                 }
+                                // Every row taller or shorter at once (the
+                                // Mac's text size): the tab you are on stays
+                                // in sight, where the scroll kept its place
+                                // in points and showed other tabs there.
+                                .onChange(of: prefs.roomyTabs) {
+                                    guard !icons, let id = browser.activeSplit?.left ?? browser.activeID else { return }
+                                    withAnimation(Store.testing ? nil : Motion.glide) { scroll(proxy, to: id) }
+                                }
                                 // A turn of the run loop later, as the row across
                                 // the top does it (TabBar.reveal): the folded
                                 // column comes out mid-animation, and asked at
@@ -995,10 +1004,14 @@ struct SideBar: View {
                                 // opened: the stack was at its top, and
                                 // the scroll that takes over starts there too,
                                 // where Arc leaves it (a folder opened is
-                                // opened in place).
+                                // opened in place). Grown past it because
+                                // every row did (the Mac's text size), the
+                                // tab is gone to.
                                 .onAppear {
                                     scrolledSpace = browser.spaceID
-                                    let stayed = room.fitted.map { $0.active == browser.activeID && $0.height == room.height } ?? false
+                                    let stayed = room.fitted.map {
+                                        $0.active == browser.activeID && $0.height == room.height && $0.roomy == prefs.roomyTabs
+                                    } ?? false
                                     room.fitted = nil
                                     guard !stayed, let id = browser.activeID else { return }
                                     // At once too, so a space whose row has just
@@ -1080,7 +1093,7 @@ struct SideBar: View {
 
     private func refit() {
         let now = max(room.needed, room.drawn) <= room.height
-        if now, room.height.isFinite { room.fitted = (browser.activeID, room.height) }
+        if now, room.height.isFinite { room.fitted = (browser.activeID, room.height, prefs.roomyTabs) }
         if Store.testing { SideBar.measured = ["room": room.height, "needed": room.needed, "drawn": room.drawn, "fits": now ? 1 : 0] }
         if fits != now { fits = now }
     }
@@ -3010,7 +3023,7 @@ struct SideBar: View {
                 Quiet(icon: "plus", title: "", height: rowHeight, size: prefs.sideTitle, centred: true) { browser.launch() }
                     .shortcutHelp("New Tab", "file.newTab")
             } else {
-                Quiet(icon: "plus", title: "New Tab", height: rowHeight, size: prefs.sideTitle) { browser.launch() }
+                Quiet(icon: "plus", title: "New Tab", height: rowHeight, size: prefs.sideTitle, mark: prefs.sideMark) { browser.launch() }
                     .shortcutHelp("New Tab", "file.newTab")
             }
         }
@@ -3710,13 +3723,13 @@ private struct SideRow: View, Equatable {
         HStack(spacing: 8) {
             let title = HStack(spacing: 8) {
                 if editing {
-                    TabAddressField(browser: browser)
-                        .frame(height: 16)
+                    TabAddressField(browser: browser, size: prefs.sideTitle - 0.5)
+                        .frame(height: prefs.sideMark)
                 } else {
                     // The site's icon, or with Letters its letter: beside the
                     // title either way, as Settings says (#919).
                     if !tab.isBlank || prefs.glyph == .icons {
-                        Mark(icon: prefs.glyph == .icons ? tab.icon : nil, letter: tab.monogram, size: prefs.roomyTabs ? 18 : 16,
+                        Mark(icon: prefs.glyph == .icons ? tab.icon : nil, letter: tab.monogram, size: prefs.sideMark,
                              dim: putAway || dim, contrast: prefs.highContrastText, globe: prefs.glyph == .icons)
                             // A coding agent at work here: a dot on the
                             // icon's corner, the row as it was.
@@ -3969,6 +3982,8 @@ struct Quiet: View {
     let title: String
     var height: CGFloat = 28
     var size: CGFloat = 12.5
+    /// The width a tab's icon has in the rows around it, so the titles line up.
+    var mark: CGFloat = 16
     /// The icon alone, in the middle: the column of icons' new tab.
     var centred = false
     let act: () -> Void
@@ -3980,8 +3995,8 @@ struct Quiet: View {
             HStack(spacing: 8) {
                 if centred { Spacer(minLength: 0) }
                 Image(systemName: icon)
-                    .font(.system(size: 12))
-                    .frame(width: 16)
+                    .font(.system(size: mark * 0.75))
+                    .frame(width: mark)
                 if !title.isEmpty {
                     Text(title)
                         .font(.system(size: size))

@@ -194,14 +194,14 @@ struct GroupHeading: View {
             if editing {
                 TextField("Group name", text: $draft)
                     .textFieldStyle(.plain)
-                    .font(.system(size: 12.5, weight: .medium))
+                    .font(.system(size: horizontal ? 12.5 : browser.prefs.sideTitle - 0.5, weight: .medium))
                     .frame(width: horizontal ? max(60, Self.width(for: group.name) - 20) : nil)
                     .focused($focused)
                     .onSubmit(commit)
                     .onExitCommand { browser.editingGroupID = nil }
             } else {
                 Text(group.name)
-                    .font(.system(size: horizontal ? 12.5 : 12, weight: horizontal ? .medium : .regular))
+                    .font(.system(size: horizontal ? 12.5 : browser.prefs.sideTitle - 1, weight: horizontal ? .medium : .regular))
                     .lineLimit(1)
                     .truncationMode(.tail)
             }

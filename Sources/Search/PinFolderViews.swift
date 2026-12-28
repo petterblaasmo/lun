@@ -11,7 +11,7 @@ struct PinFolderHeading: View {
     @ObservedObject var browser: Browser
     /// Where this window has its tabs (#502).
     private var layout: TabLayout { browser.layout }
-    /// For the row's size: a tab's own, roomier tabs and all.
+    /// For the row's size: a tab's own, the larger ones and all.
     @ObservedObject var prefs: Preferences
     let folder: PinFolder
     let depth: Int
@@ -37,7 +37,7 @@ struct PinFolderHeading: View {
     }
 
     /// The width a tab row gives its site's icon (SideRow's Mark).
-    private var mark: CGFloat { prefs.roomyTabs ? 17 : 15 }
+    private var mark: CGFloat { prefs.sideMark - 1 }
 
     private var editing: Bool { interactive && browser.editingPinFolder == folder.id }
 
@@ -318,8 +318,8 @@ struct FeedItemRow: View {
             } else {
                 HStack(spacing: 8) {
                     Image(systemName: "doc.text")
-                        .font(.system(size: 10))
-                        .frame(width: 15)
+                        .font(.system(size: prefs.sideTitle - 3))
+                        .frame(width: prefs.sideMark - 1)
                     Text(item.title)
                         .font(.system(size: prefs.sideTitle))
                         .lineLimit(1)
@@ -395,10 +395,11 @@ struct FolderGhost: View {
 
     var body: some View {
         let shape = RoundedRectangle(cornerRadius: 10, style: .continuous)
+        let mark = RowGhost.mark(size)
         HStack(spacing: 8) {
             Image(systemName: "folder")
-                .font(.system(size: 12))
-                .frame(width: 15, height: 15)
+                .font(.system(size: mark * 0.8))
+                .frame(width: mark, height: mark)
             Text(folder.name)
                 .font(.system(size: size))
                 .lineLimit(1)

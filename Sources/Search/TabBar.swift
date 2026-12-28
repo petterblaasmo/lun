@@ -2038,6 +2038,8 @@ enum CarryGuard {
 
 struct TabAddressField: NSViewRepresentable {
     @ObservedObject var browser: Browser
+    /// A little under a title's; the column's grows with its titles.
+    var size: CGFloat = 12.5
 
     func makeCoordinator() -> Coordinator { Coordinator(browser: browser) }
 
@@ -2063,7 +2065,7 @@ struct TabAddressField: NSViewRepresentable {
         field.isBordered = false
         field.drawsBackground = false
         field.focusRingType = .none
-        field.font = .systemFont(ofSize: 12.5)
+        field.font = .systemFont(ofSize: size)
         field.textColor = Palette.NS.ink
         field.cell?.usesSingleLineMode = true
         field.cell?.wraps = false
@@ -2099,6 +2101,7 @@ struct TabAddressField: NSViewRepresentable {
     func updateNSView(_ field: NSTextField, context: Context) {
         let coordinator = context.coordinator
         coordinator.browser = browser
+        if field.font?.pointSize != size { field.font = .systemFont(ofSize: size) }
         if !coordinator.typing, field.stringValue != browser.tabDraft {
             field.stringValue = browser.tabDraft
         }

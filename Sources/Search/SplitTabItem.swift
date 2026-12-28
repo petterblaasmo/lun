@@ -330,13 +330,13 @@ private struct SplitTabHalf: View {
     @ViewBuilder
     private var titleContent: some View {
         if editing {
-            TabAddressField(browser: browser)
-                .frame(height: 16)
+            TabAddressField(browser: browser, size: stacked ? prefs.sideTitle - 0.5 : 12.5)
+                .frame(height: stacked ? prefs.sideMark : 16)
         } else {
             HStack(spacing: stacked ? 8 : 5) {
                 if prefs.glyph == .icons || !tab.isBlank || narrow {
-                    Mark(icon: prefs.glyph == .icons ? tab.icon : nil, letter: tab.monogram, size: stacked ? 16 : 13, dim: dim, globe: prefs.glyph == .icons)
-                        .frame(width: stacked ? 15 : 13, height: stacked ? 15 : 13)
+                    Mark(icon: prefs.glyph == .icons ? tab.icon : nil, letter: tab.monogram, size: stacked ? prefs.sideMark : 13, dim: dim, globe: prefs.glyph == .icons)
+                        .frame(width: stacked ? prefs.sideMark - 1 : 13, height: stacked ? prefs.sideMark - 1 : 13)
                 }
                 if tab.shy {
                     Image(systemName: "eye.slash")
