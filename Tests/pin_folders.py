@@ -102,6 +102,27 @@ try:
     pf(action="open", name="Work")
     st = pf(action="peek", name="Work")
     t.ok("peek: nothing for an open folder", st.get("peek") == [] and st.get("refusal") == "not a folded folder", st.get("peek"))
+    # Move Tab Up and Down (⌃⇧↑, ⌃⇧↓) with a pin in front, as real keys:
+    # past a folder at its level in one press, and never out of its own.
+    def levels():
+        lines = pf(action="state").get("lines") or []
+        return [[x[2] for x in lines if x[1] == depth] for depth in (0, 1)]
+    def nudge(id, up):
+        sv.sp("select", id=id)
+        sv.cmd({"do": "press", "code": 126 if up else 125, "chars": "\uf700" if up else "\uf701",
+                "mods": ["ctrl", "shift", "arrow"]}); time.sleep(0.3)
+        return levels()
+    top, inside = levels()
+    up = top.index("c") > top.index("Work")
+    now = nudge(ids["c"], up)
+    t.ok("keys: c goes past Work in one press", now == [top[::-1], inside], (top, inside, now))
+    now = nudge(ids["c"], not up)
+    t.ok("keys: …and back", now == [top, inside], now)
+    last = inside[-1]
+    now = nudge(ids[last], True)
+    t.ok("keys: the last pin in Work goes up past the other", now == [top, inside[::-1]], (inside, now))
+    now = nudge(ids[last], True)
+    t.ok("keys: …and first there, stays in Work", now == [top, inside[::-1]], now)
     pf(action="off")
     st = pf(action="state")
     t.ok("off: the setting is off (the column draws flat rows)", st.get("setting") is False, st.get("setting"))
