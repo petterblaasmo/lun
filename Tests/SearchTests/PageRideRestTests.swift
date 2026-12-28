@@ -453,12 +453,14 @@ final class PageRideRestTests: XCTestCase {
         browser.toggleFold()
         try await Task.sleep(for: .milliseconds(80))
         browser.activeID = other.id
-        try await rested()
         let shown = try XCTUnwrap(other.built)
+        await eventually("the tab chosen to be on the stage") { shown.superview is StageView }
+        try await rested()
         XCTAssertEqual(place(of: shown), gone)
         settled(shown, "the tab chosen")
         browser.activeID = first.id
-        try await Task.sleep(for: .milliseconds(400))
+        await eventually("the tab left to be back on the stage") { web.superview is StageView }
+        try await rested()
         XCTAssertEqual(place(of: web), gone)
         settled(web, "the tab left and chosen again")
     }
@@ -517,6 +519,11 @@ final class PageRideRestTests: XCTestCase {
         var plain = Transaction()
         plain.disablesAnimations = true
         withTransaction(plain) { browser.folded = folded }
+        // A column that has just changed side is built anew: on GitHub's
+        // Macs the page was looked at before the window had come to it.
+        await eventually(folded ? "the page to have the whole window" : "the column to take its room") {
+            (place(of: web).width < (window.contentView?.bounds.width ?? 0)) != folded
+        }
         try await rested()
         window.contentView?.layoutSubtreeIfNeeded()
         return place(of: web)
@@ -527,15 +534,21 @@ final class PageRideRestTests: XCTestCase {
     /// it, and nothing has moved for a tenth of a second. What never gets
     /// there is for the lines after this to say.
     private func rested() async throws {
+        // Five looks alike as well: see atRest.
         let start = Date()
-        var last: [CGRect] = [], since = start
+        var last: [CGRect] = [], since = start, alike = 0, looks = 0
         try await Task.sleep(for: .milliseconds(100))
-        while Date().timeIntervalSince(start) < 5 {
+        while Date().timeIntervalSince(start) < 5 || looks < 20 {
+            looks += 1
             let webs = windows.compactMap(\.contentView).flatMap(pages)
             let places = webs.flatMap { [$0.frame, place(of: $0)] }
             let held = browsers.contains { $0.foldHold.on || $0.foldingAway || $0.fadeHeld }
-            if held || places != last || !webs.allSatisfy(liesStill) { (last, since) = (places, Date()) }
-            if Date().timeIntervalSince(since) >= 0.1 {
+            if held || places != last || !webs.allSatisfy(liesStill) {
+                (last, since, alike) = (places, Date(), 0)
+            } else {
+                alike += 1
+            }
+            if alike >= 5, Date().timeIntervalSince(since) >= 0.1 {
                 // WebKit's drawing at the size, and the last of the app's
                 // clocks (Motion.glideRested), move no page: waited for as
                 // long as this always did, and no longer where WebKit
