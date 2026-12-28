@@ -602,8 +602,9 @@ struct SearchApp: App {
                     .shortcut("history.show")
                 Button("Downloads…") { browser.showDownloads(keyed: true) }
                     .shortcut("history.downloads")
-                // Only while tabs close by themselves (Closing.swift).
-                if browser.prefs.tabLife != .never {
+                // Only while tabs close by themselves (Closing.swift), or
+                // while a plan you said yes to has put some there.
+                if browser.prefs.tabLife != .never || !browser.archive.tabs.isEmpty {
                     Button("Archived Tabs…") { browser.archiving = true }
                         .shortcut("history.archive")
                 }
@@ -1304,6 +1305,8 @@ struct ContentView: View {
             // A step it holds in a tab of yours in front, before it
             // submits (AgentAsk).
             AgentSubmitQuestion(browser: browser)
+            // Its plan for your tabs, before any of them moves (AgentArrange).
+            AgentArrangeQuestion(browser: browser)
             if let ask = browser.asking, ask.screen, !browser.asksInLittle {
                 ScreenQuestion(browser: browser, ask: ask)
                     .transition(.bar(.bottom))
@@ -1738,6 +1741,10 @@ struct ContentView: View {
                 } else if browser.announcedPopup != nil {
                     // A tab refused as a pop-under: the line opens it.
                     TextLink("Open", size: 13) { browser.openAnnouncedPopup() }
+                } else if browser.announcesPlan {
+                    // An agent's plan carried out: the line takes it back.
+                    // The link alone: a press on the line isn't a wish to.
+                    TextLink("Undo", size: 13) { browser.undoAnnounced() }
                 }
             }
                 .font(.system(size: 13))
@@ -2020,6 +2027,7 @@ struct ContentView: View {
                 guard let window = ownWindow, event.window === window else { return event }
                 Browser.lastClose = nil
                 Browser.lastMove = nil
+                Browser.planJustDone = false
                 // Where a download a click starts sets off from (DownloadFlight).
                 if event.type != .otherMouseDown, let height = window.contentView?.bounds.height {
                     let at = event.locationInWindow
@@ -2156,7 +2164,11 @@ struct ContentView: View {
     /// acts on the key: ⌘W's own close is then the last.
     private static func keyed(_ event: NSEvent) {
         let flags = event.modifierFlags.intersection([.command, .shift, .option, .control])
-        if flags != .command || event.shortcutCharacters != "z" { Browser.lastClose = nil; Browser.lastMove = nil }
+        if flags != .command || event.shortcutCharacters != "z" {
+            Browser.lastClose = nil
+            Browser.lastMove = nil
+            Browser.planJustDone = false
+        }
     }
 
     /// Each browser's key monitor. Kept here rather than in the view, so
@@ -2290,6 +2302,13 @@ struct ContentView: View {
     private func caretIn(_ event: NSEvent) -> Bool {
         event.window?.firstResponder is NSTextView || browser.active?.typing == true
             || browser.active?.built?.inputContext != nil
+    }
+
+    /// Whether ⌘Z has words to take back where the caret is: always in a
+    /// field of Lun's own, on a page once something has been typed.
+    private func undoesTyping(_ event: NSEvent) -> Bool {
+        event.window?.firstResponder is NSTextView
+            || (caretIn(event) && browser.active?.built?.undoManager?.canUndo == true)
     }
 
     /// Menu items wearing a caret key — ⌘ or ⌥ with an arrow — set aside for
@@ -2857,11 +2876,16 @@ struct ContentView: View {
             // The same for a move of tabs into a folder or a group, or out
             // of one, and for tabs put side by side or a divider let go
             // (Browser.lastMove): all of them back in one step.
-            guard browser.prefs.undoReopensTab, let window, event.window === window else { return false }
-            if browser.canUndoMove {
+            // An agent's plan you said yes to is taken back whatever that
+            // setting says, and for longer (PlanUndo): then words typed
+            // since come first.
+            guard let window, event.window === window else { return false }
+            if browser.prefs.undoReopensTab, browser.canUndoMove {
                 browser.undoMove()
-            } else if browser.canUndoClose {
+            } else if browser.prefs.undoReopensTab, browser.canUndoClose {
                 browser.undoClose()
+            } else if browser.canUndoPlan, Browser.planJustDone || !undoesTyping(event) {
+                browser.undoPlan()
             } else {
                 return false
             }
