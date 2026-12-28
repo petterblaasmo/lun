@@ -102,7 +102,8 @@ struct BookmarksBar: View {
         return widths.count
     }
 
-    private var greys: Greys { page.map(Greys.on) ?? .white }
+    @Environment(\.colorSchemeContrast) private var contrast
+    private var greys: Greys { page.map { Greys.on($0, more: contrast == .increased) } ?? .white }
 
     var body: some View {
         let _ = Bench.count("bar")
