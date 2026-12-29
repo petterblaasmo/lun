@@ -1162,6 +1162,13 @@ extension NWConnection {
                 switch state {
                 case .ready: once.run { done.resume() }
                 case .failed(let error): once.run { done.resume(throwing: error) }
+                // The port macOS picked for this end was just taken: another
+                // is picked as it starts over, which it never does by itself.
+                // Given up on, the page got a 502.
+                case .waiting(.posix(.EADDRINUSE)):
+                    queue.asyncAfter(deadline: .now() + 0.05) { [weak self] in
+                        if self?.stateUpdateHandler != nil { self?.restart() }
+                    }
                 case .waiting(let error): once.run { done.resume(throwing: error) }
                 case .cancelled: once.run { done.resume(throwing: Closed()) }
                 default: break

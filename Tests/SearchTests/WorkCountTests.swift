@@ -130,12 +130,20 @@ final class WorkCountTests: XCTestCase {
         let other = try XCTUnwrap(browser.spaces.first { $0.id != home }).id
         // Once each way first: what a space costs the first time it is seen
         // is another matter.
-        browser.switchSpace(to: other)
+        go(browser, other)
         try await settle()
-        browser.switchSpace(to: home)
-        try await check("a space changed") { browser.switchSpace(to: other) }
+        go(browser, home)
+        try await check("a space changed") { go(browser, other) }
         XCTAssertGreaterThan(Bench.bodies["row", default: 0], 0, "its rows are drawn")
-        try await check("a space changed") { browser.switchSpace(to: home) }
+        try await check("a space changed") { go(browser, home) }
+    }
+
+    /// To a space, and the line with its name taken down at once. It goes by
+    /// itself 1.7 s later, which draws the window once more: in the middle of
+    /// the counting, on a Mac slow enough.
+    private func go(_ browser: Browser, _ space: UUID) {
+        browser.switchSpace(to: space)
+        browser.takeBack(about: "space")
     }
 
     func testATabPickedAcrossTheTop() async throws {

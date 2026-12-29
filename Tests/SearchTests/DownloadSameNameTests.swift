@@ -84,8 +84,9 @@ final class DownloadSameNameTests: XCTestCase {
         }
         // Finished, and its file taken away.
         await world.start("/done.bin", in: tab)
-        try await world.wait { !claimed().isEmpty }
-        try await world.wait { world.quiet }
+        // On a quick Mac it can be saved before the first look at its claim.
+        try await world.wait { !claimed().isEmpty || !world.saved.isEmpty }
+        try await world.wait { world.quiet && !world.saved.isEmpty }
         XCTAssertEqual(claimed(), [])
         try FileManager.default.removeItem(at: world.folder.appendingPathComponent("fixture.bin"))
 

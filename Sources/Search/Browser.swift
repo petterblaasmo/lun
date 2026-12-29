@@ -12495,6 +12495,12 @@ extension Browser: WKNavigationDelegate, WKUIDelegate {
             return
         }
 
+        // A framed player sending the page away for a press on it.
+        if stopsPlayer(webView, action, to: url) {
+            decisionHandler(.cancel)
+            return
+        }
+
         // A form leaving an agent's page, on a site you chose to be asked
         // about: nothing of it is sent until you say so (AgentAsk). Decided
         // afresh then, as the page may have changed meanwhile.
@@ -12918,21 +12924,19 @@ extension Browser: WKNavigationDelegate, WKUIDelegate {
         // says so as for any refused pop-up (see PopUnders.swift). Not the
         // link menu's own items, which are yours.
         let page = opener.committed ?? webView.url
-        if clicked, !fromMenu, !beside, Shield.shared.enabled, !Shield.shared.isPaused(on: curtain.host(of: page)),
-           PopUnders.refuses(action.request.url, page: page,
-                             frame: BlockedPopups.site(scheme: action.sourceFrame.securityOrigin.protocol,
-                                                       host: action.sourceFrame.securityOrigin.host),
-                             press: opener.popupGesture.press, sized: popup) {
-            opener.noteBlocked(action.request.url)
-            // Said at the window's foot as well: this one follows your own
-            // press, once for it, and the row's sign may not be on screen
-            // at all (PopUnders.swift). A small window has the sign beside
-            // its address, where you are looking.
-            if LittleWindow.holding(opener.id) == nil,
-               let refused = opener.blockedPopups.last(where: { $0.url == action.request.url }) {
-                announce("Pop-up blocked", popup: (opener.id, refused))
+        var trip: PlayerTrip?
+        if clicked, !fromMenu, !beside, stopsPopUnders(on: page) {
+            let frame = BlockedPopups.site(scheme: action.sourceFrame.securityOrigin.protocol,
+                                           host: action.sourceFrame.securityOrigin.host)
+            let press = opener.popupGesture.press
+            if PopUnders.refuses(action.request.url, page: page, frame: frame, press: press, sized: popup) {
+                refusePopUnder(action.request.url, from: opener)
+                return nil
             }
-            return nil
+            if case .watch(var on) = PopUnders.player(action.request.url, page: page, frame: frame, press: press, sized: popup) {
+                on.opener = opener
+                trip = on
+            }
         }
         // A link clicked open in a new tab, to a site Settings sends to
         // another space: there instead, without its opener, which is in
@@ -12994,6 +12998,7 @@ extension Browser: WKNavigationDelegate, WKUIDelegate {
            !opener.popupGesture.held, // a ⌘ or ⇧ press, whose flags WebKit drops (#392)
            let url = action.request.url, Browser.peekable(url) {
             let page = peekWindow(configuration, from: opener, going: url)
+            page.playerTrip = trip
             opener.popupGesture.opened(page.id)
             return page.web
         }
@@ -13020,6 +13025,7 @@ extension Browser: WKNavigationDelegate, WKUIDelegate {
         tab.popup = popup
         tab.opener = from
         tab.openerSite = MutedSites.site(of: page)
+        tab.playerTrip = trip
         if clicked { opener.popupGesture.opened(tab.id) }
         // A small window's page opening another (X's links out, by way of
         // t.co): a small window of its own, a step down from this one, not a
@@ -13102,6 +13108,69 @@ extension Browser: WKNavigationDelegate, WKUIDelegate {
         return tab.web
     }
 
+    /// Whether pop-unders are refused on this page: where the blocker works.
+    private func stopsPopUnders(on page: URL?) -> Bool {
+        Shield.shared.enabled && !Shield.shared.isPaused(on: curtain.host(of: page))
+    }
+
+    /// The tab says what it was refused, and so does the window's foot: this
+    /// one follows your own press, once for it, and the row's sign may not be
+    /// on screen at all (PopUnders.swift). A small window has the sign beside
+    /// its address, where you are looking.
+    private func refusePopUnder(_ url: URL?, from tab: Tab) {
+        tab.noteBlocked(url)
+        if LittleWindow.holding(tab.id) == nil, let refused = tab.blockedPopups.last(where: { $0.url == url }) {
+            announce("Pop-up blocked", popup: (tab.id, refused))
+        }
+    }
+
+    /// Whether a page is kept from going to `url` because a press on a framed
+    /// player sends it there: the frame sending the page around it away, or a
+    /// page let through for the press going on to a third site.
+    private func stopsPlayer(_ webView: WKWebView, _ action: WKNavigationAction, to url: URL) -> Bool {
+        guard action.targetFrame?.isMainFrame == true, action.navigationType != .backForward, action.navigationType != .reload,
+              let tab = popupTab(for: webView) else { return false }
+        if let trip = tab.playerTrip {
+            // A press or a key of yours on the page since: it goes where you say.
+            if tab.popupGesture.recent() || ProcessInfo.processInfo.systemUptime > trip.until {
+                tab.playerTrip = nil
+            } else if trip.refuses(url) {
+                tab.playerTrip = nil
+                // Said in the opener's window: this one may be a sized one, closing.
+                let from = trip.opener ?? tab
+                (Browsers.all.first { $0.tabs.contains { $0 === from } } ?? self).refusePopUnder(url, from: from)
+                // Its tab was only for this: gone, and back to the player.
+                if trip.opener != nil {
+                    DispatchQueue.main.async { [weak self, weak webView] in
+                        guard let self, let webView else { return }
+                        if self.peekTab === tab { self.closePeek() } else { self.webViewDidClose(webView) }
+                    }
+                }
+                return true
+            } else if trip.once, BlockedPopups.site(of: url) != nil {
+                tab.playerTrip = nil
+            }
+        }
+        let page = tab.committed ?? webView.url
+        let source: WKFrameInfo? = action.sourceFrame
+        guard tab.popupGesture.press?.player != nil, let source, !source.isMainFrame, stopsPopUnders(on: page),
+              ["http", "https"].contains(url.scheme?.lowercased() ?? "") else { return false }
+        // A form posted from something on the player: maybe a payment, and
+        // Open would load the address without what it held.
+        if action.navigationType == .formSubmitted, action.request.httpMethod?.uppercased() == "POST",
+           tab.popupGesture.press?.player == .shown { return false }
+        let origin = source.securityOrigin
+        switch PopUnders.player(url, page: page, frame: BlockedPopups.site(scheme: origin.protocol, host: origin.host),
+                                press: tab.popupGesture.press, sized: false) {
+        case .refuse:
+            refusePopUnder(url, from: tab)
+            return true
+        case .watch(let trip): tab.playerTrip = trip
+        case .open, nil: break
+        }
+        return false
+    }
+
     /// A link clicked open in a tab by Search itself (⌘-click, the middle
     /// button): one click, one tab. When the page's own script already
     /// opened a window for that click, it is the tab — put where the click
@@ -13152,20 +13221,29 @@ extension Browser: WKNavigationDelegate, WKUIDelegate {
         decisionHandler: @escaping (WKNavigationResponsePolicy) -> Void
     ) {
         if response.isForMainFrame { DevToolsPackages.heard(response.response, for: webView) }
-        // An answer with nothing in it, no address and no type: WebKit hands
-        // one over when a page that came past the site's service worker is
-        // moved to a new process as it arrives. youtube.com does it on
-        // macOS 27.0.1 when its worker has gone to sleep. Nothing WebKit can
-        // show, so it was kept as a file, and the page landed in Downloads
-        // as www.youtube.com.html instead of in the tab. Asked for again, the
-        // page comes through; only once, so one that keeps answering like
-        // this is stopped rather than loaded for ever.
-        if response.isForMainFrame, response.response.url == nil {
+        // An answer with nothing in it and no type, which nobody asked to
+        // keep, is no file (EmptyAnswer). The tab's own page is asked for
+        // again, which brings it when WebKit was the one that lost it; only
+        // once, so one that keeps answering like this is stopped, and says
+        // so, rather than loaded for ever.
+        switch EmptyAnswer.verdict(response.response, mainFrame: response.isForMainFrame, showable: response.canShowMIMEType) {
+        case .keep:
+            break
+        case .ignore:
+            decisionHandler(.cancel)
+            return
+        case .askAgain:
             decisionHandler(.cancel)
             let id = ObjectIdentifier(webView)
-            if let url = webView.url, emptyAnswerRetried[id] != url {
+            guard let url = response.response.url ?? webView.url else { return }
+            let tab = popupTab(for: webView)
+            // What a form sent is never sent again, nor asked for without it.
+            if emptyAnswerRetried[id] != url, tab?.dnsRetry.askedByForm(url) != true {
                 emptyAnswerRetried[id] = url
                 webView.load(URLRequest(url: url))
+            } else {
+                tab?.failed(at: url)
+                tab?.failure = EmptyAnswer.nothing
             }
             return
         }
@@ -13874,6 +13952,8 @@ extension Browser: WKNavigationDelegate, WKUIDelegate {
             dropCertificateAsks(for: tab.id)
             tab.signInSent = nil
         }
+        // One came: the next empty answer is worth asking again for too.
+        emptyAnswerRetried[ObjectIdentifier(webView)] = nil
         // A page arrived: the typed guess is spent (HTTPSGuess).
         anyTab(for: webView)?.httpsGuess = nil
         anyTab(for: webView)?.typedVisit?.came(navigation)

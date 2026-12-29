@@ -280,22 +280,41 @@ final class ExtensionPopup: NSObject, WKUIDelegate, WKNavigationDelegate, NSPopo
         button = nil
     }
 
-    /// Closed popups, kept until their page has unloaded.
+    /// Closed popups, kept until their page has heard it goes.
     private var unloading: [WKWebView] = []
 
     /// A closed popup's page goes away as a page does in Chrome, its
-    /// pagehide and all, rather than being let go mid-page: its ports close
-    /// then (see ExtensionShims), and a worker that saves what the popup
-    /// sent it when they do, as VisitMark does its colour, saves it.
+    /// pagehide and unload and all: its ports say goodbye then (`keyed` in
+    /// ExtensionShims), and a worker that saves what the popup sent it when
+    /// they do, as VisitMark does its colour, saves it.
+    ///
+    /// It is told here, and let go once it has heard, or a second later
+    /// whatever it does. A page out of its window doesn't navigate any more,
+    /// and one just let go is told by WebKit as its ports close: what it
+    /// said then reached its worker only now and then.
     private func unload(_ web: WKWebView) {
         web.uiDelegate = nil
         web.navigationDelegate = nil
         unloading.append(web)
-        web.loadHTMLString("", baseURL: nil)
-        DispatchQueue.main.asyncAfter(deadline: .now() + 2) { [weak self] in
+        let gone = { [weak self, weak web] in
+            guard let web else { return }
             self?.unloading.removeAll { $0 === web }
         }
+        web.evaluateJavaScript(Self.goes, in: nil, in: Self.world) { _ in gone() }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 1, execute: gone)
     }
+
+    /// The events a page gets as it goes, once: WebKit's own, as the view
+    /// is let go, stop before the page's listeners.
+    private static let goes = """
+    (() => {
+      for (const name of ["pagehide", "unload"])
+        addEventListener(name, (e) => { if (e.isTrusted) e.stopImmediatePropagation(); }, true);
+      dispatchEvent(new PageTransitionEvent("pagehide", { persisted: false }));
+      dispatchEvent(new Event("unload"));
+      return true;
+    })()
+    """
 
     /// A press on the button of an extension whose popup is up closes it,
     /// as in Chrome — whether the popover is still there (a click on the

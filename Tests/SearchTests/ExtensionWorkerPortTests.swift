@@ -24,10 +24,10 @@ final class ExtensionWorkerPortTests: XCTestCase {
             js.evaluateScript("fixture.subscriptions[0].resolve(1);")
             drain(js)
             XCTAssertEqual(js.evaluateScript("count")?.toInt32(), 1, "content: \(content)")
-            js.evaluateScript("port.nativeDisconnect.fire(port);")
+            js.evaluateScript("const native = fixture.nativePorts[0]; native.nativeDisconnect.fire(native);")
             XCTAssertEqual(js.evaluateScript("count")?.toInt32(), 1)
             XCTAssertEqual(js.evaluateScript("fixture.nativePorts.length")?.toInt32(), 1, "No automatic reconnect")
-            XCTAssertEqual(js.evaluateScript("port.posts.length")?.toInt32(), 1, "No replay")
+            XCTAssertEqual(js.evaluateScript("native.posts.length")?.toInt32(), 1, "No replay")
             XCTAssertNil(js.exception?.toString())
         }
     }
@@ -331,6 +331,87 @@ final class ExtensionWorkerPortTests: XCTestCase {
         js.evaluateScript(ExtensionShims.script.replacingOccurrences(of: "__SEARCH_WORKER_GENERATION__", with: "0"))
         XCTAssertNil(js.exception?.toString())
         return js
+    }
+
+    /// WebKit never tells a worker that one of the extension's own pages has
+    /// gone: Proton Pass's took its popup for open ever after, and asked its
+    /// server and saved its whole cache every 30 seconds (#1804).
+    func testAnExtensionPagesPortSaysGoodbyeLastWhenItsPageGoes() throws {
+        let fixture = URL(fileURLWithPath: #filePath).deletingLastPathComponent()
+            .deletingLastPathComponent().appendingPathComponent("ExtensionWorkerRecovery/shim-harness.js")
+        let harness = try String(contentsOf: fixture, encoding: .utf8)
+        let shim = ExtensionShims.script.replacingOccurrences(of: "__SEARCH_WORKER_GENERATION__", with: "0")
+        func context() throws -> JSContext {
+            let js = try XCTUnwrap(JSContext())
+            js.evaluateScript("const console = { log() {}, error() {} };\n" + harness)
+            js.evaluateScript("const fixture = recoveryFixture(false); Object.assign(globalThis, fixture.root); window = globalThis; top = globalThis;")
+            js.evaluateScript(shim)
+            XCTAssertNil(js.exception?.toString())
+            return js
+        }
+        // The popup's end.
+        let popup = try context()
+        popup.evaluateScript("""
+            const fire = (name, event) => { for (const f of [...(fixture.handlers[name] || [])]) f(event); };
+            const port = chrome.runtime.connect('fixture', { name: 'popup-1' }), native = fixture.nativePorts[0];
+            const [name, key] = native.connectName.split('\\u2060search-port:');
+            const said = (p) => JSON.stringify(p.posts.map((m) => m.__searchBye ? 'bye' : m.message.message));
+            const keys = () => native.posts.every((m) => m.__searchKey === key && (m.__searchBye || Array.isArray(m.message.__searchPort)));
+            addEventListener('unload', () => port.postMessage('last words'));
+            port.postMessage('hello');
+            const second = chrome.runtime.connect({ name: 'two' }); second.disconnect(); second.disconnect();
+            const third = chrome.runtime.connect(null, { name: 'three' });
+            fire('pagehide', { persisted: false }); const hidden = said(native);
+            fire('unload', {});
+            """)
+        XCTAssertNil(popup.exception?.toString())
+        XCTAssertEqual(popup.evaluateScript("port.name")?.toString(), "popup-1", "The extension sees its own name")
+        XCTAssertEqual(popup.evaluateScript("name")?.toString(), "popup-1")
+        XCTAssertEqual(popup.evaluateScript("hidden")?.toString(), #"["hello"]"#, "Its goodbye waits for what it says as it goes")
+        XCTAssertEqual(popup.evaluateScript("said(native)")?.toString(), #"["hello","last words","bye"]"#)
+        XCTAssertEqual(popup.evaluateScript("keys()")?.toBool(), true, "Numbered, and under its key")
+        XCTAssertEqual(popup.evaluateScript("said(fixture.nativePorts[1])")?.toString(), #"["bye"]"#, "So does an explicit disconnect, once")
+        XCTAssertEqual(popup.evaluateScript("said(fixture.nativePorts[2])")?.toString(), #"["bye"]"#, "Every port of the page's")
+        XCTAssertEqual(popup.evaluateScript("fixture.nativePorts.map((p) => p.disconnects).join()")?.toString(), "1,0,1",
+                       "WebKit's disconnect, which closes other pages' ports under the same number, only as the page goes")
+        XCTAssertEqual(popup.evaluateScript("fixture.cancellations > 0")?.toBool(), true)
+        XCTAssertNil(popup.exception?.toString())
+
+        // The other end, which counts the popups open as Proton Pass does.
+        let worker = try context()
+        worker.evaluateScript("""
+            const ports = new Map(), heard = [], gone = [];
+            chrome.runtime.onConnect.addListener(() => {});
+            chrome.runtime.onConnect.addListener((port) => {
+              ports.set(port.name, port);
+              port.onMessage.addListener((m, from) => heard.push(m, from === port));
+              port.onDisconnect.addListener((from) => { ports.delete(from.name); gone.push(from.name, from === port); });
+            });
+            const events = () => { const l = new Set(); return { addListener: f => l.add(f), removeListener: f => l.delete(f), hasListener: f => l.has(f), fire: (...a) => [...l].forEach(f => f(...a)) }; };
+            const own = (name, key) => ({ name: name + '\\u2060search-port:' + key, sender: { url: 'webkit-extension://fixture/popup.html' },
+              onMessage: events(), onDisconnect: events(), posts: [], postMessage(m) { this.posts.push(m); }, disconnect() {} });
+            const a = own('popup-1', 'keyA'), b = own('popup-2', 'keyB');
+            const nativeB = b.onDisconnect;
+            // A website's content script's, which can share the number too.
+            const site = { ...own('site', ''), name: 'site', sender: { url: 'https://example.test/' } };
+            fixture.runtime.onConnect.fire(site); ports.delete('site');
+            fixture.runtime.onConnect.fire(a); fixture.runtime.onConnect.fire(b);
+            const open = () => [...ports.keys()].join();
+            const both = open();
+            // WebKit can hand a message on twice, and to a port that shares the number.
+            const hello = { __searchKey: 'keyA', message: { __searchPort: ['a', 1], message: 'hello' } };
+            for (const p of [a, a, b, site]) p.onMessage.fire(hello);
+            const bye = { __searchKey: 'keyA', __searchBye: true };
+            b.onMessage.fire(bye); const crossed = open();
+            a.onMessage.fire(bye); a.onMessage.fire(bye); const closed = open();
+            nativeB.fire(b); nativeB.fire(b);
+            """)
+        XCTAssertNil(worker.exception?.toString())
+        XCTAssertEqual(worker.evaluateScript("both")?.toString(), "popup-1,popup-2", "Under the names the pages gave")
+        XCTAssertEqual(worker.evaluateScript("JSON.stringify(heard)")?.toString(), #"["hello",true]"#, "Once, on its own port alone")
+        XCTAssertEqual(worker.evaluateScript("crossed")?.toString(), "popup-1,popup-2", "Another page's goodbye isn't this port's")
+        XCTAssertEqual(worker.evaluateScript("closed")?.toString(), "popup-2")
+        XCTAssertEqual(worker.evaluateScript("JSON.stringify(gone)")?.toString(), #"["popup-1",true,"popup-2",true]"#, "Each once, WebKit's own word too")
     }
 
     /// What a worker posts in a port's first moments can come back to its own

@@ -52,11 +52,12 @@ async function test(name, run) { await run(); console.log('PASS ' + name); passe
       state.subscriptions.forEach(s => s.resolve(1));
       await drain();
       assert.equal(disconnected, 1, kind + ' missed confirmed restart');
-      port.nativeDisconnect.fire(port);
+      const native = state.nativePorts[0];
+      native.nativeDisconnect.fire(native);
       assert.equal(disconnected, 1);
       assert.throws(() => port.postMessage({}), /disconnected port/);
       assert.equal(state.nativePorts.length, 1);
-      assert.equal(port.posts.length, 1);
+      assert.equal(native.posts.length, 1);
     });
     await test(kind + ': passive subscription, multiple ports, cancellation, native errors', async () => {
       const state = load(content), first = state.runtime.connect(), second = state.runtime.connect();
@@ -71,9 +72,12 @@ async function test(name, run) { await run(); console.log('PASS ' + name); passe
       assert.equal(state.timers.length, timers, 'port messages add no probing timer');
       second.disconnect(); second.disconnect();
       assert.equal(secondCount, 0, 'caller disconnect is silent');
-      assert.equal(second.disconnects, 1);
+      // The extension's own page says so in words (`keyed` in the shim).
+      const [one, two] = state.nativePorts;
+      assert.equal(two.disconnects, content ? 1 : 0);
+      assert.equal(two.posts.filter(m => m.__searchBye).length, content ? 0 : 1);
       state.runtime.lastError = { message: 'native failure' };
-      first.nativeDisconnect.fire(first);
+      one.nativeDisconnect.fire(one);
       delete state.runtime.lastError;
       assert.equal(nativeError.message, 'native failure');
       state.subscriptions[0].resolve(1);
@@ -81,11 +85,11 @@ async function test(name, run) { await run(); console.log('PASS ' + name); passe
       assert.equal(firstCount, 1); assert.equal(secondCount, 0);
     });
     await test(kind + ': reentrant fresh connection survives, repeated restarts', async () => {
-      const state = load(content), old = state.runtime.connect();
+      const state = load(content), old = state.runtime.connect({ name: 'kept' });
       let fresh, oldCount = 0, freshCount = 0;
       old.onDisconnect.addListener(() => {
         oldCount++;
-        fresh = state.runtime.connect();
+        fresh = state.runtime.connect({ name: 'kept' });
         fresh.onDisconnect.addListener(() => freshCount++);
       });
       state.subscriptions[0].resolve(1);
@@ -95,7 +99,9 @@ async function test(name, run) { await run(); console.log('PASS ' + name); passe
       fresh.postMessage({ question: 'fresh' });
       let response;
       fresh.onMessage.addListener(message => { response = message; });
-      fresh.onMessage.fire({ answer: 'fresh answer' });
+      const [name, key] = state.nativePorts[1].connectName.split('\u2060search-port:');
+      assert.equal(name, 'kept'); assert.equal(!!key, !content);
+      state.nativePorts[1].onMessage.fire(content ? { answer: 'fresh answer' } : { __searchKey: key, message: { answer: 'fresh answer' } });
       // Numbering wrapper on the own-page port still delivers plain replies.
       assert.equal(response.answer, 'fresh answer');
       state.subscriptions[1].resolve(2);
@@ -129,9 +135,13 @@ async function test(name, run) { await run(); console.log('PASS ' + name); passe
     });
     await test(kind + ': leaving the page closes its port and cancels', async () => {
       for (const persisted of [true, false]) {
-        const state = load(content), port = state.runtime.connect();
-        state.handlers.pagehide.forEach(f => f({ persisted })); await drain();
+        const state = load(content);
+        state.runtime.connect();
+        const port = state.nativePorts[0], fire = name => [...state.handlers[name] || []].forEach(f => f({ persisted }));
+        fire('pagehide'); await drain();
+        if (!content && !persisted) { assert.equal(port.posts.length, 0, 'not before its last words'); fire('unload'); }
         assert.equal(port.disconnects, 1);
+        assert.equal(port.posts.filter(m => m.__searchBye).length, content ? 0 : 1);
         assert.ok(state.cancellations > 0);
       }
     });
