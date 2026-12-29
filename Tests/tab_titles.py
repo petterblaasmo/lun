@@ -75,15 +75,24 @@ def sweep(t, tag, counts, opened):
 def main():
     t = sv.T()
     try:
+        # Without the row of the address above the page, the tab you're on says
+        # it itself (saysAddressOnTab), its title after.
+        sv.setup(sidebar=False, **{"tabs.address": True, "address.shown": False}); sv.launch()
+        few = []
+        sweep(t, "no address row", [4], few)
+        sv.sp("select", id=few[2])
+        said = sweep(t, "no address row, picked", [4, 6], few)
+        t.ok("the tab you're on said its address where there was room", said > 0, said)
+        sv.quit()
+
         sv.setup(sidebar=False, **{"tabs.groups": True, "tabs.address": True}); sv.launch()
         opened = []
         sweep(t, "loose", [4], opened)
 
-        # The tab you're on is one in the middle of the row, saying its
-        # address while there is room for it beside its port, its title after.
+        # The tab you're on is one in the middle of the row.
         sv.sp("select", id=opened[2])
         said = sweep(t, "picked", [4, 6, 8, 10, 12], opened)
-        t.ok("the tab you're on said its address where there was room", said > 0, said)
+        t.ok("with the row above the page saying the address, the tab doesn't", said == 0, said)
 
         # A pinned square and a group take their room off the top.
         sv.cmd({"do": "pin", "id": opened[0]})

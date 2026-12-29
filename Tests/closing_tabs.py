@@ -99,10 +99,12 @@ try:
     t.ok("pair: the draft gone, both close", by(st, l2) is None and by(st, r2) is None, urls(st))
 
     # A private tab stays: nothing could bring it back. Last of these, since
-    # a page opened from a private tab is private too.
-    sv.sp("private"); time.sleep(0.5)
-    shy = next(x["id"] for x in sv.sp("state")["tabs"] if x["shy"])
-    sv.page("after"); sv.sp("age", id=shy, seconds=2 * HOUR); st = sv.sp("tidy")
+    # a page opened from a private tab is private too. Another one in front of
+    # it: private tabs may have a window of their own, where one alone is on
+    # screen, which would keep it by itself.
+    shy = sv.cmd({"do": "open", "url": f"{sv.BASE}/shy", "private": True})["id"]; time.sleep(0.5)
+    sv.cmd({"do": "open", "url": f"{sv.BASE}/after", "private": True}); time.sleep(0.5)
+    sv.sp("age", id=shy, seconds=2 * HOUR); st = sv.sp("tidy")
     t.ok("private: stays however long it is left", by(st, shy) is not None and by(st, shy)["staysReason"] == "private", by(st, shy))
     sv.sp("close", id=shy)
 

@@ -41,7 +41,7 @@ W = w_key()
 
 
 def press(shift=False):
-    a = sv.cmd({"do": "keyeq", "code": W, "chars": "w", "mods": ["shift"] if shift else []})
+    a = sv.cmd({"do": "keyeq", "code": W, "chars": "W" if shift else "w", "mods": ["shift"] if shift else []})
     time.sleep(0.8)
     return a
 

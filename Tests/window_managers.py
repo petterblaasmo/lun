@@ -93,8 +93,10 @@ def main():
         at(600, y); time.sleep(0.5)
         v, movable, _ = at(600, y)
         t.ok("column: the band along the top over the page is movable", movable, v)
-        v, movable, _ = at(200, y)
-        t.ok("column: the column's own band beside the lights is movable", movable, v)
+        # Between the lights and the column's own buttons.
+        band = [(x, *at(x, y)[:2]) for x in range(int(lights[2][0]) + 14 if lights else 80, 230, 4)]
+        t.ok("column: the column's own band beside the lights is movable", any(v == "Strip" and m for _, v, m in band), band)
+        t.ok("column: over its buttons it isn't", any(not m for _, v, m in band if v != "Strip"), band)
         v, movable, bar = at(60, 140)
         t.ok("column: over the column's rows, under the title bar, the window is movable (was not)",
              movable and not bar, (v, movable, bar))

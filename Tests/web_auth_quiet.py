@@ -208,7 +208,8 @@ def main():
         r = flow(page, {"url": f"{SITE}/now", "interactive": True})
         print("  interactive:", r)
         t.ok("interactive: still answered through its tab", r and "code=now" in (r.get("ok") or ""), r)
-        t.ok("interactive: its tab gone again", tabs() == before, (before, tabs()))
+        # But for the empty tab that was in front, which goes as another comes.
+        t.ok("interactive: its tab gone again", tabs() == [u for u in before if u], (before, tabs()))
         t.ok("nothing reached a screen", "onScreen" not in sv.cmd({"do": "probe"}))
     finally:
         t.done(); sv.finish(); shutil.rmtree(work, ignore_errors=True)

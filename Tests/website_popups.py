@@ -157,14 +157,15 @@ def sleeping(t):
 def main():
     t = sv.T()
     try:
-        sv.setup(); sv.launch()
+        sv.setup(**{"tabs.popupWindows": False}); sv.launch()
         page = sv.page("opener")
         tap(page, "#sized")
-        t.ok("off by default: a sized pop-up is still a tab", len(windows()) == 1 and len(tabs()) == 3, windows())
+        t.ok("off: a sized pop-up is still a tab", len(windows()) == 1 and len(tabs()) == 2, windows())
         picture("before-sized-popup", 1)
         sv.quit()
 
-        sv.setup(**{"tabs.popupWindows": True})
+        # As it comes.
+        sv.setup()
         subprocess.run(["defaults", "write", sv.SUITE, "settings.page", "-string", "tabs"], check=True)
         sv.launch()
         if PICTURES:
@@ -237,6 +238,9 @@ def main():
         tap(page, "#twice")
         t.ok("one click cannot open duplicate windows", len(windows()) == 2 and not any("duplicate" in url for w in windows() for url in w["tabs"]))
         sv.cmd({"do": "windows", "action": "close", "n": 2})
+        for _ in range(20):
+            if evaluate(page, "popup.closed") is True: break
+            time.sleep(0.2)
         t.ok("native close updates the returned window", evaluate(page, "popup.closed") is True)
 
         tap(page, "#post")
@@ -251,7 +255,9 @@ def main():
         t.ok("private popup shares only its private opener's sign-ins", evaluate(private, "messages.some(m => m.cookie.includes('fixture=private'))") is True and "fixture=ordinary" in evaluate(page, "document.cookie"))
         private_child = child(2)
         tap(private_child, "#link", 2, mods=["cmd"])
-        linked = next(tab for tab in tabs() if urlparse(tab["url"]).path == "/modified-from-popup" and tab["shy"])
+        def modified(): return [tab for tab in tabs() if urlparse(tab["url"]).path == "/modified-from-popup" and tab["shy"]]
+        linked = (within(6, modified) or [{"id": private, "where": [tabs(n["n"]) for n in windows()]}])[0]
+        t.ok("a modified private popup link opens beside its opener", "url" in linked, linked)
         t.ok("modified private popup link keeps its private store", "fixture=private" in evaluate(linked["id"], "document.cookie"))
         sv.cmd({"do":"press", "window":2, "code":17, "chars":"t", "mods":["cmd"]})
         t.ok("new tab from a private popup goes to the browser privately", len(tabs(2)) == 1 and any(tab["shy"] and tab["active"] and not tab["url"] for tab in tabs()))

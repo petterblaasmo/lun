@@ -78,8 +78,12 @@ def main():
         # A link from another app, the way macOS hands a file over.
         sv.cmd({"do": "windows", "action": "link", "url": target.as_uri()})
         time.sleep(1.5)
-        shown = [i for i, u in tabs() if u.endswith("/b/target.html")]
-        t.ok("an .html handed over by another app opens", shown and "TARGET PAGE" in text(shown[0]), tabs())
+        # In a small window, as links from other apps open.
+        littles = sv.cmd({"do": "windows"}).get("littles", [])
+        got = sv.cmd({"do": "eval", "little": True, "js": "document.body.innerText"}).get("value")
+        t.ok("an .html handed over by another app opens", len(littles) == 1 and littles[0].endswith("/b/target.html")
+             and "TARGET PAGE" in str(got), (littles, got))
+        sv.cmd({"do": "little", "what": "close"})
 
         tid = page()
         sv.cmd({"do": "tap", "id": tid, "selector": "#same"})
