@@ -33,7 +33,7 @@
 - Previous Visited Tab and Next Visited Tab go back and forward through the tabs you were on. Give them a key in Settings › Shortcuts. ⌃⇧↑ and ⌃⇧↓ move pins as well as tabs.
 - When a link opens another app, such as Zoom or Figma, the page it leaves behind closes by itself. ⇧⌘T brings it back.
 - With Lun behind another app, the window's red, yellow and green buttons no longer have grey over them as you point at them.
-- The tabs under a coloured group no longer jump as you go to another space, one press of Escape puts ⌘T's empty field away, and Site Settings… works at once on a pin you just made in the column of icons.
+- The tabs under a coloured group no longer jump as you go to another space, one press of Escape puts ⌘T's empty field away, and Site Settings… works at once on a pin you just made in the column of icons. A page you stop the moment you've asked for it no longer looks as if it goes on loading.
 
 ### Peek, small windows and the side panel
 
