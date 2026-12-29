@@ -87,6 +87,28 @@ extension GroupDropFrames {
     }
 }
 
+/// A group's mark: a dot in its colour, or a ring in `quiet` for one without
+/// a colour. A pin folder has a folder there, so the two are told apart at a
+/// glance (#1950). Decoration: what is said of a group is said in words.
+/// With Increase Contrast on the dot has the ring too: orange on white, or
+/// any of them on its own colour's wash, is too faint an edge by itself.
+struct GroupMark: View {
+    @Environment(\.colorSchemeContrast) private var contrast
+    let colour: Int?
+    let size: CGFloat
+    let quiet: Color
+
+    var body: some View {
+        let coloured = colour.map { $0 > 0 && Spaces.colours.indices.contains($0) } ?? false
+        ZStack {
+            if let colour, coloured { Circle().fill(Spaces.colours[colour]) }
+            if !coloured || contrast == .increased { Circle().strokeBorder(quiet, lineWidth: 1.25) }
+        }
+        .frame(width: size, height: size)
+        .accessibilityHidden(true)
+    }
+}
+
 /// A quiet name above the tabs it contains, in either layout.
 struct GroupHeading: View {
     @Environment(\.greys) private var greys
@@ -172,7 +194,7 @@ struct GroupHeading: View {
         .contentShape(RoundedRectangle(cornerRadius: 6, style: .continuous))
         .onTapGesture(perform: fold)
         .help(group.collapsed ? "\(group.name) — folded" : group.name)
-        .modifier(SpokenHeading(name: group.name, folded: group.collapsed, fold: fold))
+        .modifier(SpokenHeading(kind: .group, name: group.name, folded: group.collapsed, fold: fold))
         .modifier(GroupHeadingShared(browser: browser, group: group, dragSpace: dragSpace, dropping: $dropping,
                                      height: Self.compactHeight))
         .onHover { hovering = $0 }
@@ -195,8 +217,15 @@ struct GroupHeading: View {
         }
     }
 
+    /// In the column its mark stands in line with the icons of the tabs beside
+    /// it, its name with their titles, and its own tabs a step in under it.
+    /// Across the top the band says which tabs are the group's.
     private var longFace: some View {
         HStack(spacing: 8) {
+            if !horizontal {
+                GroupMark(colour: group.colour, size: browser.prefs.sideMark / 2, quiet: titleColour(hovering: false))
+                    .frame(width: browser.prefs.sideMark, height: browser.prefs.sideMark)
+            }
             if editing {
                 TextField("Group name", text: $draft)
                     .textFieldStyle(.plain)
@@ -237,7 +266,7 @@ struct GroupHeading: View {
         longFace
         .contentShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
         .onTapGesture { if !editing { fold() } }
-        .modifier(SpokenHeading(name: group.name, folded: group.collapsed, editing: editing, fold: fold))
+        .modifier(SpokenHeading(kind: .group, name: group.name, folded: group.collapsed, editing: editing, fold: fold))
         .modifier(GroupHeadingShared(browser: browser, group: group, dragSpace: dragSpace, dropping: $dropping,
                                      horizontal: horizontal, height: horizontal ? 28 : Self.height))
         .onHover { hovering = $0 }

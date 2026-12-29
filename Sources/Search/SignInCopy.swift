@@ -35,7 +35,7 @@ enum SignInStart: CaseIterable {
     /// In the card, three to the column's width.
     var name: String {
         switch self {
-        case .shared: "As now"
+        case .shared: "Shared"
         case .copied: "A copy"
         case .fresh: "Fresh"
         }
@@ -54,23 +54,36 @@ enum SignInStart: CaseIterable {
     var nameInMenu: String {
         switch self {
         case .shared: "Same as your other spaces"
-        case .copied: "A copy to start with"
-        case .fresh: "None, signed out"
+        case .copied: "Its own, from a copy"
+        case .fresh: "Its own, signed out"
         }
     }
 
-    /// The line under the choice. `home`: the space the copy is of, by name,
-    /// where "your other spaces" could be taken for another (SignInCopy.home).
-    func saying(home: String? = nil) -> String {
+    /// The line under the choice. A space with sign-ins of its own has its
+    /// own history too (Spaces.history), but never its own bookmarks or
+    /// extensions: those are its profile's. It says so, as such a space was
+    /// taken for a profile (#1958). `home`: the name of the space the copy is
+    /// of, where "your other spaces" could mean another (SignInCopy.home).
+    /// `apart`: every space of the profile has sign-ins of its own, as in
+    /// one made from a space (SpaceMove), so there are none to share or copy.
+    func saying(home: String? = nil, apart: Bool = false) -> String {
         switch self {
-        case .shared: "Signed in wherever your other spaces are."
+        case .shared where apart: "Its own tabs and pins. " + SignInStart.noneShared
+        case .copied where apart: "Its own sign-ins and history. " + SignInStart.noneShared
+        case .shared: "Its own tabs and pins. Signed in wherever your other spaces are."
         case .copied:
-            "Its own cookies, starting with a copy of the sign-ins in "
+            "Its own sign-ins and history, starting with a copy of the sign-ins in "
                 + (home.map { "“\($0)”" } ?? "your other spaces")
-                + ", for most sites. Signing out in one leaves the other."
-        case .fresh: "Its own cookies and sign-ins, starting from none."
+                + ", for most sites. Signing out in one leaves the other. " + SignInStart.stillShared
+        case .fresh: "Its own sign-ins and history, starting signed out. " + SignInStart.stillShared
         }
     }
+
+    /// The store the profile's spaces would share is empty (Profiles.store).
+    static let noneShared = "Your other spaces keep their sign-ins to themselves, so it starts signed out."
+
+    /// What no space has of its own, and what does.
+    static let stillShared = "Bookmarks and extensions stay shared: a profile has its own."
 }
 
 enum SignInCopy {
@@ -83,6 +96,12 @@ enum SignInCopy {
     static func home(among spaces: [Space], owns: (UUID) -> Bool) -> String? {
         guard spaces.contains(where: { owns($0.id) }) else { return nil }
         return spaces.first { !owns($0.id) }?.name
+    }
+
+    /// Whether no space shares its sign-ins, so that a new one has none to
+    /// share or to copy.
+    static func apart(_ spaces: [Space], owns: (UUID) -> Bool) -> Bool {
+        !spaces.isEmpty && spaces.allSatisfy { owns($0.id) }
     }
 
     /// What is copied of a store's cookies: every one that can be set back as

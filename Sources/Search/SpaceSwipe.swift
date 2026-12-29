@@ -885,8 +885,11 @@ struct NewSpaceCard: View {
     static var staged: (name: String, icon: String?, colour: Int, signIns: SignInStart)?
 
     private var saying: String {
-        signIns.saying(home: SignInCopy.home(among: browser.spaces, owns: Spaces.ownsStore))
+        signIns.saying(home: SignInCopy.home(among: browser.spaces, owns: Spaces.ownsStore), apart: apart)
     }
+
+    /// Whether no space here shares its sign-ins.
+    private var apart: Bool { SignInCopy.apart(browser.spaces, owns: Spaces.ownsStore) }
 
     var body: some View {
         Group {
@@ -896,7 +899,7 @@ struct NewSpaceCard: View {
                     pick(size: 13, box: CGSize(width: 28, height: 26))
                     field
                         .frame(width: Self.field(in: room))
-                    Segmented(options: SignInStart.allCases.map { ($0, $0.nameInBar) }, selection: $signIns)
+                    Segmented(options: SignInStart.allCases.map { ($0, $0 == .shared && apart ? $0.name : $0.nameInBar) }, selection: $signIns)
                         .fixedSize()
                         .help(saying)
                     Pill("Cancel") { cancel() }

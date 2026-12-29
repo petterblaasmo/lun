@@ -178,8 +178,11 @@ final class TabSpokenTests: XCTestCase {
 
     // MARK: - headings
 
-    func testAHeadingSaysWhetherItIsOpen() {
-        XCTAssertEqual(SpokenHeading.words(folded: false), "Expanded")
-        XCTAssertEqual(SpokenHeading.words(folded: true), "Collapsed")
+    /// A group and a pin folder look and fold much alike: said apart (#1950).
+    func testAHeadingSaysWhatItIsAndWhetherItIsOpen() {
+        XCTAssertEqual(SpokenHeading.words(.group, folded: false), "Group, Expanded")
+        XCTAssertEqual(SpokenHeading.words(.group, folded: true), "Group, Collapsed")
+        XCTAssertEqual(SpokenHeading.words(.folder, folded: false), "Folder, Expanded")
+        XCTAssertEqual(SpokenHeading.words(.folder, folded: true), "Folder, Collapsed")
     }
 }

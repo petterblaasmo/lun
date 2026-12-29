@@ -52,15 +52,8 @@ struct DeletedSpace: Codable {
     /// not brought back yet, and with none of them open the profile's files.
     /// A private window has none of the space's tabs, nor the space its.
     @MainActor static func of(_ space: Space, asked: Browser? = nil) -> DeletedSpace? {
-        let others = Browsers.saved.filter { $0 !== asked && $0.profileID == space.profileID }
-        let windows = (asked.map { $0.isPopup || $0.isPrivate ? [] : [$0] } ?? []) + others
-        // Its pins are the list's, which a row on screen changes as it is
-        // written (Browser.writeSession).
-        for window in windows where window.spaceID == space.id { window.writeSession(now: true) }
+        let rows = rows(of: space, asked: asked)
         let pins = Pins.defs(space.id)
-        var rows = windows.compactMap { $0.allRows()[space.id.uuidString] }
-        if !windows.contains(where: \.usesFiles) { rows.append(Session.read(space: space.id)) }
-        rows += Browsers.waitingRows(of: space.id)
 
         // Said as it is now: with another id, or once it isn't the first
         // space or the home, what goes without saying is something else.
@@ -73,6 +66,18 @@ struct DeletedSpace: Codable {
                                 away: PutAwayGroups.shared.kept(in: space.id),
                                 route: own ? BrowserProxy.shared.routes[SpaceProxy.key(space: space.id)] : nil)
         return made.isEmpty ? nil : made
+    }
+
+    /// Its row in each of those windows, the asked one's first.
+    @MainActor static func rows(of space: Space, asked: Browser?) -> [Session.Shape] {
+        let others = Browsers.saved.filter { $0 !== asked && $0.profileID == space.profileID }
+        let windows = (asked.map { $0.isPopup || $0.isPrivate ? [] : [$0] } ?? []) + others
+        // Its pins are the list's, which a row on screen changes as it is
+        // written (Browser.writeSession).
+        for window in windows where window.spaceID == space.id { window.writeSession(now: true) }
+        var rows = windows.compactMap { $0.allRows()[space.id.uuidString] }
+        if !windows.contains(where: \.usesFiles) { rows.append(Session.read(space: space.id)) }
+        return rows + Browsers.waitingRows(of: space.id)
     }
 
     /// Kept, before it is deleted. `bySync`: another Mac deleted it. False
@@ -222,7 +227,7 @@ extension Browser {
            readRow(id).tabs.count == back.row.tabs.count {
             Backups.own.drop(kept)
         }
-        switchSpace(to: id)
+        switchSpace(to: id, keepsPin: false)
     }
 }
 

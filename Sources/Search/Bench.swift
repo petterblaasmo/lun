@@ -5448,6 +5448,14 @@ final class Bench {
             } else if request["fold"] as? Bool == true {
                 guard let group else { answer(["error": "no group “\(named)”"]); return }
                 browser.toggleTabGroup(group.id)
+            } else if let into = request["into"] as? String {
+                // Move Group Into, from its heading's menu.
+                guard let group, let other = browser.tabGroups.first(where: { $0.name == into }) else { answer(["error": "no group “\(named)” or “\(into)”"]); return }
+                browser.nestTabGroup(group.id, into: other.id)
+            } else if let on = request["rename"] as? Bool {
+                // Rename Group, from its heading's menu: the field, up or not.
+                guard let group else { answer(["error": "no group “\(named)”"]); return }
+                browser.editingGroupID = on ? group.id : nil
             } else if request["keep"] as? Bool == true {
                 // Keep as Folder, from its heading's menu.
                 guard let group, browser.canKeepAsFolder(group.id) else { answer(["error": "no group “\(named)” to keep"]); return }
@@ -8146,11 +8154,20 @@ final class Bench {
                 }
             case "menu":
                 // A space chosen from the space's menu, by its title, as a click would.
-                let menu = SpaceMenu.menu(for: browser)
+                // "in": a submenu's title, for a line of that one.
+                var menu = SpaceMenu.menu(for: browser)
+                if let holder = request["in"] as? String {
+                    guard let sub = menu.items.first(where: { $0.title == holder })?.submenu else { answer(["error": "no “\(holder)” in the menu"]); return }
+                    menu = sub
+                }
                 guard let at = menu.items.firstIndex(where: { $0.title == request["title"] as? String && $0.action != nil }) else {
                     answer(["error": "no such space in the menu"]); return
                 }
                 menu.performActionForItem(at: at)
+            case "undomove":
+                // Undo on the line that says a space went to another profile.
+                guard browser.announcesPlan else { answer(["error": "nothing to undo", "announcement": browser.announcement ?? ""]); return }
+                browser.undoAnnounced()
             case "back":
                 // File › Bring Back a Space as it would open, or a line in
                 // it, by its title, chosen as a click would.
@@ -8185,6 +8202,10 @@ final class Bench {
                 "proxyMenu": (SpaceMenu.menu(for: browser).items.first { $0.title == "Proxy" }?.submenu?.items ?? []).map { item -> [String: Any] in
                     ["title": item.title, "on": item.state == .on, "enabled": item.action != nil, "tip": item.toolTip ?? ""]
                 },
+                // Move to Profile as it would open; [] without one.
+                "moving": (SpaceMenu.menu(for: browser).items.first { $0.title == "Move to Profile" }?.submenu?.items ?? [])
+                    .filter { !$0.isSeparatorItem }.map { ["title": $0.title, "enabled": $0.isEnabled && $0.action != nil] },
+                "announcement": browser.announcement ?? "", "canUndoMove": SpaceMove.canUndo(in: browser),
                 "parked": browser.parked.map { [$0.key.uuidString: $0.value.tabs.count] },
                 "tabs": browser.tabs.count,
                 "making": browser.makingSpace,
@@ -8252,7 +8273,8 @@ final class Bench {
                 "swipe": Double(browser.spaceSwipe),
                 // Each space off screen as a swipe draws it passing by
                 // (Parked.drawn): its groups, folded or not, and their tabs.
-                "drawn": Dictionary(uniqueKeysWithValues: browser.parked.map { id, row in
+                "drawn": Dictionary(uniqueKeysWithValues: browser.parked.keys.map { id in
+                    let row = browser.arrivingRow(id)
                     let (groups, loose) = row.drawn(groupsOn: browser.prefs.usesTabGroups, splitView: browser.prefs.splitView)
                     return (browser.spaces.first { $0.id == id }?.name ?? id.uuidString, [
                         "groups": groups.map { ["name": $0.group.name, "collapsed": $0.group.collapsed,
