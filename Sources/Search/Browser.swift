@@ -640,6 +640,9 @@ final class Browser: NSObject, ObservableObject {
     /// Folded already, the page having the room, and standing there whole
     /// until WebKit has drawn the page under it: it fades then.
     @Published var fadeWaits = false
+    /// The other way: out already, for everything that asks, and still clear
+    /// for the turn it is put in its place in, before it fades in.
+    @Published var fadeComes = false
     var fadeTicket = 0
     /// The window's buttons are laid out for the start of the row above the
     /// page now, not for the column (see LightsRide, which turns it half way
@@ -10131,7 +10134,7 @@ final class Browser: NSObject, ObservableObject {
         // An archive of a feed or JSON held Lun's drawing of it.
         if let data = tab.showsData {
             let file = file.pathExtension.lowercased() != "webarchive" ? file
-                : Browser.free(DataPages.name(of: tab.web.url, data), in: file.deletingLastPathComponent())
+                : DownloadNames.free(DataPages.name(of: tab.web.url, data), in: file.deletingLastPathComponent())
             return Browser.sent(in: tab) { [weak self] bytes in
                 guard let self else { finished?(false); return }
                 keep(bytes.map { .success($0) } ?? .failure(CocoaError(.fileReadUnknown)), at: file,

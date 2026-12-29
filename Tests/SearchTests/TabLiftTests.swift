@@ -152,7 +152,10 @@ final class TabLiftTests: XCTestCase {
         XCTAssertFalse(first.isVisible)
         XCTAssertEqual(lift.shown, browser.tabs[1].id)
         XCTAssertEqual(lift.doing, .carried)
-        XCTAssertEqual(lift.content?.window?.alphaValue, 1)
+        // Not by its alpha: no window in the tests has any (NoWindows).
+        let second = try XCTUnwrap(lift.content?.window)
+        XCTAssertFalse(second === first)
+        XCTAssertTrue(second.isVisible)
     }
 
     // MARK: - never left behind

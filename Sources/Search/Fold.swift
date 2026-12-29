@@ -296,8 +296,13 @@ extension Browser {
     /// Motion a fade where it stands (Motion.fadesColumn). Fading, the
     /// column is held in its place (`fadeHeld`) while its opacity goes, and
     /// only then sent off the window's edge, where it waits for the next
-    /// time; coming back, it is put in its place, still clear, a turn
-    /// before it fades in.
+    /// time; coming back, it is put in its place, still clear (`fadeComes`),
+    /// a turn before it fades in.
+    ///
+    /// `change` is made before this returns, either way: what asks about the
+    /// column straight after gets the answer as it now is. Made a turn later,
+    /// it was made after what came in between: out for a look and in again
+    /// at once, the column stayed out.
     ///
     /// Nothing else moves: the page takes or gives its room at once. What
     /// WebKit has yet to draw of it is then where the column stands
@@ -323,19 +328,29 @@ extension Browser {
                 fadeHeld = true
                 fadesDocked = docking
             }
-            if !out { fadeWaits = true }
+            if out {
+                // Only one that is gone: out over the page and now beside
+                // it, or still waiting to go, it stands there in full.
+                if !there, folded, !peeking, !fadeWaits { fadeComes = true }
+            } else if !fadeComes {
+                fadeWaits = true
+            }
         }
         // Only the column's opacity is animated, by its own modifier (see
         // Fold), as `lightsOff` changes there: in a turn of its own, or it
         // would go with the change above, which nothing may animate.
         if out {
-            let come: () -> Void = { [weak self] in
-                withTransaction(Transaction()) {
-                    if self?.fadeWaits == true { self?.fadeWaits = false }
-                    change()
+            withTransaction(Transaction()) {
+                if fadeWaits { fadeWaits = false }
+                change()
+                if there, fadeComes { fadeComes = false }
+            }
+            if fadeComes {
+                DispatchQueue.main.async { [weak self] in
+                    guard let self, self.fadeComes else { return }
+                    withTransaction(Transaction()) { self.fadeComes = false }
                 }
             }
-            if there { come() } else { DispatchQueue.main.async { come() } }
             fadeEnds(ticket)
             return
         }
@@ -352,7 +367,11 @@ extension Browser {
             // Asked before the page is given its room: it goes by its size.
             Browser.drawn(pages, within: Browser.drawnWithin, go)
         }
-        withTransaction(Transaction()) { change() }
+        withTransaction(Transaction()) {
+            change()
+            // Sent away before it had begun to show: it stays clear.
+            if fadeComes { fadeComes = false }
+        }
     }
 
     /// The column faded, `ticket`'s fade being the last asked for: let go
@@ -1052,9 +1071,10 @@ struct Fold: View {
     }
 
     /// The column gone, or going. Fading, it stands there whole until the
-    /// page under it is drawn (Browser.moveColumn).
+    /// page under it is drawn, and comes back a turn after it is out
+    /// (Browser.moveColumn).
     private var lightsOff: Bool {
-        browser.folded && !browser.peeking && !browser.fadeWaits
+        browser.fadeComes || browser.folded && !browser.peeking && !browser.fadeWaits
     }
 
     /// The column out over the page, its shadow on it: for a look, and

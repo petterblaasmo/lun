@@ -631,7 +631,7 @@ final class MCPServer {
              description: "Open an http or https address in a new tab of your own and wait for it to load. Returns its page "
                  + "handle. Headless by default: in no window, laid out at width × height (1280 × 800 unless given), "
                  + "with cookies and storage of its own, shared by your other headless tabs and gone when you "
-                 + "disconnect. From macOS 26.4 a headless page on the web runs hardened (hardened: true), without WebKit's "
+                 + "disconnect. From macOS 26.5 a headless page on the web runs hardened (hardened: true), without WebKit's "
                  + "just-in-time compiler: scripts work as ever but take longer. profile: a name such as \"work\" keeps its cookies and storage on this Mac between "
                  + "connections instead, so a sign-in lasts (the person can sign in for you with show_tab). live: true "
                  + "opens it signed in as the person is, in their cookies and storage: evaluate, storage and the developer "

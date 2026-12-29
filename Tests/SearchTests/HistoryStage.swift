@@ -51,7 +51,7 @@ final class HistoryStage {
         window.isReleasedWhenClosed = false
         window.appearance = NSAppearance(named: dark ? .darkAqua : .aqua)
         window.contentView = NSHostingView(rootView: Page(listing: listing, typed: typed, source: source)
-            .environment(\.asTab, true).environment(\.asksSitesForIcons, false)
+            .environment(\.asTab, true).environment(\.siteIconAsking, nil)
             .frame(width: Self.size.width, height: Self.size.height, alignment: .top).background(Palette.ground))
         window.orderFrontRegardless()
         XCTAssertFalse(NSScreen.screens.contains { $0.frame.intersects(window.frame) }, "never on a screen")

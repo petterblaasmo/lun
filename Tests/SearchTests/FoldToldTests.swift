@@ -76,6 +76,19 @@ final class FoldToldTests: XCTestCase {
         XCTAssertFalse(Store.settings.bool(forKey: Browser.foldTold), "still to be told")
     }
 
+    /// ⌘S has the column out or away before it returns, sliding or fading.
+    func testItIsDoneAtOnceWithAndWithoutReduceMotion() {
+        defer { Motion.testReduceMotion = nil }
+        for reduced in [false, true] {
+            Motion.testReduceMotion = reduced
+            browser.folded = true
+            browser.toggleFold()
+            XCTAssertFalse(browser.folded, "Reduce Motion \(reduced)")
+            browser.toggleFold()
+            XCTAssertTrue(browser.folded, "Reduce Motion \(reduced)")
+        }
+    }
+
     func testAColumnThatOnlyNarrowsSaysNothing() {
         let was = Shared.prefs.foldsToIcons
         defer { Shared.prefs.foldsToIcons = was }

@@ -111,8 +111,8 @@ final class LiveTurnTests: XCTestCase {
         print("LIVETURN \(name): last tab's ground", film.map { String(format: "%.3f", $0[0]) }.joined(separator: " "))
     }
 
-    /// A split's own ground, under both its halves, fades as a tab's does
-    /// once another tab is picked. It went in one frame, down the side, across
+    /// A split's own ground, under both its halves or, down the side, under
+    /// the one with the keys, fades as a tab's does once another tab is picked. It went in one frame, down the side, across
     /// the top and in the column of icons.
     func testASplitsGroundFadesToo() async throws {
         let browser = filled()
@@ -121,9 +121,10 @@ final class LiveTurnTests: XCTestCase {
             let turn = PairTurn()
             let host = NSHostingView(rootView: PairHost(turn: turn, kind: kind, browser: browser, pages: pages))
             // Where the split's ground shows: on the half without the keys,
-            // by its far corner.
+            // by its far corner, and down the side on the one with them,
+            // past its title: that page alone is the card there.
             let spot = switch kind {
-            case .side: CGPoint(x: 180, y: 60)
+            case .side: CGPoint(x: 180, y: 9)
             case .top: CGPoint(x: 180, y: 9)
             case .icons: CGPoint(x: 16, y: 61)
             }

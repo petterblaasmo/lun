@@ -188,7 +188,8 @@ final class HistoryLinksTests: XCTestCase {
         XCTAssertEqual(beside(browser).count, 3)
         XCTAssertEqual(browser.active?.page?.kind, .history)
         try choose("Add to Bookmarks", in: entries)
-        XCTAssertEqual(browser.announcement?.hasPrefix("3 pages bookmarked"), true)
+        // After the line about the addresses has been read (SaidLines).
+        try await stage.wait("the line about the bookmarks") { browser.announcement?.hasPrefix("3 pages bookmarked") == true }
         XCTAssertEqual(titles(stage.listing.entries(for: try trace(1, stage)))[2], "Already Bookmarks (off)")
         try choose("Forget 3 Pages", in: entries)
         XCTAssertEqual(pages.forgotten, [["k0", "k1", "k3"]], "in one go")
@@ -227,7 +228,7 @@ final class HistoryLinksTests: XCTestCase {
                               styleMask: .borderless, backing: .buffered, defer: false)
         window.isReleasedWhenClosed = false
         window.contentView = NSHostingView(rootView: HistoryPanel(browser: browser).environment(\.asTab, true)
-            .environment(\.asksSitesForIcons, false).frame(width: 900, height: 600))
+            .environment(\.siteIconAsking, nil).frame(width: 900, height: 600))
         window.orderFrontRegardless()
         defer {
             window.contentView = nil
