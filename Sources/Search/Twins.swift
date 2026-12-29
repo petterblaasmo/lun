@@ -324,7 +324,7 @@ extension Browser {
                 }
             }
             for tab in done.gone { tab.close() }
-            writeRow(spaceID, session(tabs, active: activeID, groups: tabGroups, splits: splits), now: false)
+            writeRow(spaceID, session(tabs, active: activeID, own: ownID, groups: tabGroups, splits: splits), now: false)
             if done.fresh { twinsSoon() }
         } else if var row = parked[space] {
             let ours = row.groups ?? readRow(space).groups ?? []

@@ -99,7 +99,7 @@ struct PinFolderHeading: View {
         .background { if measured { FolderPeek.Holder(spot: spot) } }
         .onDisappear { if measured { FolderPeek.gone(folder.id, from: browser) } }
         // With icons only the name is typed beside it, not in it.
-        .modifier(SpokenHeading(name: folder.name, folded: shut, editing: editing && !compact) { Self.fold(folder.id, in: browser) })
+        .modifier(SpokenHeading(kind: .folder, name: folder.name, folded: shut, editing: editing && !compact) { Self.fold(folder.id, in: browser) })
         .contextMenu { menu }
     }
 
@@ -261,7 +261,7 @@ struct PinFolderHeading: View {
                 Button("New Space…") {
                     browser.askForSpace { space in
                         browser.move(pinFolder: folder.id, toSpace: space.id) {
-                            browser.switchSpace(to: space.id)
+                            browser.switchSpace(to: space.id, keepsPin: false)
                         }
                     }
                 }

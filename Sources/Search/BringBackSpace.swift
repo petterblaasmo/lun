@@ -222,7 +222,7 @@ extension Browser {
            readRow(id).tabs.count == back.row.tabs.count {
             Backups.own.drop(kept)
         }
-        switchSpace(to: id)
+        switchSpace(to: id, keepsPin: false)
     }
 }
 

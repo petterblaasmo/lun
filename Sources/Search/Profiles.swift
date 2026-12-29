@@ -376,11 +376,15 @@ enum ProfileMenu {
         menu.popUp(atScreen: NSEvent.mouseLocation, over: browser.window)
     }
 
+    /// What a profile is, and when a space will do instead (#1958).
+    static func about(ownWindow: Bool) -> String {
+        "Its own spaces, sign-ins, history, bookmarks and extensions" + (ownWindow ? ", in a window of its own. " : ". ")
+            + "For separate tabs, or separate sign-ins alone, a new space is enough."
+    }
+
     /// Its name, then a window of its own.
     static func askNew() {
-        Ask.name("New Profile", detail: OneWindow.on
-                    ? "A separate set of spaces with its own sign-ins, history and bookmarks."
-                    : "A separate set of spaces with its own sign-ins, history and bookmarks, in a window of its own.",
+        Ask.name("New Profile", detail: about(ownWindow: !OneWindow.on),
                  placeholder: "Work", confirm: "Create") { name in
             let made = Profiles.shared.add(named: name)
             Browsers.open(profile: made.id)
@@ -437,7 +441,7 @@ struct ProfilesSettings: View {
 
     var body: some View {
         Card {
-            Line("Profiles", "Separate sets of spaces, each with its own sign-ins, history, bookmarks and extensions, in windows of their own. Passwords and settings are shared.") {
+            Line("Profiles", "Each has its own spaces, sign-ins, history, bookmarks and extensions, in windows of its own. Passwords and settings are shared.") {
                 Pill("New Profile…") { ProfileMenu.askNew() }
             }
             ProfileList(browser: browser)
