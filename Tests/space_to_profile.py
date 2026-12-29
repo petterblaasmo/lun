@@ -449,8 +449,11 @@ def unsaved(t):
     finally: subprocess.run(["chflags", "-R", "nouchg", sv.SUPPORT], check=True)
     t.ok("unsaved: nothing has moved", inside() == {"Personal": ["Home"], "Kitchen": ["Kitchen"]}, inside())
     visit("butter", on("Kitchen")["n"])
+    # On disk while Lun is open: the way out writes what each window has.
+    def kept(): return any("butter" in f.read_text(errors="replace") for f in [*Path(sv.SUPPORT).glob("session*.json"), Path(sv.SUPPORT, "windows.json")] if f.exists())
+    t.ok("unsaved: and the window goes on saving", until(kept, 20), windows())
     sv.quit(); sv.launch()
-    t.ok("unsaved: and the window went on saving", on("Kitchen") and set(names(on("Kitchen"))) == {"bread", "butter"}, windows())
+    t.ok("unsaved: with its tabs after a relaunch", on("Kitchen") and set(names(on("Kitchen"))) == {"bread", "butter"}, windows())
 
 
 def pictures(t):
