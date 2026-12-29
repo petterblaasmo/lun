@@ -107,7 +107,7 @@
 
 - VoiceOver says what each tab is and what state it's in, and can close, pin and mute tabs and fold groups.
 - With Increase Contrast on in System Settings, text, lines and switches are clearer all through Lun. Tabs in the sidebar get larger with a larger text size, and with Reduce Motion on, the sidebar fades in and out instead of vanishing.
-- Put-away tabs, Reading Mode's captions and red buttons such as Delete are easier to read. In dark mode, Lun offers once to darken a page that stays white.
+- Put-away tabs, Reading Mode's captions and red buttons such as Delete are easier to read. In dark mode, Lun offers once to darken a page that stays white. A site's icon that has a dark version no longer stays black on a dark sidebar.
 
 ### Menus and Settings
 
