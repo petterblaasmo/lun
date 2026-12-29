@@ -430,12 +430,22 @@ final class PopupGestureTests: XCTestCase {
         var window = { parent: {}, webkit: { messageHandlers: { officePopupGesture: {
           postMessage: function (kind) { sent.push(kind); }
         } } } };
-        var document = { querySelector: function () { return videos ? {} : null; } };
+        var place = [0, 0, 600, 400], visible = true;
+        var video = {
+          getBoundingClientRect: function () {
+            return { left: place[0], top: place[1], width: place[2], height: place[3],
+                     right: place[0] + place[2], bottom: place[1] + place[3] };
+          },
+          checkVisibility: function () { return visible; }
+        };
+        var document = { querySelector: function () { return videos ? video : null; },
+                         querySelectorAll: function () { return videos ? [video] : []; } };
         function addEventListener(type, callback) { listeners[type] = callback; }
         function Element(name, size, href) { this.localName = name; this.size = size; this.href = href; }
         Element.prototype.getBoundingClientRect = function () { return { width: this.size[0], height: this.size[1] }; };
         function press(node) {
-          listeners.mousedown({ type: 'mousedown', button: 0, isTrusted: true, composedPath: function () { return [node]; } });
+          listeners.mousedown({ type: 'mousedown', button: 0, isTrusted: true, clientX: 300, clientY: 200,
+                                composedPath: function () { return [node]; } });
         }
         """)
         context.evaluateScript(PopupGestureRelay.script)
@@ -448,7 +458,20 @@ final class PopupGestureTests: XCTestCase {
         videos = false;
         press(new Element('button', [80, 30]));
         """)
-        XCTAssertEqual(context.evaluateScript("JSON.stringify(sent)")?.toString(),
+        // A box as small as a button, a sign-in made of a <div>; one a third
+        // of the player; the video itself; and a video hidden, elsewhere or tiny.
+        context.evaluateScript("""
+        var first = sent; sent = []; videos = true;
+        press(new Element('div', [80, 30]));
+        press(new Element('div', [300, 270]));
+        press(new Element('video', [80, 30]));
+        visible = false; press(new Element('div', [80, 30]));
+        visible = true; place = [0, 300, 300, 150]; press(new Element('div', [80, 30]));
+        place = [280, 180, 80, 40]; press(new Element('div', [80, 30]));
+        """)
+        XCTAssertEqual(context.evaluateScript("sent.join(' ')")?.toString(),
+                       "input+press+player+shown input+press+player input+press+player input+press input+press input+press")
+        XCTAssertEqual(context.evaluateScript("JSON.stringify(first)")?.toString(),
                        #"["input+press+player","input+press+player+shown","input+press+player","# +
                        #""input+press+player+shown\nhttps://a.example/","input+press+player\nhttps://a.example/","input+press+control"]"#)
         XCTAssertNil(context.exception)

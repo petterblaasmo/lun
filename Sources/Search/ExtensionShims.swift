@@ -2938,7 +2938,7 @@ enum ExtensionShims {
       let checkWorker = () => {}, heard = 0;
       let workerGeneration = Number("__SEARCH_WORKER_GENERATION__") || 0, workerSequence = 0;
       const workerObserver = Math.random().toString(36).slice(2);
-      const workerPorts = new Set(), workerDisconnect = new WeakMap(), workerBye = new WeakMap();
+      const workerPorts = new Set(), workerDisconnect = new WeakMap(), workerBye = new WeakMap(), workerEmpty = new WeakMap();
       const cancelWorkerWatch = (watch) => {
         if (!watch || !watch.waiting) return;
         watch.waiting = false;
@@ -3026,6 +3026,18 @@ enum ExtensionShims {
       // ends the port: another end may be one of several that took it.
       const keyMark = "\u2060search-port:";
       const keyedPorts = new WeakMap();
+      // WebKit's port stays after a goodbye, on both ends, until the page
+      // goes: calling its disconnect, or letting it be collected, could
+      // close another page's. A page that opens one for each request has
+      // thousands in time, so everything hung on it goes and only the bare
+      // port is kept: 19 KB each otherwise.
+      const spent = new Set();
+      const empty = (port, hear, lost) => setTimeout(() => {
+        spent.add(port);
+        keyedPorts.delete(port);
+        try { port.onMessage.removeListener(hear); port.onDisconnect.removeListener(lost); } catch (e) {}
+        workerEmpty.get(port)?.();
+      });
       const keyed = (port, key, name, opener = false) => {
         if (!port || !port.onMessage || !port.onDisconnect) return port;
         // Handed over once for each of the extension's onConnect listeners.
@@ -3037,8 +3049,9 @@ enum ExtensionShims {
         };
         // Said past `track`, which lets go of its worker watch then: a port
         // that closes asks nothing of a worker, and wakes none.
-        const leave = (message, last) => {
+        const leave = (message, last, gone) => {
           open = false;
+          if (!last && !gone) empty(port, hear, lost);
           if (opener && root.removeEventListener) {
             root.removeEventListener("pagehide", going);
             root.removeEventListener("unload", ended);
@@ -3050,7 +3063,7 @@ enum ExtensionShims {
         };
         const bye = (last = false) => { if (open) leave({ __searchKey: key, __searchBye: true }, last); };
         const ended = () => bye(true);
-        const close = () => { if (open) { leave(); tell(onDisconnect.listeners, shown); } };
+        const close = (gone) => { if (open) { leave(undefined, false, gone); tell(onDisconnect.listeners, shown); } };
         // The page may still say something as it goes, a popup saving what
         // was typed in it: its goodbye waits for unload, the last event a
         // page gets, and is added only now, behind the page's own
@@ -3065,11 +3078,13 @@ enum ExtensionShims {
           get sender() { return port.sender; },
           get error() { return port.error; },
         };
-        port.onMessage.addListener((message) => {
+        const hear = (message) => {
           if (!open || !message || typeof message !== "object" || message.__searchKey !== key) return;
-          if (message.__searchBye === true) close(); else tell(onMessage.listeners, message.message, shown);
-        });
-        port.onDisconnect.addListener(close);
+          if (message.__searchBye === true) close(false); else tell(onMessage.listeners, message.message, shown);
+        };
+        const lost = () => close(true);
+        port.onMessage.addListener(hear);
+        port.onDisconnect.addListener(lost);
         keyedPorts.set(port, shown);
         if (opener && root.addEventListener) root.addEventListener("pagehide", going);
         return shown;
@@ -3110,7 +3125,8 @@ enum ExtensionShims {
             workerPorts.add(watch);
             collectedWorkerPort?.register(port, watch, watch);
           }
-          try { port.onMessage.addListener(() => { heard = Date.now(); }); } catch (e) {}
+          const nativeDisconnect = port.onDisconnect, hears = () => { heard = Date.now(); }, ends = () => finish();
+          try { port.onMessage.addListener(hears); } catch (e) {}
           const disconnected = event(), post = port.postMessage, disconnect = port.disconnect;
           let closed = false;
           mine?.add(port);
@@ -3130,7 +3146,7 @@ enum ExtensionShims {
               try { f(port); } catch (e) { setTimeout(() => { throw e; }); }
             }
           };
-          port.onDisconnect.addListener(() => finish());
+          nativeDisconnect.addListener(ends);
           const set = (key, value) => Object.defineProperty(port, key, { value, configurable: true, writable: true });
           set("onDisconnect", disconnected);
           set("postMessage", (message) => {
@@ -3154,6 +3170,12 @@ enum ExtensionShims {
             release();
             if (message) post.call(port, message);
             if (last) disconnect.call(port);
+          });
+          // What is above, off again (`empty` in the keyed ports).
+          workerEmpty.set(port, () => {
+            try { port.onMessage.removeListener(hears); nativeDisconnect.removeListener(ends); } catch (e) {}
+            for (const key of ["onDisconnect", "postMessage", "disconnect"]) delete port[key];
+            for (const map of [workerDisconnect, workerBye, workerEmpty]) map.delete(port);
           });
           return port;
         };

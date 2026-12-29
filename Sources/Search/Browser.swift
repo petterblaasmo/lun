@@ -13213,6 +13213,10 @@ extension Browser: WKNavigationDelegate, WKUIDelegate {
         let source: WKFrameInfo? = action.sourceFrame
         guard tab.popupGesture.press?.player != nil, let source, !source.isMainFrame, stopsPopUnders(on: page),
               ["http", "https"].contains(url.scheme?.lowercased() ?? "") else { return false }
+        // A form posted from something on the player: maybe a payment, and
+        // Open would load the address without what it held.
+        if action.navigationType == .formSubmitted, action.request.httpMethod?.uppercased() == "POST",
+           tab.popupGesture.press?.player == .shown { return false }
         let origin = source.securityOrigin
         switch PopUnders.player(url, page: page, frame: BlockedPopups.site(scheme: origin.protocol, host: origin.host),
                                 press: tab.popupGesture.press, sized: false) {
