@@ -2566,7 +2566,8 @@ enum Ask {
 
     static func newSpace() -> Question {
         Question("New Space",
-                 detail: "Its own tabs. With a copy it starts signed in to most sites, and signing out there leaves your other spaces as they are.",
+                 detail: "Its own tabs and pins. With a copy it starts signed in to most sites, and signing out there leaves your other spaces as they are. "
+                    + SignInStart.stillShared,
                  confirm: "Create", fields: [.init(placeholder: "Work")],
                  choice: .init(label: "Sign-ins:", options: SignInStart.allCases.map(\.nameInMenu)))
     }
