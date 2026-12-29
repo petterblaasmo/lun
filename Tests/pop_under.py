@@ -19,7 +19,7 @@ through.
 Then the same from a player in a frame (#1798): the page on localhost, its
 frame on 127.0.0.1, and a third site, http://[::1]:PORT, that the ad or the
 sign-in is on. FRAMED lists the shapes and which must get through; `--framed`
-runs only those. The ones with no video under the pointer stand for sign-in
+runs only those (PART). The ones with no video under the pointer stand for sign-in
 and payment frames.
 Whether a tab was made is read from the server: a refused one never asks.
 """
@@ -35,7 +35,10 @@ from urllib.parse import urlparse
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import split_view as sv  # noqa: E402
 
-sv.use("pop-under")
+# All of it, or one part at a time, each in a world of its own so that they can
+# run side by side: --page, --framed, --framed=ads, --framed=real.
+PART = next((a for a in sys.argv[1:] if a == "--page" or a.startswith("--framed")), "")
+sv.use("pop-under" + PART.replace("--", "-").replace("=", "-"))
 PORT = sv.srv.server_port
 SITE = f"http://localhost:{PORT}"
 OTHER = f"http://127.0.0.1:{PORT}"
@@ -225,6 +228,8 @@ def blocked(tab):
 
 def framed(t):
     for name, (through, _) in FRAMED.items():
+        if PART == ("--framed=ads" if through else "--framed=real"):
+            continue
         before = {x["id"] for x in sv.sp("state")["tabs"]}
         tab = press_framed(SITE, name)
         t.ok(f"framed {name}: {'gets through' if through else 'stopped'}", (name in asked) == through, asked[-3:])
@@ -236,6 +241,8 @@ def framed(t):
             left = {x["id"] for x in sv.sp("state")["tabs"]} - before - {tab}
             t.ok("  with no tab left, and the page still there",
                  not left and sv.ev(tab, "location.pathname") == f"/framed-{name}", left)
+    if PART == "--framed=real":
+        return
     # Where the blocker is paused for the page, nothing is held.
     asked.clear()
     press_framed(OTHER, "ad-top")
@@ -248,7 +255,7 @@ def main():
         sv.setup()
         subprocess.run(["defaults", "write", sv.SUITE, "shield.paused", "-array", "127.0.0.1"], check=True)
         sv.launch()
-        if "--framed" in sys.argv:
+        if PART.startswith("--framed"):
             framed(t)
             return 1 if t.failed else 0
 
@@ -281,7 +288,8 @@ def main():
         tab = press(OTHER, "/paused")
         t.ok("where the blocker is paused, it opens", "paused" in asked, asked)
         t.ok("with no sign", blocked(tab) == [], blocked(tab))
-        framed(t)
+        if not PART:
+            framed(t)
     finally:
         t.done(); sv.finish()
     return 1 if t.failed else 0
