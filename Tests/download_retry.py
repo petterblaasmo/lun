@@ -137,6 +137,7 @@ def fail_once(t, name, path):
     sv.sp("open", url=f"{BASE}/page")
     time.sleep(1)
     tid = sv.sp("state")["tabs"][-1]["id"]
+    sv.loaded(tid, 30)  # a path alone leads nowhere from the blank page before it
     sv.ev(tid, f"location.href = '{path}'")
     r = wait(lambda r: r["rows"] and r["rows"][0]["state"] == "failed")
     t.ok(f"{name}: the drop leaves one failed row", len(r["rows"]) == 1 and r["rows"][0]["state"] == "failed", r)

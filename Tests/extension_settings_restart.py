@@ -99,7 +99,8 @@ def loaded():
 
 def in_page(id, js, key):
     page = sv.cmd({"do": "ext-page", "id": id, "path": "page.html"})["id"]
-    time.sleep(1)
+    # Run in the blank page before it, what the script leaves goes with that.
+    sv.loaded(page, 30)
     sv.cmd({"do": "eval", "id": page, "js": js + ";1"})
     value = None
     for _ in range(40):
@@ -144,7 +145,8 @@ def main():
         if not ext: return t
         id = ext["id"]
         first = {k: "one" for k in ("local", "sync", "ls", "idb")}
-        t.ok("it stores in all four", store(id, "one") == "done")
+        kept = store(id, "one")
+        t.ok("it stores in all four", kept == "done", kept)
         t.ok("all four read back", read(id) == first, read(id))
 
         t.ok("a launch: it loads again", relaunch() is not None)

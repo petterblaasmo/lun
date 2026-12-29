@@ -170,8 +170,9 @@ def main_checkout():
     git = lambda *a: subprocess.run(["git", "-C", str(ROOT), "rev-parse", *a], capture_output=True, text=True).stdout.strip()
     return git("--git-dir") != "" and Path(git("--absolute-git-dir")) == Path(ROOT, git("--git-common-dir")).resolve()
 # Someone's own Search running from this build: no probe starts beside it
-# from here. Run the tests from a worktree of your own instead.
-if main_checkout() and any(not probe(p) for p in running()):
+# from here. Run the tests from a worktree of your own instead. On GitHub's Macs
+# there is nobody's, only that of the probe beside this one, still starting.
+if not os.environ.get("GITHUB_ACTIONS") and main_checkout() and any(not probe(p) for p in running()):
     sys.exit(f"{APP} is in use by a Search that isn't a probe. Run the tests from a worktree (git worktree add).")
 def setup(**prefs):
     for p in pids(): subprocess.run(["kill", p])
