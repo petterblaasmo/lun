@@ -980,8 +980,8 @@ enum SettingsIndex {
               keys: ["switcher.keys"], words: ["ctrl tab", "switcher"], kind: .note, findOnly: true),
         // The click is said as it is chosen (Settings.detail).
         .init(id: "note.peek", group: "links", icon: "eye",
-              title: "Peek at a link", detail: "Always there: Shift-click it",
-              words: ["peek", "preview", "shift click"], kind: .note, findOnly: true),
+              title: "Peek at a link", detail: "Always there: Shift-click it, or force click it",
+              words: ["peek", "preview", "shift click", "force click"], kind: .note, findOnly: true),
         .init(id: "note.links", group: "links", icon: "link",
               title: "Show where links go", detail: "Always there: a link's address at the bottom of the page",
               keys: ["links.show"], words: ["status bar", "hover"], kind: .note, findOnly: true),
