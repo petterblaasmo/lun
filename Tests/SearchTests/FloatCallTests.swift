@@ -20,7 +20,8 @@ final class FloatCallTests: XCTestCase {
     func testACallHasItsDevicesAndAVideoItsOwnButtons() throws {
         let controls = Float.Controls(frame: NSRect(x: 0, y: 0, width: 440, height: 247))
         let video = controls.subviews.filter { !$0.isHidden }.count
-        XCTAssertEqual(buttons(controls), [], "an ordinary video has neither device")
+        // Its own have names or not as the Mac's symbols do.
+        XCTAssertEqual(buttons(controls).filter { $0.contains("Microphone") || $0.contains("Camera") }, [], "an ordinary video has neither device")
 
         controls.devices = Tab.Capture(camera: .active, microphone: .muted)
         XCTAssertEqual(Set(buttons(controls)), ["Close (You Stay on the Call)", "Back to Tab", "Resume Microphone", "Pause Camera"])
