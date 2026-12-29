@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.7.1
+
+- With Block ads and trackers on, a click on a video player from another site no longer opens ad tabs or sends the page somewhere else. What was stopped is shown beside the tab's title, with Open if you wanted it.
+- Vimium's find mode works: press / and type to find a word, Enter keeps it marked, and n and N go between the matches.
+- Proton Pass and other extensions are told when their popup closes. One could count as open long after it had closed, and keep the extension busy.
+- Copy buttons that answer a moment after the click, like the one in ChatGPT's link bubbles, work on macOS before 26.6.
+- Links from Teams and Outlook that Microsoft has wrapped in Safe Links go to the space you chose for the site inside them.
+- Pages and frames that send nothing back, as some of LinkedIn's do, no longer leave empty files in Downloads.
+- With a proxy extension on, a page no longer fails now and then with a 502 because a local port was taken.
+- In full screen, a click between the buttons in the address row no longer clicks the page beneath.
+
 ## 0.7.0
 
 ### New

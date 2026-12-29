@@ -88,6 +88,19 @@ enum WhatsNew {
     /// Newest first: the card opens on the first and ‹ goes down the list.
     static let releases: [Release] = [
         Release(
+            version: "0.7.1",
+            date: "29 December",
+            headline: "Sites and extensions, fixed.",
+            lead: "A click on a video player no longer opens ads, Vimium finds what you type, and ChatGPT's copy buttons copy.",
+            painting: "kielland-peat-900.webp",
+            features: [
+                Feature(symbol: "shield", title: "Video players", line: "A click opens no ad tabs"),
+                Feature(symbol: "puzzlepiece.extension", title: "Extensions", line: "Vimium's find works, and a closed popup counts as closed"),
+                Feature(symbol: "doc.on.doc", title: "Copy buttons", line: "Work when they answer a moment late"),
+            ],
+            more: ["Safe Links go to the right space", "No empty files in Downloads"]
+        ),
+        Release(
             version: "0.7.0",
             date: "29 December",
             headline: "All your tabs, one pinch away.",
