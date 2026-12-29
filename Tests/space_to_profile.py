@@ -325,25 +325,30 @@ def refuse(t):
     subprocess.run(["defaults", "delete", sv.SUITE, "sync.folder"])
     shutil.rmtree(shared, ignore_errors=True)
     sv.launch(); go("Kitchen")
-    said = space()["moving"]
-    t.ok("both off: it goes", [m["enabled"] for m in said] == [True, True], said)
-
-    # Synced, and off again. A folder's own record left behind first.
     no = [{"title": "Not once it has synced with your other devices", "enabled": False}]
-    trail, state = Path(sv.SUPPORT, "space-trail.json"), Path(sv.SUPPORT, "sync-profile-00000000-0000-0000-0000-0000000000A1.json")
+    t.ok("both off, but the folder had it: no", space()["moving"] == no, space()["moving"])
+
+    # As one that never synced.
+    trail, ledger = Path(sv.SUPPORT, "space-trail.json"), Path(sv.SUPPORT, "icloud.json")
+    state = Path(sv.SUPPORT, "sync-profile-00000000-0000-0000-0000-0000000000A1.json")
+    def never():
+        for file in (trail, ledger, state): file.unlink(missing_ok=True)
+    never()
+    said = space()["moving"]
+    t.ok("never synced: it goes", [m["enabled"] for m in said] == [True, True], said)
     state.write_text(json.dumps({f"space:{MOVED}": {"t": 1, "d": "other"}}))
-    t.ok("off, and the folder's record knows it: no", space()["moving"] == no, space()["moving"])
-    state.unlink(); trail.unlink()
-    t.ok("without either, it goes again", space()["moving"][0]["enabled"], space()["moving"])
+    t.ok("off, and the folder's record alone knows it: no", space()["moving"] == no, space()["moving"])
+    never()
+    t.ok("without it, it goes again", space()["moving"][0]["enabled"], space()["moving"])
     cloud = tempfile.mkdtemp(prefix="lun-cloud-")
     sv.cmd({"do": "icloudpair", "action": "start", "folder": cloud}); sv.cmd({"do": "icloudpair", "action": "stop"})
     t.ok("iCloud on, and off again: no", space()["moving"] == no, space()["moving"])
     space("new", name="Later", fresh=True); time.sleep(0.6)
     t.ok("one made since: yes", space()["moving"][0]["enabled"], space()["moving"])
     shutil.rmtree(cloud, ignore_errors=True)
-    go("Kitchen"); trail.unlink()
+    go("Kitchen"); never()
     # What 0.7.0 leaves of iCloud turned off: a ledger with nothing in it.
-    Path(sv.SUPPORT, "icloud.json").write_text(json.dumps({"device": "A", "joined": False, "at": {}, "values": {}, "fields": {}, "folders": True}))
+    ledger.write_text(json.dumps({"device": "A", "joined": False, "at": {}, "values": {}, "fields": {}, "folders": True}))
     t.ok("off since 0.7.0, which forgot what it had: no", space()["moving"] == no, space()["moving"])
 
 
@@ -439,8 +444,8 @@ def unsaved(t):
     shutil.copy(file, Path(sv.SUPPORT, f"Backups/synced/spaces.{int(time.time() * 1000)}.json"))
     subprocess.run(["chflags", "uchg", str(file)], check=True)
     try:
-        space("undomove", n); time.sleep(1.5)
-        t.ok("unsaved: Undo says it couldn't", "couldn't be saved" in space(window=n)["announcement"], space(window=n)["announcement"])
+        said = [space("undomove", n)] + [space(window=n)["announcement"] for _ in range(4) if not time.sleep(0.3)]
+        t.ok("unsaved: Undo says it couldn't", any("couldn't be saved" in a for a in said[1:]), said)
     finally: subprocess.run(["chflags", "-R", "nouchg", sv.SUPPORT], check=True)
     t.ok("unsaved: nothing has moved", inside() == {"Personal": ["Home"], "Kitchen": ["Kitchen"]}, inside())
     visit("butter", on("Kitchen")["n"])
