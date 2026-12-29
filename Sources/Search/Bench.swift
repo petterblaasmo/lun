@@ -9013,8 +9013,11 @@ final class Bench {
             // Rename Split…: the field in its row, or with "name" the name
             // itself, as Return keeps it.
             guard let page = tab() else { answer(["error": "split name needs id"]); return }
-            if let name = request["name"] as? String { browser.split(for: page).map { browser.rename(split: $0.id, to: name) } }
-            else { browser.beginSplitRename(page) }
+            // A tab in none is named itself, or its name taken away with none.
+            let name = request["name"] as? String
+            if let split = browser.split(for: page) {
+                if let name { browser.rename(split: split.id, to: name) } else { browser.beginSplitRename(page) }
+            } else { page.name = name }
             reply()
 
         case "detach":
@@ -9124,12 +9127,6 @@ final class Bench {
             }
             page.touch(at: Date().addingTimeInterval(-seconds))
             page.letGo = nil
-            reply()
-
-        case "name":
-            // Named, or its name taken away with none.
-            guard let page = tab() else { answer(["error": "split name needs id"]); return }
-            page.name = request["name"] as? String
             reply()
 
         case "tidy":
