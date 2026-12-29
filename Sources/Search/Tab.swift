@@ -1249,6 +1249,9 @@ final class Tab: ObservableObject, Identifiable, HandsKeysBack {
     var meetPiPAsk: (at: TimeInterval, width: Double, height: Double)?
     var meetPiPAuto: TimeInterval?
     var popupGesture = PopupGesture()
+    /// Where this page may go on to, just after a press on a framed player
+    /// brought it here (PopUnders.swift).
+    var playerTrip: PlayerTrip?
     /// Windows this page asked for and was refused, newest last, a few at
     /// most: the quiet sign beside its title offers them (BlockedPopups.swift).
     /// Gone with the page.
@@ -2683,6 +2686,7 @@ final class Tab: ObservableObject, Identifiable, HandsKeysBack {
         // may be asked for again (ClientCertificates.swift). Not the page
         // going somewhere by itself, which could ask on and on.
         (delegate as? Browser)?.certificateDeclined.remove(id)
+        playerTrip = nil
         if let own = InternalPage(url: url) {
             show(own)
             return
