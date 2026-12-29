@@ -179,10 +179,27 @@ try:
     sv.cmd({"do": "space", "action": "new", "name": "Apart", "fresh": True}); time.sleep(1); sv.page("c-own")
     go(1); pick("mail"); go(3)
     t.ok("front: a space with its own sign-ins opens on its own tab", url(state()) == "c-own", url(state()))
-    # In Split View with a tab of the space: its own tab, as before.
+    # In Split View with a tab of the space (a pin goes in as a copy of its
+    # page, beside the pin): the split stays behind, as before.
     go(1); sv.sp("pair", id=tab_of(state(), "a-own"), **{"with": tab_of(state(), "mail")}, side="right"); time.sleep(0.4)
-    go(2)
-    t.ok("front: a pin in Split View stays with its split", url(state()) == "b-own" or not state()["splits"], (url(state()), state()["splits"]))
+    st = state(); beside = len(st["splits"]) == 1 and st["activeID"] in st["splits"][0]["tabs"]; go(2)
+    t.ok("front: a split of the space's own stays with it", beside and url(state()) == "b-own", (beside, url(state())))
+
+    # Two long spaces: the rows come in from their top under a pinned square,
+    # as the swipe drew them, not where the last space's were scrolled to.
+    sv.quit()
+    sv.setup(spaces=True, sidebar=True, **{"pins.shared": True, "start.fresh": False}); sv.launch()
+    sv.cmd({"do": "resize", "width": 1000, "height": 520, "steps": 1})
+    def fill(name):
+        for i in range(20): last = sv.sp("open", url=f"{sv.BASE}/{name}{i}")["resultID"]
+        time.sleep(1); return last
+    mail = sv.page("mail"); pin(mail); pin(mail, everywhere=True); fill("a")
+    sv.cmd({"do": "space", "action": "new", "name": "B"}); time.sleep(1); fill("b")
+    go(1); pick("a19"); time.sleep(0.5); down = sv.cmd({"do": "columnscroll"})
+    pick("mail"); go(2); time.sleep(0.8); there = sv.cmd({"do": "columnscroll"})
+    t.ok("front: long rows, the first space's scrolled down", down["scrolls"] and down["offset"] > 100, down.get("offset"))
+    t.ok("front: the next one's come in from their top under the pin", url(state()) == "mail" and there["scrolls"] and abs(there["offset"]) < 1,
+         (url(state()), there.get("offset")))
 
     # A pinned split kept in every space (#1687), from a row's menu: both
     # pins, in their order, one split in the other space with the sizes it
