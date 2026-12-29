@@ -1593,10 +1593,12 @@ enum Motion {
 @MainActor
 enum Touch {
     /// A place passed: a tab past another, a space's button, a line of the
-    /// history list, a divider at half, the column at its usual width.
+    /// history list, a divider at half, the column at its usual width or as
+    /// far as it goes, a strength with a name.
     case notch
     /// Letting go now does something: a swipe or a pinch armed, a split
-    /// shown, the column down to icons, the floating video off into the side.
+    /// shown, the column down to icons, the floating video off into the
+    /// side. And the top of the strength's dial, its last stop.
     case latch
     /// The same, taken back: letting go does nothing any more.
     case unlatch

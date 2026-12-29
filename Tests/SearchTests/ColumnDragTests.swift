@@ -45,7 +45,7 @@ final class ColumnDragTests: XCTestCase {
         try await settle()
         let start = prefs.sideWidth
         XCTAssertEqual(try XCTUnwrap(pageFrame(in: window)).minX, start, accuracy: 1, "The page starts where the column ends")
-        count(browser)
+        try await count(browser)
 
         let y = window.frame.height / 2
         let grab = NSPoint(x: start - 3, y: y)
@@ -80,7 +80,7 @@ final class ColumnDragTests: XCTestCase {
                                     onDrag: { live.append($0) })
         let window = makeWindow(root: panel, width: Metrics.cardGap + start, height: 500)
         try await settle()
-        count(browser)
+        try await count(browser)
 
         // The handle is the card's gap, on the panel's left: pulled left, the
         // panel is wider.
@@ -144,7 +144,7 @@ final class ColumnDragTests: XCTestCase {
             try await send(.leftMouseDragged, at: NSPoint(x: grab.x - 8, y: y), in: window)
             try await settle()
             let taken = stages(in: window).map(\.laid)
-            XCTAssertEqual(span(taken), span(rest) + start - Metrics.sideMin, accuracy: 1,
+            XCTAssertEqual(span(taken), span(rest) + start - SideBar.leastDrawn(narrows: prefs.narrowsToIcons), accuracy: 1,
                            "\(layout): taken, the page is laid out as the narrowest column leaves it")
             for step in 3...12 {
                 try await send(.leftMouseDragged, at: NSPoint(x: grab.x - CGFloat(step) * 4, y: y), in: window)
@@ -207,6 +207,71 @@ final class ColumnDragTests: XCTestCase {
         try await settle()
     }
 
+    /// Pulled past its widest, the edge gives a few points and the page goes
+    /// along with it: it keeps the width it has, laid out not once, and is
+    /// back where it was when the edge is let go, the limit kept. Past its
+    /// narrowest the same, with the page laid out as the edge is taken, that
+    /// much included, so no bare strip shows on its far side.
+    func testPastItsLimitsTheEdgeGivesAndThePageGoesAlong() async throws {
+        let prefs = Shared.prefs
+        let before = (prefs.cards, prefs.narrowsToIcons, prefs.sidePosition, prefs.sideWidth, Motion.testReduceMotion)
+        defer { (prefs.cards, prefs.narrowsToIcons, prefs.sidePosition, prefs.sideWidth, Motion.testReduceMotion) = before }
+        (prefs.narrowsToIcons, prefs.sidePosition, Motion.testReduceMotion) = (false, .left, false)
+        for cards in [true, false] {
+            let browser = makeBrowser()
+            prefs.cards = cards
+            prefs.sideWidth = Metrics.sideMax
+            let window = makeWindow(root: ContentView(browser: browser), width: 1200, height: 600)
+            browser.window = window
+            try await settle()
+            let rest = try XCTUnwrap(pageFrame(in: window))
+            XCTAssertEqual(rest.minX, Metrics.sideMax, accuracy: 1, "cards \(cards)")
+
+            let y = window.frame.height / 2
+            let grab = NSPoint(x: Metrics.sideMax - 3, y: y)
+            try await send(.leftMouseDown, at: grab, in: window)
+            for over in stride(from: CGFloat(10), through: 60, by: 10) {
+                try await send(.leftMouseDragged, at: NSPoint(x: grab.x + over, y: y), in: window)
+                let page = try XCTUnwrap(pageFrame(in: window))
+                XCTAssertEqual(page.width, rest.width, "cards \(cards): not laid out again, \(over) past")
+                XCTAssertEqual(page.minX, Metrics.sideMax + SideBar.give(Metrics.sideMax + over, narrows: false, reduced: false),
+                               accuracy: 1, "cards \(cards): beside the edge, \(over) past")
+            }
+            try await send(.leftMouseUp, at: NSPoint(x: grab.x + 60, y: y), in: window)
+            XCTAssertEqual(prefs.sideWidth, Metrics.sideMax, "the limit is what is kept")
+            try await settle()
+            try await settle()
+            let back = try XCTUnwrap(pageFrame(in: window))
+            XCTAssertEqual(back.minX, rest.minX, accuracy: 1, "cards \(cards): back at the limit")
+            XCTAssertEqual(back.width, rest.width, accuracy: 1)
+
+            // And the other way, sixty points under the narrowest.
+            try await send(.leftMouseDown, at: grab, in: window)
+            var held: [CGFloat] = []
+            for wanted in [CGFloat(300), 200, 130, 110, 90, 60] {
+                try await send(.leftMouseDragged, at: NSPoint(x: grab.x + wanted - Metrics.sideMax, y: y), in: window)
+                try await Task.sleep(for: .milliseconds(60))
+                held.append(try XCTUnwrap(pageFrame(in: window)).width)
+            }
+            let page = try XCTUnwrap(pageFrame(in: window))
+            XCTAssertEqual(page.minX, Metrics.sideMin - 11, accuracy: 1, "cards \(cards): beside the edge, under the narrowest")
+            XCTAssertEqual(Set(held).count, 1, "cards \(cards): laid out once, \(held)")
+            XCTAssertGreaterThanOrEqual(page.maxX, 1200 - (cards ? Metrics.cardGap : 0) - 0.5, "cards \(cards): as far as the card goes")
+            try await send(.leftMouseUp, at: NSPoint(x: grab.x + 60 - Metrics.sideMax, y: y), in: window)
+            XCTAssertEqual(prefs.sideWidth, Metrics.sideMin)
+            try await settle()
+            try await settle()
+            XCTAssertEqual(try XCTUnwrap(pageFrame(in: window)).minX, Metrics.sideMin, accuracy: 1)
+
+            window.contentView = nil
+            window.close()
+            windows.removeAll { $0 === window }
+            browser.closeAll()
+            browsers.removeAll { $0 === browser }
+            try await settle()
+        }
+    }
+
     // MARK: - helpers
 
     /// Each page's stage in the window: where it is laid out, and what is
@@ -259,14 +324,19 @@ final class ColumnDragTests: XCTestCase {
         return browser
     }
 
-    private func count(_ browser: Browser) {
-        published = 0
-        heard = 0
-        written = 0
+    /// From here on, once the window has nothing left to say of its own: a
+    /// busy Mac is still opening it after `settle`.
+    private func count(_ browser: Browser) async throws {
         browser.prefs.objectWillChange.sink { [weak self] in self?.published += 1 }.store(in: &bag)
         browser.objectWillChange.sink { [weak self] in self?.heard += 1 }.store(in: &bag)
         NotificationCenter.default.publisher(for: UserDefaults.didChangeNotification)
             .sink { [weak self] _ in self?.written += 1 }.store(in: &bag)
+        for _ in 0..<25 {
+            (published, heard, written) = (0, 0, 0)
+            try await settle()
+            if published == 0, heard == 0 { break }
+        }
+        (published, heard, written) = (0, 0, 0)
     }
 
     private func makeWindow<V: View>(root: V, width: CGFloat, height: CGFloat) -> NSWindow {
