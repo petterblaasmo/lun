@@ -255,12 +255,20 @@ def main():
         t.ok("private popup shares only its private opener's sign-ins", evaluate(private, "messages.some(m => m.cookie.includes('fixture=private'))") is True and "fixture=ordinary" in evaluate(page, "document.cookie"))
         private_child = child(2)
         tap(private_child, "#link", 2, mods=["cmd"])
-        def modified(): return [tab for tab in tabs() if urlparse(tab["url"]).path == "/modified-from-popup" and tab["shy"]]
-        linked = (within(6, modified) or [{"id": private, "where": [tabs(n["n"]) for n in windows()]}])[0]
-        t.ok("a modified private popup link opens beside its opener", "url" in linked, linked)
-        t.ok("modified private popup link keeps its private store", "fixture=private" in evaluate(linked["id"], "document.cookie"))
+        # Private pages have a window of their own, here the third: the one
+        # with the opener in it was made by the bench in the ordinary window.
+        def modified(): return len(windows()) == 3 and [tab for tab in tabs(3) if urlparse(tab["url"]).path == "/modified-from-popup" and tab["shy"]]
+        linked = within(6, modified)
+        t.ok("a modified private popup link opens in a private window", bool(linked) and windows()[2]["private"], windows())
+        if not linked: return 1
+        t.ok("modified private popup link keeps its private store", "fixture=private" in evaluate(linked[0]["id"], "document.cookie", 3))
         sv.cmd({"do":"press", "window":2, "code":17, "chars":"t", "mods":["cmd"]})
-        t.ok("new tab from a private popup goes to the browser privately", len(tabs(2)) == 1 and any(tab["shy"] and tab["active"] and not tab["url"] for tab in tabs()))
+        def another(): return len(windows()) == 4
+        within(6, another)
+        t.ok("a new tab from a private popup is a private window's, never the popup's or an ordinary one's",
+             another() and windows()[3]["private"] and [(tab["shy"], tab["url"]) for tab in tabs(4)] == [(True, "")] and len(tabs(2)) == 1, windows())
+        sv.cmd({"do": "windows", "action": "close", "n": 4})
+        sv.cmd({"do": "windows", "action": "close", "n": 3})
         sv.cmd({"do": "windows", "action": "close", "n": 2})
 
         sv.cmd({"do": "ui", "spaces": True})
