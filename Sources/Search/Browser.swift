@@ -13540,7 +13540,13 @@ extension Browser: WKNavigationDelegate, WKUIDelegate {
         if let tab = tab(for: webView), tab.holdWhilePaused(again: { [weak self, weak webView] in
             guard let self, let webView else { return decisionHandler(.deny) }
             self.askedForCapture(webView, origin: origin, frame: frame, type: type, decisionHandler: decisionHandler)
-        }, drop: { decisionHandler(.deny) }) { return }
+        }, drop: { decisionHandler(.deny) }) {
+            // Or a call begun again on that page would wait for no reason
+            // anybody can see: the call it was paused on may be long over.
+            tab.pausedAway = true
+            if tab.id == activeID, let line = tab.pausedLine() { announce(line, stay: 4) }
+            return
+        }
         // An extension capturing, however it went about it: the pill says so.
         if #available(macOS 15.4, *) { ExtensionCapture.shared.watchCapture(webView, frame: frame) }
         let asker = frame.securityOrigin

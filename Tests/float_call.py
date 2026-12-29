@@ -248,6 +248,22 @@ def main():
     t.ok("hung up, the camera still on: the window goes at once", out(page) == "them" and until(lambda: not showing(), 5), marks(page))
     sv.sp("close", id=page)
 
+    # Paused out there, hung up, and called again on the same page.
+    page = call("call")
+    leave(other)
+    buttons(press="Pause Microphone")
+    until(lambda: marks(page)[1] == "muted")
+    sv.ev(page, "mine.getTracks().forEach(function (x) { x.stop(); }); 1")
+    until(lambda: not showing(), 6)
+    sv.sp("select", id=page)
+    sv.ev(page, "window.again = ''; navigator.mediaDevices.getUserMedia({ audio: true }).then(function (s) { mine = s; again = 'on'; }); 1")
+    t.ok("called again with the microphone still paused: it says so",
+         until(lambda: (sv.sp("state")["announced"] or "").startswith("Microphone is paused")), sv.sp("state")["announced"])
+    t.ok("and the page has no sound meanwhile", sv.ev(page, "again") == "", sv.ev(page, "again"))
+    sv.cmd({"do": "pause-capture", "id": page, "device": "microphone", "paused": False})
+    t.ok("resumed from the tab, the call has it", until(lambda: sv.ev(page, "again") == "on"), sv.ev(page, "again"))
+    sv.sp("close", id=page)
+
     page = call("voice")
     leave(other)
     t.ok("a page with no camera has no button for one", buttons() == both - {"Pause Camera"}, buttons())

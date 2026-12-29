@@ -1324,7 +1324,8 @@ final class Tab: ObservableObject, Identifiable, HandsKeysBack {
                        microphone: built.microphoneCaptureState == .none ? capture.microphone : built.microphoneCaptureState)
     }
 
-    /// Paused from its floating window, and not come back to since.
+    /// Paused from its floating window, or asked for by the page while paused,
+    /// and not come back to since.
     var pausedAway = false
 
     /// What to say as it is come back to with something still paused. The
