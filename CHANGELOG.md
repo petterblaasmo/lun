@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.9.0
+
+- A pin kept in every space stays in front when you change space, instead of jumping to the tab you last had there.
+- With Favorites on, a pinned square let go among your favourites becomes one, right where you let it go.
+- With the tabs across the top, a pin dragged out of its folder stays where you let it go, also after a restart.
+- Tab groups in the sidebar have a dot in their colour, so you can tell them from pin folders at a glance.
+- New spaces and profiles say what each keeps to itself, so it is easier to pick the right one.
+
 ## 0.8.0
 
 - Leave the tab of a video call and the person you're talking to comes along in Lun's little window, with buttons for your microphone and camera. Closing the window doesn't hang up. Not in Zoom or Slack yet.
