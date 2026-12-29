@@ -66,15 +66,19 @@ def main():
             sv.cmd({"do": "ui", "textSize": size}); time.sleep(0.5)
             for look in ("light", "dark"):
                 where = f"{'larger' if size else 'normal'} {look}"
-                for _ in range(2):  # The column takes the appearance a frame late.
+                # The column takes the appearance, and the icons their paint, a
+                # moment late on a busy Mac: twice, and again until all are drawn.
+                for round in range(6):
                     a = sv.cmd({"do": "layershot", "path": str(out / where.replace(" ", "-")), "frames": 2, "every": 0.4,
                                 "stage": True, "column": True, "scale": SCALE, "appearance": look, "reduceMotion": True,
                                 "paintTabs": [[front, 1, 0, 1], [one, 0, 1, 0], [two, 0, 1, 1]]})
-                file = a["frames"][-1]["file"]
-                picture = np.asarray(Image.open(file).convert("RGB").transpose(Image.FLIP_TOP_BOTTOM), dtype=np.int16)
-                outer, inner = box(picture, ORANGE), box(picture, BLUE)
-                loose, tab, deeper = box(picture, (255, 0, 255)), box(picture, (0, 255, 0)), box(picture, (0, 255, 255))
-                seen = (outer, inner, loose, tab, deeper)
+                    file = a["frames"][-1]["file"]
+                    picture = np.asarray(Image.open(file).convert("RGB").transpose(Image.FLIP_TOP_BOTTOM), dtype=np.int16)
+                    outer, inner = box(picture, ORANGE), box(picture, BLUE)
+                    loose, tab, deeper = box(picture, (255, 0, 255)), box(picture, (0, 255, 0)), box(picture, (0, 255, 255))
+                    seen = (outer, inner, loose, tab, deeper)
+                    if round and all(seen):
+                        break
                 t.ok(f"{where}: both dots and all three icons are found", all(seen), seen)
                 if not all(seen):
                     continue
