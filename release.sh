@@ -168,6 +168,10 @@ fixed already, have every test run again on main (about half an hour):
 
   gh workflow run ci.yml --ref main
 
+The night's probes, if it was they that failed (about half an hour too):
+
+  gh workflow run probes.yml --ref main
+
 Or release all the same, when you know why it is red and that it isn't Lun:
 
   SEARCH_ALLOW_RED_TESTS=1 ./release.sh
