@@ -4335,9 +4335,53 @@ final class PageView: WKWebView, DraftHolder {
     /// that no longer has the names.
     static func link(of element: NSObject) -> URL? {
         guard element.responds(to: NSSelectorFromString("hitTestResult")),
-              let hit = element.value(forKey: "hitTestResult") as? NSObject,
-              hit.responds(to: NSSelectorFromString("absoluteLinkURL")) else { return nil }
+              let hit = element.value(forKey: "hitTestResult") as? NSObject else { return nil }
+        return link(hit: hit)
+    }
+
+    /// The same, from the hit itself (its _WKHitTestResult).
+    static func link(hit: NSObject) -> URL? {
+        guard hit.responds(to: NSSelectorFromString("absoluteLinkURL")) else { return nil }
         return hit.value(forKey: "absoluteLinkURL") as? URL
+    }
+
+    /// What WebKit plays while the page is pressed with force there (see
+    /// ForcePeek): the peek for a link, where a Shift-click would open one.
+    /// Nil is WebKit's own: Look Up on text, and macOS's link preview where
+    /// there is no peek to open, as within one. Not asked at all where the
+    /// page takes the press itself (webkitmouseforcewillbegin).
+    @objc(_immediateActionAnimationControllerForHitTestResult:withType:userData:)
+    func forcePress(on hit: NSObject, type: Int, userData: Any?) -> Any? {
+        guard ForcePeek.known, let link = PageView.link(hit: hit), Browser.peekable(link),
+              browser?.peekOpener(for: self) != nil else { return nil }
+        return ForcePeek { [weak self] finger in
+            guard let self else { return }
+            forcePeek(link, at: convert(finger.location(in: self), to: nil))
+        }
+    }
+
+    private func forcePeek(_ link: URL, at spot: NSPoint) {
+        forced = true
+        let press = window?.contentView.map { CGPoint(x: spot.x, y: $0.bounds.height - spot.y) }
+        // Once WebKit has heard that the press went all the way.
+        DispatchQueue.main.async { [weak self] in
+            guard let self else { return }
+            // It lifted the link off the page while it was pressed, for the
+            // preview, and would leave it so.
+            let settle = NSSelectorFromString("_dismissContentRelativeChildWindows")
+            if responds(to: settle) { perform(settle) }
+            guard let browser, let from = browser.peekOpener(for: self) else { return }
+            browser.peek(link, from: from, at: press)
+            FirstWeek.shared.used(.peek)
+        }
+    }
+
+    /// The press in hand has opened a peek: what the finger does until it
+    /// lifts drags no link and selects no text on the page underneath.
+    private var forced = false
+
+    override func mouseDragged(with event: NSEvent) {
+        if !forced { super.mouseDragged(with: event) }
     }
 
     /// Where the menu with Peek at Link in it was opened, from the window's
@@ -4543,6 +4587,7 @@ final class PageView: WKWebView, DraftHolder {
     }
 
     override func mouseDown(with event: NSEvent) {
+        forced = false
         // A press that reaches the page under a peek is a press beside the
         // panel, which puts the peek away (see Peek.swift); under the column
         // it is nobody's.

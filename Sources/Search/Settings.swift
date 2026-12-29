@@ -736,7 +736,7 @@ struct SettingsPanel: View {
         // browser without it, so there is nothing here to connect.
         case "passwords.apple": return ApplePasswords.shared.entitled ? item.detail : ApplePasswords.needsEntitlement
         case "shield": return shield.trouble ?? item.detail
-        case "note.peek": return "Always there: \(prefs.peekClick.title) it"
+        case "note.peek": return "Always there: \(prefs.peekClick.title) it, or force click it"
         case "updates.version": return versionDetail
         case "arc.import": return arcHere ? item.detail : "Arc isn't on this Mac. File › Import from Another Browser… can read an export"
         default: return item.detail

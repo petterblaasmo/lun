@@ -5041,6 +5041,22 @@ final class Bench {
                 answer(["peek": ""])
                 return
             }
+            // "force": a force click on the element a selector names, in the
+            // tab in front, as far as a hidden run goes (BenchSeams.force).
+            if let selector = request["force"] as? String {
+                guard let page = browser.active?.built else { answer(["error": "no page in front"]); return }
+                page.evaluateJavaScript(Bench.locate(selector)) { value, _ in
+                    MainActor.assumeIsolated {
+                        guard let at = value as? [Double], at.count == 2 else { answer(["error": "nothing matches \(selector)"]); return }
+                        BenchSeams.force(page, at: at) { did in
+                            // And where the peek came out of, from the window's top left.
+                            let press = browser.peekOrigin.press.map { [$0.x, $0.y] } ?? []
+                            answer(did.merging(["origin": press]) { $1 })
+                        }
+                    }
+                }
+                return
+            }
             // "pinch": two fingers spreading on the peek, a list of steps
             // ending as the fingers lift (see PageView.peekPinch).
             if let steps = request["pinch"] as? [Double] {
