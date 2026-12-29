@@ -2038,7 +2038,8 @@ enum Isolate {
       }
       var v = document.querySelector('video[data-office-float]'), why = null;
       if (!v || !shows(v) || (theirs && !theirs(v))) why = 'gone';
-      else if (v.ended) why = 'ended';
+      // Nothing comes up next on a call: hung up, it has only stopped.
+      else if (v.ended) why = theirs ? 'gone' : 'ended';
       if (why) {
         var all = document.querySelectorAll('video');
         for (var i = 0; i < all.length; i++) {

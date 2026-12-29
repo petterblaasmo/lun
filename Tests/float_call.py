@@ -242,6 +242,12 @@ def main():
     t.ok("and the page leaves the window, as any tab behind", until(lambda: not tab(page)["inWindow"]), tab(page))
     sv.sp("close", id=page)
 
+    page = call("call")
+    leave(other)
+    sv.ev(page, "a.close(); b.close(); 1")
+    t.ok("hung up, the camera still on: the window goes at once", out(page) == "them" and until(lambda: not showing(), 5), marks(page))
+    sv.sp("close", id=page)
+
     page = call("voice")
     leave(other)
     t.ok("a page with no camera has no button for one", buttons() == both - {"Pause Camera"}, buttons())

@@ -6090,8 +6090,10 @@ final class Bench {
                     answer(["error": "this macOS has no way to read a window back"]); return
                 }
                 let create = unsafeBitCast(symbol, to: Create.self)
-                // This window alone (1 << 3), its own bounds (1 << 0), a pixel a point (1 << 4).
-                guard let image = create(.null, 1 << 3, UInt32(panel.windowNumber), 1 | (1 << 4))?.takeRetainedValue(),
+                // This window alone (1 << 3), its own bounds (1 << 0), a pixel a point
+                // (1 << 4), or with "fine" as sharp as it is drawn (1 << 3).
+                let sharp: UInt32 = request["fine"] as? Bool == true ? 1 << 3 : 1 << 4
+                guard let image = create(.null, 1 << 3, UInt32(panel.windowNumber), 1 | sharp)?.takeRetainedValue(),
                       let data = NSBitmapImageRep(cgImage: image).representation(using: .png, properties: [:]),
                       (try? data.write(to: URL(fileURLWithPath: path))) != nil
                 else { answer(["error": "nothing read back"]); return }
