@@ -1028,6 +1028,12 @@ struct SideBar: View {
                                     // scroll stopped where its first one left it.
                                     withAnimation(Store.testing ? nil : Motion.glide) { scroll(proxy, to: representative) }
                                 }
+                                // Still seen when tabs were gathered in groups
+                                // above it (TidyTabs.swift).
+                                .onReceive(NotificationCenter.default.publisher(for: TidyTabs.grouped, object: browser)) { _ in
+                                    guard let id = browser.activeSplit?.left ?? browser.activeID else { return }
+                                    withAnimation(Store.testing ? nil : Motion.glide) { scroll(proxy, to: id) }
+                                }
                                 // Every row taller or shorter at once (the
                                 // Mac's text size): the tab you are on stays
                                 // in sight, where the scroll kept its place
@@ -3695,8 +3701,8 @@ private struct PinSquare: View, Equatable {
         .frame(width: glyph, height: glyph)
         // What its page counts as waiting, as a row's title would have said
         // it: from the icon, not the square (UnreadBadge).
-        .unreadBadge(prefs.showsPinCounts && peek == nil && !lettering ? tab.unread : nil,
-                     icon: glyph, ring: squareGround, under: browser.tabNumbers, of: tab.id)
+        .pinBadge(prefs.showsPinCounts ? tab.unread : nil, of: tab, shown: peek == nil && !lettering,
+                  icon: glyph, ring: squareGround, under: browser.tabNumbers)
         .frame(width: width, height: height)
         .background {
             Group {
@@ -3774,7 +3780,7 @@ private struct PinSquare: View, Equatable {
         .modifier(SiteCardPanel.Square(id: tab.id, on: browser.tabs.contains { $0 === tab }))
         // Its name, and its split's, which a square has no room for. A card with a picture of
         // the page covered the page for a tab only passed over.
-        .help([splitName, tab.label].compactMap { $0 }.joined(separator: "\n"))
+        .pinHelp([splitName, tab.label].compactMap { $0 }.joined(separator: "\n"), of: tab)
         .modifier(SpokenTab(tab, in: browser, live: live, editing: lettering, unread: prefs.showsPinCounts ? tab.unread : nil,
                             peeked: peek != nil) { browser.close(tab) })
         .contextMenu { TabMenu(browser: browser, tab: tab, close: { browser.close(tab) }) }
@@ -4000,6 +4006,8 @@ private struct SideRow: View, Equatable {
             } else {
                 title
             }
+
+            if interactive, !editing, NextMeeting.calendar(tab) { MeetingWord(tab: tab, last: !status && !peeking) }
 
             if peeking, let page = peek {
                 // Under the pointer the cross takes its place, unless the

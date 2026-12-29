@@ -231,7 +231,8 @@ struct SpokenTab: ViewModifier {
             // One thing to hear, except while a field is in it to type in.
             .accessibilityElement(children: editing ? .contain : .ignore)
             .accessibilityLabel(title)
-            .accessibilityValue(told.words)
+            // Its state, and on a calendar's pin the next meeting after it.
+            .modifier(MeetingSpoken(tab, after: told.words))
             .accessibilityAddTraits(traits)
             .accessibilityAction { choose() }
             .accessibilityActions {

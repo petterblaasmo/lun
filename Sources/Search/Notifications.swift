@@ -72,14 +72,18 @@ final class SiteNotifications: NSObject {
         }
     }
 
-    /// The first site allowed: macOS asks, once, whether Search may notify.
-    func authorize() {
-        guard !Store.testing, !authorized else { return }
+    /// The first site allowed, or page watched: macOS asks, once, whether
+    /// Search may notify. `then` is told the answer, the one given before too.
+    func authorize(_ then: (@MainActor (Bool) -> Void)? = nil) {
+        guard !Store.testing else { then?(true); return }
+        guard !authorized || then != nil else { return }
         authorized = true
         UNUserNotificationCenter.current().delegate = self
-        UNUserNotificationCenter.current().requestAuthorization(options: [.alert, .sound, .badge]) { _, _ in }
+        UNUserNotificationCenter.current().requestAuthorization(options: [.alert, .sound, .badge]) { granted, _ in
+            DispatchQueue.main.async { MainActor.assumeIsolated { then?(granted) } }
+        }
         let site = UNNotificationCategory(identifier: "site", actions: [], intentIdentifiers: [], options: [.customDismissAction])
-        UNUserNotificationCenter.current().setNotificationCategories([site])
+        UNUserNotificationCenter.current().setNotificationCategories([site, PageWatches.category])
     }
 
     private var on: Bool { Shared.prefs.siteNotifications }
@@ -183,7 +187,7 @@ final class SiteNotifications: NSObject {
         let url = URL(string: origin)
         content.subtitle = url.map(SiteCard.site) ?? origin
         content.threadIdentifier = origin
-        content.categoryIdentifier = "site"
+        content.categoryIdentifier = info["search.kind"] as? String == PageWatches.kind ? PageWatches.kind : "site"
         // An agent's need is said without a sound (AgentNeeds).
         content.sound = info["search.kind"] as? String == AgentNeeds.kind ? nil : .default
         content.userInfo = info
@@ -221,6 +225,11 @@ final class SiteNotifications: NSObject {
         // An agent's: its tab or its window, Lun in front for your click.
         if info["search.kind"] as? String == AgentNeeds.kind {
             AgentNeeds.clicked(info)
+            NSApp.activate()
+            return
+        }
+        if info["search.kind"] as? String == PageWatches.kind {
+            PageWatches.clicked(info)
             NSApp.activate()
             return
         }
@@ -298,6 +307,7 @@ extension SiteNotifications: UNUserNotificationCenterDelegate {
         let action = response.actionIdentifier
         DispatchQueue.main.async {
             MainActor.assumeIsolated {
+                if PageWatches.answered(action, info) { return }
                 if action == UNNotificationDismissActionIdentifier { SiteNotifications.shared.closed(info) }
                 else { SiteNotifications.shared.clicked(info) }
             }

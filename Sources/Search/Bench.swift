@@ -472,6 +472,9 @@ final class Bench {
                 answer(["given": given, "answered": PointerLock.shared.answered])
             }
 
+        case "pagemarkdown": PageMarkdown.bench(request, tab: page(request, in: browser), in: browser, answer)
+        case "highlightlink": HighlightLink.bench(request, tab: page(request, in: browser), in: browser, answer)
+
         case "copyaddress":
             // Copy Address (⇧⌘C) on the tab in front or the picked ones, onto
             // a pasteboard of the bench's own, never the Mac's; what it holds
@@ -1776,6 +1779,8 @@ final class Bench {
                     "page": page.map { place($0.convert($0.bounds, to: opening.view)) } ?? [],
                     "folded": browser.folded])
 
+        case "intent": LunIntents.bench(request, answer)
+
         case "columnmenu":
             // A right-click at X Y of the window (from its top left) as the
             // column takes it: what the click lands on, and the menu that
@@ -1891,7 +1896,8 @@ final class Bench {
         case "snap":
             // Capture… (Snap.swift). start, stop and state work the layer as
             // the menu does; area X Y W H, element X Y and page choose as a
-            // drag, a click or Whole Page would, the picture going to `path`
+            // drag, a click or Whole Page would, with Frame lit for "framed":
+            // true (then page is what is in sight), the picture going to `path`
             // and to a pasteboard of the bench's own, never the Mac's.
             guard Store.testing else { answer(["error": "snap only works on a --test run"]); return }
             guard let tab = find(request, in: browser) else { answer(missing(request)); return }
@@ -1921,8 +1927,8 @@ final class Bench {
                     ?? NSTemporaryDirectory() + "search-bench-snap-\(Bench.short(tab)).png"
                 let choose = mode == "area" ? "window.__officeCapture.area(x, y, w, h);"
                     : mode == "element" ? "window.__officeCapture.element(x, y);" : "window.__officeCapture.page();"
-                tab.web.callInSearch(SnapGeometry.script + "\nreturn await new Promise(function (answer) { window.__officeCapture.on(answer); \(choose) });",
-                                     arguments: ["x": number("x"), "y": number("y"), "w": number("w"), "h": number("h")]) { value in
+                tab.web.callInSearch(SnapGeometry.script + "\nreturn await new Promise(function (answer) { window.__officeCapture.on(answer); window.__officeCapture.frame(framed); \(choose) });",
+                                     arguments: ["framed": request["framed"] as? Bool ?? false, "x": number("x"), "y": number("y"), "w": number("w"), "h": number("h")]) { value in
                     guard let choice = SnapGeometry.Choice(value) else { answer(["error": "nothing chosen"]); return }
                     browser.snap(choice, in: tab, to: URL(fileURLWithPath: path),
                                  board: NSPasteboard(name: NSPasteboard.Name("search.bench.snap")), finished: answer)
@@ -4733,6 +4739,8 @@ final class Bench {
             // reached a screen during test runs; what needs a page to be
             // seen is checked on a release candidate instead.
             answer(["error": "visible is switched off: it made a window, and no bench verb makes one for now — check this on a release candidate"])
+
+        case "pagewatch": PageWatchBench.run(request, in: browser, answer)
 
         case "notifications":
             // What a test run would have posted, and every site's answer.
@@ -8225,6 +8233,8 @@ final class Bench {
         case "split":
             splitCommand(request, browser: browser, answer)
 
+        case "openandtidy": OpenAndTidyBench.run(request, in: browser, answer)
+
         case "edgebar":
             // Back, forward and the address down from the top edge with the
             // column folded away (EdgeBar.swift), told where the pointer is
@@ -8249,6 +8259,8 @@ final class Bench {
                         "frame": [Double(frame.minX), Double(frame.minY), Double(frame.width), Double(frame.height)],
                         "window": [Double(size.width), Double(size.height)]])
             }
+
+        case "meetings": NextMeeting.shared.bench(request, tab: find(request, in: browser), in: browser, answer: answer)
 
         case "welcome":
             // The welcome as VoiceOver meets it: every element's role, label

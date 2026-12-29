@@ -2366,6 +2366,7 @@ final class Browser: NSObject, ObservableObject {
                 Task {
                     let count = await history.take(places)
                     ImportRecords.note(source.name, places: count)
+                    FirstPins.shared.look(in: source, profile: profile, places: places, for: self)
                     done(count)
                 }
             }
@@ -3618,7 +3619,7 @@ final class Browser: NSObject, ObservableObject {
     func takeTabOffer(_ offer: Suggestion) {
         guard let id = editingTab, let tab = tabs.first(where: { $0.id == id }) else { return }
         cancelTabEdit()
-        if case .command(let command) = offer.kind {
+        if case .command(let command) = offer.kind, command.address == nil {
             command.run(on: self)
         } else if let open = offer.tab, let other = tabs.first(where: { $0.id == open }) {
             select(other)
@@ -3722,9 +3723,10 @@ final class Browser: NSObject, ObservableObject {
             writeSession(now: true)
             return
         }
+        if address == nil, tabPicked == nil, tabOffers.first?.links != nil { tabPicked = 0; return }
         if address == nil, let picked = tabPicked, tabOffers.indices.contains(picked) {
             let offer = tabOffers[picked]
-            if aside, offer.tab == nil, !offer.kind.isCommand {
+            if aside, offer.tab == nil, !offer.kind.isCommand || offer.newDocument != nil {
                 cancelTabEdit()
                 open(offer.url, foreground: front, from: tab, mayWait: true)
                 return
@@ -3777,7 +3779,7 @@ final class Browser: NSObject, ObservableObject {
         }
         let draft = tabDraft.trimmingCharacters(in: .whitespacesAndNewlines)
         if draft.isEmpty || tab.address.map({ Address.editable($0) == draft }) == true
-            || destination(for: draft) == nil {
+            || destination(for: draft) == nil || tabOffers.first?.links != nil {
             cancelTabEdit()
             return
         }
@@ -10052,7 +10054,7 @@ final class Browser: NSObject, ObservableObject {
             return
         }
         guard !tab.showsPDF else { return exportShownPDF(tab, to: file, finished: finished) }
-        tab.web.createPDF(configuration: WKPDFConfiguration()) { [weak self] result in
+        PDFUnclip.pdf(of: tab.web) { [weak self] result in
             guard let self else { finished?(false); return }
             keep(result, at: file, failed: "Couldn't export page", finished: finished)
         }
@@ -11594,7 +11596,7 @@ final class Browser: NSObject, ObservableObject {
     private var pastSearches: (template: String, words: [String])?
 
     private func askEngine() {
-        guard let question = engineQuestion(for: typed) else {
+        guard offers.first?.links == nil, let question = engineQuestion(for: typed) else {
             suggester.stop()
             engineWords = ("", [])
             return
@@ -11633,6 +11635,7 @@ final class Browser: NSObject, ObservableObject {
     /// comes from: ⌘L's field and the one in the tab ask the same question
     /// (#534).
     func placeOffers(for typed: String) -> (offers: [Suggestion], ending: String?, place: URL?) {
+        if let links = linkOffers(for: typed) { return (links, nil, nil) }
         // Three places and, if it can't be a place, a search. No open pages:
         // ⌘K exists for those, and mixing them in here made the list long
         // enough that reading it cost more than typing the address would have.
@@ -11855,7 +11858,7 @@ final class Browser: NSObject, ObservableObject {
         let aside = summoning && active?.isBlank == false
         let finding = summoning
         summoning = false
-        if case .command(let command) = offer.kind {
+        if case .command(let command) = offer.kind, command.address == nil {
             // As in submit(): what named it is no tab's words.
             typed = ""
             command.run(on: self)
@@ -12016,6 +12019,7 @@ final class Browser: NSObject, ObservableObject {
     /// already, it takes the field as it is instead (see submitAsShown).
     /// `taken`: → has put the ending in the text, which only the editor knows.
     func submit(aside: Bool = false, front: Bool = false, taken: Bool = false) {
+        if takesLinks() { return }
         if aside, launching, !summoning, siteChip == nil, submitAsShown(taken: taken) { return }
         // With a site in that field, its search in front too, as Return opens it.
         let aside = aside && !(launching && siteChip != nil)
@@ -12057,6 +12061,9 @@ final class Browser: NSObject, ObservableObject {
         // only ever on top, and there it is what Return does. Walked past,
         // Return goes where it always went.
         let chosen = (picked.flatMap { offers.indices.contains($0) ? offers[$0] : nil }) ?? offers.first
+        if let new = chosen?.newDocument {
+            return goFromField(to: new.url, fromSwitcher: fromSwitcher, aside: aside, front: front, typedAddress: false, guessed: false)
+        }
         if case .command(let command) = chosen?.kind {
             // Cleared first: the command opens tabs, and "new tab" stayed in
             // the empty tab it was typed in, or came back at the next ⌘T.

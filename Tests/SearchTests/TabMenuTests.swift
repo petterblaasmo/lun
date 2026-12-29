@@ -31,6 +31,10 @@ final class TabMenuTests: XCTestCase {
         }
         (prefs.usesSpaces, prefs.usesTabGroups, prefs.splitView, prefs.favorites) = (false, true, true, false)
         (prefs.listsPins, prefs.sitesInPanel, prefs.defaultSidebar) = (true, true, true)
+        // Which browsers this Mac has is no matter of the menu's.
+        InstalledBrowsers.shared.staged = [("Firefox", "org.mozilla.firefox"), ("Safari", "com.apple.Safari")].map {
+            .init(id: $0.1, name: $0.0, path: URL(fileURLWithPath: "/Applications/\($0.0).app"))
+        }
         browser = Browser(record: WindowRecord())
         browser.closeAll()
     }
@@ -41,6 +45,7 @@ final class TabMenuTests: XCTestCase {
         browser.closeAll()
         browser = nil
         restorePreferences?()
+        InstalledBrowsers.shared.staged = nil
         try await super.tearDown()
     }
 
@@ -52,10 +57,10 @@ final class TabMenuTests: XCTestCase {
         let menu = menu(tabs[1])
         XCTAssertEqual(titles(menu), [
             "Reload", "Duplicate", "Rename", "Pin", "Add to Bookmarks", "Move to", "Open in Split View",
-            "Copy", "Share…", "Site Settings…", "Mute Tab", "Put to Sleep", "Close Tab", "Close More",
+            "Copy", "Share…", "Open in Another Browser", "Site Settings…", "Mute Tab", "Put to Sleep", "Close Tab", "Close More",
         ])
         XCTAssertEqual(try titles(sub("Move to", menu)), ["New Group", "New Window", "Small Window", "Side Panel"])
-        XCTAssertEqual(try titles(sub("Copy", menu)), ["Address", "Clean Link", "Markdown Link"])
+        XCTAssertEqual(try titles(sub("Copy", menu)), ["Address", "Clean Link", "Markdown Link", "Page as Markdown"])
         XCTAssertEqual(try titles(sub("Close More", menu)), ["Other Tabs", "Tabs Below", "Reopen Closed Tab"])
     }
 
@@ -76,6 +81,15 @@ final class TabMenuTests: XCTestCase {
         XCTAssertFalse(titles(menu(tabs[2])).contains("Move to"))
         browser.prefs.sitesInPanel = true
         XCTAssertTrue(titles(menu(tabs[2])).contains("Open in Side Panel"))
+    }
+
+    /// One other browser is a line that says which, not a submenu of one.
+    func testOneOtherBrowserIsALineOfItsOwn() throws {
+        guard #available(macOS 14.4, *) else { throw XCTSkip("NSHostingMenu needs macOS 14.4") }
+        InstalledBrowsers.shared.staged?.removeFirst()
+        let menu = menu(row("a", "b")[1])
+        XCTAssertTrue(titles(menu).contains("Open in Safari"), "\(titles(menu))")
+        check(menu, "one other browser")
     }
 
     /// The way back to a pin's page, and making this page the pin's, only
@@ -118,7 +132,7 @@ final class TabMenuTests: XCTestCase {
         let menu = menu(tabs[1])
         XCTAssertEqual(titles(menu), [
             "Reload 2 Tabs", "Pin 2 Tabs", "Move to New Group", "Open 2 Tabs in Split View", "Copy Addresses",
-            "Mute 2 Tabs", "Put 2 Tabs to Sleep", "Close 2 Tabs", "Close Other Tabs",
+            "Copy Pages as Markdown", "Mute 2 Tabs", "Put 2 Tabs to Sleep", "Close 2 Tabs", "Close Other Tabs",
         ])
         check(menu, "two picked")
     }
