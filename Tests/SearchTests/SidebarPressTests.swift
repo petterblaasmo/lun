@@ -289,7 +289,7 @@ final class SidebarPressTests: XCTestCase {
             try await settle()
             let before = browser.tabs.map(\.id)
             let swapped = [tabs[1].id, tabs[0].id]
-            if kind == "pin" { XCTAssertEqual(SideBar.drawnSquares, [tabs[0].id, tabs[1].id]) }
+            if kind == "pin" { XCTAssertEqual(SideBar.drawnSquares[ObjectIdentifier(browser)], [tabs[0].id, tabs[1].id]) }
             let start = kind == "pin" ? NSPoint(x: 40, y: window.frame.height - Shared.prefs.defaultLayout.strip - 17) : rowPoint(0, in: window)
             try await send(.leftMouseDown, at: start, in: window)
             var last = start
@@ -298,14 +298,14 @@ final class SidebarPressTests: XCTestCase {
                 try await send(.leftMouseDragged, at: last, in: window)
             }
             try await Task.sleep(for: .milliseconds(100))
-            if kind == "pin" { XCTAssertEqual(SideBar.drawnSquares, swapped, "pin: drawn where it would land, the button still down") }
+            if kind == "pin" { XCTAssertEqual(SideBar.drawnSquares[ObjectIdentifier(browser)], swapped, "pin: drawn where it would land, the button still down") }
             XCTAssertEqual(browser.tabs.map(\.id), before, "\(kind): shown under the hand, the tabs not moved yet")
             // Held still a little, then let go (not long: a window off the
             // screen gets no real button, and a pin's tooltip ends the drag).
             try await Task.sleep(for: .milliseconds(150))
             if kind == "pin" {
                 XCTAssertEqual(CarryGuard.count, 1, "pin: held still, still in the hand")
-                XCTAssertEqual(SideBar.drawnSquares, swapped, "pin: held still, still drawn there")
+                XCTAssertEqual(SideBar.drawnSquares[ObjectIdentifier(browser)], swapped, "pin: held still, still drawn there")
             }
             XCTAssertEqual(browser.tabs.map(\.id), before, "\(kind): held still, not moved yet")
             try await send(.leftMouseUp, at: last, in: window)
@@ -313,7 +313,7 @@ final class SidebarPressTests: XCTestCase {
             XCTAssertNotEqual(browser.tabs.map(\.id), before, "\(kind): moved once let go")
             if kind == "pin" {
                 XCTAssertEqual(browser.tabs.prefix(2).map(\.id), swapped, "pin: where it was drawn")
-                XCTAssertEqual(SideBar.drawnSquares, swapped, "pin: drawn where it is")
+                XCTAssertEqual(SideBar.drawnSquares[ObjectIdentifier(browser)], swapped, "pin: drawn where it is")
             }
             XCTAssertNil(browser.editingTab)
             XCTAssertNil(browser.editingPin)
