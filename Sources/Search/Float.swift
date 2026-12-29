@@ -1827,7 +1827,7 @@ final class Float {
             var length: Double = 0
             /// Thicker, under the pointer and in the hand.
             var lit = false {
-                didSet { if lit != oldValue { place(over: Motion.duration(.quick)) } }
+                didSet { if lit != oldValue { place(moving: true) } }
             }
             /// VoiceOver's step along it, in seconds.
             var onStep: ((Double) -> Void)?
@@ -1858,11 +1858,11 @@ final class Float {
                 place()
             }
 
-            private func place(over time: TimeInterval = 0) {
+            private func place(moving: Bool = false) {
                 let tall: CGFloat = lit ? 7 : 3
                 CATransaction.begin()
-                CATransaction.setDisableActions(time == 0)
-                CATransaction.setAnimationDuration(time)
+                CATransaction.setDisableActions(!moving || Motion.duration(.quick) == 0)
+                CATransaction.setAnimationDuration(Motion.duration(.quick))
                 CATransaction.setAnimationTimingFunction(Motion.timing(.quick))
                 track.frame = NSRect(x: 0, y: bounds.midY - tall / 2, width: bounds.width, height: tall)
                 track.cornerRadius = tall / 2
