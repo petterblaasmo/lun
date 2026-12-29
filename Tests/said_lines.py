@@ -9,9 +9,11 @@ key handling with the page holding the keyboard (`keyeq`).
 
 Checked here: tabs closed together say how many and the key, and ⌘Z brings
 back every one of them, on a page that takes ⌘Z for itself too; the page has
-its key back once the line is gone; tabs closed one by one name no key and
-leave it to the page; a second line waits until the first has been up for
-0.8 s, and stays its own 3 s, as one naming a key does. The rule itself is SaidLinesTests'.
+its key back once the line is gone; Close Other Tabs says the same, and is
+taken back the same way; a second line waits until the first has been up for
+0.8 s, and stays its own 1.7 s; one more that names ⌘Z takes the place of the
+one up at once, since the key now undoes that, and stays 3 s. The rule itself
+is SaidLinesTests'.
 """
 import json
 import sys
@@ -79,12 +81,28 @@ def main():
         sv.sp("select", id=top); time.sleep(0.5)
         sv.sp("closeOthers", id=top)
         line = said()
-        t.ok("Close Other Tabs: how many, no key", line == "3 tabs closed", line)
+        t.ok("Close Other Tabs: how many, and the key", line == "3 tabs closed · ⌘Z", line)
         a = sv.cmd(undo)
-        t.ok("…and ⌘Z is left to the page", a["firstPass"] == "page", a)
-        time.sleep(2)
+        t.ok("…and ⌘Z brings back every one", a["firstPass"] == "search" and urls() == before, (a, urls()))
+        sv.sp("select", id=top); time.sleep(0.5)
+        sv.sp("closeOthers", id=top); time.sleep(3.5)
 
-        # Two things done at once: tabs closed, then a pin taken away.
+        # Two things done at once: tabs closed, then the page copied.
+        sv.page("seven"); sv.page("eight")
+        sv.sp("select", id=top); time.sleep(2)
+        start = time.time()
+        sv.sp("closeOthers", id=top)
+        sv.cmd({"do": "pagemarkdown", "by": "front"})
+        late = time.time() - start
+        seen = [(at + late, line) for at, line in watch(5)]
+        t.ok("the first is up, the second after it, then nothing",
+             [line for _, line in seen] == ["2 tabs closed · ⌘Z", "Page copied as Markdown", ""], seen)
+        if len(seen) == 3:
+            t.ok("the first has 0.8 s to itself", 0.78 <= seen[1][0] <= 1.1, seen)
+            t.ok("the second its 1.7 s", 1.65 <= seen[2][0] - seen[1][0] <= 2.1, seen)
+            print("      up", round(seen[1][0], 2), "s, then", round(seen[2][0] - seen[1][0], 2), "s")
+
+        # Both with the key: tabs closed, then a pin taken away.
         pin = sv.page("pin"); sv.page("five"); sv.page("six")
         sv.cmd({"do": "pinfolder", "action": "on"}); sv.cmd({"do": "pinfolder", "action": "pin", "id": pin})
         sv.sp("select", id=top); time.sleep(0.4)
@@ -94,12 +112,8 @@ def main():
         sv.sp("rowEnd", id=pin, press=True)
         late = time.time() - start
         seen = [(at + late, line) for at, line in watch(5)]
-        t.ok("the first is up, the second after it, then nothing",
-             [line for _, line in seen] == ["2 tabs closed", "Pin removed · ⌘Z", ""], seen)
-        if len(seen) == 3:
-            t.ok("the first has 0.8 s to itself", 0.78 <= seen[1][0] <= 1.1, seen)
-            t.ok("the second its 3 s", 2.95 <= seen[2][0] - seen[1][0] <= 3.4, seen)
-            print("      up", round(seen[1][0], 2), "s, then", round(seen[2][0] - seen[1][0], 2), "s")
+        t.ok("only what ⌘Z undoes now is said, for its 3 s",
+             [line for _, line in seen] == ["Pin removed · ⌘Z", ""] and 2.9 <= seen[-1][0] <= 3.5, seen)
     finally:
         t.done(); sv.finish()
     return 1 if t.failed else 0

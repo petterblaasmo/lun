@@ -102,7 +102,7 @@ def main():
         out = sv.cmd({"do": "import", "from": "Zen", "what": ["spaces"]})
         arc = out.get("arc") or {}
         t.ok("two spaces made", arc.get("spaces") == 2, arc)
-        t.ok("the Essentials are each space's pins", arc.get("pins") == 4, arc)
+        t.ok("the Essentials are pins, shared by the spaces", arc.get("pins") == 2, arc)
         t.ok("the three pinned tabs came, asleep", arc.get("tabs") == 3, arc)
         for _ in range(25):
             if any(s["name"] == "Zen Weekend" for s in spaces()): break
@@ -129,7 +129,7 @@ def main():
         zen()
         sv.launch()
         rows = sv.cmd({"do": "import", "from": "Zen", "what": ["spaces"]}).get("arc") or {}
-        t.ok("as rows, no tab left over", rows.get("tabs") == 0 and rows.get("pins") == 4 + 3, rows)
+        t.ok("as rows, no tab left over", rows.get("tabs") == 0 and rows.get("pins") == 2 + 3, rows)
         folders_file = f"{sv.SUPPORT}/pin-folders.json"
         for _ in range(25):
             if os.path.exists(folders_file): break
