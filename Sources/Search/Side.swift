@@ -1219,6 +1219,9 @@ struct SideBar: View {
     @MainActor static var drawnPinFrames: [UUID: CGRect] = [:]
     /// Where those lines' own space starts down the window. Test runs only.
     @MainActor static var drawnPinTop: CGFloat?
+    /// The squares as the grid last drew them, one carried where it would
+    /// land. Test runs only.
+    @MainActor static var drawnSquares: [UUID] = []
     /// Where the groups and loose rows were last laid out, in the column. Test runs only.
     @MainActor static var drawnRows: CGRect?
 
@@ -1636,6 +1639,7 @@ struct SideBar: View {
     /// row holds its ground rather than stretching to fill it.
     private var pinned: some View {
         let tabs = squarePlace.map { browser.squares(carrying: $0.tab, to: $0.place) } ?? pinnedTabs
+        if Store.testing { SideBar.drawnSquares = tabs.map(\.id) }
         // A tab carried over the grid: one cell more, and the one it
         // would take left open for it.
         let ghost = ghostSquare
