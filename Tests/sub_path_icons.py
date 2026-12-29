@@ -17,6 +17,8 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import split_view as sv  # noqa: E402
 from arc_icons import png  # noqa: E402
 
+sv.use("sub-path-icons")
+
 COLOURS = {"sonarr": (220, 40, 40), "radarr": (40, 90, 220)}
 
 

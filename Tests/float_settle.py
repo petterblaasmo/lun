@@ -29,6 +29,8 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import split_view as sv  # noqa: E402
 
+sv.use("float-settle")
+
 # Two columns, the player in the wider one at a size its script sets 0.4 s
 # after the last resize, and never at once: from the page's width and its
 # height, since out in the little window a page is as wide as its tab, or

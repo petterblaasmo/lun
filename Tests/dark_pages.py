@@ -20,10 +20,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import split_view as sv  # noqa: E402
 
-sv.W = "dark-pages"
-sv.SUPPORT = f"{sv.HOME}/Library/Application Support/Lun ({sv.W})"
-sv.SUITE = f"com.lunbrowser.lun.test.{sv.W}"
-sv.SOCK = f"{sv.SUPPORT}/bench.sock"
+sv.use("dark-pages")
 SHOTS = sys.argv[1] if len(sys.argv) > 1 else None
 
 PAGES = {

@@ -14,10 +14,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import split_view as sv  # noqa: E402
 
 # A world of its own, its socket included: launch() waits on SOCK.
-sv.W = "shared-pins"
-sv.SUPPORT = f"{sv.HOME}/Library/Application Support/Lun ({sv.W})"
-sv.SUITE = f"com.lunbrowser.lun.test.{sv.W}"
-sv.SOCK = f"{sv.SUPPORT}/bench.sock"
+sv.use("shared-pins")
 
 t = sv.T()
 def state(): return sv.sp("state")

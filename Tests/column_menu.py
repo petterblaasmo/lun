@@ -73,8 +73,9 @@ try:
     m = menu(x, bottom - 120, paste="example.org")
     t.ok("a bare name with a dot: Paste and Go", "Paste and Go" in m["items"], m["items"])
     m = menu(x, bottom - 120, paste=f"{sv.BASE}/pasted", pick="Paste and Go")
-    t.ok("Paste and Go opens it in a new tab", m["tabsAfter"] == m["tabsBefore"] + 1
-         and f"{sv.BASE}/pasted" in m["urls"], m)
+    # New Tab's empty one, in front until now, goes as this one comes (Browser.dropLeftBlank).
+    t.ok("Paste and Go opens it in a new tab", m["tabsAfter"] == m["tabsBefore"]
+         and f"{sv.BASE}/pasted" in m["urls"] and not m["activeBlank"], m)
     m = menu(x, bottom - 120, pick="Sidebar Settings…")
     t.ok("Sidebar Settings…: Settings › Tabs", m["tuning"] and m["settingsPage"] == "tabs", m)
 

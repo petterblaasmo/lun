@@ -14,6 +14,8 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import split_view as sv  # noqa: E402
 
+sv.use("site-search")
+
 
 def field(text):
     return sv.cmd({"do": "field", "text": text})

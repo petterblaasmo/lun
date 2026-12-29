@@ -5,7 +5,7 @@ Build first (`./build.sh`), then `python3 Tests/backspace_back.py`. Uses the
 split suite's harness: started hidden, no window made or shown, everything
 removed afterwards. Keys go to the page as real key events (bench `key`).
 
-Off (as it ships, #1161), ⌫ on a page stays. Found by Settings' search.
+Off (as it ships, and no longer in Settings), ⌫ on a page stays.
 Turned on, open pages follow at once: ⌫ goes back, ⇧⌫ forward; ⌫ in a
 text field or editable text deletes and stays; ⌥⌫ and ⌘⌫ stay.
 """
@@ -32,10 +32,9 @@ def at(id): return sv.url(sv.sp("state"), id)
 try:
     sv.setup(); sv.launch()
     a = sv.page("first"); sv.sp("select", id=a); time.sleep(0.5)
-    sv.ev(a, f"location.href = '{sv.BASE}/second'; true"); time.sleep(1.5)
+    sv.ev(a, f"location.href = '{sv.BASE}/second'; true"); time.sleep(0.5); sv.loaded(a); time.sleep(1)
     t.ok("on the second page", at(a).endswith("/second"), at(a))
-    found = sv.cmd({"do": "settings", "find": "backspace"})
-    t.ok("found by Settings' search", any("keys.backspaceBack" in i["keys"] for i in found["found"]), [i["id"] for i in found["found"]])
+    found = sv.cmd({"do": "settings"})
     t.ok("off by default", found["values"].get("keys.backspaceBack") is False, found["values"].get("keys.backspaceBack"))
 
     key(a, BS)
@@ -55,7 +54,7 @@ try:
 
     # A new tab, made after, too; then back to the first.
     b = sv.page("third"); sv.sp("select", id=b); time.sleep(0.5)
-    sv.ev(b, f"location.href = '{sv.BASE}/fourth'; true"); time.sleep(1.5)
+    sv.ev(b, f"location.href = '{sv.BASE}/fourth'; true"); time.sleep(0.5); sv.loaded(b); time.sleep(1)
     key(b, BS)
     t.ok("on: a tab opened after goes back as well", at(b).endswith("/third"), at(b))
     sv.sp("select", id=a); time.sleep(0.5)

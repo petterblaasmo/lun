@@ -101,12 +101,16 @@ def stays(name):
              min(down) >= 17.9 and max(down) <= 24.1 and max(steps) <= 3, (min(down), max(down), max(steps)))
 
 
+# The fade ends on a spring's tail, at 0.99994: nothing a screen can show.
+WHOLE = 0.998
+
+
 def trades(name):
     """Faded over from where the row can't have them, in one place at a time."""
     for way, frames in zip(("away", "back"), presses()):
         seen = [f for f in frames if shown(f)]
         rest = [f for f in (frames[0], frames[-1])]
-        t.ok(f"{name}, {way}: whole at either end", all(shown(f) and f["lightsAlpha"] == 1 for f in rest),
+        t.ok(f"{name}, {way}: whole at either end", all(shown(f) and f["lightsAlpha"] > WHOLE for f in rest),
              [(f["lightsHidden"], f["lightsAlpha"]) for f in rest])
         in_row = [f["buttons"][0][0] == 26 and f["buttons"][1][0] == 49 for f in seen]
         over = [(a["lightsAlpha"], b["lightsAlpha"]) for a, b, was, now in zip(seen, seen[1:], in_row, in_row[1:]) if was != now]

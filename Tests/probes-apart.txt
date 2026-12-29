@@ -1,0 +1,95 @@
+# Scripts in Tests/*.py that scripts/probes.py leaves out of a run of a list
+# or of all, each with its kind and why. One per line: name, kind, then # and
+# why. Named on the command line it runs all the same, but for a helper.
+#
+#   helper     no probe: something the others use, or another thing altogether
+#   arguments  does nothing without some
+#   internet   real sites, or the Chrome Web Store: red when they are down
+#   account    needs somebody signed in
+#   timing     time, frames, processor or memory: only right with nothing beside
+#              it on the Mac, and most print numbers rather than pass or fail
+#   pillow     needs Pillow (python3 -m pip install pillow numpy); runs where it is
+#   settings   writes settings from outside while Lun runs, or reads them the
+#              moment they change: runs with macOS's settings service, which the
+#              others go round on your own Mac (as_probe in scripts/probes.py)
+#
+# Two that run, but not like the rest:
+#
+#   alone      with no other probe beside it, after them all
+#   a number   with that many seconds, not the 300 the others get
+
+copy_apart  helper  # what every probe asks before it opens an app
+keyboard  helper  # key codes for the keyboard in use
+probe_settings  helper  # a world's settings file, taken away with it
+run-ci-tests  helper  # runs the unit tests
+
+perf_profile  arguments  # how many tabs, the scenario and the trace's file
+perf_profile_sum  arguments  # the trace to add up
+ship_smoke  arguments  # needs SEARCH_BENCH=0 ./build.sh; shipped.yml runs it at night
+
+blocker_bench  internet  # newspapers with their ads
+extension_clipboard_copy  internet  # Vimium from the store
+extension_i18n_loose  internet  # Monarch Money's extension from the store
+extension_initiator_frames  internet  # example.com and www.example.com
+extension_store_update  internet  # Bitwarden and uBlock Origin Lite from the store
+extension_stylus  internet  # Stylus from the store
+extension_update_held  internet  # an extension from the store
+extension_wallet_connect  internet  # Backpack from the store
+extension_zotero  internet  # Zotero Connector from the store, and an article
+float_players  internet  # Video.js's, Plyr's and beIN's own pages
+float_quality  internet  # hls.js and a test stream, for over a minute
+link_menu  internet  # Wikipedia and Twitch
+meet_effects  internet  # Google Meet's own effects script
+onepassword_inline  internet  # 1Password from the store, and only with SEARCH_1PASSWORD=1
+site_search  internet  # what duckduckgo.com and search.brave.com say of their search
+store_add_button  internet  # an extension's page in the store
+x_login  internet  # x.com's sign-in page
+youtube_black  internet  # youtube.com
+youtube_hold  internet  # youtube.com
+
+arc_many_pins  timing  # how long the browser takes with thousands of pins
+bookmark_redraws  timing  # what a bookmark kept costs with 200 tabs
+field_full_window  timing  # how long a field takes to have the keys
+fold_pacing  timing  # every frame of ⌘S
+fold_to_icons_pace  timing  # every frame of ⌘S to icons
+look_pace  timing  # every frame of the colour picker
+mem_at_rest  timing  # memory at rest
+mem_many_tabs  timing  # memory with many tabs
+memory_close  timing  # memory given back
+nav_click  timing  # a followed link against a typed address
+peek_pace  timing  # every frame of the column out for a look
+perf_many_tabs  timing  # what 50 to 400 tabs cost
+resize_pace  timing  # every frame of a resize
+shim_cost  timing  # what the shim costs a page load
+side_hover  timing  # what the pointer over the rows costs
+sleep_shut  timing  # how long the app stops answering, and memory
+space_pace  timing  # every frame of a swipe between spaces
+space_switch_time  timing  # a switch between spaces of many tabs
+
+column_carry  pillow 900  # every frame of a carry, looked at pixel by pixel
+drag_copy  pillow
+fold_card  pillow
+group_landing  pillow
+pin_folder_fold  pillow
+side_bookmarks_scroll  pillow
+space_empty_ahead  pillow settings  # `defaults write` while Lun runs
+space_land_flash  pillow
+space_roomy  pillow
+space_switch  pillow
+space_switch_paint  pillow
+split_settings_pane  pillow
+
+agent_ask  settings  # a site chosen just before Lun is quit
+defaults_write  settings  # `defaults write` while Lun runs
+dusk_offer  settings  # an answer given just before Lun is quit
+extension_optional_grants  settings  # a yes given just before Lun is quit
+extension_worker_cookies  settings  # turns extensions.credentialedFetch off while Lun runs
+fold_to_icons  settings  # a setting changed just before Lun is quit
+private_extensions  settings  # an extension let into private windows just before Lun is quit
+
+bench_mcp  alone  # starts worlds of its own, and refuses while another Lun of this build runs
+extension_copies  alone  # quits every Lun of this build when it is done
+
+link_chooser  900  # links into three spaces, over and over, each way
+field_keeps_keys  600  # the field raised in every way there is, three times each
+pin_site_card  600  # a pin's card for five kinds of pin, each fresh, on, put down and brought back

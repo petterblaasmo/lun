@@ -1,0 +1,54 @@
+# What a release must not break, run every night on GitHub (.github/workflows/probes.yml)
+# and by hand with: python3 scripts/probes.py --night
+#
+# One to a line. A probe belongs here if it passes three times in a row and needs
+# no focus, no animation frames, no internet, no account and no Pillow, since the
+# app runs hidden. All of them together take about ten minutes, two at a time.
+
+# Starts, opens, tabs, windows
+launcher
+welcome
+close_last_tab
+keep_window_last_tab
+closed_windows
+reopen_history
+popups
+
+# Split View
+split_many
+split_selected
+
+# Spaces, and the pins in them
+pin_folders
+spaces_quit_keep
+space_delete
+space_new_plus
+spaces_moving_on
+
+# The session after a kill, sign-ins and cookies after a quit
+session_saves
+cookies_survive_quit
+sleep_keeps_signin
+cross_site_cookies
+password_only
+
+# Arc's, Safari's and another browser's things
+arc_pins
+arc_rows
+arc_folders
+import_sign_ins
+imported_autofill
+safari_direct
+history_export
+
+# Extensions, private windows
+extension_install_event
+extension_settings_restart
+extension_session_restart
+private_extensions
+
+# Downloads, the updater, agents
+download_retry
+update_offer
+agent_launch
+agent_mcp

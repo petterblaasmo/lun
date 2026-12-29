@@ -99,7 +99,9 @@ def run(t, place):
 
 
 def run_loose(t):
-    """Out of a tab in no group, nothing changes: the end of the row."""
+    """Out of a tab in no group: after its page, in no group either. Links
+    opened in front go beside their page for everyone now (tabs.frontBeside
+    in RetiredSettings.swift); they went to the end of the row."""
     sv.setup(sidebar=True, **{"tabs.groups": True})
     sv.launch()
     try:
@@ -108,8 +110,8 @@ def run_loose(t):
         sv.sp("select", id=s); time.sleep(0.4)
         click(s, "b1")
         st = state()
-        t.ok("loose: still the end of the row, in no group",
-             paths(st)[-1] == "/front-1" and not st["groupIDs"][-1], paths(st))
+        t.ok("loose: straight after its page, in no group",
+             paths(st)[-3:] == ["/links", "/front-1", "/tail"] and not any(st["groupIDs"][-3:]), (paths(st), st["groupIDs"]))
     finally:
         sv.finish()
 

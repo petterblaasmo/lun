@@ -29,6 +29,7 @@ def peek_zoom(within=6):
 try:
     sv.setup()
     subprocess.run(["defaults", "write", sv.SUITE, "pageZoom", "-float", "1.25"])
+    subprocess.run(["defaults", "write", sv.SUITE, "zoom.localhost", "-float", "0.9"])
     sv.launch()
     a = sv.page("home"); sv.sp("select", id=a); time.sleep(0.5)
 
@@ -38,7 +39,6 @@ try:
     sv.cmd({"do": "peek", "url": "close"}); time.sleep(0.5)
 
     # A site with a zoom of its own keeps it in a peek, as in a tab.
-    subprocess.run(["defaults", "write", sv.SUITE, "zoom.localhost", "-float", "0.9"])
     sv.cmd({"do": "peek", "url": f"{OTHER}/own"})
     z = peek_zoom()
     t.ok("a peek opens at the site's own zoom", z is not None and abs(z - 0.9) < 0.01, z)

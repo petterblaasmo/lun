@@ -36,7 +36,7 @@ def under(st, tab, button, hover=True):
     return sv.cmd({"do": "hit", "x": x, "y": y})["view"]
 
 
-def capsule(view): return view.startswith("AppKitWindowHostingView")
+def capsule(view): return view == "BrowserView"  # the window's own SwiftUI (Windows.swift)
 
 
 def split_of(st, tab): return next((s for s in st["splits"] if tab in s["tabs"]), None)
@@ -51,9 +51,6 @@ def main():
     t = sv.T()
     try:
         sv.setup(splitView=True); sv.launch()
-        found = sv.cmd({"do": "settings", "find": "split controls"})["found"]
-        t.ok("Settings finds Controls over a page in Split View",
-             any("split.controls" in i["keys"] for i in found), [i["id"] for i in found])
         stored = subprocess.run(["defaults", "read", sv.SUITE, "split.controls"], capture_output=True, text=True)
         t.ok("off by default: nothing written", stored.returncode != 0, stored.stdout)
         a = sv.page("a"); b = sv.page("b")

@@ -10,8 +10,10 @@ its pages.
 Then the same with Settings › General › Start with a fresh window on, which
 is where they were lost (Varun, 1.0.5): a fresh start kept each space's pins
 and nothing else, so every folder Arc had went at the next launch. Now it
-keeps what tabs that close themselves keep: pins, groups, named tabs. And a
-space gone to after a fresh start opens on an empty tab, not its first pin.
+keeps what tabs that close themselves keep: pins, groups, named tabs. And
+Lun, and a space gone to after a fresh start, opens on an empty tab, not its
+first pin. (Leave the space Lun opened in, and its empty tab goes with you:
+Browser.leaveBlankForSpace. Back there, a page it kept is in front.)
 
 Nothing here makes, shows or brings forward a window.
 """
@@ -120,6 +122,12 @@ def run(t, fresh):
                  groups == {FOLDERS[name]: PAGES[name]}, (groups, urls))
         sv.launch()
         time.sleep(1)
+        opened = sv.cmd({"do": "space"})["current"]
+        if fresh:
+            st = sv.sp("state")
+            f = next((x for x in st["tabs"] if x["id"] == st["activeID"]), None)
+            t.ok(f"{tag}relaunch {turn}: {opened}, where Lun opens, is on an empty tab",
+                 f is not None and f["blank"] and f["id"] not in st["pins"], (f, st["pins"]))
         for name in SPACES:
             tabs = go(name)
             t.ok(f"{tag}relaunch {turn}: {name} shows its folder with both pages",
@@ -128,7 +136,7 @@ def run(t, fresh):
             if fresh:
                 # Last time's loose tabs go, as the switch says.
                 t.ok(f"{tag}relaunch {turn}: {name}'s loose page is gone", not loose, [x["title"] for x in tabs])
-                if turn == 1:
+                if turn == 1 and name != opened:
                     st = sv.sp("state")
                     f = next((x for x in st["tabs"] if x["id"] == st["activeID"]), None)
                     t.ok(f"{tag}relaunch {turn}: {name} opens on an empty tab, not its pin",

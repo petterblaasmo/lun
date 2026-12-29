@@ -121,11 +121,11 @@ def main():
             t.ok(f"{kind}: out of full screen, the pages end inside the window", ends <= w, f"{ends} in {w}")
 
             ui(sidebar=False)
-            across = pages()
-            ui(cards=False)
-            t.ok(f"{kind}: tabs across the top, the switch changes nothing", pages() == across, f"{across} -> {pages()}")
             room, _ = edges()
-            t.ok(f"{kind}: tabs across the top, edge to edge on three sides", room[0] == 0 and room[2:] == (0, 0), room)
+            t.ok(f"{kind}: tabs across the top, a card under the row", room[0] == GAP and room[2:] == (GAP, GAP), room)
+            ui(cards=False)
+            room, _ = edges()
+            t.ok(f"{kind}: tabs across the top, off, edge to edge on three sides", room[0] == 0 and room[2:] == (0, 0), room)
             sv.quit()
     finally:
         t.done(); sv.finish()

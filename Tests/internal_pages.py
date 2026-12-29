@@ -91,7 +91,8 @@ def case_blank_and_private(t):
     s = of("settings")
     t.ok("⌘, from a private tab: Settings opens beside it, not private",
          len(s) == 1 and not s[0]["shy"] and active() == s[0]["id"], s)
-    t.ok("…and the private tab is still there, still private", any(x["id"] == shy and x["shy"] and x["blank"] for x in tabs()))
+    # Any empty tab left with nothing typed goes (Browser.goesWhenLeft), a private one too.
+    t.ok("…and the empty private tab, left, is gone, not turned into it", not any(x["id"] == shy for x in tabs()), tabs())
 
 
 def case_back_forward(t):

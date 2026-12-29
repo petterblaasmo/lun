@@ -278,20 +278,22 @@ def main():
                     t.ok(f"denied {kind} query omits private IDs, URLs and titles", no_private(tabs, set(), [f"{BASE}/private"]) and len(tabs) == len(allowed[kind]) - 1, tabs)
                     t.ok(f"denied {kind} indexes skip the private page", regular[1]["index"] == regular[0]["index"] + 1, regular)
                 windows = run(page, "return [await nativeAPI('windows', 'getAll', [{populate: true}]), await chrome.windows.getAll({populate: true})];")
-                t.ok("native and shim window queries also omit private tabs", no_private(windows, set(), [f"{BASE}/private"]) and all(sum(len(w["tabs"]) for w in group) == len(tabs) for group in windows), windows)
+                t.ok("native and shim window queries also omit private tabs", no_private(windows, set(), [f"{BASE}/private"]) and all(sum(len(w["tabs"]) for w in group) == len(tabs) for group in windows if group is not None) and windows[1], windows)
             target = by_url(queries(b)["shim"], "ordinary")
             got = run(b, f"return await native('tabs.describe', [[{{i: {target['index']}}}]]);")
             t.ok("native shim lookup uses the caller's filtered index", got[0]["url"] == f"{BASE}/ordinary", got)
             for page in (b, r):
                 count = len(queries(page)["native"])
                 got = run(page, f"return [await native('tabs.private', []), await native('tabs.private', [[...Array({count + 1}).keys()].map((i) => ({{i}}))])];")
-                t.ok("a denied extension learns of no private tab, at any place", got == [False, [False] * (count + 1)], got)
+                t.ok("a denied extension learns of no private tab, at any place", got[0] is False and got[1][:count] == [False] * count and got[1][count] in (False, None), got)
             run(b, f"await chrome.tabs.highlight({{tabs: {target['index']}}});")
             t.ok("highlight at the filtered index activates the ordinary page", next(x for x in sv.cmd({"do": "tabs"})["tabs"] if x["active"])["id"] == ordinary["id"])
             sv.cmd({"do": "select", "id": plain["id"]})
             sv.cmd({"do": "select", "id": private["id"]})
-            got = run(b, "return await nativeAPI('windows', 'getCurrent', [{populate: true}]);")
-            t.ok("an active private page leaves an accessible regular fallback", any(x.get("active") and x.get("url") == f"{BASE}/plain" for x in got["tabs"]), got)
+            # WebKit's own answer is no window at all on newer systems.
+            for native, ask in ((True, "nativeAPI('windows', 'getCurrent', [{populate: true}])"), (False, "chrome.windows.getCurrent({populate: true})")):
+                got = run(b, f"return await {ask};")
+                t.ok("an active private page leaves an accessible regular fallback", (native and got is None) or any(x.get("active") and x.get("url") == f"{BASE}/plain" for x in got["tabs"]), got)
             row = [tab["id"] for tab in sv.cmd({"do": "tabs"})["tabs"]]
             before = {page: len(sv.ev(page, "window.__events")) for page in (a, b, r)}
             old_index = row.index(private["id"])

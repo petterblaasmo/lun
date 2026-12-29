@@ -8,7 +8,7 @@ Build first (`./build.sh`), then
 The list of installed extensions is read at launch. One that didn't decode
 was read as empty, and the next change wrote that over it: every installed
 extension gone, with nothing on disk to say which they were. Checked, with
-local extensions and a list cut off halfway through:
+local extensions and a list whose end is cut off:
 
 - the next launch starts without them, and the damaged list is in
   installed.unreadable-<stamp>.json, byte for byte, before and after another
@@ -68,14 +68,16 @@ def aside():
 
 def damage():
     """One and Two installed, then their list cut off, as a write that
-    stopped halfway leaves it."""
+    stopped short leaves it."""
     sv.setup()
     sv.launch()
     add("One"); add("Two")
     before = listed()
     sv.quit()
     whole = LIST.read_bytes()
-    bad = whole[:len(whole) * 3 // 4]
+    # Only the end is gone: the fields come in any order, and both names
+    # have to be in what is left.
+    bad = whole[:-2]
     LIST.write_bytes(bad)
     return before, bad
 

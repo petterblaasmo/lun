@@ -8,10 +8,10 @@ told it is in full screen and that macOS has brought its menu bar and the
 bar with the window's buttons down over the top by 60 points (bench
 `fullscreen` and `reveal`), and what lies under points of the window is
 asked, down three lines across it (the column or the start of the strip,
-the middle, the far end): nothing of Search's own, no tab, no bookmark, no
-band, no page, lies under the 60 points that came down (idea 926), and
-everything that was at the top is exactly 60 points lower. With nothing
-revealed they are where they were. How far the reveal comes down is
+the middle, the far end): no tab, no bookmark and no band of Lun's lies
+under the 60 points that came down (idea 926), and every bar that was at the
+top is exactly 60 points lower, over the page, which stays where it is as in
+Safari and Chrome (#449). With nothing revealed they are where they were. How far the reveal comes down is
 measured from the title bar macOS brings down (FullScreenReveal), which
 only a real full screen has: that part is in FullScreenRevealTests, and the
 real thing, a pointer at the top of a window in full screen, is checked by
@@ -33,6 +33,8 @@ REVEAL = 60
 YS = list(range(2, 200, 2))
 # macOS's own title bar (the window's buttons): what comes down, not Search's.
 THEIRS = ("_NSTheme", "NSTitlebar", "NSThemeFrame")
+# The window's own ground, which SwiftUI draws in too, and the page.
+GROUND, PAGE = "BrowserView", "PageView"
 
 
 def at(x, y):
@@ -69,18 +71,24 @@ def main():
                 down = lines(xs)
                 k = REVEAL // 2
                 for x in xs:
-                    # What came down covers the window's own ground, all of
-                    # one view (SwiftUI's, which the tabs are drawn in too:
-                    # that they aren't there is the next check's), and
-                    # nothing of the page, the bars' AppKit views or a band.
+                    # What came down covers the window's own ground (that no
+                    # tab is drawn in it there is the next check's) or the
+                    # page, and none of the bars' AppKit views.
                     above = set(v for v in down[x][:k - 1] if v)
-                    t.ok(f"{name}: at x {x}, nothing of Search's under what came down", len(above) <= 1 and all(v.startswith("AppKitWindowHo") for v in above),
+                    t.ok(f"{name}: at x {x}, nothing of Search's under what came down", above <= {GROUND, PAGE},
                          [(y, v) for y, v in zip(YS, down[x][:k - 1])][:8])
                     # Everything else is the same, exactly the reveal lower.
                     # (Where macOS's title bar answered, at the very top, it
-                    # stays where it is: anything of Search's may be under it.)
-                    shifted = [(y + REVEAL, u, v) for y, u, v in zip(YS, full[x], down[x][k:]) if u and u != v]
+                    # stays where it is: anything of Search's may be under it.
+                    # A bar's margin, the ground before, has the page behind it.)
+                    shifted = [(y + REVEAL, u, v) for y, u, v in zip(YS, full[x], down[x][k:]) if u and u != v and (u, v) != (GROUND, PAGE)]
                     t.ok(f"{name}: at x {x}, all of it {REVEAL} points lower", not shifted, shifted[:6])
+                    # And the page hasn't moved: it is still there under
+                    # the bars, or where nothing came over it.
+                    page = first(full[x], PAGE)
+                    if page is not None:
+                        gone = [y for y, u, v in zip(YS, full[x], down[x]) if u == PAGE and v != PAGE and y > page + REVEAL]
+                        t.ok(f"{name}: at x {x}, the page stays where it is", not gone, gone[:6])
                 if not sidebar:
                     # The strip's top edge is the bottom of what came down,
                     # to the point: no gap, no overlap.

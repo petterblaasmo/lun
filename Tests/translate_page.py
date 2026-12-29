@@ -132,7 +132,7 @@ def launch():
     if os.path.exists(sv.SOCK):
         os.remove(sv.SOCK)
     before = sv.running()
-    subprocess.run(["open", "-n", "-g", "-j", "--env", f"SEARCH_PROBE={sv.W}", "--env", "SEARCH_TRANSLATE_FAKE=1", sv.APP])
+    subprocess.run(["open", "-n", "-g", "-j", "--env", f"SEARCH_PROBE={sv.W}", "--env", "SEARCH_TRANSLATE_FAKE=1", sv.APP, *sv.LANGUAGE])
     for _ in range(150):
         if os.path.exists(sv.SOCK):
             break

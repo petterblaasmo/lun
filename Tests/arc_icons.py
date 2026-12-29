@@ -18,6 +18,8 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import split_view as sv  # noqa: E402
 
+sv.use("arc-icons")
+
 PAGES = {"https://example.com/": (220, 40, 40), "https://www.iana.org/": (40, 90, 220)}
 
 

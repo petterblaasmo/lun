@@ -1834,8 +1834,13 @@ final class Bench {
                 ) else { continue }
                 if type == .rightMouseDown { web.rightMouseDown(with: event) } else { web.rightMouseUp(with: event) }
             }
-            DispatchQueue.main.asyncAfter(deadline: .now() + 1.2) {
-                PageView.picking = nil
+            // The page's own process says what was clicked before the menu
+            // comes up, which takes it a second or more on a busy Mac. One
+            // later than ten closes unpicked: it would stay on the screen.
+            Task { @MainActor in
+                for _ in 0..<100 where PageView.picking != nil { try? await Task.sleep(for: .milliseconds(100)) }
+                if PageView.picking != nil { PageView.picking = "" }
+                try? await Task.sleep(for: .seconds(1))
                 answer([
                     "tabs": browser.tabs.map { Bench.short($0) },
                     "urls": browser.tabs.map { $0.address?.absoluteString ?? "" },
@@ -1907,7 +1912,10 @@ final class Bench {
                 // A question hanging from the window (Ask), still unanswered.
                 "sheet": browser.window?.attachedSheet != nil,
                 // The button of that question that Return presses.
-                "sheetReturn": browser.window?.attachedSheet?.defaultButtonCell?.title ?? "",
+                "sheetReturn": (browser.window?.attachedSheet as? QuestionSheet).map { sheet in
+                    let asked = sheet.question
+                    return asked.returnCancels ? asked.cancel ?? asked.confirm : asked.confirm
+                } ?? browser.window?.attachedSheet?.defaultButtonCell?.title ?? "",
                 "history": browser.recalling,
                 "downloads": browser.hoarding,
                 // History › Archive…: up or not, and the tabs it holds for
@@ -2170,6 +2178,14 @@ final class Bench {
                     isARepeat: repeats && type == .keyDown, keyCode: UInt16(code)
                 ) else { return }
                 NSApp.postEvent(event, atStart: false)
+                // Hidden, no window has the keys, and AppKit drops a key the
+                // app's own listening (App.take) let through. A question still
+                // up after it is handed what it would have had.
+                if request["sheet"] as? Bool == true, NSApp.keyWindow == nil, let sheet = browser.window?.attachedSheet {
+                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.2) {
+                        if sheet.sheetParent != nil { sheet.sendEvent(event) }
+                    }
+                }
             }
             let held = request["held"] as? Double
             if held != nil { post(.flagsChanged, flags) }

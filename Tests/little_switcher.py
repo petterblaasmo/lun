@@ -16,6 +16,8 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import split_view as sv  # noqa: E402
 
+sv.use("little-switcher")
+
 CTRL_TAB = {"do": "press", "code": 48, "chars": "\t", "mods": ["ctrl"]}
 
 
