@@ -3296,9 +3296,56 @@ enum ExtensionShims {
             if (house(frame) || !waits.length) return;
             setTimeout(() => settle(frame, waits.slice(1)), waits[0]);
           };
+          // The page in such a frame can't take the keys by itself in
+          // WebKit, where Chrome lets its box's focus() through (see
+          // `wanted` below). It asks here, over a port only the two of them
+          // have, and the frame is focused from the site's side, which
+          // WebKit allows. Vimium's find bar never focuses its frame
+          // itself, so what was typed after / went to the site.
+          const linked = new WeakSet();
+          const link = (frame) => {
+            if (linked.has(frame)) return;
+            linked.add(frame);
+            frame.addEventListener("load", () => {
+              if (!given.has(frame) || !frame.contentWindow) return;
+              const { port1, port2 } = new MessageChannel();
+              port1.onmessage = () => {
+                // Focused again, a frame that has the keys takes them from
+                // its own box.
+                if (frame.isConnected && frame.getRootNode().activeElement !== frame) frame.focus();
+              };
+              try { frame.contentWindow.postMessage("__searchFrameFocus", ownBase, [port2]); } catch (e) {}
+            });
+          };
+          // And when the keys go back: WebKit drops the site's selection as
+          // the focused frame is blurred, where Chrome leaves it. Vimium
+          // blurs its find bar on Enter, and the match just found was no
+          // longer marked, nor its link focused. Put back as it was, and
+          // the selectionchange for what didn't change isn't heard.
+          const blur = HTMLElement.prototype.blur;
+          put(HTMLElement.prototype, "blur", function () {
+            let active = document.activeElement;
+            const within = active === this;
+            while (active && active.shadowRoot && active.shadowRoot.activeElement) active = active.shadowRoot.activeElement;
+            const selection = (within || active === this) && given.has(active) ? getSelection() : null;
+            if (!selection || !selection.rangeCount) return blur.apply(this, arguments);
+            const { anchorNode, anchorOffset, focusNode, focusOffset } = selection;
+            const result = blur.apply(this, arguments);
+            if (selection.rangeCount || !anchorNode.isConnected || !focusNode.isConnected) return result;
+            selection.setBaseAndExtent(anchorNode, anchorOffset, focusNode, focusOffset);
+            const same = (event) => {
+              window.removeEventListener("selectionchange", same, true);
+              if (event && selection.anchorNode === anchorNode && selection.anchorOffset === anchorOffset
+                  && selection.focusNode === focusNode && selection.focusOffset === focusOffset) event.stopImmediatePropagation();
+            };
+            window.addEventListener("selectionchange", same, true);
+            setTimeout(same, 100);
+            return result;
+          });
           const remember = (frame, value) => {
             const address = String(value);
             if (address.startsWith(ownBase)) given.set(frame, address); else given.delete(frame);
+            if (given.has(frame)) link(frame);
             if (given.has(frame)) Promise.resolve().then(() => settle(frame, [0, 50, 250, 1000]));
           };
           const proto = HTMLIFrameElement.prototype;
@@ -3379,13 +3426,31 @@ enum ExtensionShims {
       // key the frame itself gets puts it there before the key lands, so
       // its letters go into the box, and the box's own key handlers hear
       // it too (Escape, Enter, arrows). From then on WebKit lets focus()
-      // through for the life of the frame.
+      // through for the life of the frame. A frame the content script never
+      // focused, as Vimium's find bar, gets no key at all: it asks for them
+      // over the port the content script's shim hands it (see `link`).
       if (embedded && typeof HTMLElement === "function" && typeof document !== "undefined") {
         const focus = HTMLElement.prototype.focus;
         let wanted = null;
+        let outside = null;
+        // Not for what couldn't be focused in Chrome either. WebKit gives
+        // something editable, as Vimium's box, a tabIndex of -1.
+        const askOutside = () => {
+          if (outside && wanted && wanted.isConnected && !wanted.disabled
+              && (wanted.tabIndex >= 0 || wanted.isContentEditable || wanted.hasAttribute("tabindex"))
+              && wanted.checkVisibility({ visibilityProperty: true })) outside.postMessage("focus");
+        };
+        window.addEventListener("message", (event) => {
+          if (event.data !== "__searchFrameFocus" || event.source !== parent || !event.ports[0]) return;
+          event.stopImmediatePropagation();
+          outside = event.ports[0];
+          askOutside();
+        }, true);
         put(HTMLElement.prototype, "focus", function () {
           const result = focus.apply(this, arguments);
-          wanted = document.activeElement === this ? null : this;
+          // In a shadow root, the document's active element is its host.
+          wanted = this.getRootNode().activeElement === this ? null : this;
+          if (wanted) askOutside();
           return result;
         });
         window.addEventListener("keydown", (event) => {
