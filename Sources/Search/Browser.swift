@@ -133,6 +133,7 @@ final class Browser: NSObject, ObservableObject {
             // the one come back to loses it (see MeetPiP.swift).
             MeetPiP.switched(from: oldValue.flatMap { id in tabs.first { $0.id == id } },
                              to: activeID.flatMap { id in tabs.first { $0.id == id } })
+            if let line = activeID.flatMap({ id in tabs.first { $0.id == id } })?.pausedLine() { announce(line, stay: 4) }
             // A tab with a peek waiting on it comes back with it.
             if let activeID { switchPeeks(to: activeID) }
             followPeek()
@@ -4705,9 +4706,20 @@ final class Browser: NSObject, ObservableObject {
             guard let self, let id = self.floating,
                   let tab = (self.tabs + self.parkedTabs).first(where: { $0.id == id })
             else { return }
+            let over = self.callOver(tab)
             tab.web.evaluateInSearch(Isolate.gone) { gone in
-                MainActor.assumeIsolated { answer((gone as? Bool) == true) }
+                MainActor.assumeIsolated { answer(over || (gone as? Bool) == true) }
             }
+        }
+        floater.onDevice = { [weak self] device in
+            guard let self, let id = self.floating,
+                  let tab = (self.tabs + self.parkedTabs).first(where: { $0.id == id })
+            else { return }
+            switch device {
+            case .microphone: tab.pauseMicrophone(tab.devices.microphone == .active)
+            case .camera: tab.pauseCamera(tab.devices.camera == .active)
+            }
+            tab.pausedAway = true
         }
         floater.onClose = { [weak self] in self?.land() }
     }
@@ -10560,7 +10572,7 @@ final class Browser: NSObject, ObservableObject {
             liftedAway = true
             liftedOffscreen = offscreen
         }
-        lift(active, quietly: true, otherwise: otherPane)
+        lift(active, quietly: true, otherwise: otherPane, away: true)
     }
 
     private func stopAwayWatch() {
@@ -10699,7 +10711,7 @@ final class Browser: NSObject, ObservableObject {
             return
         }
         if borrowed { NativePiP.allow(tab.web.configuration.preferences, on: true) }
-        let script = NativePiP.script(toggle: toggle, playingOnly: borrowed)
+        let script = NativePiP.script(toggle: toggle, playingOnly: borrowed, onCall: tab.capture.any)
         let held = quietly ? holdPlayers([tab, otherwise]) : nil
         askPicture(tab, script: script) { [weak self, weak tab] answer in
             guard let self else { return }
@@ -10816,7 +10828,8 @@ final class Browser: NSObject, ObservableObject {
     /// nothing playing.
     /// `own`: Lun's window whatever the choice, for a video picture in
     /// picture was refused (picture).
-    private func lift(_ tab: Tab?, quietly: Bool, otherwise: Tab? = nil, spaceRequest: UUID? = nil, own: Bool = false) {
+    /// `away`: another app or window in front, not another tab.
+    private func lift(_ tab: Tab?, quietly: Bool, otherwise: Tab? = nil, spaceRequest: UUID? = nil, own: Bool = false, away: Bool = false) {
         // One scrolled past is out already, and stays the one.
         if quietly, scrolledOut {
             if let spaceRequest { _ = spaceFloat.finish(spaceRequest) }
@@ -10831,7 +10844,7 @@ final class Browser: NSObject, ObservableObject {
         // A tab just put down with ⌘W has no page to lift a video out of, and
         // asking it would only build an empty view to ask.
         guard let tab, tab.isWeb, !tab.asleep, !floater.showing else {
-            if let otherwise { lift(otherwise, quietly: quietly, spaceRequest: spaceRequest) }
+            if let otherwise { lift(otherwise, quietly: quietly, spaceRequest: spaceRequest, away: away) }
             else if let spaceRequest { _ = spaceFloat.finish(spaceRequest) }
             return
         }
@@ -10854,7 +10867,7 @@ final class Browser: NSObject, ObservableObject {
         // of the page and a look through it, 20 to 30 ms, for nothing.
         if quietly, tab.pageAddress?.host().map(Grounded.holds) == true
             || !(tab.playingVideo || tab.noisy) {
-            if let otherwise { lift(otherwise, quietly: quietly, spaceRequest: spaceRequest) }
+            if let otherwise { lift(otherwise, quietly: quietly, spaceRequest: spaceRequest, away: away) }
             else if let spaceRequest { _ = spaceFloat.finish(spaceRequest) }
             return
         }
@@ -10897,7 +10910,8 @@ final class Browser: NSObject, ObservableObject {
             went = true
             // After it floats, or what is asked next has a hold of its own.
             defer { releasePlayers(held) }
-            lifted(tab, shot: shot, alone: alone ?? nil, picture: picture, found: found, quietly: quietly, otherwise: otherwise, spaceRequest: spaceRequest, own: own)
+            lifted(tab, shot: shot, alone: alone ?? nil, picture: picture, found: found, quietly: quietly, otherwise: otherwise, spaceRequest: spaceRequest, own: own, away: away)
+            if floating == tab.id { leftStage = stage }
             stage?.letGo(tab.web)
         }
         tab.web.takeSnapshot(with: picture) { image, _ in
@@ -10906,7 +10920,10 @@ final class Browser: NSObject, ObservableObject {
                 all()
             }
         }
-        tab.web.evaluateInSearch(quietly ? Isolate.quietly : Isolate.on) { answer in
+        // Google Meet has a window of its own for its calls (MeetPiP).
+        let meet = tab.web.url?.host().map { MeetPiP.hosts.contains($0.lowercased()) } == true
+        let call: Isolate.Call? = !tab.capture.any ? nil : quietly && !away && !meet ? .leaving : .other
+        tab.web.evaluateInSearch(Isolate.asking(call) + (quietly ? Isolate.quietly : Isolate.on)) { answer in
             MainActor.assumeIsolated {
                 found = .some(answer)
                 all()
@@ -10929,9 +10946,9 @@ final class Browser: NSObject, ObservableObject {
 
     /// The page isolated, or not, and pictured as it was before: into the
     /// little window, or on to the other page of a pair.
-    private func lifted(_ tab: Tab, shot: NSImage?, alone: NSImage?, picture: NSRect?, found answer: Any?, quietly: Bool, otherwise: Tab?, spaceRequest: UUID? = nil, own: Bool = false) {
+    private func lifted(_ tab: Tab, shot: NSImage?, alone: NSImage?, picture: NSRect?, found answer: Any?, quietly: Bool, otherwise: Tab?, spaceRequest: UUID? = nil, own: Bool = false, away: Bool = false) {
         guard let found = answer as? [String: Any], found["floating"] as? Bool == true else {
-            if let otherwise { return lift(otherwise, quietly: quietly, spaceRequest: spaceRequest) }
+            if let otherwise { return lift(otherwise, quietly: quietly, spaceRequest: spaceRequest, away: away) }
             // None in the page itself that Lun's window can take: one in
             // another site's frame, or in a shadow root, goes into macOS's
             // picture in picture instead (#1193). Lun's window shows the
@@ -10963,7 +10980,33 @@ final class Browser: NSObject, ObservableObject {
                 page: (found["page"] as? [NSNumber] ?? []).map(\.doubleValue)
             )
         }
-        floater.lift(tab.web, still: still, picture: picture)
+        let call = found["call"] as? Bool == true && tab.capture.any
+        floater.lift(tab.web, still: still, picture: picture, devices: call ? tab.devices : nil)
+        guard call else { return }
+        // Its buttons change as WebKit says a device has.
+        devicesWatch = CallWatch(tab.web) { [weak self, weak tab] in
+            guard let self, let tab, self.floating == tab.id, self.devicesWatch != nil else { return }
+            self.floater.devices = tab.devices
+        }
+    }
+
+    /// The devices of the call floating now, and since when it has had none.
+    private var devicesWatch: CallWatch?
+    private var devicesGone: Date?
+    /// Where the page floating now was shown, for a call to go back to.
+    private weak var leftStage: StageView?
+
+    /// Whether the call floating from `tab` is over: neither camera nor
+    /// microphone in use, for longer than it takes a page to change from one
+    /// microphone to another.
+    private func callOver(_ tab: Tab) -> Bool {
+        guard devicesWatch != nil, !tab.capture.any else {
+            devicesGone = nil
+            return false
+        }
+        let since = devicesGone ?? Date()
+        devicesGone = since
+        return Date().timeIntervalSince(since) >= 2
     }
 
     /// The page as it was when its video went out, for covering the tab with
@@ -11000,6 +11043,11 @@ final class Browser: NSObject, ObservableObject {
             landed = left
         }
         tab.floating = false
+        devicesWatch?.stop()
+        devicesWatch = nil
+        devicesGone = nil
+        if covering { leftStage?.takeBack(tab.web) }
+        leftStage = nil
         tab.web.evaluateInSearch(Isolate.off)
         guard landed != nil else { return }
         landing.watch(tab.web, within: 1.5) { [weak self, weak tab] in

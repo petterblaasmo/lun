@@ -44,6 +44,17 @@ final class Float {
     /// Asked every half second while the window is up: whether the video
     /// has gone from its page (Isolate.gone), and the window with it.
     var onGone: ((@escaping (Bool) -> Void) -> Void)?
+    /// A call's microphone or camera button, pressed: paused if it is live,
+    /// or live again.
+    var onDevice: ((Device) -> Void)?
+
+    enum Device { case microphone, camera }
+
+    /// The devices of the call somebody's picture floats from, as WebKit has
+    /// them; nil for an ordinary video. The call's buttons are drawn from it.
+    var devices: Tab.Capture? {
+        didSet { controls?.devices = devices }
+    }
 
     private var ticker: Timer?
 
@@ -444,9 +455,12 @@ final class Float {
     /// `picture`: where the video's picture is in the page's view, down
     /// from its top left, for a page that keeps its size (see `kept`). The
     /// window shows that part of it, and there is nothing to cover.
-    func lift(_ page: NSView, still: NSImage? = nil, picture: NSRect? = nil) {
+    ///
+    /// `devices`: the picture is of somebody on a call (see `devices`).
+    func lift(_ page: NSView, still: NSImage? = nil, picture: NSRect? = nil, devices: Tab.Capture? = nil) {
         guard panel == nil else { return }
         self.page = page
+        self.devices = devices
 
         let size = NSSize(width: 440, height: 247)
         let screen = NSScreen.main?.visibleFrame ?? .zero
@@ -587,6 +601,11 @@ final class Float {
             }
         }
         controls.onSkip = { [weak self] seconds in self?.onSkip?(seconds) }
+        controls.onDevice = { [weak self] device in self?.onDevice?(device) }
+        controls.devices = devices
+        // Which way a press goes is told in another app too, where a call is
+        // most often talked over.
+        panel.allowsToolTipsWhenApplicationIsInactive = devices != nil
         // Brought up to date as the pointer arrives, being asked for only
         // while it is there.
         controls.onEnter = { [weak self] in self?.refreshControls() }
@@ -651,6 +670,7 @@ final class Float {
 
     /// How far through the video is, and whether it plays, for the controls.
     private func refreshControls() {
+        guard devices == nil else { return }
         onProgress? { [weak self] through, playing in
             self?.controls?.progress = through
             self?.controls?.playing = playing
@@ -708,6 +728,7 @@ final class Float {
         unseen = false
         page = nil
         controls = nil
+        devices = nil
         panel.orderOut(nil)
         panel.close()
         self.panel = nil
@@ -754,7 +775,8 @@ final class Float {
 
     /// What a small window of video needs, and nothing else: a way out, a way
     /// back, and, when Settings asks, a way to tuck it small. A way to stop
-    /// it, and a way to step over the bit you missed.
+    /// it, and a way to step over the bit you missed. On a call, which has
+    /// nothing to stop or step in, its microphone and camera instead.
     ///
     /// Out of sight until the pointer is over the window — the whole point of
     /// this window is the picture.
@@ -764,6 +786,14 @@ final class Float {
         var onPlayPause: (() -> Void)?
         var onSkip: ((Double) -> Void)?
         var onEnter: (() -> Void)?
+        var onDevice: ((Device) -> Void)?
+
+        /// A call's (Float.devices): what is live, and what is paused. Only
+        /// ever what WebKit says, never what a press asked for: a microphone
+        /// shown paused is paused.
+        var devices: Tab.Capture? {
+            didSet { if devices != oldValue { arrange() } }
+        }
 
         var playing = true {
             didSet { pause.image = glyph(playing ? "pause.fill" : "play.fill", 17) }
@@ -780,6 +810,8 @@ final class Float {
         private let pause = NSButton()
         private let rewind = NSButton()
         private let forward = NSButton()
+        private let microphone = NSButton()
+        private let camera = NSButton()
         private let scrim = CAGradientLayer()
         private let line = Line()
         private var near = false
@@ -809,6 +841,9 @@ final class Float {
             dress(rewind, "gobackward.15", 15, round: 19, action: #selector(pressedRewind))
             dress(pause, "pause.fill", 17, round: 25, action: #selector(pressedPause))
             dress(forward, "goforward.15", 15, round: 19, action: #selector(pressedForward))
+            dress(microphone, "mic.fill", 17, round: 22, action: #selector(pressedMicrophone))
+            dress(camera, "video.fill", 16, round: 22, action: #selector(pressedCamera))
+            arrange()
 
             line.alphaValue = 0
             addSubview(line)
@@ -818,7 +853,7 @@ final class Float {
         @available(*, unavailable)
         required init?(coder: NSCoder) { fatalError() }
 
-        private var buttons: [NSButton] { [close, tuck, back, rewind, pause, forward] }
+        private var buttons: [NSButton] { [close, tuck, back, rewind, pause, forward, microphone, camera] }
 
         private func dress(
             _ button: NSButton,
@@ -839,10 +874,37 @@ final class Float {
             addSubview(button)
         }
 
-        private func glyph(_ name: String, _ size: CGFloat) -> NSImage? {
+        /// Which buttons there are: a video's or a call's, and of a call's
+        /// only those for what its page uses. Tucked small, a video keeps
+        /// none of its own; a call keeps both, since a microphone paused out
+        /// here has to be brought back out here.
+        private func arrange() {
+            let small = tuckedFrom != nil, call = devices != nil
+            for part in [rewind, pause, forward, line] { part.isHidden = small || call }
+            show(microphone, devices?.microphone, "mic", 17, "Microphone")
+            show(camera, devices?.camera, "video", 16, "Camera")
+            close.toolTip = call ? "Close (You Stay on the Call)" : nil
+            back.toolTip = call ? "Back to Tab" : nil
+            for button in [close, back] { button.setAccessibilityLabel(button.toolTip) }
+            needsLayout = true
+        }
+
+        /// One device's button. Paused, it is struck through and turned
+        /// round, dark on white: told at a glance, over any picture. In the
+        /// words of the tab's own mark (CaptureSign).
+        private func show(_ button: NSButton, _ state: WKMediaCaptureState?, _ symbol: String, _ size: CGFloat, _ name: String) {
+            let live = state == .active
+            button.isHidden = state == nil || state == WKMediaCaptureState.none
+            button.image = glyph(live ? "\(symbol).fill" : "\(symbol).slash.fill", size, live ? .white : .black)
+            button.layer?.backgroundColor = NSColor(white: live ? 0.1 : 1, alpha: live ? 0.55 : 0.92).cgColor
+            button.toolTip = live ? "Pause \(name)" : "Resume \(name)"
+            button.setAccessibilityLabel(button.toolTip)
+        }
+
+        private func glyph(_ name: String, _ size: CGFloat, _ colour: NSColor = .white) -> NSImage? {
             let image = NSImage(systemSymbolName: name, accessibilityDescription: nil)
             let look = NSImage.SymbolConfiguration(pointSize: size, weight: .medium)
-                .applying(.init(paletteColors: [.white]))
+                .applying(.init(paletteColors: [colour]))
             return image?.withSymbolConfiguration(look)
         }
 
@@ -861,6 +923,14 @@ final class Float {
             pause.frame = NSRect(x: bounds.midX - 25, y: middle, width: 50, height: 50)
             rewind.frame = NSRect(x: bounds.midX - 25 - 54, y: middle + 6, width: 38, height: 38)
             forward.frame = NSRect(x: bounds.midX + 25 + 16, y: middle + 6, width: 38, height: 38)
+
+            // A call's, in the middle, and clear of the row above when tucked.
+            let devices = [microphone, camera].filter { !$0.isHidden }
+            var x = bounds.midX - (CGFloat(devices.count) * 44 + CGFloat(max(0, devices.count - 1)) * 16) / 2
+            for button in devices {
+                button.frame = NSRect(x: x, y: tuckedFrom == nil ? bounds.midY - 22 : 14, width: 44, height: 44)
+                x += 60
+            }
 
             line.frame = NSRect(x: 0, y: 0, width: bounds.width, height: 3)
         }
@@ -1561,7 +1631,7 @@ final class Float {
                 target.origin.y = min(max(area.minY, target.minY), area.maxY - tall)
             }
             tuck.image = glyph("plus", 11)
-            hideTransport(true)
+            arrange()
             NSAnimationContext.runAnimationGroup { context in
                 context.duration = Motion.tuck
                 window.animator().setFrame(target, display: false)
@@ -1574,20 +1644,13 @@ final class Float {
             tuckedFrom = nil
             tuckedMin = nil
             tuck.image = glyph("minus", 11)
-            hideTransport(false)
+            arrange()
             NSAnimationContext.runAnimationGroup({ context in
                 context.duration = Motion.tuck
                 window.animator().setFrame(home, display: false)
             }, completionHandler: {
                 window.minSize = min
             })
-        }
-
-        private func hideTransport(_ hide: Bool) {
-            rewind.isHidden = hide
-            pause.isHidden = hide
-            forward.isHidden = hide
-            line.isHidden = hide
         }
 
         @objc private func pressedMinimize() {
@@ -1598,6 +1661,8 @@ final class Float {
         @objc private func pressedReturn() { onReturn?() }
         @objc private func pressedRewind() { onSkip?(-15) }
         @objc private func pressedForward() { onSkip?(15) }
+        @objc private func pressedMicrophone() { onDevice?(.microphone) }
+        @objc private func pressedCamera() { onDevice?(.camera) }
         @objc private func pressedPause() {
             playing.toggle()
             onPlayPause?()
@@ -1874,6 +1939,30 @@ enum Isolate {
         document.addEventListener(name, listen, true);
       });
       window.__officeFloatHeard = function (v) { return heard.has(v) || (!v.muted && v.volume > 0); };
+      // Whose picture a video of a call shows: somebody else's (true), or one
+      // of this page's own (false). Null for a video that isn't live, a film.
+      // Told by the track. WebKit names one that came over a connection
+      // "remote video", and one from here after its camera; a camera blurred
+      // or drawn on first is a canvas's or a generator's, and named for that.
+      // Anything not known to be somebody else's counts as your own. Nor one
+      // shown mirrored, as only your own is, sent back by the site or not.
+      window.__officeFloatTheirs = function (v) {
+        var stream = v.srcObject;
+        if (!stream || !stream.getVideoTracks) return null;
+        var tracks = stream.getVideoTracks();
+        for (var i = 0; i < tracks.length; i++) {
+          if (tracks[i].label !== 'remote video' || tracks[i].getSettings().deviceId) return false;
+        }
+        var mirrored = false;
+        for (var up = v; up; up = up.parentElement) {
+          var look = getComputedStyle(up);
+          var m = look.transform && look.transform !== 'none' ? new DOMMatrix(look.transform) : null;
+          if (m && m.m11 * m.m22 - m.m12 * m.m21 < 0) mirrored = !mirrored;
+          var by = (look.scale || '').split(' ').map(parseFloat);
+          if (by.length > 1 && by[0] * by[1] < 0) mirrored = !mirrored;
+        }
+        return tracks.length > 0 && !mirrored;
+      };
     })();
     """
 
@@ -1887,8 +1976,21 @@ enum Isolate {
     /// earlier and muted since by hand; big enough to be watched; longer
     /// than a loop; and not a preview in a link or a thumbnail. ⇧⌘P sets
     /// nothing and still lifts any video playing.
+    ///
+    /// On a call (Call), never your own picture. And leaving its tab, the
+    /// picture of somebody else floats heard or not, at any size but a
+    /// speck: call sites play it muted, with the sound somewhere else.
     static let real = """
+    (function (call) {
     window.__officeFloatOnly = function (v) {
+      var theirs = call && window.__officeFloatTheirs ? window.__officeFloatTheirs(v) : null;
+      if (theirs === false) return false;
+      if (theirs && call === 'leaving') {
+        var box = v.getBoundingClientRect();
+        return v.videoWidth > 0 && box.width * box.height >= 96 * 54
+          && v.srcObject.getVideoTracks().some(function (t) { return !t.muted && t.readyState === 'live'; })
+          && (!v.checkVisibility || v.checkVisibility({ opacityProperty: true, visibilityProperty: true }));
+      }
       var heard = window.__officeFloatHeard ? window.__officeFloatHeard(v) : (!v.muted && v.volume > 0);
       if (!heard) return false;
       if (isFinite(v.duration) && v.duration > 0 && v.duration < 10) return false;
@@ -1901,7 +2003,18 @@ enum Isolate {
       }
       return true;
     };
+    })(window.__officeFloatCall);
     """
+
+    /// A page on a call, camera or microphone in use, as its video is looked
+    /// for: its tab left, or anything else (another app, another window, by
+    /// hand), where a video floats as it would with no call.
+    enum Call: String { case leaving, other }
+
+    /// Said to the page just before `real` and `on`.
+    static func asking(_ call: Call?) -> String {
+        "window.__officeFloatCall = \(call.map { "'\($0.rawValue)'" } ?? "null");"
+    }
 
     /// `on`, for a video floating out on its own: only one of the `real`.
     static let quietly = real + on
@@ -1918,19 +2031,19 @@ enum Isolate {
         window.__officeFloatGone = null;
         return false;
       }
-      var art = !!window.__officeFloatArt;
+      var art = !!window.__officeFloatArt, theirs = window.__officeFloatCalling;
       function shows(v) {
         return v.isConnected && !v.error && (v.currentSrc || v.srcObject) && v.readyState > 0
           && (art || v.getClientRects().length > 0);
       }
       var v = document.querySelector('video[data-office-float]'), why = null;
-      if (!v || !shows(v)) why = 'gone';
+      if (!v || !shows(v) || (theirs && !theirs(v))) why = 'gone';
       else if (v.ended) why = 'ended';
       if (why) {
         var all = document.querySelectorAll('video');
         for (var i = 0; i < all.length; i++) {
           var one = all[i];
-          if (one !== v && !one.paused && !one.ended && one.readyState >= 2 && shows(one)) { why = null; break; }
+          if (one !== v && !one.paused && !one.ended && one.readyState >= 2 && shows(one) && (!theirs || theirs(one))) { why = null; break; }
         }
       }
       var was = window.__officeFloatGone;
@@ -1951,6 +2064,10 @@ enum Isolate {
       // Floating out on its own, only a video somebody watches (see real).
       var only = window.__officeFloatOnly;
       window.__officeFloatOnly = null;
+      // On a call, by hand too, your own picture only where there is no
+      // other to float.
+      var theirs = window.__officeFloatCall && window.__officeFloatTheirs, mine = null, own = 0;
+      window.__officeFloatCall = null;
       // A video with a picture to show, before one without: YouTube Music
       // plays a song through a video that is hidden, or has no picture at
       // all, and shows the album's cover beside it. Floated as a video, the
@@ -1965,10 +2082,16 @@ enum Isolate {
         if ((v.paused && !unseen(v)) || v.ended || v.readyState < 2) continue;
         if (only && !only(v)) continue;
         var box = v.getBoundingClientRect();
-        if (!pictured(v)) {
+        if (theirs && theirs(v) === false) {
+          if (pictured(v) && box.width * box.height >= own) { own = box.width * box.height; mine = v; }
+        } else if (!pictured(v)) {
           if (box.width * box.height >= most) { most = box.width * box.height; blind = v; }
         } else if (box.width * box.height >= area) { area = box.width * box.height; best = v; }
       }
+      best = best || mine;
+      // Somebody's picture on a call: it stays somebody's for as long as it
+      // is out (remark, gone).
+      theirs = window.__officeFloatCalling = theirs && best && theirs(best) ? theirs : null;
       // Such a song floats as its cover: the one the page gives the system
       // for Now Playing, or else the largest picture in its player. With
       // neither there is nothing to show, and nothing floats.
@@ -2165,12 +2288,19 @@ enum Isolate {
       var remark = function () {
         // The next song's cover, once the page has it.
         if (window.__officeFloatArt) window.__officeFloatArt();
-        if (document.querySelector('[data-office-float]')) return;
+        // A call site shows whoever talks in one video, and you in it once
+        // the others have left: taken off as that begins.
+        var held = document.querySelector('[data-office-float]');
+        if (held && theirs && !theirs(held)) {
+          held.removeAttribute('data-office-float');
+          held = null;
+        }
+        if (held) return;
         var again = null, most = 0;
         var all = document.querySelectorAll('video');
         for (var j = 0; j < all.length; j++) {
           var one = all[j];
-          if (one.paused || one.ended || one.readyState < 2) continue;
+          if (one.paused || one.ended || one.readyState < 2 || (theirs && !theirs(one))) continue;
           var shape = one.getBoundingClientRect();
           if (shape.width * shape.height >= most) {
             most = shape.width * shape.height;
@@ -2197,13 +2327,14 @@ enum Isolate {
       });
       rooted.observe(root, { attributes: true, attributeFilter: ['class'] });
       // Media events don't bubble: caught on the way down.
-      document.addEventListener('playing', remark, true);
+      var heralds = theirs ? ['playing', 'emptied', 'loadedmetadata'] : ['playing'];
+      heralds.forEach(function (name) { document.addEventListener(name, remark, true); });
       window.__officeFloatWatch = setInterval(remark, 2000);
       window.__officeFloatUnwatch = function () {
         changes.disconnect();
         rooted.disconnect();
         clearTimeout(queued);
-        document.removeEventListener('playing', remark, true);
+        heralds.forEach(function (name) { document.removeEventListener(name, remark, true); });
         window.__officeFloatUnwatch = null;
       };
 
@@ -2226,7 +2357,7 @@ enum Isolate {
       var kept = alone[2] > 0 && alone[3] > 0 && getComputedStyle(best).objectPosition === '50% 50%';
       for (var q = 0; q < 4; q++) if (!isFinite(alone[q]) || Math.abs(alone[q] - real[q]) > 2) kept = false;
       if (kept && best.checkVisibility && !best.checkVisibility({ contentVisibilityAuto: true, opacityProperty: true, visibilityProperty: true })) kept = false;
-      return { floating: true, alone: alone, kept: kept, page: [innerWidth, innerHeight] };
+      return { floating: true, alone: alone, kept: kept, page: [innerWidth, innerHeight], call: !!theirs };
     })();
     """
 

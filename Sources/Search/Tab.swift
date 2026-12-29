@@ -1316,6 +1316,31 @@ final class Tab: ObservableObject, Identifiable, HandsKeysBack {
         if !paused { resumed() }
     }
 
+    /// The marks, with what WebKit has rather than what it was just asked
+    /// for: `capture` calls a device paused a moment before it is.
+    var devices: Capture {
+        guard let built else { return Capture() }
+        return Capture(camera: built.cameraCaptureState == .none ? capture.camera : built.cameraCaptureState,
+                       microphone: built.microphoneCaptureState == .none ? capture.microphone : built.microphoneCaptureState)
+    }
+
+    /// Paused from its floating window, and not come back to since.
+    var pausedAway = false
+
+    /// What to say as it is come back to with something still paused. The
+    /// call's own buttons know nothing of it, and a pinned square has no
+    /// room for the marks.
+    func pausedLine() -> String? {
+        guard pausedAway else { return nil }
+        pausedAway = false
+        switch (capture.microphone == .muted, capture.camera == .muted) {
+        case (true, true): return "Microphone and camera are paused. Right-click the tab to resume them"
+        case (true, false): return "Microphone is paused. Right-click the tab to resume it"
+        case (false, true): return "Camera is paused. Right-click the tab to resume it"
+        case (false, false): return nil
+        }
+    }
+
     /// Paused from the tab, and not resumed there yet.
     private var cameraPaused = false
     private var microphonePaused = false

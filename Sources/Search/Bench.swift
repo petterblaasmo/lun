@@ -6040,6 +6040,23 @@ final class Bench {
             }
             let args = request["args"] as? [Double] ?? []
             switch request["action"] as? String {
+            case "buttons":
+                // The buttons there are, by what VoiceOver says of them, one
+                // of them pressed first ("press"), or the pointer over the
+                // window or not ("near").
+                let named = { controls.subviews.compactMap { $0 as? NSButton }.filter { !$0.isHidden } }
+                if let press = request["press"] as? String {
+                    guard let button = named().first(where: { $0.accessibilityLabel() == press }) else { answer(["error": "no button \(press)"]); return }
+                    button.performClick(nil)
+                }
+                if let near = request["near"] as? Bool,
+                   let e = NSEvent.enterExitEvent(with: near ? .mouseEntered : .mouseExited, location: .zero, modifierFlags: [], timestamp: 0,
+                                                  windowNumber: panel.windowNumber, context: nil, eventNumber: 0, trackingNumber: 0, userData: nil) {
+                    if near { controls.mouseEntered(with: e) } else { controls.mouseExited(with: e) }
+                }
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) {
+                    answer(["buttons": named().map { $0.accessibilityLabel() ?? "" }, "showing": browser.floater.showing])
+                }
             case "shows":
                 // What of the page the window shows: whether the page kept
                 // its tab's size (Float.kept), that size, and where the whole
