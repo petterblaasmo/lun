@@ -4679,17 +4679,27 @@ final class Browser: NSObject, ObservableObject {
             tab.web.evaluateInSearch(Isolate.skip(seconds))
             Store.interacted(with: tab.web)
         }
+        floater.onSeek = { [weak self] seconds, held, heard in
+            guard let self, let id = self.floating,
+                  let tab = (self.tabs + self.parkedTabs).first(where: { $0.id == id })
+            else { return heard() }
+            tab.web.evaluateInSearch(Isolate.seek(to: seconds, held: held)) { _ in
+                MainActor.assumeIsolated { heard() }
+            }
+            if !held { Store.interacted(with: tab.web) }
+        }
         floater.onProgress = { [weak self] answer in
             guard let self, let id = self.floating,
                   let tab = (self.tabs + self.parkedTabs).first(where: { $0.id == id })
             else { return }
             tab.web.evaluateInSearch(Isolate.where_) { found in
                 MainActor.assumeIsolated {
-                    guard let pair = found as? [Any], pair.count == 2,
-                          let through = pair[0] as? Double,
-                          let playing = pair[1] as? Bool
+                    guard let state = found as? [Any], state.count == 3,
+                          let through = state[0] as? Double,
+                          let playing = state[1] as? Bool,
+                          let length = state[2] as? Double
                     else { return }
-                    answer(through, playing)
+                    answer(through, playing, length)
                 }
             }
         }

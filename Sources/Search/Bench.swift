@@ -6173,6 +6173,54 @@ final class Bench {
                     DispatchQueue.main.asyncAfter(deadline: .now() + gap) { move(n + 1) }
                 }
                 move(1)
+            case "line":
+                // The line along the foot (#1801): what it says. With "at",
+                // the pointer comes over the window and, once the page has
+                // said how long the video is, presses X, Y from its bottom
+                // left; "by" takes it DX, DY in STEPS moves MS apart; let go
+                // unless "hold", and one held is let go by "release".
+                guard let hold = controls as? Float.Controls,
+                      let line = controls.subviews.compactMap({ $0 as? Float.Controls.Line }).first
+                else { answer(["error": "no line"]); return }
+                func said() -> [String: Any] {
+                    let time = controls.subviews.compactMap { $0 as? NSTextField }.first { !$0.isHidden }
+                    func four(_ r: NSRect) -> [Double] { [r.minX, r.minY, r.width, r.height].map(Double.init) }
+                    return state().merging(["line": !line.isHidden, "through": line.through, "length": line.length, "lit": line.lit,
+                                            "says": line.accessibilityValueDescription() ?? "", "strip": four(line.frame),
+                                            "time": time?.stringValue ?? "", "timeAt": four(time?.frame ?? .zero)]) { $1 }
+                }
+                if request["release"] as? Bool == true { hold.release() }
+                if let step = request["step"] as? String { _ = step == "up" ? line.accessibilityPerformIncrement() : line.accessibilityPerformDecrement() }
+                if let near = request["near"] as? Bool,
+                   let e = NSEvent.enterExitEvent(with: near ? .mouseEntered : .mouseExited, location: .zero, modifierFlags: [], timestamp: 0,
+                                                  windowNumber: panel.windowNumber, context: nil, eventNumber: 0, trackingNumber: 0, userData: nil) {
+                    if near { controls.mouseEntered(with: e) } else { controls.mouseExited(with: e) }
+                }
+                guard let at = request["at"] as? [Double], at.count == 2 else {
+                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) { answer(said()) }
+                    return
+                }
+                let by = request["by"] as? [Double] ?? [0, 0]
+                let steps = max(1, request["steps"] as? Int ?? 10), gap = (request["ms"] as? Double ?? 8) / 1000
+                if !hold.isNear, let e = NSEvent.enterExitEvent(with: .mouseEntered, location: .zero, modifierFlags: [], timestamp: 0,
+                                                                windowNumber: panel.windowNumber, context: nil, eventNumber: 0,
+                                                                trackingNumber: 0, userData: nil) { controls.mouseEntered(with: e) }
+                let hand = NSPoint(x: panel.frame.minX + at[0], y: panel.frame.minY + at[1])
+                func go(_ n: Int) {
+                    guard by != [0, 0], n <= steps else {
+                        var out = said()
+                        if request["hold"] as? Bool != true { hold.release() }
+                        out["after"] = said()
+                        answer(out)
+                        return
+                    }
+                    hold.drag(to: NSPoint(x: hand.x + by[0] * Double(n) / Double(steps), y: hand.y + by[1] * Double(n) / Double(steps)))
+                    DispatchQueue.main.asyncAfter(deadline: .now() + gap) { go(n + 1) }
+                }
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) {
+                    hold.press(at: NSPoint(x: at[0], y: at[1]), pointer: hand)
+                    go(1)
+                }
             case "click":
                 let middle = NSPoint(x: panel.frame.width / 2, y: panel.frame.height / 2)
                 for type in [NSEvent.EventType.leftMouseDown, .leftMouseUp] {
