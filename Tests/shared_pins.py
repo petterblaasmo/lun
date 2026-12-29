@@ -122,6 +122,68 @@ try:
     t.ok("windows: the other window keeps its tab for the pin", bool(same), [x["url"] for x in other["tabs"]])
     t.ok("windows: and its page", bool(same) and same[0]["url"].endswith("/z-thread"), same)
 
+    # A pin kept in every space, in front as you change space, stays in
+    # front (#1959): its page comes along. The space keeps its own tab, for
+    # when you come from anything else.
+    sv.quit()
+    sv.setup(spaces=True, sidebar=True, splitView=True, **{"pins.shared": True, "float.leave": True, "start.fresh": False}); sv.launch()
+    def url(st): return front(st)["url"].rsplit("/", 1)[-1]
+    def pick(name): sv.cmd({"do": "select", "id": tab_of(state(), name)}); time.sleep(0.4)
+    def held(dx, name):
+        """The row the space coming in is drawn with, mid-swipe: the tab in
+        front by its short id, and its loose tabs."""
+        r = sv.cmd({"do": "space", "action": "hold", "dx": dx}); row = r["drawn"][name]
+        sv.cmd({"do": "space", "action": "release"}); time.sleep(0.8)
+        return row
+    mail = sv.page("mail"); pin(mail); pin(mail, everywhere=True)
+    sv.page("a-own")
+    sv.cmd({"do": "space", "action": "new", "name": "B"}); time.sleep(1)
+    t.ok("front: a space just made opens on its empty tab", front(state())["blank"], front(state()))
+    sv.page("b-own"); own = tab_of(state(), "b-own")
+    go(1); t.ok("front: from a loose tab, the space's own tab", url(state()) == "a-own", url(state()))
+    row = held(-20, "B")
+    t.ok("front: from a loose tab a swipe draws its own tab in front", own.lower().startswith(row["active"].lower()), row)
+    if sv.sp("state")["spaceID"] != state()["spaceIDs"][0]: go(1)
+    pick("mail"); web = front(state())["web"]
+    row = held(-20, "B")
+    t.ok("front: with the shared pin in front a swipe draws the pin in front",
+         row["active"] != "" and not own.lower().startswith(row["active"].lower()) and row["active"] not in row["loose"], row)
+    if sv.sp("state")["spaceID"] != state()["spaceIDs"][0]: go(1); pick("mail")
+    ways = {"⌃2": lambda: go(2),
+            "a swipe": lambda: (sv.cmd({"do": "space", "action": "swipe", "dx": -180}), time.sleep(2)),
+            "⌃2 slid in": lambda: (sv.cmd({"do": "layershot", "stage": True, "path": f"{sv.SUPPORT}/slid", "frames": 40, "every": 0.03,
+                                            "action": "space", "index": 2, "at": 1}), time.sleep(2))}
+    for name, way in ways.items():
+        go(1); pick("mail"); way(); st = state()
+        t.ok(f"front: {name} keeps the shared pin in front", st["spaceID"] == st["spaceIDs"][1] and url(st) == "mail" and front(st)["web"] == web,
+             (st["spaceIDs"].index(st["spaceID"]), url(st)))
+    go(1); t.ok("front: …and back, still the pin", url(state()) == "mail", url(state()))
+    go(2); go(1); pick("a-own"); go(2)
+    t.ok("front: from a loose tab, the space is back on its own tab", url(state()) == "b-own", url(state()))
+    go(1); t.ok("front: and the first on its own", url(state()) == "a-own", url(state()))
+    pick("mail"); go(2); pick("b-own"); go(1)
+    t.ok("front: another tab picked there: the first space comes back on the pin it was left on", url(state()) == "mail", url(state()))
+    go(2); pick("b-own"); pick("mail"); go(1); pick("a-own"); go(2)
+    t.ok("front: the pin picked there itself is that space's own", url(state()) == "mail", url(state()))
+    pick("b-own"); go(1)
+
+    # Quit on the pin that came along: it is in front again, and the space's
+    # own tab isn't forgotten.
+    pick("mail"); go(2); sv.sp("save"); sv.quit(); sv.launch(); time.sleep(0.5)
+    st = state()
+    t.ok("front: a relaunch opens on the pin", st["spaceID"] == st["spaceIDs"][1] and url(st) == "mail", url(st))
+    go(1); pick("a-own"); go(2)
+    t.ok("front: …with the space's own tab kept", url(state()) == "b-own", url(state()))
+
+    # Its sign-ins its own: another page, so its own tab, as before.
+    sv.cmd({"do": "space", "action": "new", "name": "Apart", "fresh": True}); time.sleep(1); sv.page("c-own")
+    go(1); pick("mail"); go(3)
+    t.ok("front: a space with its own sign-ins opens on its own tab", url(state()) == "c-own", url(state()))
+    # In Split View with a tab of the space: its own tab, as before.
+    go(1); sv.sp("pair", id=tab_of(state(), "a-own"), **{"with": tab_of(state(), "mail")}, side="right"); time.sleep(0.4)
+    go(2)
+    t.ok("front: a pin in Split View stays with its split", url(state()) == "b-own" or not state()["splits"], (url(state()), state()["splits"]))
+
     # A pinned split kept in every space (#1687), from a row's menu: both
     # pins, in their order, one split in the other space with the sizes it
     # had, through a relaunch; Only in This Space takes both back.
@@ -148,6 +210,8 @@ try:
     go(2); st = state()
     t.ok("pair: the other space has the split, sizes and all", pins(st) == ["left", "right"] and pairs(st) == [["left", "right"]] and size(st) == 0.3,
          (pins(st), pairs(st), size(st)))
+    pair_front = [x["url"].rsplit("/", 1)[-1] for x in st["tabs"] if x["id"] == st["activeID"]]
+    t.ok("pair: in front there too, whole", pair_front[0] in ("left", "right"), pair_front)
     sv.sp("sizes", split=st["splits"][0]["id"], sizes=[0.6, 0.4]); time.sleep(2)
     go(1); t.ok("pair: resized there, so here", size(state()) == 0.6, size(state()))
     sv.sp("save"); sv.quit(); sv.launch(); time.sleep(0.5)
