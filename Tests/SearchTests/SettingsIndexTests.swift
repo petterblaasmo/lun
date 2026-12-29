@@ -204,7 +204,7 @@ final class SettingsIndexTests: XCTestCase {
         XCTAssertTrue(SettingsIndex.find("split").contains { $0.id == "note.split" })
         // Its switch is gone (RetiredSettings), and the click has to be
         // found somewhere: said, in no row on the page.
-        for words in ["peek", "shift click", "preview"] {
+        for words in ["peek", "shift click", "force click", "preview"] {
             XCTAssertTrue(SettingsIndex.find(words).contains { $0.id == "note.peek" && $0.findOnly && $0.kind == .note }, words)
         }
         XCTAssertFalse(SettingsIndex.find("peek").contains { $0.id == "links.peek" })

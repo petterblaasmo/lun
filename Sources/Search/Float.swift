@@ -38,12 +38,27 @@ final class Float {
     var onPlayPause: ((@escaping (Bool) -> Void) -> Void)?
     /// Step over the bit you missed, or back to it.
     var onSkip: ((Double) -> Void)?
-    /// Asked every half second while the window is up, for the line along the
-    /// bottom edge.
-    var onProgress: ((@escaping (Double, Bool) -> Void) -> Void)?
+    /// To a place in it, in seconds, by the line along the foot: still held,
+    /// or let go of there. Answers once the page has heard.
+    var onSeek: ((Double, Bool, @escaping () -> Void) -> Void)?
+    /// Asked every half second while the pointer is over the window, for the
+    /// line along the foot: how far through, whether it plays, and how long
+    /// it is, nought for one with no end.
+    var onProgress: ((@escaping (Double, Bool, Double) -> Void) -> Void)?
     /// Asked every half second while the window is up: whether the video
     /// has gone from its page (Isolate.gone), and the window with it.
     var onGone: ((@escaping (Bool) -> Void) -> Void)?
+    /// A call's microphone or camera button, pressed: paused if it is live,
+    /// or live again.
+    var onDevice: ((Device) -> Void)?
+
+    enum Device { case microphone, camera }
+
+    /// The devices of the call somebody's picture floats from, as WebKit has
+    /// them; nil for an ordinary video. The call's buttons are drawn from it.
+    var devices: Tab.Capture? {
+        didSet { controls?.devices = devices }
+    }
 
     private var ticker: Timer?
 
@@ -309,6 +324,28 @@ final class Float {
         return top ? (left ? .topLeft : .topRight) : (left ? .bottomLeft : .bottomRight)
     }
 
+    /// Where the line along the foot is taken hold of, for a window of
+    /// `bounds`: between the two corners, which size the window, and above
+    /// the bottom edge, whose last 3 points macOS keeps for sizing it too.
+    /// Higher than the line drawn in its middle, which is no target.
+    nonisolated static func lineStrip(in bounds: NSRect) -> NSRect {
+        NSRect(x: bounds.minX + cornerReach, y: bounds.minY + 4, width: max(0, bounds.width - 2 * cornerReach), height: 20)
+    }
+
+    /// How far through the video `x` is on that line, nought to one. Past an
+    /// end of it is that end.
+    nonisolated static func through(at x: CGFloat, along strip: NSRect) -> Double {
+        guard strip.width > 0 else { return 0 }
+        return min(1, max(0, (x - strip.minX) / strip.width))
+    }
+
+    /// A place in a video, as its player writes it: 4:05, 1:02:09.
+    nonisolated static func clock(_ seconds: Double) -> String {
+        let whole = seconds.isFinite ? Int(max(0, seconds)) : 0
+        let (hours, minutes, rest) = (whole / 3600, whole / 60 % 60, whole % 60)
+        return hours > 0 ? String(format: "%d:%02d:%02d", hours, minutes, rest) : String(format: "%d:%02d", minutes, rest)
+    }
+
     /// How wide the window `was` is asked to be with `corner` dragged by
     /// `pull`: by whichever way the pointer has gone further, across or up
     /// and down, so a corner pulled straight down sizes it too.
@@ -444,9 +481,12 @@ final class Float {
     /// `picture`: where the video's picture is in the page's view, down
     /// from its top left, for a page that keeps its size (see `kept`). The
     /// window shows that part of it, and there is nothing to cover.
-    func lift(_ page: NSView, still: NSImage? = nil, picture: NSRect? = nil) {
+    ///
+    /// `devices`: the picture is of somebody on a call (see `devices`).
+    func lift(_ page: NSView, still: NSImage? = nil, picture: NSRect? = nil, devices: Tab.Capture? = nil) {
         guard panel == nil else { return }
         self.page = page
+        self.devices = devices
 
         let size = NSSize(width: 440, height: 247)
         let screen = NSScreen.main?.visibleFrame ?? .zero
@@ -587,6 +627,12 @@ final class Float {
             }
         }
         controls.onSkip = { [weak self] seconds in self?.onSkip?(seconds) }
+        controls.onSeek = { [weak self] seconds, held, heard in self?.onSeek?(seconds, held, heard) }
+        controls.onDevice = { [weak self] device in self?.onDevice?(device) }
+        controls.devices = devices
+        // Which way a press goes is told in another app too, where a call is
+        // most often talked over.
+        panel.allowsToolTipsWhenApplicationIsInactive = devices != nil
         // Brought up to date as the pointer arrives, being asked for only
         // while it is there.
         controls.onEnter = { [weak self] in self?.refreshControls() }
@@ -636,8 +682,9 @@ final class Float {
 
                 // The bar and the pause button are drawn only while the
                 // pointer is over the window: asked then, not every half
-                // second for a page nobody is looking at.
-                if self.controls?.isNear == true { self.refreshControls() }
+                // second for a page nobody is looking at. VoiceOver reads
+                // the line without a pointer anywhere near.
+                if self.controls?.isNear == true || NSWorkspace.shared.isVoiceOverEnabled { self.refreshControls() }
 
                 // A video that ended or went closes its window, rather than
                 // leave the page's black in it (idea 923).
@@ -651,9 +698,13 @@ final class Float {
 
     /// How far through the video is, and whether it plays, for the controls.
     private func refreshControls() {
-        onProgress? { [weak self] through, playing in
-            self?.controls?.progress = through
-            self?.controls?.playing = playing
+        guard devices == nil else { return }
+        let asked = controls?.seeks
+        onProgress? { [weak self] through, playing, length in
+            // Asked before the line was last moved: the answer is where the
+            // video was, and would throw the line back there.
+            guard let controls = self?.controls, controls.seeks == asked else { return }
+            controls.follow(through, of: length, playing: playing)
         }
     }
 
@@ -690,6 +741,9 @@ final class Float {
     /// their next layout.
     func drop() {
         guard let panel else { return }
+        // Closed with the line in hand: let go of, or the video would stay
+        // stopped as it is while it is dragged.
+        controls?.letGoOfLine()
         settling.stop()
         cover = nil
         if let frame = restingFrame { Float.remembered = frame }
@@ -708,6 +762,7 @@ final class Float {
         unseen = false
         page = nil
         controls = nil
+        devices = nil
         panel.orderOut(nil)
         panel.close()
         self.panel = nil
@@ -754,7 +809,8 @@ final class Float {
 
     /// What a small window of video needs, and nothing else: a way out, a way
     /// back, and, when Settings asks, a way to tuck it small. A way to stop
-    /// it, and a way to step over the bit you missed.
+    /// it, and a way to step over the bit you missed. On a call, which has
+    /// nothing to stop or step in, its microphone and camera instead.
     ///
     /// Out of sight until the pointer is over the window — the whole point of
     /// this window is the picture.
@@ -763,15 +819,31 @@ final class Float {
         var onReturn: (() -> Void)?
         var onPlayPause: (() -> Void)?
         var onSkip: ((Double) -> Void)?
+        var onSeek: ((Double, Bool, @escaping () -> Void) -> Void)?
         var onEnter: (() -> Void)?
+        var onDevice: ((Device) -> Void)?
+
+        /// A call's (Float.devices): what is live, and what is paused. Only
+        /// ever what WebKit says, never what a press asked for: a microphone
+        /// shown paused is paused.
+        var devices: Tab.Capture? {
+            didSet { if devices != oldValue { arrange() } }
+        }
 
         var playing = true {
             didSet { pause.image = glyph(playing ? "pause.fill" : "play.fill", 17) }
         }
 
-        /// Nought to one. Drawn as a hairline along the bottom edge.
-        var progress: Double = 0 {
-            didSet { line.through = progress }
+        /// How far through the video is, nought to one, and how long, in
+        /// seconds: the line along the foot. Not while the line is in hand:
+        /// it knows better, and the video stands still for it, not paused.
+        func follow(_ through: Double, of length: Double, playing: Bool) {
+            guard held == nil else { return }
+            self.playing = playing
+            line.length = length
+            line.through = through
+            // One with no end, a live stream, has nowhere to go to, and no line.
+            if line.isHidden != (lineless || length <= 0) { arrange() }
         }
 
         private let close = NSButton()
@@ -780,8 +852,12 @@ final class Float {
         private let pause = NSButton()
         private let rewind = NSButton()
         private let forward = NSButton()
+        private let microphone = NSButton()
+        private let camera = NSButton()
         private let scrim = CAGradientLayer()
         private let line = Line()
+        /// Where the line is being taken, over it.
+        private let time = NSTextField(labelWithString: "")
         private var near = false
         /// Whether the pointer is over the window, where the controls show.
         var isNear: Bool { near }
@@ -809,16 +885,30 @@ final class Float {
             dress(rewind, "gobackward.15", 15, round: 19, action: #selector(pressedRewind))
             dress(pause, "pause.fill", 17, round: 25, action: #selector(pressedPause))
             dress(forward, "goforward.15", 15, round: 19, action: #selector(pressedForward))
+            dress(microphone, "mic.fill", 17, round: 22, action: #selector(pressedMicrophone))
+            dress(camera, "video.fill", 16, round: 22, action: #selector(pressedCamera))
+            arrange()
 
             line.alphaValue = 0
+            line.onStep = { [weak self] seconds in self?.step(seconds) }
             addSubview(line)
+            time.font = .monospacedDigitSystemFont(ofSize: 11, weight: .medium)
+            time.textColor = .white
+            time.alignment = .center
+            time.wantsLayer = true
+            time.layer?.backgroundColor = NSColor(white: 0.1, alpha: 0.55).cgColor
+            time.layer?.cornerRadius = 7
+            time.isHidden = true
+            // The line itself says it to VoiceOver.
+            time.setAccessibilityElement(false)
+            addSubview(time)
             buttons.forEach { $0.alphaValue = 0 }
         }
 
         @available(*, unavailable)
         required init?(coder: NSCoder) { fatalError() }
 
-        private var buttons: [NSButton] { [close, tuck, back, rewind, pause, forward] }
+        private var buttons: [NSButton] { [close, tuck, back, rewind, pause, forward, microphone, camera] }
 
         private func dress(
             _ button: NSButton,
@@ -839,10 +929,41 @@ final class Float {
             addSubview(button)
         }
 
-        private func glyph(_ name: String, _ size: CGFloat) -> NSImage? {
+        /// Which buttons there are: a video's or a call's, and of a call's
+        /// only those for what its page uses. Tucked small, a video keeps
+        /// none of its own; a call keeps both, since a microphone paused out
+        /// here has to be brought back out here.
+        private func arrange() {
+            let small = tuckedFrom != nil, call = devices != nil
+            for part in [rewind, pause, forward] { part.isHidden = small || call }
+            line.isHidden = lineless || line.length <= 0
+            show(microphone, devices?.microphone, "mic", 17, "Microphone")
+            show(camera, devices?.camera, "video", 16, "Camera")
+            close.toolTip = call ? "Close (You Stay on the Call)" : nil
+            back.toolTip = call ? "Back to Tab" : nil
+            for button in [close, back] { button.setAccessibilityLabel(button.toolTip) }
+            needsLayout = true
+        }
+
+        /// Whether this is a window without a line, whatever it plays.
+        private var lineless: Bool { tuckedFrom != nil || devices != nil }
+
+        /// One device's button. Paused, it is struck through and turned
+        /// round, dark on white: told at a glance, over any picture. In the
+        /// words of the tab's own mark (CaptureSign).
+        private func show(_ button: NSButton, _ state: WKMediaCaptureState?, _ symbol: String, _ size: CGFloat, _ name: String) {
+            let live = state == .active
+            button.isHidden = state == nil || state == WKMediaCaptureState.none
+            button.image = glyph(live ? "\(symbol).fill" : "\(symbol).slash.fill", size, live ? .white : .black)
+            button.layer?.backgroundColor = NSColor(white: live ? 0.1 : 1, alpha: live ? 0.55 : 0.92).cgColor
+            button.toolTip = live ? "Pause \(name)" : "Resume \(name)"
+            button.setAccessibilityLabel(button.toolTip)
+        }
+
+        private func glyph(_ name: String, _ size: CGFloat, _ colour: NSColor = .white) -> NSImage? {
             let image = NSImage(systemSymbolName: name, accessibilityDescription: nil)
             let look = NSImage.SymbolConfiguration(pointSize: size, weight: .medium)
-                .applying(.init(paletteColors: [.white]))
+                .applying(.init(paletteColors: [colour]))
             return image?.withSymbolConfiguration(look)
         }
 
@@ -862,7 +983,15 @@ final class Float {
             rewind.frame = NSRect(x: bounds.midX - 25 - 54, y: middle + 6, width: 38, height: 38)
             forward.frame = NSRect(x: bounds.midX + 25 + 16, y: middle + 6, width: 38, height: 38)
 
-            line.frame = NSRect(x: 0, y: 0, width: bounds.width, height: 3)
+            // A call's, along the foot: in the middle they were over the face.
+            let devices = [microphone, camera].filter { !$0.isHidden }
+            var x = bounds.midX - (CGFloat(devices.count) * 44 + CGFloat(max(0, devices.count - 1)) * 16) / 2
+            for button in devices {
+                button.frame = NSRect(x: x, y: 14, width: 44, height: 44)
+                x += 60
+            }
+
+            line.frame = Float.lineStrip(in: bounds)
         }
 
         override func updateTrackingAreas() {
@@ -878,18 +1007,25 @@ final class Float {
         }
 
         override func mouseEntered(with event: NSEvent) {
+            strayed = false
             fade(to: 1)
             onEnter?()
         }
         override func mouseExited(with event: NSEvent) {
-            fade(to: 0)
             NSCursor.arrow.set()
+            // The line in hand goes on past the window's edge.
+            strayed = held != nil
+            guard !strayed else { return }
+            line.lit = false
+            fade(to: 0)
         }
 
         /// Set as the pointer moves, not by cursor rects: those are the key
         /// window's, and this one rarely is.
         override func mouseMoved(with event: NSEvent) {
-            pointer(at: convert(event.locationInWindow, from: nil)).set()
+            let point = convert(event.locationInWindow, from: nil)
+            pointer(at: point).set()
+            line.lit = onLine(point)
         }
 
         /// The pointer for a place in the window: over a corner that sizes
@@ -942,6 +1078,75 @@ final class Float {
             return Float.corner(at: point, in: bounds)
         }
 
+        /// Whether a press at `point` takes hold of the line.
+        private func onLine(_ point: NSPoint) -> Bool {
+            docked == nil && !line.isHidden && line.frame.contains(point)
+        }
+
+        /// Where the line was pressed, while the button is down on it.
+        private var held: NSPoint?
+        /// Whether it has been pulled along since, more than a click's shake.
+        private var pulled = false
+        /// Whether the pointer left the window with the line in hand.
+        private var strayed = false
+        /// Counts the line's moves, to tell an answer from before one.
+        private(set) var seeks = 0
+        /// One question to the page at a time, and whether the line has moved
+        /// on since the one it has: a page slow to answer is not sent every
+        /// step of the drag, only where it has got to.
+        private var asking = false, moved = false
+
+        /// The line to `x`, and the video with it, as it goes.
+        private func seek(to x: CGFloat) {
+            line.through = Float.through(at: x, along: line.frame)
+            time.stringValue = Float.clock(line.through * line.length)
+            let size = time.fittingSize, wide = size.width + 10
+            let at = line.frame.minX + line.frame.width * line.through
+            time.frame = NSRect(x: min(max(at - wide / 2, 8), bounds.width - 8 - wide).rounded(),
+                                y: line.frame.maxY + 2, width: wide, height: size.height)
+            time.isHidden = false
+            ask()
+        }
+
+        private func ask() {
+            seeks += 1
+            let to = line.through * line.length
+            guard pulled else { onSeek?(to, false) {}; return }
+            guard !asking else { moved = true; return }
+            asking = true
+            moved = false
+            onSeek?(to, true) { [weak self] in
+                guard let self else { return }
+                asking = false
+                if moved, held != nil { ask() }
+            }
+        }
+
+        /// Let go of, by the hand or because the window goes. A click has
+        /// been where it goes since it was pressed.
+        func letGoOfLine() {
+            guard held != nil else { return }
+            held = nil
+            time.isHidden = true
+            if pulled {
+                pulled = false
+                ask()
+            }
+            if strayed {
+                strayed = false
+                line.lit = false
+                fade(to: 0)
+            }
+        }
+
+        /// By VoiceOver, as far as the two buttons step.
+        private func step(_ seconds: Double) {
+            guard held == nil, line.length > 0 else { return }
+            line.through = min(1, max(0, line.through + seconds / line.length))
+            ask()
+            NSAccessibility.post(element: line, notification: .valueChanged)
+        }
+
         override func mouseDown(with event: NSEvent) {
             press(at: convert(event.locationInWindow, from: nil), pointer: NSEvent.mouseLocation)
         }
@@ -974,6 +1179,12 @@ final class Float {
             origin = window.frame
             stretching = sizing(at: point)
             keptAt = nil
+            if stretching == nil, onLine(point) {
+                held = point
+                line.lit = true
+                seek(to: point.x)
+                return
+            }
             if stretching == nil {
                 // Read once a drag, not on every step of it.
                 rooms = (Float.benchScreens.map { $0.map { ($0, $0) } }
@@ -998,6 +1209,12 @@ final class Float {
         func drag(to now: NSPoint) {
             guard let window, !ignoringDrag else { return }
             hand = now
+            if let held {
+                let along = now.x - grab.x
+                guard pulled || abs(along) >= 2 else { return }
+                pulled = true
+                return seek(to: held.x + along)
+            }
             let dx = now.x - grab.x
             let dy = now.y - grab.y
 
@@ -1079,6 +1296,7 @@ final class Float {
         /// displays, wholly onto the one the pointer is on. Apart from the
         /// event, so a test can let go.
         func release() {
+            if held != nil { return letGoOfLine() }
             if carried, let window, let room = room() {
                 keptAt = Float.kept(window.frame, in: room.area)
             }
@@ -1561,7 +1779,7 @@ final class Float {
                 target.origin.y = min(max(area.minY, target.minY), area.maxY - tall)
             }
             tuck.image = glyph("plus", 11)
-            hideTransport(true)
+            arrange()
             NSAnimationContext.runAnimationGroup { context in
                 context.duration = Motion.tuck
                 window.animator().setFrame(target, display: false)
@@ -1574,20 +1792,13 @@ final class Float {
             tuckedFrom = nil
             tuckedMin = nil
             tuck.image = glyph("minus", 11)
-            hideTransport(false)
+            arrange()
             NSAnimationContext.runAnimationGroup({ context in
                 context.duration = Motion.tuck
                 window.animator().setFrame(home, display: false)
             }, completionHandler: {
                 window.minSize = min
             })
-        }
-
-        private func hideTransport(_ hide: Bool) {
-            rewind.isHidden = hide
-            pause.isHidden = hide
-            forward.isHidden = hide
-            line.isHidden = hide
         }
 
         @objc private func pressedMinimize() {
@@ -1598,25 +1809,75 @@ final class Float {
         @objc private func pressedReturn() { onReturn?() }
         @objc private func pressedRewind() { onSkip?(-15) }
         @objc private func pressedForward() { onSkip?(15) }
+        @objc private func pressedMicrophone() { onDevice?(.microphone) }
+        @objc private func pressedCamera() { onDevice?(.camera) }
         @objc private func pressedPause() {
             playing.toggle()
             onPlayPause?()
         }
 
-        /// How far through, along the bottom edge. Quiet enough to ignore.
+        /// How far through, along the foot. Quiet enough to ignore, until
+        /// the pointer is on it. A press on it is the controls' to take, as
+        /// every other is.
         final class Line: NSView {
             var through: Double = 0 {
-                didSet { needsDisplay = true }
+                didSet { if through != oldValue { place() } }
+            }
+            /// How long the video is, in seconds; nought for one with no end.
+            var length: Double = 0
+            /// Thicker, under the pointer and in the hand.
+            var lit = false {
+                didSet { if lit != oldValue { place(moving: true) } }
+            }
+            /// VoiceOver's step along it, in seconds.
+            var onStep: ((Double) -> Void)?
+
+            private let track = CALayer(), done = CALayer()
+
+            override init(frame: NSRect) {
+                super.init(frame: frame)
+                wantsLayer = true
+                track.backgroundColor = NSColor(white: 1, alpha: 0.3).cgColor
+                done.backgroundColor = NSColor(white: 1, alpha: 0.9).cgColor
+                track.masksToBounds = true
+                track.addSublayer(done)
+                layer?.addSublayer(track)
+                setAccessibilityElement(true)
+                setAccessibilityRole(.slider)
+                setAccessibilityLabel("Position")
+                setAccessibilityOrientation(.horizontal)
+                setAccessibilityMinValue(0)
+                setAccessibilityMaxValue(1)
             }
 
-            override func draw(_ dirty: NSRect) {
-                NSColor(white: 1, alpha: 0.22).setFill()
-                bounds.fill()
-                NSColor(white: 1, alpha: 0.85).setFill()
-                NSRect(x: 0, y: 0, width: bounds.width * through, height: bounds.height).fill()
+            @available(*, unavailable)
+            required init?(coder: NSCoder) { fatalError() }
+
+            override func layout() {
+                super.layout()
+                place()
+            }
+
+            private func place(moving: Bool = false) {
+                let tall: CGFloat = lit ? 7 : 3
+                CATransaction.begin()
+                CATransaction.setDisableActions(!moving || Motion.duration(.quick) == 0)
+                CATransaction.setAnimationDuration(Motion.duration(.quick))
+                CATransaction.setAnimationTimingFunction(Motion.timing(.quick))
+                track.frame = NSRect(x: 0, y: bounds.midY - tall / 2, width: bounds.width, height: tall)
+                track.cornerRadius = tall / 2
+                done.frame = NSRect(x: 0, y: 0, width: bounds.width * through, height: tall)
+                CATransaction.commit()
             }
 
             override func hitTest(_ point: NSPoint) -> NSView? { nil }
+
+            override func accessibilityValue() -> Any? { through }
+            override func accessibilityValueDescription() -> String? {
+                "\(Float.clock(through * length)) of \(Float.clock(length))"
+            }
+            override func accessibilityPerformIncrement() -> Bool { onStep?(15); return true }
+            override func accessibilityPerformDecrement() -> Bool { onStep?(-15); return true }
         }
     }
 }
@@ -1874,6 +2135,30 @@ enum Isolate {
         document.addEventListener(name, listen, true);
       });
       window.__officeFloatHeard = function (v) { return heard.has(v) || (!v.muted && v.volume > 0); };
+      // Whose picture a video of a call shows: somebody else's (true), or one
+      // of this page's own (false). Null for a video that isn't live, a film.
+      // Told by the track. WebKit names one that came over a connection
+      // "remote video", and one from here after its camera; a camera blurred
+      // or drawn on first is a canvas's or a generator's, and named for that.
+      // Anything not known to be somebody else's counts as your own. Nor one
+      // shown mirrored, as only your own is, sent back by the site or not.
+      window.__officeFloatTheirs = function (v) {
+        var stream = v.srcObject;
+        if (!stream || !stream.getVideoTracks) return null;
+        var tracks = stream.getVideoTracks();
+        for (var i = 0; i < tracks.length; i++) {
+          if (tracks[i].label !== 'remote video' || tracks[i].getSettings().deviceId) return false;
+        }
+        var mirrored = false;
+        for (var up = v; up; up = up.parentElement) {
+          var look = getComputedStyle(up);
+          var m = look.transform && look.transform !== 'none' ? new DOMMatrix(look.transform) : null;
+          if (m && m.m11 * m.m22 - m.m12 * m.m21 < 0) mirrored = !mirrored;
+          var by = (look.scale || '').split(' ').map(parseFloat);
+          if (by.length > 1 && by[0] * by[1] < 0) mirrored = !mirrored;
+        }
+        return tracks.length > 0 && !mirrored;
+      };
     })();
     """
 
@@ -1887,8 +2172,21 @@ enum Isolate {
     /// earlier and muted since by hand; big enough to be watched; longer
     /// than a loop; and not a preview in a link or a thumbnail. ⇧⌘P sets
     /// nothing and still lifts any video playing.
+    ///
+    /// On a call (Call), never your own picture. And leaving its tab, the
+    /// picture of somebody else floats heard or not, at any size but a
+    /// speck: call sites play it muted, with the sound somewhere else.
     static let real = """
+    (function (call) {
     window.__officeFloatOnly = function (v) {
+      var theirs = call && window.__officeFloatTheirs ? window.__officeFloatTheirs(v) : null;
+      if (theirs === false) return false;
+      if (theirs && call === 'leaving') {
+        var box = v.getBoundingClientRect();
+        return v.videoWidth > 0 && box.width * box.height >= 96 * 54
+          && v.srcObject.getVideoTracks().some(function (t) { return !t.muted && t.readyState === 'live'; })
+          && (!v.checkVisibility || v.checkVisibility({ opacityProperty: true, visibilityProperty: true }));
+      }
       var heard = window.__officeFloatHeard ? window.__officeFloatHeard(v) : (!v.muted && v.volume > 0);
       if (!heard) return false;
       if (isFinite(v.duration) && v.duration > 0 && v.duration < 10) return false;
@@ -1901,7 +2199,18 @@ enum Isolate {
       }
       return true;
     };
+    })(window.__officeFloatCall);
     """
+
+    /// A page on a call, camera or microphone in use, as its video is looked
+    /// for: its tab left, or anything else (another app, another window, by
+    /// hand), where a video floats as it would with no call.
+    enum Call: String { case leaving, other }
+
+    /// Said to the page just before `real` and `on`.
+    static func asking(_ call: Call?) -> String {
+        "window.__officeFloatCall = \(call.map { "'\($0.rawValue)'" } ?? "null");"
+    }
 
     /// `on`, for a video floating out on its own: only one of the `real`.
     static let quietly = real + on
@@ -1918,19 +2227,20 @@ enum Isolate {
         window.__officeFloatGone = null;
         return false;
       }
-      var art = !!window.__officeFloatArt;
+      var art = !!window.__officeFloatArt, theirs = window.__officeFloatCalling;
       function shows(v) {
         return v.isConnected && !v.error && (v.currentSrc || v.srcObject) && v.readyState > 0
           && (art || v.getClientRects().length > 0);
       }
       var v = document.querySelector('video[data-office-float]'), why = null;
-      if (!v || !shows(v)) why = 'gone';
-      else if (v.ended) why = 'ended';
+      if (!v || !shows(v) || (theirs && !theirs(v))) why = 'gone';
+      // Nothing comes up next on a call: hung up, it has only stopped.
+      else if (v.ended) why = theirs ? 'gone' : 'ended';
       if (why) {
         var all = document.querySelectorAll('video');
         for (var i = 0; i < all.length; i++) {
           var one = all[i];
-          if (one !== v && !one.paused && !one.ended && one.readyState >= 2 && shows(one)) { why = null; break; }
+          if (one !== v && !one.paused && !one.ended && one.readyState >= 2 && shows(one) && (!theirs || theirs(one))) { why = null; break; }
         }
       }
       var was = window.__officeFloatGone;
@@ -1951,6 +2261,10 @@ enum Isolate {
       // Floating out on its own, only a video somebody watches (see real).
       var only = window.__officeFloatOnly;
       window.__officeFloatOnly = null;
+      // On a call, by hand too, your own picture only where there is no
+      // other to float.
+      var theirs = window.__officeFloatCall && window.__officeFloatTheirs, mine = null, own = 0;
+      window.__officeFloatCall = null;
       // A video with a picture to show, before one without: YouTube Music
       // plays a song through a video that is hidden, or has no picture at
       // all, and shows the album's cover beside it. Floated as a video, the
@@ -1965,10 +2279,16 @@ enum Isolate {
         if ((v.paused && !unseen(v)) || v.ended || v.readyState < 2) continue;
         if (only && !only(v)) continue;
         var box = v.getBoundingClientRect();
-        if (!pictured(v)) {
+        if (theirs && theirs(v) === false) {
+          if (pictured(v) && box.width * box.height >= own) { own = box.width * box.height; mine = v; }
+        } else if (!pictured(v)) {
           if (box.width * box.height >= most) { most = box.width * box.height; blind = v; }
         } else if (box.width * box.height >= area) { area = box.width * box.height; best = v; }
       }
+      best = best || mine;
+      // Somebody's picture on a call: it stays somebody's for as long as it
+      // is out (remark, gone).
+      theirs = window.__officeFloatCalling = theirs && best && theirs(best) ? theirs : null;
       // Such a song floats as its cover: the one the page gives the system
       // for Now Playing, or else the largest picture in its player. With
       // neither there is nothing to show, and nothing floats.
@@ -2165,12 +2485,19 @@ enum Isolate {
       var remark = function () {
         // The next song's cover, once the page has it.
         if (window.__officeFloatArt) window.__officeFloatArt();
-        if (document.querySelector('[data-office-float]')) return;
+        // A call site shows whoever talks in one video, and you in it once
+        // the others have left: taken off as that begins.
+        var held = document.querySelector('[data-office-float]');
+        if (held && theirs && !theirs(held)) {
+          held.removeAttribute('data-office-float');
+          held = null;
+        }
+        if (held) return;
         var again = null, most = 0;
         var all = document.querySelectorAll('video');
         for (var j = 0; j < all.length; j++) {
           var one = all[j];
-          if (one.paused || one.ended || one.readyState < 2) continue;
+          if (one.paused || one.ended || one.readyState < 2 || (theirs && !theirs(one))) continue;
           var shape = one.getBoundingClientRect();
           if (shape.width * shape.height >= most) {
             most = shape.width * shape.height;
@@ -2197,13 +2524,14 @@ enum Isolate {
       });
       rooted.observe(root, { attributes: true, attributeFilter: ['class'] });
       // Media events don't bubble: caught on the way down.
-      document.addEventListener('playing', remark, true);
+      var heralds = theirs ? ['playing', 'emptied', 'loadedmetadata'] : ['playing'];
+      heralds.forEach(function (name) { document.addEventListener(name, remark, true); });
       window.__officeFloatWatch = setInterval(remark, 2000);
       window.__officeFloatUnwatch = function () {
         changes.disconnect();
         rooted.disconnect();
         clearTimeout(queued);
-        document.removeEventListener('playing', remark, true);
+        heralds.forEach(function (name) { document.removeEventListener(name, remark, true); });
         window.__officeFloatUnwatch = null;
       };
 
@@ -2226,7 +2554,7 @@ enum Isolate {
       var kept = alone[2] > 0 && alone[3] > 0 && getComputedStyle(best).objectPosition === '50% 50%';
       for (var q = 0; q < 4; q++) if (!isFinite(alone[q]) || Math.abs(alone[q] - real[q]) > 2) kept = false;
       if (kept && best.checkVisibility && !best.checkVisibility({ contentVisibilityAuto: true, opacityProperty: true, visibilityProperty: true })) kept = false;
-      return { floating: true, alone: alone, kept: kept, page: [innerWidth, innerHeight] };
+      return { floating: true, alone: alone, kept: kept, page: [innerWidth, innerHeight], call: !!theirs };
     })();
     """
 
@@ -2272,13 +2600,60 @@ enum Isolate {
         """
     }
 
-    /// How far through, and whether it is running.
+    /// To a place in it, by the line in the window. While it is held the
+    /// video stands still, as in its own player, and is sent to one place at
+    /// a time: moved on meanwhile, it goes to the latest once it is there.
+    /// Never to the very end, which a player takes for having been watched
+    /// and goes on to the next.
+    static func seek(to seconds: Double, held: Bool) -> String {
+        """
+        (function () {
+          var drag = window.__officeFloatDrag;
+          var video = drag ? drag.video : document.querySelector('[data-office-float]')
+            || document.querySelector('video');
+          if (!video || !isFinite(video.duration)) return false;
+          var to = Math.max(0, Math.min(\(seconds), video.duration - 0.5));
+          if (!\(held)) {
+            window.__officeFloatDrag = null;
+            if (drag) video.removeEventListener('seeked', drag.next);
+            video.currentTime = to;
+            if (drag && drag.played) video.play().catch(function () {});
+            return true;
+          }
+          if (!drag) {
+            drag = window.__officeFloatDrag = { video: video, played: false, still: false, to: null };
+            // Stopped only between two places: WebKit, told to pause as it
+            // sets off for one, may never get there.
+            drag.go = function (to) {
+              drag.to = null;
+              if (!drag.still) {
+                drag.still = true;
+                drag.played = !video.paused;
+                if (drag.played) video.pause();
+              }
+              video.currentTime = to;
+            };
+            drag.next = function () { if (drag.to !== null) drag.go(drag.to); };
+            video.addEventListener('seeked', drag.next);
+          }
+          if (video.seeking) drag.to = to; else drag.go(to);
+          return true;
+        })();
+        """
+    }
+
+    /// How far through, whether it is running, and how long it is: nought
+    /// for a live stream, which has no end. WebKit gives one no length, some
+    /// players a made-up one of years, and YouTube how long it has been on,
+    /// with a mark on its clock.
     static let where_ = """
     (function () {
       var video = document.querySelector('[data-office-float]')
         || document.querySelector('video');
-      if (!video || !video.duration || !isFinite(video.duration)) return [0, true];
-      return [video.currentTime / video.duration, !video.paused];
+      if (!video || !video.duration) return [0, true, 0];
+      var player = video.closest('.html5-video-player');
+      if (!(video.duration < 1e7) || (player && player.querySelector('.ytp-time-display.ytp-live'))) return [0, !video.paused, 0];
+      return [video.currentTime / video.duration, !video.paused, video.duration];
     })();
     """
 

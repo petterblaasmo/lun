@@ -1,6 +1,7 @@
 #if BENCH
 import AppKit
 import ObjectiveC
+import WebKit
 
 /// The bench's `seam`, test runs only: a hidden probe's browser window told
 /// it is in full screen, in or out of sight, or minimised, without AppKit
@@ -34,6 +35,70 @@ enum BenchSeams {
     nonisolated(unsafe) static var toggles = 0
     nonisolated(unsafe) private static weak var target: NSWindow?
     private static var installed: Set<ObjectIdentifier> = []
+
+    /// A force click on a page, at a point of it in its own pixels: the
+    /// mouse's press, what AppKit's recognizer tells WebKit and what it plays
+    /// as the press goes all the way, in AppKit's order, then the finger
+    /// moving on 60 points and lifting. The hit test, WebKit's question to
+    /// the view and what the page makes of the mouse are the real ones; the
+    /// recognizer finding the force is not, for it takes a finger. What is
+    /// macOS's own to play (its preview, Look Up) is named and let go of
+    /// instead of played: it would come up on the screen.
+    static func force(_ page: WKWebView, at point: [Double], _ answer: @escaping ([String: Any]) -> Void) {
+        guard let window = page.window,
+              let finger = page.gestureRecognizers.first(where: { NSStringFromClass(type(of: $0)) == "NSImmediateActionGestureRecognizer" }),
+              let webKit = finger.value(forKey: "delegate") as? NSObject,
+              let place = class_getInstanceMethod(type(of: finger), #selector(NSGestureRecognizer.location(in:)))
+        else { answer(["error": "no recognizer on the page"]); return }
+        let zoom = Double(page.pageZoom)
+        let local = NSPoint(x: point[0] * zoom, y: page.isFlipped ? point[1] * zoom : page.bounds.height - point[1] * zoom)
+        let spot = page.convert(local, to: nil)
+        // It has been pressed by nobody, so it is told where it was.
+        let own = method_getImplementation(place)
+        method_setImplementation(place, imp_implementationWithBlock({ (_: AnyObject, view: NSView) -> NSPoint in
+            view.convert(spot, from: nil)
+        } as @convention(block) (AnyObject, NSView) -> NSPoint))
+        func mouse(_ type: NSEvent.EventType, _ dx: Double = 0) -> NSEvent? {
+            NSEvent.mouseEvent(with: type, location: NSPoint(x: spot.x + dx, y: spot.y), modifierFlags: [],
+                               timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber,
+                               context: nil, eventNumber: 0, clickCount: 1, pressure: type == .leftMouseUp ? 0 : 1)
+        }
+        func tell(_ who: NSObject, _ name: String) {
+            let selector = NSSelectorFromString(name)
+            if who.responds(to: selector) { who.perform(selector, with: finger) }
+        }
+        var played: NSObject?
+        let steps: [() -> Void] = [
+            { mouse(.leftMouseDown).map(page.mouseDown(with:)) },
+            { tell(webKit, "immediateActionRecognizerWillPrepare:") },
+            {
+                tell(webKit, "immediateActionRecognizerWillBeginAnimation:")
+                played = finger.value(forKey: "animationController") as? NSObject
+                guard let ours = played as? ForcePeek else { return }
+                tell(ours, "recognizerWillBeginAnimation:")
+                tell(webKit, "immediateActionRecognizerDidUpdateAnimation:")
+                tell(ours, "recognizerDidUpdateAnimation:")
+            },
+            {
+                guard let ours = played as? ForcePeek else {
+                    tell(webKit, "immediateActionRecognizerDidCancelAnimation:")
+                    return
+                }
+                tell(webKit, "immediateActionRecognizerDidCompleteAnimation:")
+                tell(ours, "recognizerDidCompleteAnimation:")
+            },
+            { for step in 1...6 { mouse(.leftMouseDragged, Double(step) * 10).map(page.mouseDragged(with:)) } },
+            { mouse(.leftMouseUp, 60).map(page.mouseUp(with:)) },
+        ]
+        for (index, step) in steps.enumerated() {
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.1 * Double(index), execute: step)
+        }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.1 * Double(steps.count)) {
+            method_setImplementation(place, own)
+            let height = window.contentView?.bounds.height ?? 0
+            answer(["plays": played.map { NSStringFromClass(type(of: $0)) } ?? "", "at": [spot.x, height - spot.y]])
+        }
+    }
 
     static func fake(_ window: NSWindow) {
         target = window
