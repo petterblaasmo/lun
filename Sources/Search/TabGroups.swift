@@ -217,10 +217,9 @@ struct GroupHeading: View {
         }
     }
 
-    /// In the column its mark stands where a pin folder has its folder, over
-    /// its own tabs' icons, and its name over their titles. The fold mark
-    /// comes under the pointer where a folder's is, so it takes no room of
-    /// the name's. Across the top the band says which tabs are the group's.
+    /// In the column its mark stands in line with the icons of the tabs beside
+    /// it, its name with their titles, and its own tabs a step in under it.
+    /// Across the top the band says which tabs are the group's.
     private var longFace: some View {
         HStack(spacing: 8) {
             if !horizontal {
@@ -243,23 +242,17 @@ struct GroupHeading: View {
             }
             if !horizontal { Spacer(minLength: 0) }
             if !editing, group.collapsed {
-                // Under the rows' own numbers, 28 points from the edge.
-                TabNumber(numbers: browser.tabNumbers, id: group.id, trailing: horizontal ? 0 : 18,
+                TabNumber(numbers: browser.tabNumbers, id: group.id,
                           keepsRoom: horizontal && browser.prefs.showsTabShortcuts)
             }
-        }
-        .foregroundStyle(titleColour(hovering: false))
-        .padding(.leading, horizontal ? 0 : Metrics.nestStep)
-        .overlay(alignment: .leading) {
             if !editing && !horizontal {
                 Image(systemName: "chevron.down")
                     .font(.system(size: 9, weight: .medium))
                     .rotationEffect(.degrees(group.collapsed ? -90 : 0))
-                    .frame(width: 10)
-                    .foregroundStyle(titleColour(hovering: false))
                     .opacity(hovering ? 1 : 0)
             }
         }
+        .foregroundStyle(titleColour(hovering: false))
         .padding(.horizontal, 10)
         .frame(height: horizontal ? 28 : Self.height)
         .frame(maxWidth: horizontal ? nil : .infinity, alignment: .leading)

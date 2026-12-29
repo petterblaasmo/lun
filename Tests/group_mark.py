@@ -1,14 +1,14 @@
 #!/usr/bin/env python3
-"""A tab group's mark in the column, where a pin folder has its folder
+"""A tab group's mark in the column, which tells it from a pin folder
 (#1950), measured in a hidden probe.
 
 Build first (`./build.sh`), then `python3 Tests/group_mark.py` (needs
 Pillow and numpy). split_view.py's harness: started hidden, nothing shown,
-everything removed afterwards. A folder among the pins, a coloured group,
-one inside it and one without a colour, the tabs' icons and the folder
-painted solid (bench "layershot"), at both sizes of row. Checked: each
-group's dot is on the centre line of its own tabs' icons, half their size;
-the folder is on the outer group's line too.
+everything removed afterwards. A coloured group, one inside it and
+a tab in none, a tab's icon in each painted solid (bench "layershot"), at
+both sizes of row. Checked: the outer group's dot is on the centre line of
+the icon of the tab in none, half its size; the group inside is a step
+further in; and each group's own tab is a step in under its dot.
 
 `--out DIR` keeps the pictures; `--app PATH` runs another build.
 """
@@ -29,6 +29,8 @@ except ImportError:
 sv.use("group-mark")
 t = sv.T()
 SCALE = 2
+# Metrics.nestStep.
+STEP = 14
 # Spaces.colours: orange (3) and blue (1).
 ORANGE, BLUE = (245, 158, 51), (66, 133, 245)
 
@@ -50,13 +52,11 @@ def main():
         sv.APP = str(Path(args.app).resolve())
     out = Path(args.out).resolve() if args.out else Path(sv.SUPPORT) / "pictures"
     try:
-        sv.setup(sidebar=True, **{"tabs.groups": True, "pins.list": True})
+        sv.setup(sidebar=True, **{"tabs.groups": True})
         sv.launch()
         out.mkdir(parents=True, exist_ok=True)
-        pin, one, two, three, front = (sv.page(n) for n in ("pin", "one", "two", "three", "front"))
-        for action in ({"action": "on"}, {"action": "pin", "id": pin}, {"action": "new", "name": "Kept", "id": pin}):
-            sv.cmd({"do": "pinfolder", **action})
-        for id, name in ((one, "Outer"), (two, "Inner"), (three, "Plain")):
+        one, two, front = (sv.page(n) for n in ("one", "two", "front"))
+        for id, name in ((one, "Outer"), (two, "Inner")):
             sv.cmd({"do": "group", "id": id, "new": True, "name": name})
         sv.cmd({"do": "group", "name": "Outer", "colour": 3})
         sv.cmd({"do": "group", "name": "Inner", "colour": 1})
@@ -69,18 +69,20 @@ def main():
                 for _ in range(2):  # The column takes the appearance a frame late.
                     a = sv.cmd({"do": "layershot", "path": str(out / where.replace(" ", "-")), "frames": 2, "every": 0.4,
                                 "stage": True, "column": True, "scale": SCALE, "appearance": look, "reduceMotion": True,
-                                "paintFolders": [["Kept", 1, 0, 1]]})
+                                "paintTabs": [[front, 1, 0, 1], [one, 0, 1, 0], [two, 0, 1, 1]]})
                 file = a["frames"][-1]["file"]
                 picture = np.asarray(Image.open(file).convert("RGB").transpose(Image.FLIP_TOP_BOTTOM), dtype=np.int16)
-                outer, inner, folder = box(picture, ORANGE), box(picture, BLUE), box(picture, (255, 0, 255))
-                # A row's icon starts 10 points in, and a group's rows a step
-                # of 14 further in than the group (Metrics.nestStep); the
-                # column has 8 of its own.
-                line = 8 + 14 + 10 + mark / 2
-                t.ok(f"{where}: the dot is on its tabs' icons' line", outer and abs(outer[0] - line) <= 0.5, (outer, line))
-                t.ok(f"{where}: half an icon wide", outer and abs(outer[1] - mark / 2) <= 1, outer)
-                t.ok(f"{where}: a group inside, a step further in", inner and abs(inner[0] - line - 14) <= 0.5, (inner, line + 14))
-                t.ok(f"{where}: the folder is on the outer dot's line", folder and outer and abs(folder[0] - outer[0]) <= 2, (folder, outer))
+                outer, inner = box(picture, ORANGE), box(picture, BLUE)
+                loose, tab, deeper = box(picture, (255, 0, 255)), box(picture, (0, 255, 0)), box(picture, (0, 255, 255))
+                seen = (outer, inner, loose, tab, deeper)
+                t.ok(f"{where}: both dots and all three icons are found", all(seen), seen)
+                if not all(seen):
+                    continue
+                t.ok(f"{where}: the dot is in line with the icon of a tab in no group", abs(outer[0] - loose[0]) <= 0.5, seen)
+                t.ok(f"{where}: half an icon wide", abs(outer[1] - mark / 2) <= 1, outer)
+                t.ok(f"{where}: its own tab a step in", abs(tab[0] - outer[0] - STEP) <= 0.5, seen)
+                t.ok(f"{where}: a group inside, a step in", abs(inner[0] - outer[0] - STEP) <= 0.5, seen)
+                t.ok(f"{where}: …and its tab a step in from that", abs(deeper[0] - inner[0] - STEP) <= 0.5, seen)
     finally:
         sv.finish()
     t.done()
