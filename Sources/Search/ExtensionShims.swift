@@ -857,7 +857,7 @@ enum ExtensionShims {
       // the globals away (MetaMask's LavaMoat) would break the shim's own
       // code that needs them — every fetch of a Request, every import.
       const { URL, FileReader, Response, Blob, File, DOMException, HTMLImageElement, HTMLAnchorElement, Element,
-              HTMLIFrameElement, ReadableStream, atob, btoa, CryptoKey, WeakRef } = root;
+              HTMLIFrameElement, ReadableStream, atob, btoa, crypto, CryptoKey, WeakRef } = root;
       const chrome = root.chrome || root.browser;
       // Whether this is the page WebKit runs as the extension's background.
       const isBackgroundPage = () => {
@@ -2938,7 +2938,7 @@ enum ExtensionShims {
       let checkWorker = () => {}, heard = 0;
       let workerGeneration = Number("__SEARCH_WORKER_GENERATION__") || 0, workerSequence = 0;
       const workerObserver = Math.random().toString(36).slice(2);
-      const workerPorts = new Set(), workerDisconnect = new WeakMap();
+      const workerPorts = new Set(), workerDisconnect = new WeakMap(), workerBye = new WeakMap();
       const cancelWorkerWatch = (watch) => {
         if (!watch || !watch.waiting) return;
         watch.waiting = false;
@@ -3007,12 +3007,93 @@ enum ExtensionShims {
           if (!event.persisted) for (const watch of workerPorts) cancelWorkerWatch(watch);
         });
       }
+      // A port one of the extension's pages opens says goodbye in words.
+      // WebKit's own word reaches the other end late, or never: the worker
+      // took a popup, or any page of the extension's, for open long after it
+      // had disconnected or gone. Proton Pass's worker asks its server every
+      // 30 seconds while a popup's port is open and every 30 minutes
+      // otherwise, and saves its whole cache each time: one press of its
+      // button, and it wrote 25 GB a day (#1804). And WebKit's disconnect
+      // closes every port under the same number, which two pages in different
+      // processes can share, so it is called only as the page goes, behind
+      // its goodbye. WebKit does it then itself as a view closes, but not
+      // always, and a port left over kept the idle worker up for minutes.
+      //
+      // Each port has a key, handed over behind its name, and hears only
+      // what comes under it. The extension gets a stand-in, as from `later`
+      // below: WebKit's port keeps its own name and events over anything set
+      // on it. `opener`: the end that called connect. Only its page going
+      // ends the port: another end may be one of several that took it.
+      const keyMark = "\u2060search-port:";
+      const keyedPorts = new WeakMap();
+      const keyed = (port, key, name, opener = false) => {
+        if (!port || !port.onMessage || !port.onDisconnect) return port;
+        // Handed over once for each of the extension's onConnect listeners.
+        if (keyedPorts.has(port)) return keyedPorts.get(port);
+        const onMessage = event(), onDisconnect = event();
+        let open = true;
+        const tell = (listeners, ...given) => {
+          for (const f of [...listeners]) { try { f(...given); } catch (e) { setTimeout(() => { throw e; }); } }
+        };
+        // Said past `track`, which lets go of its worker watch then: a port
+        // that closes asks nothing of a worker, and wakes none.
+        const leave = (message, last) => {
+          open = false;
+          if (opener && root.removeEventListener) {
+            root.removeEventListener("pagehide", going);
+            root.removeEventListener("unload", ended);
+          }
+          try {
+            const say = workerBye.get(port);
+            if (say) say(message, last); else if (message) port.postMessage(message);
+          } catch (e) {}
+        };
+        const bye = (last = false) => { if (open) leave({ __searchKey: key, __searchBye: true }, last); };
+        const ended = () => bye(true);
+        const close = () => { if (open) { leave(); tell(onDisconnect.listeners, shown); } };
+        // The page may still say something as it goes, a popup saving what
+        // was typed in it: its goodbye waits for unload, the last event a
+        // page gets, and is added only now, behind the page's own
+        // listeners. One kept for Back gets no unload.
+        const going = (e) => { if (e && e.persisted) ended(); else if (open) root.addEventListener("unload", ended); };
+        const shown = {
+          name, onMessage, onDisconnect, disconnect: () => bye(),
+          postMessage: (message) => {
+            if (!open) throw new Error("Attempting to use a disconnected port object");
+            port.postMessage({ __searchKey: key, message });
+          },
+          get sender() { return port.sender; },
+          get error() { return port.error; },
+        };
+        port.onMessage.addListener((message) => {
+          if (!open || !message || typeof message !== "object" || message.__searchKey !== key) return;
+          if (message.__searchBye === true) close(); else tell(onMessage.listeners, message.message, shown);
+        });
+        port.onDisconnect.addListener(close);
+        keyedPorts.set(port, shown);
+        if (opener && root.addEventListener) root.addEventListener("pagehide", going);
+        return shown;
+      };
+      // Opened with `args`, a fresh key behind the port's name; the other
+      // end takes it off. connect(null, {name}) is the extension's own in
+      // Chrome too: the info is still the second argument then, and never
+      // goes in the id's place, where WebKit throws.
+      const openKeyed = (args, connect) => {
+        const at = !(args[0] && typeof args[0] === "object") && (args.length > 1 || typeof args[0] === "string") ? 1 : 0;
+        const info = args[at] && typeof args[at] === "object" ? args[at] : {};
+        const name = typeof info.name === "string" ? info.name : "";
+        const key = Array.from(crypto.getRandomValues(new Uint8Array(16)), (b) => b.toString(16).padStart(2, "0")).join("");
+        const given = args.slice();
+        given[at] = { ...info, name: name + keyMark + key };
+        return keyed(connect(...given), key, name, true);
+      };
       if (typeof document !== "undefined" && runtime && typeof runtime.connect === "function") {
         // In Chrome a page's ports close with the page, and the other end
         // hears onDisconnect. WebKit's don't when a page navigates away or
-        // its view is let go, so a worker that saves what a popup handed it
-        // on disconnect (VisitMark's colour) never does. On pagehide, this
-        // page closes its own (ExtensionPopup unloads a popup that closes).
+        // its view is let go, so a worker that saves what a page handed it
+        // on disconnect never does. On pagehide, this page closes its own;
+        // those an extension's page opened say goodbye instead (`keyed`;
+        // ExtensionPopup unloads a popup that closes).
         const mine = background ? null : new Set();
         if (mine && root.addEventListener) {
           try {
@@ -3067,6 +3148,13 @@ enum ExtensionShims {
             disconnect.call(port);
           });
           workerDisconnect.set(port, finish);
+          workerBye.set(port, (message, last) => {
+            if (closed) return;
+            closed = true;
+            release();
+            if (message) post.call(port, message);
+            if (last) disconnect.call(port);
+          });
           return port;
         };
         const connect = runtime.connect.bind(runtime);
@@ -3177,7 +3265,12 @@ enum ExtensionShims {
           // WebKit selects the connection's background before the following
           // observation reads its identity. An absent/loading background is
           // bound to the next creation, never to a retired worker.
-          return watched(track(connect(...args)));
+          if (inContent) return watched(track(connect(...args)));
+          return watched(openKeyed(args, (...given) => {
+            const port = track(connect(...given));
+            mine?.delete(port);
+            return port;
+          }));
         };
         const incoming = runtime.onConnect;
         if (incoming && typeof incoming.addListener === "function") {
@@ -6687,7 +6780,12 @@ enum ExtensionShims {
             set(event, "addListener", (f) => {
               if (typeof f !== "function") return add.call(event, f);
               if (given.has(f)) return;
-              const w = (...args) => { args[at] = view; return f(...args); };
+              const w = (...args) => {
+                // Another port's, under the same number (see `keyed`).
+                if (at === 1 && args[0] && args[0].__searchKey) return;
+                args[at] = view;
+                return f(...args);
+              };
               given.set(f, w);
               add.call(event, w);
             });
@@ -6726,7 +6824,10 @@ enum ExtensionShims {
           if (!w) {
             w = (port) => {
               const given = port && port.sender, sender = untabbed(given);
-              port = fromOwn(port) ? number(port) : port;
+              if (fromOwn(port)) {
+                const full = String(port.name), mark = full.lastIndexOf(keyMark);
+                port = number(mark < 0 ? port : keyed(port, full.slice(mark + keyMark.length), full.slice(0, mark)));
+              }
               // WebKit makes a port's sender afresh at each look, over
               // anything set on the port: the port is seen through a proxy.
               const target = port;

@@ -27,10 +27,12 @@ final class ExtensionPortHurryTests: XCTestCase {
               port.onMessage.addListener((m) => heard.push(m));
               port.onDisconnect.addListener(() => { gone++; if (gone < 5000) connectPort(); });
             };
-            const say = (p, m) => p.onMessage.fire(m);
-            // What a port was given to post: numbered between the extension's
-            // own ends, plain from a website.
-            const posted = (p) => p.posts.map((m) => m && m.__searchPort ? m.message : m);
+            const keyOf = (p) => String(p.connectName).split('\\u2060search-port:')[1];
+            const say = (p, m) => p.onMessage.fire(keyOf(p) ? { __searchKey: keyOf(p), message: m } : m);
+            // What a port was given to post: keyed and numbered between the
+            // extension's own ends, plain from a website.
+            const posted = (p) => p.posts.filter((m) => !(m && m.__searchBye)).map((m) => m && m.__searchKey ? m.message : m)
+              .map((m) => m && m.__searchPort ? m.message : m);
             // WebKit closes every port that opened and is still open.
             let closed = 0;
             const closeAll = () => { for (let n = 0; closed < native.length && n < 2000; n++) native[closed++].nativeDisconnect.fire(); };
