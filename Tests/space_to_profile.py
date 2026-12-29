@@ -107,12 +107,17 @@ def visit(path, window=1):
 def close(id, window): sv.cmd({"do": "close", "id": id, "window": window}); time.sleep(0.3)
 
 
-def choose(title, window=1, answer="confirm", **pictures):
+def choose(title, window=1, answer="confirm"):
     """A line in Move to Profile, and its question answered."""
     space("menu", window, title=title, **{"in": "Move to Profile"})
-    asked = until(lambda: (lambda s: s["up"] and s)(sheet(window)), within=6) or {"up": False, "title": "", "detail": ""}
+    # Over the window in front, which may not be this one.
+    def up():
+        for n in range(1, len(windows()) + 1):
+            said = sheet(n)
+            if said["up"]: return {**said, "window": n}
+    asked = until(up, within=6) or {"up": False, "title": "", "detail": "", "window": window}
     if asked["up"] and answer:
-        sheet(window, answer=answer)
+        sheet(asked["window"], answer=answer)
         time.sleep(1.5)
     return asked
 
@@ -386,10 +391,10 @@ def pictures(t):
     world(("Work",))
     go("Kitchen")
     for title, tag in [("Work", "move"), ("New Profile from This Space…", "new-profile")]:
-        choose(title, answer=None)
+        n = choose(title, answer=None)["window"]
         for dark in (False, True):
-            sheet(path=f"{PICTURES}/ask-{tag}-{'dark' if dark else 'light'}.png", dark=dark)
-        sheet(answer="cancel"); time.sleep(0.6)
+            sheet(n, path=f"{PICTURES}/ask-{tag}-{'dark' if dark else 'light'}.png", dark=dark)
+        sheet(n, answer="cancel"); time.sleep(0.6)
     choose("Work")
     n = on("Kitchen")["n"]
     sv.cmd({"do": "resize", "width": 1000, "height": 640, "steps": 1, "window": n}); time.sleep(0.8)
