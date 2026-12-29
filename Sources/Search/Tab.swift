@@ -4600,7 +4600,77 @@ final class PageView: WKWebView, DraftHolder {
         }
         onTouch?()
         notePress()
+        watchHeader(event)
         super.mouseDown(with: event)
+    }
+
+    // MARK: - the window moved by a site's header
+
+    /// The press in hand, while it may yet move the window (see HeaderDrag).
+    private var headerDrag: HeaderDrag?
+
+    /// Asks the page about a press before it is sent on: the page's process
+    /// takes the two in order, so nothing waits for the answer.
+    private func watchHeader(_ event: NSEvent) {
+        // The last drag's release, if it never came.
+        if headerDrag?.taken == true { letGoOfHeader() }
+        headerDrag = nil
+        guard event.type == .leftMouseDown, HeaderDrag.plain(clicks: event.clickCount, flags: event.modifierFlags),
+              let window, !window.styleMask.contains(.fullScreen), fullscreenState == .notInFullscreen, magnification < 1.01,
+              HeaderDrag.atTop(gap: window.frame.height - convert(bounds, to: nil).maxY),
+              let spot = HeaderDrag.spot(self, event.locationInWindow),
+              // The page in front alone: not a small window's, a peek's or a pane's.
+              let browser, browser.active?.built === self, !browser.peekInFront, browser.visibleTabIDs.count == 1
+        else { return }
+        let drag = HeaderDrag(press: event)
+        headerDrag = drag
+        evaluateJavaScript(HeaderDrag.watch(x: spot.x, y: spot.y), in: nil, in: Web.world) { result in
+            MainActor.assumeIsolated { drag.landed(onGround: (try? result.get()) as? Bool == true) }
+        }
+    }
+
+    override func mouseDragged(with event: NSEvent) {
+        let now = ProcessInfo.processInfo.systemUptime
+        switch headerDrag?.dragged(to: event.locationInWindow, at: now) ?? .page {
+        case .page: super.mouseDragged(with: event)
+        case .ask:
+            super.mouseDragged(with: event)
+            guard let drag = headerDrag else { return }
+            callAsyncJavaScript(HeaderDrag.verdict, arguments: [:], in: nil, in: Web.world) { result in
+                MainActor.assumeIsolated {
+                    drag.settled(unused: (try? result.get()) as? Bool == true, at: ProcessInfo.processInfo.systemUptime)
+                }
+            }
+        case .window:
+            guard let drag = headerDrag, let window else { return }
+            drag.carry(window, to: event.locationInWindow)
+            awaitRelease(drag)
+        case .taken: break
+        }
+    }
+
+    override func mouseUp(with event: NSEvent) {
+        if headerDrag?.taken == true { letGoOfHeader(); return }
+        headerDrag = nil
+        super.mouseUp(with: event)
+    }
+
+    /// The system's drag keeps the release to itself, and the page is still
+    /// to have one. Not before the button is up: WebKit reads the buttons off
+    /// the mouse, and with one down the page's pointerup came as a move.
+    private func awaitRelease(_ drag: HeaderDrag) {
+        guard headerDrag === drag else { return }
+        guard NSEvent.pressedMouseButtons & 1 == 0 else {
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.05) { [weak self] in self?.awaitRelease(drag) }
+            return
+        }
+        letGoOfHeader()
+    }
+
+    private func letGoOfHeader() {
+        guard let up = headerDrag?.release() else { return }
+        headerDrag = nil
+        super.mouseUp(with: up)
     }
 
     // MARK: - a paused video filling the screen
