@@ -33,6 +33,8 @@ final class HeaderDrag {
     /// How far down a page, in CSS pixels, a header may reach: YouTube's is
     /// 56, GitHub's 64. A taller one is more page than header.
     nonisolated static let tallest: CGFloat = 120
+    /// How near words, to either side, a press is still for picking them.
+    nonisolated static let beside: CGFloat = 16
     /// How far the pointer goes before the page is asked. Further than the
     /// strip's 3: the page has the first moves, to show what it does with them.
     nonisolated static let travel: CGFloat = 4
@@ -159,6 +161,17 @@ final class HeaderDrag {
             var rects = words.getClientRects();
             for (var i = 0; i < rects.length; i++) {
               if (x >= rects[i].left - 1 && x <= rects[i].right + 1 && y >= rects[i].top - 1 && y <= rects[i].bottom + 1) return false;
+            }
+          }
+          // Nor just beside words: somebody picking them starts a little off
+          // them as often as on them.
+          var caret = document.caretRangeFromPoint(x, y), word = caret && caret.startContainer;
+          if (word && word.nodeType === 3 && /\\S/.test(word.data) && word.parentElement && getComputedStyle(word.parentElement).webkitUserSelect !== 'none') {
+            var line = document.createRange();
+            line.selectNodeContents(word);
+            var lines = line.getClientRects();
+            for (var k = 0; k < lines.length; k++) {
+              if (x >= lines[k].left - \(beside) && x <= lines[k].right + \(beside) && y >= lines[k].top - 1 && y <= lines[k].bottom + 1) return false;
             }
           }
           // Up from there to what is pinned; above that, only what would take a press.

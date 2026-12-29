@@ -72,6 +72,8 @@ PAGES = {
     "button": (header(f"<button style='{AT}'></button>"), False),
     "link": (header(f"<a href='#' style='{AT}'></a>"), False),
     "text": (header(f"<span style='{AT}'>Some words here</span>"), False),
+    "just before the words": (header("<span style='position:absolute;left:600px;top:35px'>Some words here</span>"), False),
+    "well before the words": (header("<span style='position:absolute;left:640px;top:35px'>Some words here</span>"), True),
     "text that can't be selected": (header(f"<span style='{AT};-webkit-user-select:none'>Some words here</span>"), False),
     "a hand for a pointer": (header(f"<div style='{AT};cursor:pointer'></div>"), False),
     "a grabbing hand": (header(f"<div style='{AT};cursor:grab'></div>"), False),
