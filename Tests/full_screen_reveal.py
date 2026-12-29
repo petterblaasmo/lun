@@ -79,9 +79,8 @@ def main():
                          [(y, v) for y, v in zip(YS, down[x][:k - 1])][:8])
                     # Everything else is the same, exactly the reveal lower.
                     # (Where macOS's title bar answered, at the very top, it
-                    # stays where it is: anything of Search's may be under it.
-                    # A bar's margin, the ground before, has the page behind it.)
-                    shifted = [(y + REVEAL, u, v) for y, u, v in zip(YS, full[x], down[x][k:]) if u and u != v and (u, v) != (GROUND, PAGE)]
+                    # stays where it is: anything of Search's may be under it.)
+                    shifted = [(y + REVEAL, u, v) for y, u, v in zip(YS, full[x], down[x][k:]) if u and u != v]
                     t.ok(f"{name}: at x {x}, all of it {REVEAL} points lower", not shifted, shifted[:6])
                     # And the page hasn't moved: it is still there under
                     # the bars, or where nothing came over it.
