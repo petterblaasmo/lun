@@ -232,10 +232,11 @@ final class PopupGestureRelay: NSObject, WKScriptMessageHandler {
             if (href) { link = String(href); anchor = node; break; }
           }
         }
-        // In a frame with a video, whether it was on something shown on
-        // the player, or on the player itself (PopUnders.swift).
-        const player = e.type === 'mousedown' && framed() && video();
-        const shown = player && [control, anchor].some(node => node && small(node));
+        // In a frame, whether a video lies under the pointer, and then
+        // whether the press was on something small shown on it, or on the
+        // player itself (PopUnders.swift).
+        const player = e.type === 'mousedown' && framed() ? under(e) : 0;
+        const shown = player && onIt(e, anchor || control, player);
         window.webkit.messageHandlers.officePopupGesture.postMessage(
           (e.type === 'click' ? 'click' : e.type === 'contextmenu' ? 'menu'
             : e.type === 'mousedown' && e.button === 1 ? 'middle' : 'input')
@@ -256,6 +257,33 @@ final class PopupGestureRelay: NSObject, WKScriptMessageHandler {
       // likely the ad's catch (PopUnders.swift).
       function video() {
         try { return !!document.querySelector('video'); } catch (_) { return true; }
+      }
+      // The size of the video under the pointer, whatever is laid over it:
+      // one that is really shown, not a sound, a texture or a speck. 0 for
+      // none.
+      function under(e) {
+        try {
+          for (const one of document.querySelectorAll('video')) {
+            const box = one.getBoundingClientRect();
+            if (box.width < 200 || box.height < 100) continue;
+            if (e.clientX < box.left || e.clientX > box.right || e.clientY < box.top || e.clientY > box.bottom) continue;
+            if (typeof one.checkVisibility === 'function'
+                && !one.checkVisibility({ visibilityProperty: true, opacityProperty: true })) continue;
+            return box.width * box.height;
+          }
+        } catch (_) {}
+        return 0;
+      }
+      // A button or a link that covers less than half of the video and of the
+      // frame, or anything else pressed, a sign-in made of a <div>, that
+      // covers less than a quarter.
+      function onIt(e, made, video) {
+        try {
+          const node = made || (e.composedPath ? e.composedPath()[0] : null);
+          if (!(node instanceof Element) || node.localName === 'video') return false;
+          const box = node.getBoundingClientRect();
+          return box.width * box.height < Math.min(video, innerWidth * innerHeight) / (made ? 2 : 4);
+        } catch (_) { return false; }
       }
       function framed() { return !!window.parent && window.parent !== window; }
       function small(node) {
@@ -289,8 +317,8 @@ final class PopupGestureRelay: NSObject, WKScriptMessageHandler {
 
     /// "input", or "input+cmd+shift" with the keys held; "+press" for a
     /// press of the mouse, "+control" for one on a button, "+player" for one
-    /// in a frame with a video and "+shown" when it was on a button or a link
-    /// there, then the link under it on a line of its own.
+    /// on a video in a frame and "+shown" when it was on something small laid
+    /// over it, then the link under it on a line of its own.
     nonisolated static func read(_ body: String)
         -> (kind: String, command: Bool, shift: Bool, press: Bool, control: Bool, player: PagePress.Player?, link: URL?)? {
         let lines = body.split(separator: "\n", maxSplits: 1, omittingEmptySubsequences: false)
