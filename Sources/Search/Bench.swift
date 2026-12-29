@@ -5430,6 +5430,14 @@ final class Bench {
             } else if request["fold"] as? Bool == true {
                 guard let group else { answer(["error": "no group “\(named)”"]); return }
                 browser.toggleTabGroup(group.id)
+            } else if let into = request["into"] as? String {
+                // Move Group Into, from its heading's menu.
+                guard let group, let other = browser.tabGroups.first(where: { $0.name == into }) else { answer(["error": "no group “\(named)” or “\(into)”"]); return }
+                browser.nestTabGroup(group.id, into: other.id)
+            } else if let on = request["rename"] as? Bool {
+                // Rename Group, from its heading's menu: the field, up or not.
+                guard let group else { answer(["error": "no group “\(named)”"]); return }
+                browser.editingGroupID = on ? group.id : nil
             } else if request["keep"] as? Bool == true {
                 // Keep as Folder, from its heading's menu.
                 guard let group, browser.canKeepAsFolder(group.id) else { answer(["error": "no group “\(named)” to keep"]); return }
