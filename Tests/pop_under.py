@@ -19,7 +19,8 @@ through.
 Then the same from a player in a frame (#1798): the page on localhost, its
 frame on 127.0.0.1, and a third site, http://[::1]:PORT, that the ad or the
 sign-in is on. FRAMED lists the shapes and which must get through; `--framed`
-runs only those. The ones with no video stand for sign-in and payment frames.
+runs only those. The ones with no video under the pointer stand for sign-in
+and payment frames.
 Whether a tab was made is read from the server: a refused one never asks.
 """
 import socket
@@ -50,6 +51,12 @@ VIDEO = "<video style='position:absolute;inset:0;width:100%;height:100%;backgrou
 LAYER = "<div id=x style='position:absolute;inset:0'></div>"
 SMALL = "position:absolute;left:250px;top:180px;width:100px;height:40px;background:#fc6"
 BUTTON = f"<button id=x style='{SMALL}'>Press</button>"
+BOX_IN = f"<div id=x style='{SMALL}'>Sign in</div>"
+# A video that isn't what is pressed: a clip in the corner, one never shown.
+CLIP = "<video style='position:absolute;left:0;top:0;width:220px;height:120px;background:#345'></video>"
+HIDDEN = "<video style='display:none'></video>"
+CANVAS = "<canvas id=x style='position:absolute;inset:0;width:100%;height:100%'></canvas>"
+SPECK = "<video style='width:80px;height:40px'></video>"
 
 
 def on(html, does):
@@ -73,6 +80,10 @@ FRAMED = {
     "ad-top-made-link": (False, VIDEO + on(LAYER, "const a = document.createElement('a'); a.href = '{to}'; "
                                                   "a.target = '_top'; document.body.append(a); a.click()")),
     "ad-top-redirect": (False, VIDEO + on(LAYER, "top.location = '/away?{to}'")),
+    # The control for the ones below: a video that isn't the whole frame, under
+    # a layer no bigger than itself.
+    "ad-sized-small-player": (False, "<div style='position:absolute;left:180px;top:130px;width:240px;height:140px'>"
+                              + VIDEO + LAYER + "</div><script>x.onclick = () => open('{to}', 'w', 'width=420,height=500')</script>"),
     # What a player shows on purpose.
     "link": (True, VIDEO + f"<a href='{{to}}' target=_blank style='{SMALL}'>Site</a>"),
     "link-redirect": (True, VIDEO + f"<a href='/away?{{to}}' target=_blank style='{SMALL}'>Site</a>"),
@@ -82,6 +93,14 @@ FRAMED = {
     "sign-in-sized-blank": (True, VIDEO + on(BUTTON, "const w = open('', 'w', 'width=420,height=500'); w.location = '{to}'")),
     "sign-in-redirect": (True, VIDEO + on(BUTTON, "open('/away?{to}')")),
     "next-lesson": (True, VIDEO + on(LAYER, "top.location = '{site}/opened-next-lesson'")),
+    "sign-in-box-sized": (True, VIDEO + on(BOX_IN, "open('{to}', 'w', 'width=420,height=500')")),
+    "sign-in-box-sized-blank": (True, VIDEO + on(BOX_IN, "const w = open('', 'w', 'width=420,height=500'); w.location = '{to}'")),
+    "pay-form-on-video": (True, VIDEO + "<form method=post target=_top action='{to}'>" + BUTTON + "</form>"),
+    # A video in the frame, but not under the pointer.
+    "game-hidden-video": (True, HIDDEN + on(CANVAS, "open('{to}', 'w', 'width=420,height=500')")),
+    "checkout-top": (True, SPECK + on(BUTTON, "setTimeout(() => top.location = '{to}', 600)")),
+    "checkout-form": (True, SPECK + "<form method=post target=_top action='{to}'>" + BUTTON + "</form>"),
+    "checkout-top-clip": (True, CLIP + on(BUTTON, "top.location = '{to}'")),
     # Sign-in and payment frames: no video.
     "pay-button-tab": (True, on(BUTTON, "open('{to}')")),
     "pay-box-sized": (True, on(LAYER, "open('{to}', 'w', 'width=420,height=500')")),

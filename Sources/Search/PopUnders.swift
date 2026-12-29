@@ -38,18 +38,23 @@ import Foundation
 // most streaming pages have one and its scripts have more ways out: a blank
 // tab sent on afterwards, a page of the player's own that redirects, a
 // window with a size, a link laid over the whole player, or the page itself
-// sent away. So for a press in a frame of another site that holds a video:
-//   on the player itself, or on what covers half of it: only the page's own
+// sent away. So for a press in a frame of another site with a video under the
+// pointer, one that is shown and not tiny, whatever lies over it:
+//   on the player itself, or on what covers much of it: only the page's own
 //   site or the frame's opens, and the frame's may not lead on to a third
 //   (PlayerTrip). A blank tab, sized or not, doesn't open.
-//   on a smaller button or link: a sized window opens (Share, Sign in), and
+//   on something smaller, a button, a link or a plain box: a sized window opens (Share, Sign in), and
 //   the frame's own pages may lead on. A blank tab may, once, to where it
 //   could have opened straight away.
-//   the page itself is sent away by the frame only where a tab could go.
-// A frame with no video, as sign-in and payment ones are, is judged as
-// before. Not seen: an ad behind a player's own button that has a size or
-// goes by the player's own site, a video made only after the press, and a
-// button in a frame that holds the player in yet another.
+//   the page itself is sent away by the frame only where a tab could go, or
+//   by a form posted for a press on something smaller: that may be a payment,
+//   and Open can't send again what the form held.
+// Any other press in a frame is judged as before, also when the frame has a
+// video elsewhere or hidden: a checkout beside a clip, a game drawn on a
+// canvas. A blocked payment is worse than an ad. Not seen: an ad behind
+// something small on the player that has a size, posts a form or goes by the
+// player's own site, a video made only after the press, and a button in a
+// frame that holds the player in yet another.
 //
 // Still allowed: a window the page sizes (Sign in with Google or Apple, a
 // payment, a share sheet open that way); anything on the page's own site
@@ -71,8 +76,8 @@ struct PagePress: Equatable {
     let time: TimeInterval
     var link: String?
     var control = false
-    /// In a frame of another site that holds a video: on the player itself,
-    /// or on a button or link shown on it. nil anywhere else.
+    /// On a video in a frame of another site: on the player itself, or on
+    /// something small shown on it. nil anywhere else.
     var player: Player?
 
     enum Player { case bare, shown }
