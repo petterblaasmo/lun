@@ -27,6 +27,7 @@ one expression in its worker replaced by `false`; everything else is
   the page shows its "Unlock 1Password" tip under the field.
 """
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -44,7 +45,8 @@ import split_view as sv  # noqa: E402
 sv.use("onepassword-inline")
 BUNDLE = "com.lunbrowser.lun.onepasswordinline"
 ONEPASSWORD = "aeblfdkhhhdcdjpifhhbdiojplfjncoa"
-GATE = "inlineDisabled:!r.inlineEnabled||$a.has(e.tab)||!o,"
+# The short names change with each of 1Password's builds.
+GATE = re.compile(r"inlineDisabled:![\w$]+\.inlineEnabled\|\|[\w$]+\.has\([\w$]+\.tab\)\|\|![\w$]+,")
 # Where the worker's configuration comes back to the page (injected.js).
 CONFIGURED = 'n.ok?f.dispatch({type:"configure",payload:n.data}):'
 work = Path(tempfile.mkdtemp(prefix="search-onepasswordinline-"))
@@ -92,9 +94,9 @@ def unpacked(gate_open):
     if gate_open:
         worker = folder / "background" / "background.js"
         text = worker.read_text()
-        if text.count(GATE) != 1:
+        if len(GATE.findall(text)) != 1:
             return None
-        worker.write_text(text.replace(GATE, "inlineDisabled:!1,", 1))
+        worker.write_text(GATE.sub("inlineDisabled:!1,", text))
     return folder
 
 
