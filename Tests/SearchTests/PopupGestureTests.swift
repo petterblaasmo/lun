@@ -260,6 +260,11 @@ final class PopupGestureTests: XCTestCase {
                        "https://a.example")
         XCTAssertEqual(PopupGestureRelay.read("input+press")?.control, false)
         XCTAssertEqual(PopupGestureRelay.read("input+control")?.control, false)
+        // A press in a frame with a video, on the player or on something shown on it.
+        XCTAssertNil(PopupGestureRelay.read("input+press")?.player)
+        XCTAssertNil(PopupGestureRelay.read("input+player+shown")?.player)
+        XCTAssertEqual(PopupGestureRelay.read("input+press+player")?.player, .bare)
+        XCTAssertEqual(PopupGestureRelay.read("input+press+player+shown\nhttps://a.example")?.player, .shown)
     }
 
     func testRelaySaysAPressWasOnAButtonThePageMade() throws {
@@ -375,6 +380,78 @@ final class PopupGestureTests: XCTestCase {
         XCTAssertFalse(refuses("about:blank"))
         XCTAssertFalse(refuses(nil))
         XCTAssertFalse(refuses("data:text/html,hi"))
+    }
+
+    func testAFramedPlayerIsTrustedLess() {
+        let page = URL(string: "https://stream.example/watch/1")
+        func answer(_ target: String, on player: PagePress.Player?, link: String? = nil, sized: Bool = false,
+                    now: TimeInterval = 10.2) -> String {
+            switch PopUnders.player(URL(string: target), page: page, frame: "player.example",
+                                    press: PagePress(time: 10, link: link, player: player), sized: sized, now: now) {
+            case nil: "not one"
+            case .open: "open"
+            case .refuse: "refuse"
+            case .watch(let trip): trip.once ? "once" : "watch"
+            }
+        }
+        let ad = "https://ads.example/x"
+        XCTAssertEqual(answer(ad, on: nil), "not one")
+        XCTAssertEqual(answer(ad, on: .bare, now: 15.5), "not one")
+        // On the player itself: no other site, no blank tab, sized or not,
+        // and a link laid over it changes nothing.
+        XCTAssertEqual(answer(ad, on: .bare), "refuse")
+        XCTAssertEqual(answer(ad, on: .bare, sized: true), "refuse")
+        XCTAssertEqual(answer(ad, on: .bare, link: "ads.example"), "refuse")
+        XCTAssertEqual(answer("about:blank", on: .bare), "refuse")
+        XCTAssertEqual(answer("about:blank", on: .bare, sized: true), "refuse")
+        XCTAssertEqual(answer("https://stream.example/2", on: .bare), "open")
+        XCTAssertEqual(answer("https://player.example/out", on: .bare), "watch")
+        // On something shown on it: its link, a window with a size, its own site.
+        XCTAssertEqual(answer(ad, on: .shown, link: "ads.example"), "open")
+        XCTAssertEqual(answer(ad, on: .shown, sized: true), "open")
+        XCTAssertEqual(answer("about:blank", on: .shown, sized: true), "open")
+        XCTAssertEqual(answer("https://player.example/login", on: .shown), "open")
+        XCTAssertEqual(answer(ad, on: .shown), "refuse")
+        XCTAssertEqual(answer("about:blank", on: .shown), "once")
+    }
+
+    func testAPlayersPageMayNotLeadOnToAThirdSite() {
+        let trip = PlayerTrip(sites: ["stream.example", "player.example"], until: 15, once: false)
+        XCTAssertTrue(trip.refuses(URL(string: "https://ads.example/x"), now: 11))
+        XCTAssertFalse(trip.refuses(URL(string: "https://www.player.example/x"), now: 11))
+        XCTAssertFalse(trip.refuses(URL(string: "about:blank"), now: 11))
+        XCTAssertFalse(trip.refuses(URL(string: "https://ads.example/x"), now: 16))
+    }
+
+    func testRelaySaysWhatWasPressedInAFrameWithAVideo() throws {
+        let context = try XCTUnwrap(JSContext())
+        context.evaluateScript("""
+        var sent = [], listeners = {}, videos = true, innerWidth = 600, innerHeight = 400;
+        var window = { parent: {}, webkit: { messageHandlers: { officePopupGesture: {
+          postMessage: function (kind) { sent.push(kind); }
+        } } } };
+        var document = { querySelector: function () { return videos ? {} : null; } };
+        function addEventListener(type, callback) { listeners[type] = callback; }
+        function Element(name, size, href) { this.localName = name; this.size = size; this.href = href; }
+        Element.prototype.getBoundingClientRect = function () { return { width: this.size[0], height: this.size[1] }; };
+        function press(node) {
+          listeners.mousedown({ type: 'mousedown', button: 0, isTrusted: true, composedPath: function () { return [node]; } });
+        }
+        """)
+        context.evaluateScript(PopupGestureRelay.script)
+        context.evaluateScript("""
+        press(new Element('div', [600, 400]));
+        press(new Element('button', [80, 30]));
+        press(new Element('button', [600, 400]));
+        press(new Element('a', [80, 30], 'https://a.example/'));
+        press(new Element('a', [600, 400], 'https://a.example/'));
+        videos = false;
+        press(new Element('button', [80, 30]));
+        """)
+        XCTAssertEqual(context.evaluateScript("JSON.stringify(sent)")?.toString(),
+                       #"["input+press+player","input+press+player+shown","input+press+player","# +
+                       #""input+press+player+shown\nhttps://a.example/","input+press+player\nhttps://a.example/","input+press+control"]"#)
+        XCTAssertNil(context.exception)
     }
 
     func testRelaySaysWhichKeysWereHeld() throws {
