@@ -34,7 +34,8 @@ import SwiftUI
 // which needs its opener) and anything that isn't http or https stay where
 // they are. A rule whose space has gone is passed over, as if it weren't
 // there: the next rule that meets the link decides, or it opens as it
-// always did.
+// always did. A link wrapped in Microsoft's Safe Links, as Teams and Outlook
+// hand them over, is met by the address inside it.
 //
 // Everything else, if chosen: a web link from another app that no rule
 // names opens in that one space, the way Arc sends everything else to one.
@@ -189,8 +190,33 @@ enum SpaceRoutes {
     /// The rule for an address, and the app that handed it over if one did:
     /// of the first kind with a rule that meets it (see the top of this
     /// file), the one with the longest value, the first listed of two as
-    /// long.
+    /// long. A link Microsoft wrapped is met by where it goes; only when no
+    /// rule has that, by the wrapper's own address.
     static func match(_ url: URL, from app: String? = nil, in routes: [SpaceRoute]) -> SpaceRoute? {
+        if let target = unwrapped(url), let route = met(target, from: app, in: routes) { return route }
+        return met(url, from: app, in: routes)
+    }
+
+    /// Where a Safe Links address goes (upstream Search #2894): Teams and
+    /// Outlook hand over links to every site under one host of Microsoft's,
+    /// with the real address in `url=`. Only read to pick the space: the tab
+    /// still opens the address as it came, so Microsoft's check runs. nil
+    /// for any other address, and for a target that isn't a web page.
+    static func unwrapped(_ url: URL) -> URL? {
+        guard let host = site(of: url) else { return nil }
+        let wraps = host.hasSuffix(".safelinks.protection.outlook.com") || host == "safelinks.protection.outlook.com"
+            || (host == "statics.teams.cdn.office.net" && url.path.lowercased().hasSuffix("/atp-safelinks.html"))
+        guard wraps,
+              let text = URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems?
+                  .first(where: { $0.name.lowercased() == "url" })?.value,
+              let target = URL(string: text), site(of: target) != nil
+        else { return nil }
+        // Teams wraps a link from a mail that Outlook has wrapped already.
+        // Each target is shorter than its wrapper, so this ends.
+        return unwrapped(target) ?? target
+    }
+
+    private static func met(_ url: URL, from app: String?, in routes: [SpaceRoute]) -> SpaceRoute? {
         guard let host = site(of: url), let address = address(of: url) else { return nil }
         let app = app?.lowercased()
         for kind in SpaceRoute.Kind.allCases {

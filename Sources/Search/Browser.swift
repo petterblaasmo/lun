@@ -13152,20 +13152,29 @@ extension Browser: WKNavigationDelegate, WKUIDelegate {
         decisionHandler: @escaping (WKNavigationResponsePolicy) -> Void
     ) {
         if response.isForMainFrame { DevToolsPackages.heard(response.response, for: webView) }
-        // An answer with nothing in it, no address and no type: WebKit hands
-        // one over when a page that came past the site's service worker is
-        // moved to a new process as it arrives. youtube.com does it on
-        // macOS 27.0.1 when its worker has gone to sleep. Nothing WebKit can
-        // show, so it was kept as a file, and the page landed in Downloads
-        // as www.youtube.com.html instead of in the tab. Asked for again, the
-        // page comes through; only once, so one that keeps answering like
-        // this is stopped rather than loaded for ever.
-        if response.isForMainFrame, response.response.url == nil {
+        // An answer with nothing in it and no type, which nobody asked to
+        // keep, is no file (EmptyAnswer). The tab's own page is asked for
+        // again, which brings it when WebKit was the one that lost it; only
+        // once, so one that keeps answering like this is stopped, and says
+        // so, rather than loaded for ever.
+        switch EmptyAnswer.verdict(response.response, mainFrame: response.isForMainFrame, showable: response.canShowMIMEType) {
+        case .keep:
+            break
+        case .ignore:
+            decisionHandler(.cancel)
+            return
+        case .askAgain:
             decisionHandler(.cancel)
             let id = ObjectIdentifier(webView)
-            if let url = webView.url, emptyAnswerRetried[id] != url {
+            guard let url = response.response.url ?? webView.url else { return }
+            let tab = popupTab(for: webView)
+            // What a form sent is never sent again, nor asked for without it.
+            if emptyAnswerRetried[id] != url, tab?.dnsRetry.askedByForm(url) != true {
                 emptyAnswerRetried[id] = url
                 webView.load(URLRequest(url: url))
+            } else {
+                tab?.failed(at: url)
+                tab?.failure = EmptyAnswer.nothing
             }
             return
         }
@@ -13874,6 +13883,8 @@ extension Browser: WKNavigationDelegate, WKUIDelegate {
             dropCertificateAsks(for: tab.id)
             tab.signInSent = nil
         }
+        // One came: the next empty answer is worth asking again for too.
+        emptyAnswerRetried[ObjectIdentifier(webView)] = nil
         // A page arrived: the typed guess is spent (HTTPSGuess).
         anyTab(for: webView)?.httpsGuess = nil
         anyTab(for: webView)?.typedVisit?.came(navigation)
