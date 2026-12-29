@@ -248,7 +248,8 @@ def favourites():
 def calledoff():
     """A space's own square over the favourites when the drag is taken away
     (its look changing under the hand, the next press: CarryGuard) or stopped
-    with Escape, in the grid, across the top and as a row."""
+    with Escape (across the top, the only place Escape stops a pin's drag),
+    in the grid, across the top and as a row."""
     squares(True)
     def same(what, order="suxy", everywhere="su"):
         now = pins(), shared(), elsewhere()
@@ -264,13 +265,13 @@ def calledoff():
         carry([[18, 16], [18 - 38 * 2 - 6, 16]], strip=True, wide=True, row=id_of("y"), **{how: True})
         same(f"across the top, {how}")
     sv.cmd({"do": "settings", "set": "tabs.layout", "value": "left"}); time.sleep(0.4)
-    for name in "xy": pin(id_of(name), listed=True)
+    # Each goes first of the rows.
+    for name in "yx": pin(id_of(name), listed=True)
     time.sleep(0.4); was = pins(), rows()
     t.ok("calledoff: x and y as rows", was == ("suxy", "xy"), was)
-    for how in ("calledOff", "escape"):
-        for up in (34, 34 + 50):
-            carry([[60, 16], [60, 16 - up]], column=True, row=id_of("y"), **{how: True})
-            same(f"a row {up} up, {how}"); t.ok("calledoff: …still a row", rows() == "xy", rows())
+    for up in (20, 34, 84):
+        carry([[60, 16], [60, 16 - up]], column=True, row=id_of("y"), calledOff=True)
+        same(f"a row {up} up"); t.ok("calledoff: …still a row", rows() == "xy", rows())
 
 
 def bounds():
