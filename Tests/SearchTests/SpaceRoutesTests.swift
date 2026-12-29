@@ -50,6 +50,40 @@ final class SpaceRoutesTests: XCTestCase {
         XCTAssertNil(SpaceRoutes.match(url("ftp://google.com/"), in: routes))
     }
 
+    func testSafeLinksAreMetByWhereTheyGo() {
+        let teams = "https://statics.teams.cdn.office.net/evergreen-assets/safelinks/1/atp-safelinks.html?url="
+        let outlook = "https://nam02.safelinks.protection.outlook.com/?data=05&reserved=0&url="
+        let inside = "https%3A%2F%2Fteams.microsoft.com%2Fl%2Fmeetup-join%2F19%3Fa%3D1%26b%3D2&locale=en-us"
+        let routes = [SpaceRoute(site: "teams.microsoft.com", space: work.id)]
+        XCTAssertEqual(SpaceRoutes.unwrapped(url(teams + inside)), url("https://teams.microsoft.com/l/meetup-join/19?a=1&b=2"))
+        for wrapper in [teams, outlook, "https://safelinks.protection.outlook.com/?url="] {
+            XCTAssertEqual(SpaceRoutes.match(url(wrapper + inside), in: routes)?.space, work.id, wrapper)
+        }
+        let twice = teams + (outlook + inside).addingPercentEncoding(withAllowedCharacters: .alphanumerics)!
+        XCTAssertEqual(SpaceRoutes.match(url(twice), in: routes)?.space, work.id, "one wrapped in the other")
+
+        // A rule for the wrapper itself still works, after one for the target.
+        let both = routes + [SpaceRoute(site: "statics.teams.cdn.office.net", space: home.id)]
+        XCTAssertEqual(SpaceRoutes.match(url(teams + inside), in: both)?.space, work.id)
+        XCTAssertEqual(SpaceRoutes.match(url(teams + "https%3A%2F%2Fother.example%2F"), in: both)?.space, home.id)
+    }
+
+    func testOnlySafeLinksToWebPagesAreUnwrapped() {
+        for text in [
+            "https://safelinks.protection.outlook.com/?url=javascript%3Aalert(1)",
+            "https://safelinks.protection.outlook.com/?url=file%3A%2F%2F%2Fetc%2Fhosts",
+            "https://safelinks.protection.outlook.com/?url=search%3A%2F%2Fsettings",
+            "https://safelinks.protection.outlook.com/?url=",
+            "https://safelinks.protection.outlook.com/",
+            "https://statics.teams.cdn.office.net/other.html?url=https%3A%2F%2Ffigma.com",
+            "https://notsafelinks.protection.outlook.com/?url=https%3A%2F%2Ffigma.com",
+            "https://safelinks.protection.outlook.com.evil.example/?url=https%3A%2F%2Ffigma.com",
+            "https://example.com/?url=https%3A%2F%2Ffigma.com",
+        ] {
+            XCTAssertNil(SpaceRoutes.unwrapped(url(text)), text)
+        }
+    }
+
     func testLocalHostsMatchExactly() {
         let routes = [SpaceRoute(site: "localhost", space: work.id), SpaceRoute(site: "127.0.0.1", space: home.id)]
         XCTAssertEqual(SpaceRoutes.match(url("http://localhost:5173/"), in: routes)?.space, work.id)

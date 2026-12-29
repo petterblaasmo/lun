@@ -8,6 +8,8 @@ Two. Pages are served from 127.0.0.1, which no rule names, and link to
 localhost on the same port. Checked:
 
 - a link from another app to localhost opens in Two, and Search switches to it;
+- one to localhost wrapped in Microsoft's Safe Links does too, and the
+  wrapper is what the tab opens (a port nothing answers: no page is asked for);
 - one to 127.0.0.1 opens where you are;
 - a target=_blank click and a ⌘-click from a page in the first space open
   their localhost tab in Two, and not in the first space;
@@ -22,7 +24,7 @@ import sys
 import time
 from http.server import BaseHTTPRequestHandler
 from pathlib import Path
-from urllib.parse import urlparse
+from urllib.parse import quote, urlparse
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import split_view as sv  # noqa: E402
@@ -81,7 +83,7 @@ def opened(url, wait=1.0):
 def main():
     t = sv.T()
     try:
-        sv.setup(**{"spaces": True, "spaces.links": True, "start.fresh": False})
+        sv.setup(**{"spaces": True, "spaces.links": True, "start.fresh": False, "links.little": False})
         sv.launch()
         space(action="new", name="Two"); time.sleep(0.8)
         two = next(s["id"] for s in json.load(open(f"{sv.SUPPORT}/spaces.json")) if s["name"] == "Two")
@@ -100,6 +102,11 @@ def main():
         t.ok("and opens there", "/ext" in paths(), paths())
         home()
         t.ok("not in the first space", "/ext" not in paths(), paths())
+        wrapped = "http://nam02.safelinks.protection.outlook.com:9/?data=05&url=" + quote(f"{LOCAL}/wrapped", safe="")
+        link(wrapped); time.sleep(1.5)
+        t.ok("a Safe Links address to localhost switches to Two", current() == "Two", current())
+        t.ok("and the wrapper itself opens there", any("safelinks" in t["url"] for t in tabs()), [t["url"] for t in tabs()])
+        home()
         link(f"{sv.BASE}/elsewhere"); time.sleep(1.5)
         t.ok("a link no rule names stays where you are", current() == first and "/elsewhere" in paths(), (current(), paths()))
 
