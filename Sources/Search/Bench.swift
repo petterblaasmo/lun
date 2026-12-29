@@ -6798,8 +6798,10 @@ final class Bench {
                         }
                         // "option": ⌥ held from the press to the letting go.
                         // "escape": Escape pressed at the last, before it is let go.
+                        // "calledOff": the drag taken away there (CarryGuard).
                         self.handCarry(points, in: held, holding: request["option"] as? Bool == true ? .option : [],
-                                       escaping: request["escape"] as? Bool == true) { sent in hands.append([(CACurrentMediaTime() - started) * 1000] + sent) }
+                                       escaping: request["escape"] as? Bool == true,
+                                       calledOff: request["calledOff"] as? Bool == true) { sent in hands.append([(CACurrentMediaTime() - started) * 1000] + sent) }
                     case "hold": self.holdDrag(request, in: held, of: browser)
                     case "swipe":
                         let dx = request["dx"] as? Double ?? -160
@@ -8755,7 +8757,7 @@ final class Bench {
     /// "column"), which never becomes key, so the press is not taken as
     /// the one that would make it so. Told each point as it is sent.
     private func handCarry(_ points: [[Double]], in window: NSWindow, holding keys: NSEvent.ModifierFlags = [], escaping: Bool = false,
-                           told: @escaping ([Double]) -> Void) {
+                           calledOff: Bool = false, told: @escaping ([Double]) -> Void) {
         for (step, at) in points.enumerated() {
             DispatchQueue.main.asyncAfter(deadline: .now() + Double(step) / 60) {
                 let kind: NSEvent.EventType = step == 0 ? .leftMouseDown
@@ -8768,6 +8770,7 @@ final class Bench {
                     pressure: kind == .leftMouseUp ? 0 : 1) else { return }
                 told(at)
                 if escaping, kind == .leftMouseUp { TabDrag.shared.cancel() }
+                if calledOff, kind == .leftMouseUp { CarryGuard.endAll() }
                 TabClick.note(event)
                 window.sendEvent(event)
                 if kind == .leftMouseUp { TabDrag.testPointer = nil }
