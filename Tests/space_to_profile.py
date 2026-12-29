@@ -24,6 +24,7 @@ what comes of it instead, light and dark.
 The menu is chosen from as a click would, and the question answered as its
 buttons do. Every cookie value is the run's own and plainly fake.
 """
+import importlib.util
 import json
 import os
 import shutil
@@ -350,32 +351,32 @@ def later(t):
 
     # A folder, and another Mac that has Kitchen too: a world of its own.
     shared = tempfile.mkdtemp(prefix="lun-later-")
-    def other(work):
-        """Done in the other Mac's world, which stands beside this one."""
-        sv.use(NAME + "-b")
-        try: return work()
-        finally: sv.use(NAME)
-    def theirs(): return [s["name"] for s in json.load(open(f"{sv.SUPPORT}/spaces.json"))]
-    def start_other():
-        sv.setup(sidebar=True, spaces=True); put("sync.folder", shared); sv.launch()
+    # A harness of its own: `quit` ends every Lun its harness started.
+    spec = importlib.util.spec_from_file_location("sv_other", Path(sv.__file__))
+    far = importlib.util.module_from_spec(spec); spec.loader.exec_module(far)
+    far.APP = APP
+    far.use(NAME + "-b")
+    def theirs(): return [s["name"] for s in json.load(open(f"{far.SUPPORT}/spaces.json"))]
     try:
         world()
         sv.quit(); put("sync.folder", shared); sv.launch()
-        other(start_other)
-        t.ok("later: the other Mac has Kitchen", until(lambda: "Kitchen" in other(theirs), 20), other(theirs))
+        far.setup(sidebar=True, spaces=True)
+        subprocess.run(["defaults", "write", far.SUITE, "sync.folder", shared], check=True)
+        far.launch()
+        t.ok("later: the other Mac has Kitchen", until(lambda: "Kitchen" in theirs(), 20), theirs())
         sv.quit(); subprocess.run(["defaults", "delete", sv.SUITE, "sync.folder"]); sv.launch()
         go("Kitchen")
         choose("Work")
         t.ok("later: moved here meanwhile", "Kitchen" in inside()["Work"], inside())
         sv.quit(); put("sync.folder", shared); sv.launch()
         space("new", next(w["n"] for w in windows() if w["profile"] == "Personal"), name="Garden")
-        t.ok("later: the folder on again, and it syncs", until(lambda: "Garden" in other(theirs), 60), (other(theirs), inside()))
+        t.ok("later: the folder on again, and it syncs", until(lambda: "Garden" in theirs(), 60), (theirs(), inside()))
         time.sleep(4)
-        t.ok("later: the other Mac keeps Kitchen, once", other(theirs).count("Kitchen") == 1, other(theirs))
+        t.ok("later: the other Mac keeps Kitchen, once", theirs().count("Kitchen") == 1, theirs())
         ids = [s["id"] for s in disk("spaces.json")]
         t.ok("later: and here it is where it went, once", "Kitchen" in inside()["Work"] and "Kitchen" not in inside()["Personal"] and len(ids) == len(set(ids)), (inside(), ids))
     finally:
-        other(sv.finish)
+        far.finish()
         shutil.rmtree(shared, ignore_errors=True)
 
 
