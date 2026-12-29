@@ -53,7 +53,7 @@ final class DownloadFlightTests: XCTestCase {
 
     func testItsOffUnlessTurnedOn() {
         let suite = "DownloadFlightTests.\(UUID().uuidString)"
-        let store = UserDefaults(suiteName: suite)!
+        let store = MemoryDefaults.named(suite)
         defer { store.removePersistentDomain(forName: suite) }
         XCTAssertFalse(store.bool(forKey: "motion.downloads"))
     }

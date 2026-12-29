@@ -67,7 +67,7 @@ final class BoostDrawnTests: XCTestCase {
         window.contentView = root
         window.orderFrontRegardless()
         windows.append(window)
-        try await Task.sleep(for: .milliseconds(500))
+        try await waitToLookRight(.milliseconds(500), keptIn: "LUN_PICTURES")
         root.layoutSubtreeIfNeeded()
         let rep = try XCTUnwrap(root.bitmapImageRepForCachingDisplay(in: root.bounds))
         root.cacheDisplay(in: root.bounds, to: rep)

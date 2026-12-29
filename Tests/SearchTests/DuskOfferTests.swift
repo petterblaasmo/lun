@@ -7,9 +7,6 @@ import XCTest
 @MainActor
 final class DuskOfferTests: XCTestCase {
     private var store: UserDefaults!
-    /// One for the whole class, emptied before each test: every name keeps a
-    /// place in macOS's settings service.
-    private let suite = "dusk-offer"
 
     override class func setUp() {
         TestWorld.enter()
@@ -18,13 +15,7 @@ final class DuskOfferTests: XCTestCase {
 
     override func setUp() async throws {
         try await super.setUp()
-        store = try XCTUnwrap(UserDefaults(suiteName: suite))
-        store.removePersistentDomain(forName: suite)
-    }
-
-    override func tearDown() async throws {
-        store.removePersistentDomain(forName: suite)
-        try await super.tearDown()
+        store = MemoryDefaults()
     }
 
     func testOnlyOverAPlainPageInADarkFrameWithNothingElseUp() {

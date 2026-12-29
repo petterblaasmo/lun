@@ -186,7 +186,7 @@ final class AgentChromeLookTests: XCTestCase {
         window.contentView = host
         window.orderFrontRegardless()
         windows.append(window)
-        try await Task.sleep(for: .milliseconds(400))
+        try await waitToLookRight(.milliseconds(400), keptIn: "SEARCH_RENDER_DIR")
         host.layoutSubtreeIfNeeded()
         let rep = try XCTUnwrap(host.bitmapImageRepForCachingDisplay(in: host.bounds))
         host.cacheDisplay(in: host.bounds, to: rep)

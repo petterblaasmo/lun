@@ -259,13 +259,13 @@ final class DevToolsFullTests: XCTestCase {
         // A setting of the package's, in its own store and not Search's.
         _ = try await perform("dock", ["position": "left"], tab)
         let suite = DevToolsHostBridge.suite("full")
-        XCTAssertNotNil(UserDefaults(suiteName: suite)?.object(forKey: "developerTools.dock"), "kept in the package's store")
+        XCTAssertNotNil(MemoryDefaults.named(suite).object(forKey: "developerTools.dock"), "kept in the package's store")
         XCTAssertNil(Store.settings.object(forKey: "developerTools.dock"), "never in Search's")
 
         // Removed: its files and its settings go, nothing half there.
         packages.remove("full")
         XCTAssertFalse(FileManager.default.fileExists(atPath: DevToolsPackages.folder.appendingPathComponent("full").path))
-        XCTAssertNil(UserDefaults(suiteName: suite)?.object(forKey: "developerTools.dock"), "its settings went too")
+        XCTAssertNil(MemoryDefaults.named(suite).object(forKey: "developerTools.dock"), "its settings went too")
         XCTAssertEqual(packages.states["full"], .removedLoaded)
         XCTAssertNil(packages.primary, "no Developer menu")
         XCTAssertTrue(packages.takenKeys.isEmpty)

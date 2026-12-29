@@ -1,3 +1,4 @@
+#if BENCH
 import AppKit
 import QuartzCore
 import WebKit
@@ -76,3 +77,4 @@ enum HearthFrames {
         return Double(layer.opacity)
     }
 }
+#endif

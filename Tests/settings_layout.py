@@ -48,7 +48,7 @@ BEFORE = {
     "passwords.fill": "fill", "passkeys": "passkeys", "passwords.apple": "apple passwords",
     "shield": "ads", "sites.keep": "tracking", "notifications.ask": "notifications",
     "links.peek": "peek", "links.peekClick": "peek", "autoscroll": "middle button",
-    "swipe.history": "swipe", "auto.install": "updates", "bench": "script",
+    "swipe.history": "swipe", "auto.install": "updates",
     "autocorrect": "spelling",
     "fold.loadingLine": "loading line",
     "tabs.switcherLeavesOutPins": "pinned tabs",

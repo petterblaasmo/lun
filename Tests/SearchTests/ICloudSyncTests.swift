@@ -123,17 +123,10 @@ final class ICloudSyncTests: XCTestCase {
     }
 
     private var defaults: UserDefaults!
-    private var suite: String!
 
     override func setUp() {
         super.setUp()
-        suite = "icloud-tests-\(UUID().uuidString)"
-        defaults = UserDefaults(suiteName: suite)
-    }
-
-    override func tearDown() {
-        defaults.removePersistentDomain(forName: suite)
-        super.tearDown()
+        defaults = MemoryDefaults()
     }
 
     private func make(_ mac: FakeMac, _ engine: FakeEngine, available: Bool = true, defaults: UserDefaults? = nil) -> ICloudSync {
@@ -626,10 +619,7 @@ final class ICloudSyncTests: XCTestCase {
 
         // The other Mac fetches it.
         let b = FakeMac(), cloudB = FakeEngine()
-        let otherSuite = "icloud-tests-\(UUID().uuidString)"
-        let otherDefaults = try XCTUnwrap(UserDefaults(suiteName: otherSuite))
-        defer { otherDefaults.removePersistentDomain(forName: otherSuite) }
-        let syncB = make(b, cloudB, defaults: otherDefaults)
+        let syncB = make(b, cloudB, defaults: MemoryDefaults())
         syncB.turnOn()
         await syncB.join()
         XCTAssertTrue(syncB.joined)
@@ -857,13 +847,9 @@ final class ICloudSyncTests: XCTestCase {
     func testAMacWithNoPinsNeverClearsAnotherMacsPins() async throws {
         let folder = FileManager.default.temporaryDirectory.appendingPathComponent("icloud-\(UUID().uuidString)")
         defer { try? FileManager.default.removeItem(at: folder) }
-        var suites: [String] = []
-        defer { for suite in suites { UserDefaults.standard.removePersistentDomain(forName: suite) } }
         func device(_ mac: FakeMac) -> (sync: ICloudSync, engine: ICloudFolderEngine) {
-            let suite = "icloud-tests-\(UUID().uuidString)"
-            suites.append(suite)
             let engine = ICloudFolderEngine(folder: folder)
-            let sync = ICloudSync(local: mac, defaults: UserDefaults(suiteName: suite)!, file: nil, available: true) { owner, _ in
+            let sync = ICloudSync(local: mac, defaults: MemoryDefaults(), file: nil, available: true) { owner, _ in
                 engine.owner = owner
                 return engine
             }
@@ -1075,13 +1061,9 @@ final class ICloudSyncTests: XCTestCase {
     func testAMacThatStartsWithNothingClearsNothingOnAnotherMac() async throws {
         let folder = FileManager.default.temporaryDirectory.appendingPathComponent("icloud-\(UUID().uuidString)")
         defer { try? FileManager.default.removeItem(at: folder) }
-        var suites: [String] = []
-        defer { for suite in suites { UserDefaults.standard.removePersistentDomain(forName: suite) } }
         func device(_ mac: FakeMac) -> (sync: ICloudSync, engine: ICloudFolderEngine) {
-            let suite = "icloud-tests-\(UUID().uuidString)"
-            suites.append(suite)
             let engine = ICloudFolderEngine(folder: folder)
-            let sync = ICloudSync(local: mac, defaults: UserDefaults(suiteName: suite)!, file: nil, available: true) { owner, _ in
+            let sync = ICloudSync(local: mac, defaults: MemoryDefaults(), file: nil, available: true) { owner, _ in
                 engine.owner = owner
                 return engine
             }
@@ -1185,9 +1167,7 @@ final class ICloudSyncTests: XCTestCase {
         let other = FakeMac(), otherEngine = FakeEngine()
         other.spaceList = all
         other.pinList[work.id] = workPins
-        let suite = "\(self.suite!)-other"
-        addTeardownBlock { UserDefaults().removePersistentDomain(forName: suite) }
-        let theirs = make(other, otherEngine, defaults: UserDefaults(suiteName: suite))
+        let theirs = make(other, otherEngine, defaults: MemoryDefaults())
         theirs.turnOn()
         otherEngine.cloud = [("spaces", json(all), Date(timeIntervalSinceNow: -3600)),
                              (pinsKey(work.id), json(workPins), Date(timeIntervalSinceNow: -3600))]
@@ -1306,10 +1286,8 @@ final class ICloudSyncTests: XCTestCase {
     // MARK: - two Macs that both have something, joining at the same moment (issue 130)
 
     /// Another Mac's sync, with settings of its own.
-    private func another(_ mac: FakeMac, _ engine: FakeEngine, _ name: String = "b") -> ICloudSync {
-        let suite = "\(self.suite!)-\(name)"
-        addTeardownBlock { UserDefaults().removePersistentDomain(forName: suite) }
-        return make(mac, engine, defaults: UserDefaults(suiteName: suite))
+    private func another(_ mac: FakeMac, _ engine: FakeEngine) -> ICloudSync {
+        make(mac, engine, defaults: MemoryDefaults())
     }
 
     private func unique(_ keys: [String]) -> [String] { Array(NSOrderedSet(array: keys)) as! [String] }
@@ -1438,16 +1416,12 @@ final class ICloudSyncTests: XCTestCase {
     /// for iCloud, which refuses a record written over one its sender
     /// hasn't read: whichever Mac's records get there first.
     func testTwoMacsWithDataJoiningOverTheStandInLoseNothing() async throws {
-        var suites: [String] = []
-        defer { for suite in suites { UserDefaults.standard.removePersistentDomain(forName: suite) } }
         for bFirst in [false, true] {
             let folder = FileManager.default.temporaryDirectory.appendingPathComponent("icloud-\(UUID().uuidString)")
             defer { try? FileManager.default.removeItem(at: folder) }
             func device(_ mac: FakeMac) -> (sync: ICloudSync, engine: ICloudFolderEngine) {
-                let suite = "icloud-tests-\(UUID().uuidString)"
-                suites.append(suite)
                 let engine = ICloudFolderEngine(folder: folder)
-                let sync = ICloudSync(local: mac, defaults: UserDefaults(suiteName: suite)!, file: nil, available: true) { owner, _ in
+                let sync = ICloudSync(local: mac, defaults: MemoryDefaults(), file: nil, available: true) { owner, _ in
                     engine.owner = owner
                     return engine
                 }
@@ -1529,13 +1503,9 @@ final class ICloudSyncTests: XCTestCase {
     func testASpaceMadeOnOneMacSurvivesAColourChangedOnTheOther() async throws {
         let folder = FileManager.default.temporaryDirectory.appendingPathComponent("icloud-\(UUID().uuidString)")
         defer { try? FileManager.default.removeItem(at: folder) }
-        var suites: [String] = []
-        defer { for suite in suites { UserDefaults.standard.removePersistentDomain(forName: suite) } }
         func device(_ mac: FakeMac) -> (sync: ICloudSync, engine: ICloudFolderEngine) {
-            let suite = "icloud-tests-\(UUID().uuidString)"
-            suites.append(suite)
             let engine = ICloudFolderEngine(folder: folder)
-            let sync = ICloudSync(local: mac, defaults: UserDefaults(suiteName: suite)!, file: nil, available: true) { owner, _ in
+            let sync = ICloudSync(local: mac, defaults: MemoryDefaults(), file: nil, available: true) { owner, _ in
                 engine.owner = owner
                 return engine
             }
@@ -1804,9 +1774,7 @@ final class ICloudSyncTests: XCTestCase {
         a.pinList[first] = [row("w", in: work), row("l", in: nil)]
         let sa = await joined(a, ea)
         // The other Mac's own settings.
-        let other = "\(suite!)-b"
-        addTeardownBlock { UserDefaults().removePersistentDomain(forName: other) }
-        let sb = make(b, eb, defaults: UserDefaults(suiteName: other))
+        let sb = make(b, eb, defaults: MemoryDefaults())
         sb.turnOn()
         for key in Array(NSOrderedSet(array: ea.saved)) as! [String] {
             if let out = sa.outgoing(key) { eb.cloud.append((key, out.data, out.at)) }

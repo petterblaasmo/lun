@@ -15,6 +15,7 @@ import tempfile
 import time
 from pathlib import Path
 
+import probe_settings
 import split_view as sv
 
 sv.use("profile-ext")
@@ -175,9 +176,7 @@ if __name__ == "__main__":
         # What the profiles' extensions kept outside the world's folder:
         # their settings and WebKit's extension storage, by profile id.
         for id in ids:
-            for world in (sv.W,):
-                subprocess.run(["defaults", "delete", f"com.lunbrowser.lun.extensions.{world}.{id.upper()}"],
-                               capture_output=True)
+            probe_settings.forget(f"com.lunbrowser.lun.extensions.{sv.W}.{id.upper()}")
             shutil.rmtree(Path(sv.WEBKIT) / "WebExtensions" / id.upper(), ignore_errors=True)
             shutil.rmtree(Path(sv.WEBKIT) / "WebExtensions" / id.lower(), ignore_errors=True)
         shutil.rmtree(fixture, ignore_errors=True)

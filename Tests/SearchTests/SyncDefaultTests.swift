@@ -19,7 +19,7 @@ final class SyncDefaultTests: XCTestCase {
 
     override func setUp() {
         super.setUp()
-        suite = "com.lunbrowser.lun.test.sync-default-\(getpid())-\(UUID().uuidString)"
+        suite = TestWorld.home.appendingPathComponent("sync-default").path // in the run's folder, and gone with it
         store = UserDefaults(suiteName: suite)
         // As it is meant to be in the end, on for a new install; what holds
         // while sync starts only from its own switch is under "asks first".

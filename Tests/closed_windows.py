@@ -25,6 +25,7 @@ import time
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+import probe_settings  # noqa: E402
 import split_view as sv  # noqa: E402
 
 sv.use("closed-windows")
@@ -32,7 +33,7 @@ sv.use("closed-windows")
 def trash():
     if os.path.exists(sv.SUPPORT):
         shutil.move(sv.SUPPORT, f"{sv.HOME}/.Trash/{os.path.basename(sv.SUPPORT)}.{time.time_ns()}")
-    subprocess.run(["defaults", "delete", sv.SUITE], capture_output=True)
+    probe_settings.forget(sv.SUITE)
 sv.wipe = trash
 
 def windows(action, **f): return sv.cmd({"do": "windows", "action": action, **f})["windows"]

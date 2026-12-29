@@ -1,3 +1,4 @@
+#if BENCH
 import AppKit
 
 /// The bench's `pagewatch`, test runs only (Tests/page_watch.py): a part
@@ -68,3 +69,4 @@ enum PageWatchBench {
         "tabs": browser.tabs.map { $0.address?.absoluteString ?? "" }, "front": browser.active?.address?.absoluteString ?? ""]
     }
 }
+#endif

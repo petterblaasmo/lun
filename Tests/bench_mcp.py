@@ -32,6 +32,7 @@ from urllib.parse import parse_qs, urlparse
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import copy_apart  # noqa: E402
+import probe_settings  # noqa: E402
 # Never a copy of the real Lun: it would take the links meant for it.
 copy_apart.check(ROOT / "build/Lun.app")
 VERBOSE = "-v" in sys.argv
@@ -386,7 +387,7 @@ def stop(world, wipe=True):
         shutil.rmtree(f"{webkit}/WebsiteDataStore/{store.lower()}000000000001", ignore_errors=True)
         shutil.rmtree(f"{webkit}/WebExtensions/{store}000000000002", ignore_errors=True)
         shutil.rmtree(support(world), ignore_errors=True)
-        subprocess.run(["defaults", "delete", f"com.lunbrowser.lun.test.{world}"], capture_output=True, check=False)
+        probe_settings.forget(f"com.lunbrowser.lun.test.{world}")
 
 
 server = subprocess.Popen([str(ROOT / "bench-mcp")], stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True)

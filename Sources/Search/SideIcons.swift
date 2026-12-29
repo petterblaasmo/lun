@@ -176,6 +176,10 @@ struct IconTile: View, Equatable {
     /// How long the pointer stays on a tile before its cross shows: a pass
     /// over the column, or a click for the tab or its address, is quicker.
     static let crossDwell: Duration = .milliseconds(500)
+    static let usualDwell: @MainActor () async -> Void = { try? await Task.sleep(for: crossDwell) }
+    /// The dwell, waited out. Set only by tests, whose pointer is as quick
+    /// as they say on however slow a Mac.
+    static var dwell = usualDwell
     /// The cross, in the tile's terms: a small disc on its top-leading
     /// corner, a little past it, as the speaker sits on the bottom-trailing
     /// one. It takes presses there only — never the middle, where a click
@@ -288,7 +292,7 @@ struct IconTile: View, Equatable {
         .task(id: CrossWait(tab: tab.id, live: live, waits: awaitsCross)) {
             guard awaitsCross else { dwelledOn = nil; overCross = false; return }
             guard !dwelled else { return }
-            try? await Task.sleep(for: Self.crossDwell)
+            await Self.dwell()
             if !Task.isCancelled { dwelledOn = tab.id }
         }
         .onAppear {

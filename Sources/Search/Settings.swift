@@ -1253,7 +1253,6 @@ struct SettingsPanel: View {
         case "about.feedback": Pill("Send Feedback…") { Links.writeFeedback() }
         case "about.notes": Pill("What's New…") { WhatsNew.showAgain(in: browser) }
         case "developer.local": Switch(on: $prefs.developerLocal)
-        case "bench": Switch(on: $prefs.bench)
         case "sites.scripts": Switch(on: $prefs.userScripts)
         case "agents": Switch(on: Binding(get: { prefs.agents }, set: { turnAgents($0) }))
         default: EmptyView()

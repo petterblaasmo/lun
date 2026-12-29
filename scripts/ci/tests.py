@@ -218,6 +218,36 @@ def annotate(kind: str, title: str, f: dict, text: str) -> None:
     print(f"::{kind}{where},title={title}::{text}", flush=True)
 
 
+def nap(ms: int = 8, times: int = 25) -> float:
+    """How long a sleep of `ms` milliseconds really takes here."""
+    began = time.monotonic()
+    for _ in range(times):
+        time.sleep(ms / 1000)
+    return (time.monotonic() - began) / times * 1000
+
+
+def on_time() -> None:
+    """Has GitHub's Mac wake its sleepers when they asked to be woken.
+
+    GitHub's runner is started by launchd, as a daemon is, and macOS wakes a
+    daemon and everything it starts late, to save power: up to four times what
+    was asked for, 75 ms at most. A hand moving a tab every 30 ms moved it
+    every 105, a file sent in pieces 8 ms apart came 42 ms apart, and a hold
+    of 0.3 s was passed by a hand that never stopped. An app someone has open
+    is woken on time, and so are the tests on a person's own Mac. Neither the
+    runner nor what it starts can ask for that itself; root can, and is to be
+    had there. Only there: the Mac is thrown away after the run.
+    """
+    if os.environ.get("GITHUB_ACTIONS") != "true" or sys.platform != "darwin":
+        return
+    before = nap()
+    done = subprocess.run(["sudo", "-n", "sysctl", "kern.timer.coalescing_enabled=0"],
+                          capture_output=True, text=True)
+    print(f"A sleep of 8 ms takes {nap():.0f} ms here ({before:.0f} before timers were set to be on time)", flush=True)
+    if done.returncode:
+        print(f"::warning title=Late timers::Sleeps in the tests are late here: {done.stderr.strip()}", flush=True)
+
+
 def main() -> int:
     ap = argparse.ArgumentParser()
     ap.add_argument("--list", type=Path, required=True, help="the output of `swift test list`")
@@ -248,6 +278,7 @@ def main() -> int:
     mine = [c for c in mine if c not in left_out]
     expected = known(args.known)
     args.out.mkdir(parents=True, exist_ok=True)
+    on_time()
 
     part = f"Quick run: {len(mine)} of {len(counts)}" if args.classes else f"Shard {args.shard} of {args.of}: {len(mine)}"
     print(f"{part} classes, {sum(counts.get(c, 0) for c in mine)} tests, {args.jobs} at a time", flush=True)

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Drive the Search you already have open, from the shell.
+"""Drive a test run of Lun, from the shell: ./bench --test tabs
 
     ./bench tabs                       every tab, yours and the bench's
     ./bench find TEXT [next N] [back N] [case] [words]
@@ -59,8 +59,8 @@
     ./bench devtools [install|remove|pick|load ID | open ITEM | close]
                                        test run: developer tools packages from the run's feed → offered,
                                        installed, loaded, open on the tab in front, and why one failed
-    ./bench consent [grant|revoke]     test run: the mark Settings' bench switch leaves in the keychain, in this
-                                       world's own account — whether it is there, before and after
+    ./bench consent [grant|revoke]     test run: the mark the switch for coding agents leaves in the keychain, in
+                                       this world's own account — whether it is there, before and after
     ./bench fold PATH [WIDTH]          test run: the folded strip or column out over the page (ui folded on,
                                        ui peek on), drawn off screen over red — red shows where the page would
     ./bench sitesearch [state|tab|delete|esc|go|learn PAGE DESCRIPTION|forget]
@@ -167,10 +167,12 @@
                                        gpc on|off, clickids on|off (test run: Settings › Privacy's switches),
                                        textSize DEFAULT|L|XL|AX1… (test run: the Mac's text size as Lun sees it)
 
-Needs Settings › General › "Let a script drive Search" switched on in the
-running app. IDs are the first characters of a tab's id, as `tabs` prints
-them. With --test, talks to a SEARCH_PROBE run instead of the real one;
-with --world NAME, to a SEARCH_PROBE=NAME run, the world "Lun (NAME)".
+Test worlds only: --test is a SEARCH_PROBE run, "Lun (test)"; --world NAME is
+a SEARCH_PROBE=NAME run, "Lun (NAME)". The Lun you use has nothing here to
+answer: only a dev build (./build.sh) does, in a world whose settings said
+`bench` when it opened (see fresh.sh). A coding agent uses the Lun you have
+open another way: Settings › General › Coding agents. IDs are the first
+characters of a tab's id, as `tabs` prints them.
 """
 
 import json
@@ -185,16 +187,16 @@ def clean(text):
     return re.sub(r"[\x00-\x1f\x7f\u200e\u200f\u202a-\u202e\u2066-\u2069]", "", str(text or ""))
 
 def folder(world):
-    name = f"Lun ({world})" if world else "Lun"
-    return os.path.expanduser(f"~/Library/Application Support/{name}")
+    return os.path.expanduser(f"~/Library/Application Support/Lun ({world})")
 
-def ask(path, request):
+def ask(world, request):
     with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as s:
         try:
-            s.connect(path)
+            s.connect(os.path.join(folder(world), "bench.sock"))
         except (FileNotFoundError, ConnectionRefusedError):
-            sys.exit("Search isn't listening — is it open, with Settings › General › "
-                     "“Let a script drive Search” on?")
+            suite = "com.lunbrowser.lun.test" + ("" if world == "test" else f".{world}")
+            sys.exit(f"Lun ({world}) isn't listening. `defaults write {suite} bench -bool true`, then "
+                     f"`SEARCH_PROBE={world} ./fresh.sh again` opens it so that it does.")
         s.sendall((json.dumps(request) + "\n").encode())
         chunks = []
         while True:
@@ -224,6 +226,8 @@ def main(argv):
     if not argv or argv[0] in ("-h", "--help", "help"):
         print(__doc__.strip())
         return 0
+    if world is None:
+        sys.exit("bench drives test worlds only, never the Lun you use: --test, or --world NAME")
     verb, args = argv[0], argv[1:]
     request = {"do": verb}
     if window is not None: request["window"] = window
@@ -647,7 +651,7 @@ def main(argv):
     elif verb not in ("tabs", "probe", "extensions", "import-preview", "quit"):
         sys.exit(f"unknown command “{verb}” — see bench help")
 
-    answer = ask(os.path.join(folder(world), "bench.sock"), request)
+    answer = ask(world, request)
     # A test run that let a window onto a screen has failed, whatever it was doing.
     if answer.get("onScreen"):
         print("error: a window came onto a screen in this test run — stop the probe: " + "; ".join(answer["onScreen"]), file=sys.stderr)

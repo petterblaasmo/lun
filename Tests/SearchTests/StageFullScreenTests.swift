@@ -62,9 +62,7 @@ final class StageFullScreenTests: XCTestCase {
     }
 
     /// What is put off until the layout is over.
-    private func turn() {
-        RunLoop.main.run(until: Date().addingTimeInterval(0.02))
-    }
+    private func turn() { runWhatWasPutOff() }
 
     /// The tab left for another while its video stays full screen, then
     /// chosen again in this window: the other tab's page goes, the column
@@ -347,7 +345,7 @@ final class StageFullScreenTests: XCTestCase {
         XCTAssertFalse(stage.hitTest(NSPoint(x: 10, y: 10)).map { $0 === video || $0.isDescendant(of: video) } ?? false)
 
         placeholder.removeFromSuperview()
-        await turn()
+        await whatWasPutOff()
         stage.layoutSubtreeIfNeeded()
         XCTAssertNil(video.superview, "kept after WebKit was done with it")
         XCTAssertTrue(other.superview === stage)
@@ -370,8 +368,13 @@ final class StageFullScreenTests: XCTestCase {
         stage.layoutSubtreeIfNeeded()
         XCTAssertTrue(video.superview === stage)
 
-        RunLoop.main.run(until: Date().addingTimeInterval(2.2))
-        stage.layoutSubtreeIfNeeded()
+        // StageView.landingLimit, two seconds, and then as soon as this Mac
+        // comes to it.
+        let end = Date().addingTimeInterval(15)
+        while video.superview != nil, Date() < end {
+            RunLoop.main.run(mode: .default, before: Date().addingTimeInterval(0.05))
+            stage.layoutSubtreeIfNeeded()
+        }
         XCTAssertNil(video.superview)
         XCTAssertNil(placeholder.superview, "left under the tab in front for good")
     }

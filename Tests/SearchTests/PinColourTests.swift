@@ -272,6 +272,7 @@ final class PinColourTests: XCTestCase {
         // Cells of each sheet: rows a live square, columns off and on on a
         // plain space, then off and on on a coloured one.
         var cells: [Bool: [[NSBitmapImageRep]]] = [false: [], true: []]
+        let keepsSheets = ProcessInfo.processInfo.environment["LUN_PICTURES"] != nil
         for live in icons.indices {
             let pins = icons.enumerated().map { index, made -> Search.Tab in
                 let tab = Search.Tab(configuration: Web.configuration(space: browser.spaceID))
@@ -288,7 +289,9 @@ final class PinColourTests: XCTestCase {
             browser.activeID = pins[live].id
             for dark in [false, true] {
                 var row: [NSBitmapImageRep] = []
-                for colour in [0, 1] {
+                // The coloured space is for the sheets: nothing is asked of
+                // it, so it is drawn when they are kept.
+                for colour in keepsSheets ? [0, 1] : [0] {
                     browser.setSpaceColour(space, to: colour)
                     browser.setSpaceStrength(space, to: colour == 0 ? .subtle : .vivid)
                     for on in [false, true] {
@@ -324,12 +327,7 @@ final class PinColourTests: XCTestCase {
             window.close()
             windows.removeAll { $0 === window }
         }
-        try await Task.sleep(for: .milliseconds(450))
-        host.layoutSubtreeIfNeeded()
-        let rect = Self.block
-        let rep = try XCTUnwrap(host.bitmapImageRepForCachingDisplay(in: rect))
-        host.cacheDisplay(in: rect, to: rep)
-        return rep
+        return try await stillPicture(of: host, in: Self.block)
     }
 
     /// The cells laid out as a sheet, with a gap between them, and kept
@@ -361,16 +359,6 @@ final class PinColourTests: XCTestCase {
     }
 
     private func differs(_ a: NSBitmapImageRep, _ b: NSBitmapImageRep) -> Int {
-        guard a.pixelsWide == b.pixelsWide, a.pixelsHigh == b.pixelsHigh else { return Int.max }
-        var count = 0
-        for y in 0..<a.pixelsHigh {
-            for x in 0..<a.pixelsWide {
-                guard let p = a.colorAt(x: x, y: y)?.usingColorSpace(.deviceRGB),
-                      let q = b.colorAt(x: x, y: y)?.usingColorSpace(.deviceRGB) else { continue }
-                if abs(p.redComponent - q.redComponent) + abs(p.greenComponent - q.greenComponent)
-                    + abs(p.blueComponent - q.blueComponent) > 0.06 { count += 1 }
-            }
-        }
-        return count
+        a.pixels(apartFrom: b, by: 0.06)
     }
 }

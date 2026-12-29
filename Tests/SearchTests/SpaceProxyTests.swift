@@ -18,7 +18,7 @@ final class SpaceProxyTests: XCTestCase {
 
     private func settings(_ name: String = #function) throws -> (UserDefaults, String) {
         let suite = "SearchSpaceProxyTests.\(name).\(UUID())"
-        return (try XCTUnwrap(UserDefaults(suiteName: suite)), suite)
+        return (MemoryDefaults.named(suite), suite)
     }
 
     private let socks = ProxySettingsValue(mode: .socks5, host: "127.0.0.1", port: "1080")

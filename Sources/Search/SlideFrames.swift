@@ -1,3 +1,4 @@
+#if BENCH
 import AppKit
 import QuartzCore
 import WebKit
@@ -165,3 +166,4 @@ enum SlideFrames {
         return (try? data.write(to: URL(fileURLWithPath: path))) != nil
     }
 }
+#endif

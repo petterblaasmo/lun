@@ -130,7 +130,7 @@ def main():
     finally:
         try: acc(forget=True)
         except Exception: pass
-        sv.quit()
+        sv.finish()
     return t.done()
 
 

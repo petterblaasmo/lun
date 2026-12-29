@@ -7,5 +7,4 @@ AgentLabTests  # the agent's click on a button never landed
 DevContextTests  # the recorder's answer never came
 DevPanelTests  # the recorder's rows never came
 DevTabRecorderTests  # never recorded the first time
-DownloadLifecycleTests  # timed out waiting for the download
 ExtensionPageScriptTests  # the page's script never ran

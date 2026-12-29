@@ -508,12 +508,14 @@ final class PageRideRestTests: XCTestCase {
         browser.toggleFold()
         try await Task.sleep(for: .milliseconds(80))
         browser.activeID = other.id
-        try await rested()
         let shown = try XCTUnwrap(other.built)
+        await eventually("the tab chosen to be on the stage") { shown.superview is StageView }
+        try await rested()
         XCTAssertEqual(place(of: shown), gone)
         settled(shown, "the tab chosen")
         browser.activeID = first.id
-        try await Task.sleep(for: .milliseconds(400))
+        await eventually("the tab left to be back on the stage") { web.superview is StageView }
+        try await rested()
         XCTAssertEqual(place(of: web), gone)
         settled(web, "the tab left and chosen again")
     }
@@ -559,8 +561,12 @@ final class PageRideRestTests: XCTestCase {
         browser.window = window
         tab.web.loadHTMLString("<body style='margin:0;background:#c00'><header style='position:fixed;left:0;right:0;height:56px;background:#246'></header>",
                                baseURL: URL(string: "https://ride.invalid/"))
-        try await Task.sleep(for: .milliseconds(800))
-        return (browser, window, try XCTUnwrap(tab.built))
+        let web = try XCTUnwrap(tab.built)
+        await eventually("the page to load") {
+            (try? await web.evaluateJavaScript("document.readyState == 'complete' && !!document.querySelector('header')")) as? Bool == true
+        }
+        try await rested()
+        return (browser, window, web)
     }
 
     /// Where the page is with the column out or away, no slide to it.
@@ -568,13 +574,67 @@ final class PageRideRestTests: XCTestCase {
         var plain = Transaction()
         plain.disablesAnimations = true
         withTransaction(plain) { browser.folded = folded }
+        // A column that has just changed side is built anew: on GitHub's
+        // Macs the page was looked at before the window had come to it.
+        // Every column here is 200 points or more, and a card's margins 16.
+        await eventually(folded ? "the page to have the whole window" : "the column to take its room") {
+            let taken = (window.contentView?.bounds.width ?? 0) - place(of: web).width
+            return folded ? taken < 100 : taken > 100
+        }
         try await rested()
         window.contentView?.layoutSubtreeIfNeeded()
         return place(of: web)
     }
 
-    /// The slide, the hold behind it, and WebKit's last drawing.
-    private func rested() async throws { try await Task.sleep(for: .milliseconds(900)) }
+    /// The slide, the hold behind it, and WebKit's last drawing: until the
+    /// app has let go of the pages, each lies in its slot with nothing over
+    /// it, and nothing has moved for a tenth of a second. What never gets
+    /// there is for the lines after this to say.
+    private func rested() async throws {
+        // Five looks alike as well: see atRest.
+        let start = Date()
+        var last: [CGRect] = [], since = start, alike = 0, looks = 0
+        try await Task.sleep(for: .milliseconds(100))
+        while Date().timeIntervalSince(start) < 5 || looks < 20 {
+            looks += 1
+            let webs = windows.compactMap(\.contentView).flatMap(pages)
+            let places = webs.flatMap { [$0.frame, place(of: $0)] }
+            let held = browsers.contains { $0.foldHold.on || $0.foldingAway || $0.fadeHeld }
+            if held || places != last || !webs.allSatisfy(liesStill) {
+                (last, since, alike) = (places, Date(), 0)
+            } else {
+                alike += 1
+            }
+            if alike >= 5, Date().timeIntervalSince(since) >= 0.1 {
+                // WebKit's drawing at the size, and the last of the app's
+                // clocks (Motion.glideRested), move no page: waited for as
+                // long as this always did, and no longer where WebKit
+                // draws nothing off a screen.
+                let drawn = webs.allSatisfy { isDrawn($0) && !FoldCover.sliding.contains($0) }
+                if drawn || Date().timeIntervalSince(start) >= 0.9 { return }
+            }
+            try await Task.sleep(for: .milliseconds(10))
+        }
+    }
+
+    /// The pages in sight on the stages under `view`.
+    private func pages(under view: NSView) -> [WKWebView] {
+        guard !view.isHidden else { return [] }
+        if let web = view as? WKWebView { return web.superview is StageView ? [web] : [] }
+        return view.subviews.flatMap(pages)
+    }
+
+    private func liesStill(_ web: WKWebView) -> Bool {
+        guard let slot = web.superview as? StageView else { return false }
+        return web.frame == slot.bounds && slot.pinnedShift == 0 && slot.stretched == 1 && slot.ghost == nil
+            && !slot.subviews.contains { $0 is FoldCover }
+    }
+
+    private func isDrawn(_ web: WKWebView) -> Bool {
+        guard let clip = PinnedDrawing.frameClip(web) else { return false }
+        let drawn = PinnedDrawing.drawing(clip).bounds.size
+        return abs(drawn.width - web.bounds.width) < 1 && abs(drawn.height - web.bounds.height) < 1
+    }
 
     private func place(of web: WKWebView) -> CGRect { web.convert(web.bounds, to: nil) }
 

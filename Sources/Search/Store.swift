@@ -473,16 +473,21 @@ enum Store {
     /// named after the folder, so it opens with the same ones next time.
     static let settings: UserDefaults = {
         if let userDataDirectory {
-            guard let own = UserDefaults(suiteName: settingsSuite(for: userDataDirectory)) else {
+            guard let own = suite(settingsSuite(for: userDataDirectory)) else {
                 fputs("Lun: couldn't make settings for \(userDataDirectory.path)\n", stderr)
                 exit(EXIT_FAILURE)
             }
             return own
         }
         guard testing else { return .standard }
-        let suite = world == "test" ? "com.lunbrowser.lun.test" : "com.lunbrowser.lun.test.\(world ?? "")"
-        return UserDefaults(suiteName: suite) ?? .standard
+        return suite(world == "test" ? "com.lunbrowser.lun.test" : "com.lunbrowser.lun.test.\(world ?? "")") ?? .standard
     }()
+
+    /// Settings kept apart from the browser's own, by their name. The unit
+    /// tests put a store in memory here (TestWorld.enter), before anything
+    /// is read: a run of them then leaves no settings file, and takes no
+    /// place in macOS's settings service, which has 512 for every app.
+    nonisolated(unsafe) static var suite: (String) -> UserDefaults? = { UserDefaults(suiteName: $0) }
 
     static func settingsSuite(for root: URL) -> String {
         let digest = SHA256.hash(data: Data(root.path.utf8)).map { String(format: "%02x", $0) }.joined()

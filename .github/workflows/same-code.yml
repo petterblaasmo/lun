@@ -57,7 +57,9 @@ jobs:
           xcodebuild -version
           swift --version
       - name: Build it
-        run: cd code && ./build.sh
+        # Without the bench, as a release is (build.sh; an older tag's knows
+        # nothing of it, and builds what it always did).
+        run: cd code && SEARCH_BENCH=0 ./build.sh
       - name: Compare
         run: |
           code=0
