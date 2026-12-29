@@ -2135,30 +2135,6 @@ enum Isolate {
         document.addEventListener(name, listen, true);
       });
       window.__officeFloatHeard = function (v) { return heard.has(v) || (!v.muted && v.volume > 0); };
-      // Whose picture a video of a call shows: somebody else's (true), or one
-      // of this page's own (false). Null for a video that isn't live, a film.
-      // Told by the track. WebKit names one that came over a connection
-      // "remote video", and one from here after its camera; a camera blurred
-      // or drawn on first is a canvas's or a generator's, and named for that.
-      // Anything not known to be somebody else's counts as your own. Nor one
-      // shown mirrored, as only your own is, sent back by the site or not.
-      window.__officeFloatTheirs = function (v) {
-        var stream = v.srcObject;
-        if (!stream || !stream.getVideoTracks) return null;
-        var tracks = stream.getVideoTracks();
-        for (var i = 0; i < tracks.length; i++) {
-          if (tracks[i].label !== 'remote video' || tracks[i].getSettings().deviceId) return false;
-        }
-        var mirrored = false;
-        for (var up = v; up; up = up.parentElement) {
-          var look = getComputedStyle(up);
-          var m = look.transform && look.transform !== 'none' ? new DOMMatrix(look.transform) : null;
-          if (m && m.m11 * m.m22 - m.m12 * m.m21 < 0) mirrored = !mirrored;
-          var by = (look.scale || '').split(' ').map(parseFloat);
-          if (by.length > 1 && by[0] * by[1] < 0) mirrored = !mirrored;
-        }
-        return tracks.length > 0 && !mirrored;
-      };
     })();
     """
 
@@ -2207,10 +2183,39 @@ enum Isolate {
     /// hand), where a video floats as it would with no call.
     enum Call: String { case leaving, other }
 
-    /// Said to the page just before `real` and `on`.
+    /// Said to the page just before `real` and `on`. What tells the pictures
+    /// of a call apart comes with it: only a page on a call needs it.
     static func asking(_ call: Call?) -> String {
-        "window.__officeFloatCall = \(call.map { "'\($0.rawValue)'" } ?? "null");"
+        guard let call else { return "window.__officeFloatCall = null;" }
+        return theirs + "\nwindow.__officeFloatCall = '\(call.rawValue)';"
     }
+
+    private static let theirs = """
+    // Whose picture a video of a call shows: somebody else's (true), or one
+    // of this page's own (false). Null for a video that isn't live, a film.
+    // Told by the track. WebKit names one that came over a connection
+    // "remote video", and one from here after its camera; a camera blurred
+    // or drawn on first is a canvas's or a generator's, and named for that.
+    // Anything not known to be somebody else's counts as your own. Nor one
+    // shown mirrored, as only your own is, sent back by the site or not.
+    window.__officeFloatTheirs = function (v) {
+      var stream = v.srcObject;
+      if (!stream || !stream.getVideoTracks) return null;
+      var tracks = stream.getVideoTracks();
+      for (var i = 0; i < tracks.length; i++) {
+        if (tracks[i].label !== 'remote video' || tracks[i].getSettings().deviceId) return false;
+      }
+      var mirrored = false;
+      for (var up = v; up; up = up.parentElement) {
+        var look = getComputedStyle(up);
+        var m = look.transform && look.transform !== 'none' ? new DOMMatrix(look.transform) : null;
+        if (m && m.m11 * m.m22 - m.m12 * m.m21 < 0) mirrored = !mirrored;
+        var by = (look.scale || '').split(' ').map(parseFloat);
+        if (by.length > 1 && by[0] * by[1] < 0) mirrored = !mirrored;
+      }
+      return tracks.length > 0 && !mirrored;
+    };
+    """
 
     /// `on`, for a video floating out on its own: only one of the `real`.
     static let quietly = real + on

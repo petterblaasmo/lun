@@ -59,7 +59,7 @@ final class FloatCallTests: XCTestCase {
         <script>c.getContext('2d'); drawn.srcObject = c.captureStream(5);</script>
         """, baseURL: URL(string: "https://call.example"))
         await fulfillment(of: [loaded], timeout: 20)
-        _ = try await web.evaluateJavaScript(Isolate.watch + "; 0", in: nil, contentWorld: Web.world)
+        _ = try await web.evaluateJavaScript(Isolate.asking(.other) + "; 0", in: nil, contentWorld: Web.world)
         let said = try await web.evaluateJavaScript(
             "['drawn', 'film'].map(function (id) { return String(window.__officeFloatTheirs(document.getElementById(id))); })",
             in: nil, contentWorld: Web.world) as? [String]
