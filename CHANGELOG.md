@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.8.0
+
+- Leave the tab of a video call and the person you're talking to comes along in Lun's little window, with buttons for your microphone and camera. Closing the window doesn't hang up. Not in Zoom or Slack yet.
+- Click or drag the line in the floating video to go to another place in it. The picture follows as you drag, with the time above the line.
+- Force click a link to peek at it, just as Shift-click does. On text, a force click still looks the word up.
+- Drag the empty part of a site's own header, such as YouTube's, to move the window when Lun has no bar above the page.
+
 ## 0.7.1
 
 - With Block ads and trackers on, a click on a video player from another site no longer opens ad tabs or sends the page somewhere else. What was stopped is shown beside the tab's title, with Open if you wanted it.
