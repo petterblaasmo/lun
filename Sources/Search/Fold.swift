@@ -728,6 +728,9 @@ struct Fold: View {
     /// The column's width while its edge is held, for the page beside it
     /// (see HeldEdges).
     var onDrag: (CGFloat?) -> Void = { _ in }
+    /// The window's bars lie over the page along the top, brought down in
+    /// full screen: what the page has there is under them, not to press.
+    var underBars = false
 
     /// The column going back in, a moment after the pointer left it.
     @State private var leaving: DispatchWorkItem?
@@ -787,7 +790,7 @@ struct Fold: View {
     /// The band along the top that is the title bar over the page. At 8
     /// it was hard to find with the pointer; 12 is still under a page's
     /// own first line of anything to click.
-    private static let top: CGFloat = 12
+    static let top: CGFloat = 12
     /// How long the pointer rests on the edge before a column hidden for
     /// good, or the strip across the top, comes out: a hand on its way
     /// crosses the edge in a frame or two, and anything longer was felt as
@@ -850,7 +853,7 @@ struct Fold: View {
             // is its own title bar, and no band lies over its tabs.
             if layout.sidebar || folding, !browser.frontFillsHere {
                 // Over the page, which keeps what it has to press there.
-                DragStrip(overPage: true)
+                DragStrip(overPage: !underBars)
                     .frame(height: Fold.top)
                     .frame(maxWidth: .infinity)
             }
