@@ -83,7 +83,7 @@ def opened(url, wait=1.0):
 def main():
     t = sv.T()
     try:
-        sv.setup(**{"spaces": True, "spaces.links": True, "start.fresh": False})
+        sv.setup(**{"spaces": True, "spaces.links": True, "start.fresh": False, "links.little": False})
         sv.launch()
         space(action="new", name="Two"); time.sleep(0.8)
         two = next(s["id"] for s in json.load(open(f"{sv.SUPPORT}/spaces.json")) if s["name"] == "Two")
