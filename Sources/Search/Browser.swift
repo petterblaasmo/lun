@@ -3128,7 +3128,7 @@ final class Browser: NSObject, ObservableObject {
     /// favourites. Written as the space's own first, so the other windows
     /// never find it in neither list and close their tab for it (see
     /// shareEverywhere).
-    private func favour(_ tab: Tab) {
+    func favour(_ tab: Tab) {
         guard prefs.sharesSquares, tab.pin != nil, !tab.listed else { return }
         shareEverywhere(tab)
     }
@@ -3448,12 +3448,14 @@ final class Browser: NSObject, ObservableObject {
     /// The place a tab let go at `proposed` among the squares (or, with
     /// `listed`, the pinned rows) would really take: past the pins every
     /// space shows, which keep the head of the block (see keepBlocks) — and
-    /// a shared pin among them — and never past the end.
+    /// a shared pin among them — and never past the end. With Favorites on,
+    /// one from outside the squares is among the shared ones (pinDropped).
     func pinSlot(_ tab: Tab, listed: Bool, proposed: Int) -> Int {
         let tier = tabs.filter { $0.pin != nil && $0.listed == listed && $0.id != tab.id }
         let shared = prefs.showsSharedPins ? tier.prefix(while: \.everywhere).count : 0
-        let low = tab.everywhere ? 0 : shared
-        let high = tab.everywhere ? shared : tier.count
+        let joins = tab.everywhere || (!listed && prefs.sharesSquares && (tab.pin == nil || tab.listed))
+        let low = joins ? 0 : shared
+        let high = joins ? shared : tier.count
         return min(max(proposed, low), high)
     }
 
@@ -3464,9 +3466,17 @@ final class Browser: NSObject, ObservableObject {
     /// as Show as Row does. The pin is this space's own, as Pin Tab makes
     /// it; with pins in every space on, it lands after the shared ones.
     /// With Favorites on, one carried into the squares from outside them is
-    /// a favourite, as in Arc: in every space, where it was let go.
+    /// a favourite, as in Arc: in every space, where it was let go. A row
+    /// of this space's made one that way is its own row again with ⌘Z.
     @discardableResult
     func pinDropped(_ tab: Tab, listed: Bool, at slot: Int) -> Bool {
+        guard tab.pin != nil, tab.listed, !listed, prefs.sharesSquares else { return dropped(tab, listed: listed, at: slot) }
+        var taken = false
+        undoableMove { taken = dropped(tab, listed: listed, at: slot) }
+        return taken
+    }
+
+    private func dropped(_ tab: Tab, listed: Bool, at slot: Int) -> Bool {
         // A split goes among the rows, whole, never into the squares.
         if !listed, split(for: tab) != nil { return false }
         var arrived = false

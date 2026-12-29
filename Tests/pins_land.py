@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """A pin dragged stays where it was let go: over the next launch, in another
-window, and nothing is shown on the way that won't hold.
+window and in every space, and nothing is shown on the way that won't hold.
 
 Build first (`./build.sh`), then `python3 Tests/pins_land.py`. split_view.py's
 harness: started hidden, nothing shown, everything removed afterwards. The
@@ -11,7 +11,10 @@ column_carry.py). `--app PATH` runs another build, `--only NAME` one part.
 - strip: pins of folders carried along the row across the top, where the
   folders aren't drawn but still hold the order;
 - grid: the same with the pinned rows drawn as squares down the column;
-- places: every pin of a row across the top put in every place.
+- favourites: a space's own square carried among those every space shows,
+  with Favorites on, and one of those carried out behind them;
+- places: every pin of a row across the top put in every place;
+- bounds: the same with Favorites off, which goes no further than it holds.
 """
 import argparse
 import struct
@@ -188,7 +191,68 @@ def grid():
     holds("grid: b past d", "acdbefg", "cW eH fH")
 
 
-PARTS = [strip, places, grid]
+def squares(favourites):
+    """s and u in every space, x and y this space's own; a second space."""
+    sv.setup(sidebar=True, spaces=True, splitView=True, **{"pins.shared": True, "pins.list": True, "pins.favorites": favourites, "tabs.groups": False}); sv.launch()
+    made = {name: sv.page(name) for name in "suxy"}
+    # Pin makes a row with Favorites on; made a square after.
+    for name in "suxy": pin(made[name], listed=False); pin(made[name], listed=False)
+    for name in "su": pin(made[name], everywhere=True); time.sleep(0.4)
+    front = sv.page("front"); sv.sp("select", id=front)
+    sv.cmd({"do": "space", "action": "new", "name": "Two"}); time.sleep(1); go(1)
+
+
+def elsewhere():
+    go(2); there = pins(); go(1); return there
+
+
+def favourites():
+    squares(True)
+    t.ok("favourites: s and u everywhere, x and y here", pins() == "suxy" and shared() == "su" and rows() == "", (pins(), shared(), rows()))
+    before = {x["url"]: x["id"] for x in state()["tabs"]}
+    across("y", 1, tiles=True)
+    t.ok("favourites: y let go between s and u is one, there", pins() == "syux" and shared() == "syu", (pins(), shared()))
+    t.ok("favourites: the other space has it there", elsewhere() == "syu", elsewhere())
+    across("s", 3, tiles=True)
+    t.ok("favourites: s carried behind x goes last of them", pins() == "yusx" and shared() == "yus", (pins(), shared()))
+    undo()
+    t.ok("favourites: ⌘Z: s first again", pins() == "syux" and shared() == "syu", (pins(), shared()))
+    holds("favourites", "syux")
+    t.ok("favourites: …and the other space", shared() == "syu" and elsewhere() == "syu", (shared(), elsewhere()))
+    # Another window on the same space, and ⌘Z.
+    sv.cmd({"do": "windows", "action": "new"}); time.sleep(1.2)
+    theirs = {x["url"]: x["id"] for x in state(window=2)["tabs"] if x["id"] in state(window=2)["pins"]}
+    across("x", 0, tiles=True)
+    t.ok("favourites: x let go first", pins() == "xsyu" and shared() == "xsyu", (pins(), shared()))
+    t.ok("favourites: the other window follows", pins(window=2) == "xsyu" and shared(window=2) == "xsyu", (pins(window=2), shared(window=2)))
+    undo()
+    t.ok("favourites: ⌘Z: x this space's own again", pins() == "syux" and shared() == "syu", (pins(), shared()))
+    now = {x["url"]: x["id"] for x in state(window=2)["tabs"] if x["id"] in state(window=2)["pins"]}
+    t.ok("favourites: ⌘Z: the other window too, each tab the one it was", pins(window=2) == "syux" and shared(window=2) == "syu" and now == theirs, (pins(window=2), shared(window=2)))
+    t.ok("favourites: ⌘Z: the other space without x, the rest there", elsewhere() == "syu", elsewhere())
+    holds("favourites: ⌘Z", "syux")
+    # Right after the last of them: this space's own.
+    y = id_of("y"); pin(y, everywhere=False); time.sleep(0.5)
+    t.ok("favourites: y this space's own again", pins() == "suyx" and shared() == "su", (pins(), shared()))
+    across("x", 2, tiles=True)
+    t.ok("favourites: right after the last one, still this space's", pins() == "suxy" and shared() == "su", (pins(), shared()))
+    # A row of this space's, dropped among them.
+    r = sv.page("r"); pin(r); pin(r, at=1, listed=False); time.sleep(0.4)
+    t.ok("favourites: a row let go among them is one", pins() == "sruxy" and shared() == "sru", (pins(), shared()))
+    undo()
+    t.ok("favourites: ⌘Z: a row of this space's again", pins() == "suxyr" and shared() == "su" and rows() == "r", (pins(), shared(), rows()))
+
+
+def bounds():
+    squares(False)
+    across("y", 0)
+    t.ok("bounds: y carried onto s stops behind u", pins() == "suyx" and shared() == "su", (pins(), shared()))
+    across("s", 3)
+    t.ok("bounds: s carried onto the last stops at u", pins() == "usyx" and shared() == "us", (pins(), shared()))
+    holds("bounds", "usyx")
+
+
+PARTS = [strip, places, grid, favourites, bounds]
 try:
     for part in PARTS:
         if asked.only in (None, part.__name__): part()

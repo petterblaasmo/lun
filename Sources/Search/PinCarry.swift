@@ -24,6 +24,8 @@ extension Browser {
         /// Where the folders have it, a pin or a folder by its tab's or its
         /// own id. Nil where they hold nothing: a square, no folder made.
         let place: PinTree.Place?
+        /// Among the favourites: shown by every space from then on.
+        let shares: Bool
     }
 
     /// What goes along with a carried pin (see carried): those the same
@@ -33,8 +35,12 @@ extension Browser {
     }
 
     /// The pin carried to `index` among the tabs as displayed, or nil where
-    /// it would not stay.
-    private func pinSpot(_ tab: Tab, at index: Int) -> PinSpot? {
+    /// it would not stay. `byHand`: with Favorites on, a square of this
+    /// space's let go among the favourites becomes one, as one carried in
+    /// from the tabs or the rows does (pinDropped). Only by a drag that
+    /// showed it there: not for the keys, nor for an extension. Right after
+    /// the last of them it stays the space's own.
+    private func pinSpot(_ tab: Tab, at index: Int, byHand: Bool) -> PinSpot? {
         let shown = displayedTabs
         let lead = split(for: tab)?.left ?? tab.id
         guard tab.pin != nil, shown.indices.contains(index),
@@ -61,8 +67,14 @@ extension Browser {
         guard let beside = others.firstIndex(where: { $0.id == anchor.id }) else { return nil }
         let at = after ? beside + 1 : beside
         let ahead = others[..<at].filter { $0.listed == listed }, behind = others[at...].filter { $0.listed == listed }
+        var shares = false
         if prefs.showsSharedPins {
-            guard tab.everywhere ? ahead.allSatisfy(\.everywhere) : !behind.contains(where: \.everywhere) else { return nil }
+            // One every space shows stays so: a drag takes it out of none.
+            if tab.everywhere, !ahead.allSatisfy(\.everywhere) { return nil }
+            if !tab.everywhere, behind.contains(where: \.everywhere) {
+                guard byHand, prefs.sharesSquares, !listed else { return nil }
+                shares = true
+            }
         }
 
         var place: PinTree.Place?
@@ -82,18 +94,18 @@ extension Browser {
             }
             place = found
         }
-        return PinSpot(moving: moving, anchor: anchor, after: after, listed: listed, place: place)
+        return PinSpot(moving: moving, anchor: anchor, after: after, listed: listed, place: place, shares: shares)
     }
 
     /// Where a pin carried to `index` among the tabs as displayed would
     /// stay: there, or the nearest place on the way back that holds, its own
     /// if none does. What is shown while it is carried.
-    func pinPlace(_ tab: Tab, at index: Int) -> Int {
+    func pinPlace(_ tab: Tab, at index: Int, byHand: Bool = true) -> Int {
         let shown = displayedTabs
         let lead = split(for: tab)?.left ?? tab.id
         guard let from = shown.firstIndex(where: { $0.id == lead }) else { return index }
         var at = min(max(0, index), shown.count - 1)
-        while at != from, pinSpot(tab, at: at) == nil { at += at < from ? 1 : -1 }
+        while at != from, pinSpot(tab, at: at, byHand: byHand) == nil { at += at < from ? 1 : -1 }
         return at
     }
 
@@ -116,12 +128,11 @@ extension Browser {
             guard shown.indices.contains(index), shown[index].pin != nil,
                   shown[index].listed == tab.listed || !layout.showsPinRows else { return }
         }
-        guard let spot = pinSpot(tab, at: pinPlace(tab, at: index)) else { return }
+        guard let spot = pinSpot(tab, at: pinPlace(tab, at: index, byHand: byHand), byHand: byHand) else { return }
         if byHand { undoableMove { put(spot) } } else { put(spot) }
     }
 
     private func put(_ spot: PinSpot) {
-        let row = row(putting: spot)
         for tab in spot.moving {
             if tab.listed != spot.listed { tab.listed = spot.listed }
             // A square is in no folder (see PinFolders.swift).
@@ -130,9 +141,33 @@ extension Browser {
         if let place = spot.place {
             settlePins(spot.moving, into: place.folder, anchor: place.anchor, after: place.after)
         } else {
-            rearrangeTabs(row)
+            // Shared first, which puts them last of the favourites, then
+            // where they were let go.
+            if spot.shares { for tab in spot.moving { favour(tab) } }
+            rearrangeTabs(row(putting: spot))
+            if spot.shares { writeSession(now: true) }
         }
         rememberSession()
+    }
+
+    // MARK: - among the folders' lines
+
+    /// A place among the rows and their folders (PinTree.place) as it holds
+    /// for `tab`: the rows every space shows are ahead of the space's own, so
+    /// one of these let go above the last of those goes right after it, and
+    /// one of those among these goes last of its own. Nil with none there.
+    func holding(_ place: PinTree.Place, for tab: Tab) -> PinTree.Place? {
+        guard prefs.showsSharedPins else { return place }
+        let shared = listedPins.filter { $0.everywhere && $0.id != tab.id && standsInRow($0) }
+        let last = shared.last.map { PinTree.Place(folder: nil, anchor: $0.id, after: true) }
+        if tab.everywhere { return shared.contains { $0.id == place.anchor } ? place : last }
+        guard let last, place.folder == nil, let anchor = place.anchor else { return place }
+        let keys = pinRowKeys
+        let top = PinTree.levels(pins: pinRowPlaces(keys), folders: pinFolders)[nil] ?? []
+        guard let line = top.firstIndex(where: { $0.id == keys[anchor] ?? anchor }),
+              let end = top.firstIndex(where: { entry in shared.last.map { keys[$0.id] ?? $0.id } == entry.id }),
+              line < end || (line == end && !place.after) else { return place }
+        return last
     }
 
     // MARK: - along the grid of squares
@@ -142,7 +177,7 @@ extension Browser {
     /// go. Moved at every square passed, it was saved half way there, and a
     /// row drawn as a square went into each folder it was carried over.
     func squares(carrying tab: Tab.ID, to place: Int) -> [Tab] {
-        guard let tab = tabs.first(where: { $0.id == tab }), let spot = pinSpot(tab, at: place) else { return squarePins }
+        guard let tab = tabs.first(where: { $0.id == tab }), let spot = pinSpot(tab, at: place, byHand: true) else { return squarePins }
         let rows = layout.showsPinRows
         return row(putting: spot).filter { $0.pin != nil && !($0.listed && rows) }
     }

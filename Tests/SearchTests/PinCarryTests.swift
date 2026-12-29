@@ -136,6 +136,108 @@ final class PinCarryTests: XCTestCase {
         XCTAssertNotNil(browser.pinnedPair(of: t[0]))
     }
 
+    // MARK: - the ones every space shows
+
+    func testASquareLetGoAmongTheFavouritesIsOneThere() throws {
+        let (browser, second, t) = favourites(on: true)
+        XCTAssertEqual(browser.pinPlace(t[3], at: 1), 1)
+        XCTAssertEqual(browser.squares(carrying: t[3].id, to: 1).map(\.title).joined(), "adbc")
+        browser.moveDisplayedTab(t[3], to: 1, byHand: true)
+        browser.writeSession(now: true)
+        XCTAssertEqual(titles(browser), "adbc")
+        XCTAssertTrue(t[3].everywhere)
+        XCTAssertEqual(Pins.shared(browser.profileID).map(\.id), [t[0], t[3], t[1]].map(\.pinID))
+        XCTAssertFalse(Pins.defs(browser.spaceID).contains { $0.id == t[3].pinID })
+
+        let first = browser.spaceID
+        browser.switchSpace(to: second)
+        XCTAssertEqual(browser.squarePins.map(\.pinID), [t[0], t[3], t[1]].map(\.pinID))
+        browser.switchSpace(to: first)
+    }
+
+    func testUndoGivesTheSquareBackToItsSpace() {
+        let (browser, second, t) = favourites(on: true)
+        let ids = t.map(\.pinID)
+        browser.moveDisplayedTab(t[3], to: 0, byHand: true)
+        XCTAssertTrue(t[3].everywhere)
+        XCTAssertTrue(browser.canUndoMove)
+        browser.undoMove()
+        XCTAssertFalse(t[3].everywhere)
+        XCTAssertEqual(titles(browser), "abcd")
+        XCTAssertEqual(browser.squarePins.map(\.pinID), ids, "every pin the one it was")
+        XCTAssertEqual(Pins.shared(browser.profileID).map(\.id), [ids[0], ids[1]])
+        XCTAssertEqual(Pins.defs(browser.spaceID).map(\.id), [ids[2], ids[3]])
+        XCTAssertTrue(Pins.defs(second).isEmpty)
+    }
+
+    func testRightAfterTheLastFavouriteStaysTheSpacesOwn() {
+        let (browser, _, t) = favourites(on: true)
+        browser.moveDisplayedTab(t[3], to: 2, byHand: true)
+        XCTAssertEqual(titles(browser), "abdc")
+        XCTAssertFalse(t[3].everywhere)
+    }
+
+    func testAFavouriteIsNotCarriedOutOfThem() {
+        for on in [true, false] {
+            let (browser, _, t) = favourites(on: on)
+            XCTAssertEqual(browser.pinPlace(t[0], at: 3), 1)
+            browser.moveDisplayedTab(t[0], to: 3, byHand: true)
+            XCTAssertEqual(titles(browser), "bacd")
+            XCTAssertTrue(t[0].everywhere)
+            for tab in browser.tabs where tab.pin != nil { browser.unpin(tab) }
+        }
+    }
+
+    func testWithFavoritesOffASquareStopsAtTheSharedOnes() {
+        let (browser, _, t) = favourites(on: false)
+        XCTAssertEqual(browser.pinPlace(t[3], at: 0), 2)
+        browser.moveDisplayedTab(t[3], to: 0, byHand: true)
+        XCTAssertEqual(titles(browser), "abdc")
+        XCTAssertFalse(t[3].everywhere)
+    }
+
+    /// Not a drag that showed it there: an extension's tabs.move, the keys.
+    func testOnlyADragSharesAPin() {
+        let (browser, _, t) = favourites(on: true)
+        browser.moveDisplayedTab(t[3], to: 0)
+        XCTAssertEqual(titles(browser), "abdc")
+        XCTAssertFalse(t[3].everywhere)
+    }
+
+    func testARowDraggedIntoTheFavouritesIsUndoneWhole() {
+        let (browser, _, t) = favourites(on: true)
+        let row = pages(["e"], in: browser)[0]
+        browser.pin(row, listed: true)
+        XCTAssertEqual(browser.pinSlot(row, listed: false, proposed: 1), 1, "shown where it lands")
+        XCTAssertEqual(browser.pinSlot(row, listed: false, proposed: 4), 2, "no further than the last favourite")
+        XCTAssertTrue(browser.pinDropped(row, listed: false, at: 1))
+        XCTAssertEqual(titles(browser), "aebcd")
+        XCTAssertTrue(row.everywhere)
+        browser.undoMove()
+        XCTAssertEqual(titles(browser), "abcde")
+        XCTAssertTrue(row.listed)
+        XCTAssertFalse(row.everywhere)
+        XCTAssertTrue(t[0].everywhere && t[1].everywhere)
+    }
+
+    /// Among the rows and their folders: the space's own stay below those
+    /// every space shows, and the place shown says so.
+    func testARowsPlaceIsBelowTheSharedRows() {
+        let browser = makeBrowser()
+        browser.prefs.usesSpaces = true
+        browser.prefs.sharesPins = true
+        let t = pages(["a", "b", "c"], in: browser)
+        for tab in t { browser.pin(tab, listed: true) }
+        browser.shareEverywhere(t[0])
+        browser.newPinFolder(named: "Work", holding: t[2], rename: false)
+        let last = PinTree.Place(folder: nil, anchor: t[0].id, after: true)
+        XCTAssertEqual(browser.holding(PinTree.Place(folder: nil, anchor: t[0].id), for: t[1]), last)
+        XCTAssertEqual(browser.holding(last, for: t[1]), last)
+        let inside = PinTree.Place(folder: browser.pinFolders[0].id, anchor: t[2].id)
+        XCTAssertEqual(browser.holding(inside, for: t[1]), inside)
+        XCTAssertNil(browser.holding(inside, for: t[0]), "no other shared row to go beside")
+    }
+
     // MARK: -
 
     private func titles(_ browser: Browser) -> String { titles(browser.tabs) }
@@ -148,6 +250,29 @@ final class PinCarryTests: XCTestCase {
             tab.restore(url: URL(string: "https://\(word).example/")!, title: word)
             return tab
         }
+    }
+
+    /// Four squares, a and b every space's, c and d this space's own, and a
+    /// second space.
+    private func favourites(on: Bool) -> (Browser, UUID, [Tab]) {
+        let browser = makeBrowser()
+        let prefs = browser.prefs
+        prefs.usesSpaces = true
+        prefs.sharesPins = true
+        prefs.favorites = on
+        let space = Space(id: UUID(), name: "Second", colour: 1, sharesSignIns: true)
+        Spaces.known[space.id] = space
+        browser.spaces.append(space)
+        extraSpaces.append(space.id)
+        let t = pages(["a", "b", "c", "d"], in: browser)
+        for tab in t {
+            browser.pin(tab)
+            browser.setListed(tab, false)
+        }
+        browser.shareEverywhere(t[0])
+        browser.shareEverywhere(t[1])
+        XCTAssertEqual(titles(browser), "abcd")
+        return (browser, space.id, t)
     }
 
     private func makeBrowser() -> Browser {

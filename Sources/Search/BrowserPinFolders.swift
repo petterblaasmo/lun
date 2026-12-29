@@ -348,6 +348,8 @@ extension Browser {
     /// Carried with the other rows picked with it (see carried), they all
     /// go, in their order (idea 1092).
     func movePin(_ tab: Tab, to place: PinTree.Place) {
+        // One every space shows is in no folder: beside another of those.
+        if tab.everywhere { return settlePins([tab], into: nil, anchor: place.anchor, after: place.after) }
         movePins(carried(with: tab), into: place.folder, anchor: place.anchor, after: place.after)
     }
 

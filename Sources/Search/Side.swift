@@ -1907,7 +1907,9 @@ struct SideBar: View {
     /// Where a pin let go at `y` in the rows' own space would go.
     private func folderPlace(for id: UUID, y: CGFloat) -> PinTree.Place? {
         let measured = measuredPinLines()
-        return PinTree.place(y: y, lines: measured.lines, folders: measured.folders, carrying: id)
+        guard let place = PinTree.place(y: y, lines: measured.lines, folders: measured.folders, carrying: id),
+              let tab = browser.tabs.first(where: { $0.id == id }) else { return nil }
+        return browser.holding(place, for: tab)
     }
 
     /// The pin folders' lines as measured, for where something let go
