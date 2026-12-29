@@ -322,6 +322,33 @@ final class ExtensionProxyTests: XCTestCase {
         XCTAssertTrue(seen.all.last?.hasPrefix("CONNECT nas.tail0000.ts.net:443 ") == true)
     }
 
+    /// macOS may pick a port for a connection's own end that was taken a
+    /// moment before. It is asked again until it has one.
+    func testAConnectionWhosePortIsTakenIsTriedAgain() async throws {
+        let echo = try await echo()
+        let taken = socket(AF_INET, SOCK_STREAM, 0)
+        var address = sockaddr_in()
+        address.sin_len = UInt8(MemoryLayout<sockaddr_in>.size)
+        address.sin_family = sa_family_t(AF_INET)
+        address.sin_addr.s_addr = inet_addr("127.0.0.1")
+        var size = socklen_t(MemoryLayout<sockaddr_in>.size)
+        let held = withUnsafeMutablePointer(to: &address) {
+            $0.withMemoryRebound(to: sockaddr.self, capacity: 1) {
+                Darwin.bind(taken, $0, size) == 0 && listen(taken, 1) == 0 && getsockname(taken, $0, &size) == 0
+            }
+        }
+        XCTAssertTrue(held)
+        let parameters = NWParameters.tcp
+        parameters.requiredLocalEndpoint = .hostPort(host: "127.0.0.1", port: try XCTUnwrap(.init(rawValue: UInt16(bigEndian: address.sin_port))))
+        let connection = NWConnection(to: .hostPort(host: "127.0.0.1", port: try XCTUnwrap(.init(rawValue: echo.port))), using: parameters)
+        defer { connection.cancel() }
+        DispatchQueue.global().asyncAfter(deadline: .now() + 0.2) { close(taken) }
+        try await connection.ready(on: .global())
+        try await connection.sendAll(Data("ping".utf8))
+        let back = try await connection.readExactly(4)
+        XCTAssertEqual(back, Data("ping".utf8))
+    }
+
     func testNoSignInIsA407AndABlockedRouteIsA502() async throws {
         let echo = try await echo()
         let proxy = try await signedProxy(to: echo.port, seen: Counter())
