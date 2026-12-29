@@ -42,11 +42,12 @@ struct PopupGesture {
     }
 
     /// Lun's world says what the press was on: the site of the link under
-    /// it, or nil for none, and whether it was a button the page made.
-    /// Only for a press AppKit had.
-    mutating func pressed(on link: String?, control: Bool = false) {
+    /// it, or nil for none, whether it was a button the page made, and
+    /// whether it was in another site's player. Only for a press AppKit had.
+    mutating func pressed(on link: String?, control: Bool = false, player: PagePress.Player? = nil) {
         press?.link = link
         press?.control = control
+        press?.player = player
     }
 
     /// A key came after the press: what the page opens now is for the key.
@@ -221,21 +222,26 @@ final class PopupGestureRelay: NSObject, WKScriptMessageHandler {
         // press of the mouse says so, the link under it, if any, and the
         // button, read before the page's own handlers can change them
         // (PopUnders.swift).
-        let link = '', control = null;
+        let link = '', control = null, anchor = null;
         if (e.type === 'mousedown') {
           for (const node of (e.composedPath ? e.composedPath() : [])) {
             if (!(node instanceof Element)) continue;
             if (!control && button(node)) control = node;
             if (node.localName !== 'a' && node.localName !== 'area') continue;
             const href = typeof node.href === 'string' ? node.href : node.href && node.href.animVal;
-            if (href) { link = String(href); break; }
+            if (href) { link = String(href); anchor = node; break; }
           }
         }
+        // In a frame with a video, whether it was on something shown on
+        // the player, or on the player itself (PopUnders.swift).
+        const player = e.type === 'mousedown' && framed() && video();
+        const shown = player && [control, anchor].some(node => node && small(node));
         window.webkit.messageHandlers.officePopupGesture.postMessage(
           (e.type === 'click' ? 'click' : e.type === 'contextmenu' ? 'menu'
             : e.type === 'mousedown' && e.button === 1 ? 'middle' : 'input')
           + (e.metaKey ? '+cmd' : '') + (e.shiftKey ? '+shift' : '')
-          + (e.type === 'mousedown' ? '+press' : '') + (control && counts(control) ? '+control' : '')
+          + (e.type === 'mousedown' ? '+press' : '') + (control && !video() && small(control) ? '+control' : '')
+          + (player ? '+player' : '') + (shown ? '+shown' : '')
           + (link ? '\\n' + link : ''));
       }
       // A control the page made to be pressed, not a box it listens on.
@@ -246,11 +252,14 @@ final class PopupGestureRelay: NSObject, WKScriptMessageHandler {
         return typeof node.getAttribute === 'function' && node.getAttribute('role') === 'button'
           && node.getAttribute('aria-disabled') !== 'true';
       }
-      // Not on a page with a video, nor one laid over half the page: there
-      // a button is as likely the ad's catch (PopUnders.swift).
-      function counts(node) {
+      // On a page with a video, or laid over half the page, a button is as
+      // likely the ad's catch (PopUnders.swift).
+      function video() {
+        try { return !!document.querySelector('video'); } catch (_) { return true; }
+      }
+      function framed() { return !!window.parent && window.parent !== window; }
+      function small(node) {
         try {
-          if (document.querySelector('video')) return false;
           const box = node.getBoundingClientRect();
           return box.width * box.height < innerWidth * innerHeight / 2;
         } catch (_) { return false; }
@@ -279,17 +288,19 @@ final class PopupGestureRelay: NSObject, WKScriptMessageHandler {
     }
 
     /// "input", or "input+cmd+shift" with the keys held; "+press" for a
-    /// press of the mouse, "+control" for one on a button, then the link
-    /// under it on a line of its own.
+    /// press of the mouse, "+control" for one on a button, "+player" for one
+    /// in a frame with a video and "+shown" when it was on a button or a link
+    /// there, then the link under it on a line of its own.
     nonisolated static func read(_ body: String)
-        -> (kind: String, command: Bool, shift: Bool, press: Bool, control: Bool, link: URL?)? {
+        -> (kind: String, command: Bool, shift: Bool, press: Bool, control: Bool, player: PagePress.Player?, link: URL?)? {
         let lines = body.split(separator: "\n", maxSplits: 1, omittingEmptySubsequences: false)
         let parts = (lines.first ?? "").split(separator: "+").map(String.init)
         guard let kind = parts.first, ["input", "middle", "click", "menu"].contains(kind),
-              Set(parts.dropFirst()).isSubset(of: ["cmd", "shift", "press", "control"]) else { return nil }
+              Set(parts.dropFirst()).isSubset(of: ["cmd", "shift", "press", "control", "player", "shown"]) else { return nil }
         let link = lines.count > 1 ? URL(string: String(lines[1])) : nil
-        return (kind, parts.contains("cmd"), parts.contains("shift"), parts.contains("press"),
-                parts.contains("press") && parts.contains("control"), link)
+        let press = parts.contains("press")
+        let player: PagePress.Player? = press && parts.contains("player") ? (parts.contains("shown") ? .shown : .bare) : nil
+        return (kind, parts.contains("cmd"), parts.contains("shift"), press, press && parts.contains("control"), player, link)
     }
 
     func userContentController(_ controller: WKUserContentController, didReceive message: WKScriptMessage) {
@@ -302,7 +313,12 @@ final class PopupGestureRelay: NSObject, WKScriptMessageHandler {
                                      command: press.command, shift: press.shift)
             if press.press {
                 (webView as? PageView)?.pressedLink = press.link.map { ($0, Date()) }
-                tab.popupGesture.pressed(on: BlockedPopups.site(of: press.link), control: press.control)
+                // A player in a frame of the page's own site is the page's.
+                let origin = message.frameInfo.securityOrigin
+                let ours = BlockedPopups.site(scheme: origin.protocol, host: origin.host)
+                    == BlockedPopups.site(of: tab.committed ?? webView.url)
+                tab.popupGesture.pressed(on: BlockedPopups.site(of: press.link), control: press.control,
+                                         player: message.frameInfo.isMainFrame || ours ? nil : press.player)
             } else if press.kind == "input" {
                 tab.popupGesture.keyed()
             }
