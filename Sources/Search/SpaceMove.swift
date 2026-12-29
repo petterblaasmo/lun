@@ -316,7 +316,7 @@ enum SpaceMove {
         }
         // A file that didn't read and is there still is never written over
         // (Store.held), so the row would be nowhere: no window lets go of it.
-        guard landed("session-\(id.uuidString).json") else { return failed() }
+        guard landed(Session.place(id).lastPathComponent) else { return failed() }
         closed = windows.map { ($0, $0.giveUp(closedIn: id)) }
         if !dropping {
             for window in windows {
@@ -325,7 +325,7 @@ enum SpaceMove {
             }
         }
         Session.write(now: true, space: id, row)
-        guard landed("session-\(id.uuidString).json") else {
+        guard landed(Session.place(id).lastPathComponent) else {
             // Kept in memory until there is room, and read from there.
             if !dropping { browser.enter(id) }
             return failed()

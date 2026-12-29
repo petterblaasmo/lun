@@ -1,3 +1,4 @@
+import AppKit
 import XCTest
 @testable import Search
 
@@ -110,14 +111,16 @@ final class SpaceMoveTests: XCTestCase {
 
     func testNoSpaceLeavesOrEntersAListThatSyncs() {
         let personal = Profile.personalID, other = UUID()
-        func refusal(_ from: UUID, _ to: UUID?, spaces: Int = 2, iCloud: Bool = false, folder: Bool = false) -> SpaceMove.Refusal? {
-            SpaceMove.refusal(from: from, to: to, spaces: spaces, iCloud: iCloud, folder: folder)
+        func refusal(_ from: UUID, _ to: UUID?, spaces: Int = 2, iCloud: Bool = false, folder: Bool = false,
+                     synced: Bool = false) -> SpaceMove.Refusal? {
+            SpaceMove.refusal(from: from, to: to, spaces: spaces, iCloud: iCloud, folder: folder, synced: synced)
         }
         for (from, to) in [(personal, work.id), (work.id, personal), (work.id, other), (personal, nil), (work.id, nil)] as [(UUID, UUID?)] {
             XCTAssertNil(refusal(from, to))
             XCTAssertEqual(refusal(from, to, folder: true), .folder, "the folder takes every profile")
             XCTAssertEqual(refusal(from, to, iCloud: true), from == personal || to == personal ? .iCloud : nil, "iCloud takes Personal alone")
             XCTAssertEqual(refusal(from, to, spaces: 1), .last)
+            XCTAssertEqual(refusal(from, to, synced: true), .synced, "with no sync on")
         }
     }
 
@@ -144,6 +147,257 @@ final class SpaceMoveTests: XCTestCase {
         XCTAssertEqual(Spaces.profile(of: apart.id), Profile.personalID)
     }
 
+    // MARK: - what has synced, though no sync is on
+
+    private func clearRecords() {
+        for name in [SpaceTrail.name, "icloud.json", Sync.stateFile(Sync.scope(work.id)).lastPathComponent,
+                     Sync.stateFile(Sync.scope(Profile.personalID)).lastPathComponent] {
+            try? FileManager.default.removeItem(at: Store.file(name))
+        }
+    }
+
+    /// Personal with a space of its own, and Work with its home.
+    private func two() -> (apart: Space, home: Space) {
+        clearRecords()
+        let apart = space("Apart", shares: false), home = space("Home", work.id, id: work.home)
+        Profiles.shared.adopt([.personal, work])
+        Spaces.write([Space.first(), apart, home])
+        return (apart, home)
+    }
+
+    private func putBack(_ was: SpaceMove.Lists) {
+        Spaces.write(was.spaces)
+        Profiles.shared.adopt(was.profiles)
+        clearRecords()
+    }
+
+    func testARecordOfICloudThatKnowsTheSpaceKeepsItHere() throws {
+        let was = SpaceMove.Lists.now
+        defer { putBack(was) }
+        let personal = Profile.personalID, file = Store.file("icloud.json")
+        func put(_ ledger: ICloudLedger) throws { try JSONEncoder().encode(ledger).write(to: file) }
+
+        var (apart, home) = two()
+        XCTAssertFalse(SpaceTrail.knows(apart.id, in: [personal, work.id]), "never synced")
+
+        // On, or off without having been emptied.
+        var ledger = ICloudLedger(noted: true)
+        ledger.values["spaces"] = ICloudMerge.encode([Space.first(), apart])
+        try put(ledger)
+        XCTAssertTrue(SpaceTrail.knows(apart.id, in: [personal, work.id]))
+        XCTAssertFalse(SpaceTrail.knows(home.id, in: [work.id]), "one it never held")
+        // Its own emptying doesn't make it forget.
+        try put(ledger.fresh())
+        XCTAssertTrue(SpaceTrail.knows(apart.id, in: [personal]))
+
+        // Named by its pins alone.
+        (apart, home) = two()
+        ledger = ICloudLedger(noted: true)
+        ledger.joining = ["pins." + apart.id.uuidString]
+        try put(ledger)
+        XCTAssertTrue(SpaceTrail.knows(apart.id, in: [personal]))
+
+        // Turned off by 0.7.0, which leaves nothing in it: any may have been.
+        (apart, home) = two()
+        try put(ICloudLedger(folders: true))
+        XCTAssertTrue(SpaceTrail.knows(apart.id, in: [personal]))
+        // Emptied by this one: only what it noted.
+        (apart, home) = two()
+        try put(ICloudLedger().fresh())
+        XCTAssertFalse(SpaceTrail.knows(apart.id, in: [personal]))
+
+        // There, and not to be read: no, into Personal either.
+        for text in ["{half", #"{"device":"a","joined":true,"at":{},"values":{"spaces":"e30="},"fields":{}}"#] {
+            (apart, home) = two()
+            try Data(text.utf8).write(to: file)
+            XCTAssertTrue(SpaceTrail.knows(apart.id, in: [personal, work.id]), text)
+            XCTAssertTrue(SpaceTrail.knows(home.id, in: [work.id, personal]), text)
+        }
+    }
+
+    func testARecordOfTheFolderThatKnowsTheSpaceKeepsItHere() throws {
+        let was = SpaceMove.Lists.now
+        defer { putBack(was) }
+        let personal = Profile.personalID
+        var (apart, home) = two()
+        func put(_ keys: [String], _ profile: UUID) throws {
+            let base = Dictionary(uniqueKeysWithValues: keys.map { ($0, SyncEntry(v: nil, t: 1, d: "a")) })
+            try JSONEncoder().encode(base).write(to: Sync.stateFile(Sync.scope(profile)))
+        }
+        try put(["space:" + apart.id.uuidString], personal)
+        XCTAssertTrue(SpaceTrail.knows(apart.id, in: [personal, work.id]))
+        XCTAssertFalse(SpaceTrail.knows(home.id, in: [work.id]))
+        (apart, home) = two()
+        try put(["space:" + apart.id.uuidString], work.id)
+        XCTAssertTrue(SpaceTrail.knows(apart.id, in: [personal, work.id]), "where it would go")
+        XCTAssertFalse(SpaceTrail.knows(apart.id, in: [personal]))
+        (apart, home) = two()
+        try Data("{half".utf8).write(to: Sync.stateFile(Sync.scope(personal)))
+        XCTAssertTrue(SpaceTrail.knows(apart.id, in: [personal]))
+    }
+
+    /// A real sync, on and off again: the ledger is empty, the note isn't.
+    func testICloudTurnedOffIsRemembered() async {
+        let mac = MovedMac(), engine = ICloudSyncTests.FakeEngine()
+        let moved = Space(id: UUID(), name: "Moved", colour: 1)
+        mac.mac.spaceList = [Space.first(), moved]
+        let sync = ICloudSync(local: mac, defaults: MemoryDefaults(), file: nil, available: true) { owner, _ in
+            engine.sync = owner
+            return engine
+        }
+        engine.sync = sync
+        sync.turnOn()
+        await sync.join()
+        sync.turnOff()
+        XCTAssertEqual(sync.ledger.spaces, [])
+        XCTAssertEqual(sync.ledger.noted, true)
+        XCTAssertTrue(mac.known.contains(moved.id))
+    }
+
+    /// A trail that doesn't read says nothing has not synced.
+    func testADamagedTrailLetsNothingGo() throws {
+        let was = SpaceMove.Lists.now
+        defer { putBack(was) }
+        let (apart, _) = two()
+        try Data("{half".utf8).write(to: Store.file(SpaceTrail.name))
+        XCTAssertTrue(SpaceTrail.knows(apart.id, in: [Profile.personalID]))
+        XCTAssertTrue(Store.misread.contains(SpaceTrail.name), "and the syncs take it as a list that didn't read")
+        XCTAssertTrue(SpaceTrail.knows(apart.id, in: [Profile.personalID]), "the next time too")
+    }
+
+    // MARK: - what left, and was deleted since
+
+    func testASpaceThatLeftIsNeverDeletedWhereItWas() {
+        let was = SpaceMove.Lists.now
+        defer { putBack(was) }
+        let personal = Profile.personalID
+        let (apart, home) = two()
+        SpaceTrail.leaves(apart.id, personal)
+        XCTAssertFalse(Spaces.away(from: personal).contains(apart.id), "ended there: it is where it was, and syncs")
+        var gone = apart
+        gone.profile = work.id
+        Spaces.write([Space.first(), home, gone])
+        XCTAssertTrue(Spaces.away(from: personal).contains(apart.id))
+        XCTAssertFalse(Spaces.away(from: work.id).contains(apart.id))
+
+        // The base another Mac's copy put there, then deleted here.
+        let base = Sync.items(of: work.id, base: [:]).filter { $0.key.contains(apart.id.uuidString) }
+        XCTAssertNotNil(base["space:" + apart.id.uuidString])
+        Spaces.write([Space.first(), home])
+        XCTAssertTrue(Spaces.away(from: personal).contains(apart.id), "wherever it is by now")
+        let here = SyncMerge.pass(current: Sync.items(of: personal, base: base), base: base.mapValues { SyncEntry(v: $0, t: 1, d: "b") },
+                                  theirs: [], device: "a", now: 2)
+        XCTAssertNotNil(SyncMerge.live(here)["space:" + apart.id.uuidString], "the folder isn't told so")
+        SpaceTrail.settle()
+        XCTAssertTrue(Spaces.away(from: personal).contains(apart.id), "nor after a relaunch")
+
+        // Back in Personal, it is Personal's to delete.
+        Spaces.write([Space.first(), apart, home])
+        SpaceTrail.settle()
+        Spaces.write([Space.first(), home])
+        XCTAssertFalse(Spaces.away(from: personal).contains(apart.id))
+    }
+
+    // MARK: - when it can't be saved
+
+    private var windows: [Browser] = []
+
+    private func open(_ browser: Browser) -> Browser {
+        let window = NSWindow(contentRect: NSRect(x: -20_000, y: -20_000, width: 800, height: 500),
+                              styleMask: [.titled, .closable], backing: .buffered, defer: false)
+        window.isReleasedWhenClosed = false
+        browser.window = window
+        Browsers.register(browser)
+        windows.append(browser)
+        return browser
+    }
+
+    private func closeWindows() {
+        for browser in Browsers.all where !windows.contains(where: { $0 === browser }) { windows.append(browser) }
+        for browser in windows.reversed() {
+            let window = browser.window
+            if Browsers.all.contains(where: { $0 === browser }) { Browsers.discard(browser) }
+            browser.closeAll()
+            browser.window = nil
+            window?.close()
+        }
+        windows = []
+    }
+
+    /// Nothing can be put in its place while it is: a write of it fails, as
+    /// on a full disk, and it still reads.
+    private func lock(_ name: String, _ on: Bool) throws {
+        try FileManager.default.setAttributes([.immutable: on], ofItemAtPath: Store.file(name).path)
+    }
+
+    private func inWork(_ apart: Space) -> Browser {
+        let entries = ["one", "two"].map { Session.Entry(url: "https://\($0).example/", title: $0) }
+        Session.write(now: true, space: apart.id, Session.Shape(tabs: entries, active: 0))
+        let browser = open(Browser(record: nil))
+        browser.switchSpace(to: apart.id)
+        return browser
+    }
+
+    func testAMoveThatCannotBeSavedLeavesTheWindowAsItWas() throws {
+        let was = SpaceMove.Lists.now
+        defer { putBack(was) }
+        let (apart, _) = two(), browser = inWork(apart)
+        defer { closeWindows() }
+        browser.close(try XCTUnwrap(browser.tabs.last))
+        XCTAssertEqual(browser.ghosts.count, 1)
+        // Copied already, so that the copy isn't what fails.
+        Disk.drain()
+        XCTAssertTrue(Backups.own.beforeMove())
+        try lock("spaces.json", true)
+        defer { try? lock("spaces.json", false) }
+        XCTAssertFalse(SpaceMove.move(apart.id, to: work, in: browser))
+        try lock("spaces.json", false)
+        XCTAssertEqual(browser.spaceID, apart.id)
+        XCTAssertEqual(browser.ghosts.count, 1, "what was closed there comes back still")
+        XCTAssertFalse(browser.retired)
+        XCTAssertEqual(Spaces.profile(of: apart.id), Profile.personalID)
+        XCTAssertTrue(SpaceTrail.left(Profile.personalID).isEmpty)
+    }
+
+    /// A row that didn't read and can't be set aside is never written over.
+    func testARowThatIsHeldKeepsTheSpaceWhereItIs() throws {
+        let was = SpaceMove.Lists.now
+        defer { putBack(was) }
+        let (apart, _) = two(), browser = inWork(apart), row = Session.place(apart.id)
+        defer { closeWindows() }
+        Disk.drain()
+        try Data("{half".utf8).write(to: row)
+        try lock(row.lastPathComponent, true)
+        defer { try? lock(row.lastPathComponent, false) }
+        _ = Session.read(space: apart.id)
+        XCTAssertTrue(Store.held(row))
+        XCTAssertFalse(SpaceMove.move(apart.id, to: work, in: browser))
+        XCTAssertEqual(browser.spaceID, apart.id)
+        XCTAssertEqual(Spaces.profile(of: apart.id), Profile.personalID)
+    }
+
+    /// Undo of a new profile, which goes with its window: not saved, the
+    /// window is there and goes on saving.
+    func testAnUndoThatCannotBeSavedLeavesItsWindowSaving() throws {
+        let was = SpaceMove.Lists.now
+        defer { putBack(was) }
+        let (apart, _) = two(), browser = inWork(apart)
+        defer { closeWindows() }
+        let made = Profile(id: UUID(), name: "Made", home: apart.id)
+        XCTAssertTrue(SpaceMove.move(apart.id, to: made, in: browser))
+        let shown = try XCTUnwrap(Browsers.all.first { $0.profileID == made.id })
+        XCTAssertTrue(SpaceMove.canUndo(in: shown))
+        Disk.drain()
+        XCTAssertTrue(Backups.own.beforeMove())
+        try lock("spaces.json", true)
+        defer { try? lock("spaces.json", false) }
+        SpaceMove.undo(in: shown)
+        try lock("spaces.json", false)
+        XCTAssertEqual(Spaces.profile(of: apart.id), made.id)
+        XCTAssertFalse(shown.retired)
+        XCTAssertEqual(shown.spaceID, apart.id)
+    }
+
     // MARK: - sync turned on afterwards
 
     private typealias FakeMac = ICloudSyncTests.FakeMac
@@ -156,6 +410,8 @@ final class SpaceMoveTests: XCTestCase {
         func openTabs() -> [DeviceTabs.Page] { [] }
         func spaces() -> [Space] { mac.spaces() }
         func spacesAway() -> Set<UUID> { away }
+        var known: Set<UUID> = []
+        func synced(_ spaces: Set<UUID>) { known.formUnion(spaces) }
         func adopt(spaces: [Space], removing: Bool) { mac.adopt(spaces: spaces, removing: removing) }
         func pins(_ space: UUID) -> [PinDef] { mac.pins(space) }
         func adopt(pins: [PinDef], space: UUID) { mac.adopt(pins: pins, space: space) }

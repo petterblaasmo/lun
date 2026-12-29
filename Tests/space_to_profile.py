@@ -10,9 +10,13 @@ probe against a made-up server on 127.0.0.1:
           space's own does not; a space made there starts signed out; the
           home of a profile moved out, and the last one refused.
   one     with Profiles in one window.
-  refuse  Sync with iCloud or through a folder on: nothing to choose, and why.
-  later   a space moved while sync is off, and sync turned on afterwards:
-          the other Mac keeps its own, and it isn't here twice.
+  refuse  Sync with iCloud or through a folder on, or off since it had the
+          space: nothing to choose, and why.
+  later   a Mac copied to another before either synced: a space moved here,
+          and sync turned on afterwards. The other Mac keeps its own, also
+          once it is deleted here, and it isn't here twice.
+  unsaved an Undo the disk won't take: nothing moves, and the window goes on
+          saving.
 
 Build first (`./build.sh debug`), then `python3 Tests/space_to_profile.py`.
 ONLY=move (or another, or several with commas) runs those, for running them
@@ -324,60 +328,124 @@ def refuse(t):
     said = space()["moving"]
     t.ok("both off: it goes", [m["enabled"] for m in said] == [True, True], said)
 
+    # Synced, and off again. A folder's own record left behind first.
+    no = [{"title": "Not once it has synced with your other devices", "enabled": False}]
+    trail, state = Path(sv.SUPPORT, "space-trail.json"), Path(sv.SUPPORT, "sync-profile-00000000-0000-0000-0000-0000000000A1.json")
+    state.write_text(json.dumps({f"space:{MOVED}": {"t": 1, "d": "other"}}))
+    t.ok("off, and the folder's record knows it: no", space()["moving"] == no, space()["moving"])
+    state.unlink(); trail.unlink()
+    t.ok("without either, it goes again", space()["moving"][0]["enabled"], space()["moving"])
+    cloud = tempfile.mkdtemp(prefix="lun-cloud-")
+    sv.cmd({"do": "icloudpair", "action": "start", "folder": cloud}); sv.cmd({"do": "icloudpair", "action": "stop"})
+    t.ok("iCloud on, and off again: no", space()["moving"] == no, space()["moving"])
+    space("new", name="Later", fresh=True); time.sleep(0.6)
+    t.ok("one made since: yes", space()["moving"][0]["enabled"], space()["moving"])
+    shutil.rmtree(cloud, ignore_errors=True)
+    go("Kitchen"); trail.unlink()
+    # What 0.7.0 leaves of iCloud turned off: a ledger with nothing in it.
+    Path(sv.SUPPORT, "icloud.json").write_text(json.dumps({"device": "A", "joined": False, "at": {}, "values": {}, "fields": {}, "folders": True}))
+    t.ok("off since 0.7.0, which forgot what it had: no", space()["moving"] == no, space()["moving"])
+
+
+def copied(name, **settings):
+    """Another Mac with the same spaces, as one copied from this one before
+    either synced: a world of its own, and a harness of its own, as `quit`
+    ends every Lun its harness started."""
+    spec = importlib.util.spec_from_file_location("sv_other", Path(sv.__file__))
+    far = importlib.util.module_from_spec(spec); spec.loader.exec_module(far)
+    far.APP = APP
+    far.use(NAME + name)
+    far.setup(sidebar=True, spaces=True)
+    for key, value in settings.items(): subprocess.run(["defaults", "write", far.SUITE, key.replace("_", "."), value], check=True)
+    os.makedirs(far.SUPPORT, exist_ok=True)
+    shutil.copy(f"{sv.SUPPORT}/spaces.json", f"{far.SUPPORT}/spaces.json")
+    far.launch()
+    return far
+
+
+def theirs(far): return [s["name"] for s in json.load(open(f"{far.SUPPORT}/spaces.json"))]
+def personal(): return next(w["n"] for w in windows() if w["profile"] == "Personal")
+
 
 def later(t):
-    # iCloud, played by a folder, with what this Mac really has.
+    # iCloud, played by a folder, with what each Mac really has.
     cloud = tempfile.mkdtemp(prefix="lun-cloud-")
-    def pair(action, **f): return sv.cmd({"do": "icloudpair", "action": action, **f})
+    def pair(on, action, **f): return on.cmd({"do": "icloudpair", "action": action, **f})
     def record():
         import base64
         raw = base64.b64decode(json.load(open(f"{cloud}/spaces.json"))["data"])
         return [s["name"] for s in json.loads(raw)]
     world()
-    pair("start", folder=cloud); pair("sync")
-    t.ok("later: iCloud has Kitchen", "Kitchen" in record(), record())
-    pair("stop")
-    go("Kitchen")
-    choose("Work")
-    pair("start", folder=cloud); pair("fetch"); pair("sync")
-    space("new", 1, name="Garden"); time.sleep(0.6)
-    pair("sync"); pair("fetch")
-    t.ok("later: moved, and on again: iCloud isn't told it is deleted", "Kitchen" in record() and "Garden" in record(), record())
-    t.ok("later: nor is it here twice", inside() == {"Personal": ["Home", "Garden"], "Work": ["Work", "Kitchen"]}, inside())
-    ids = [s["id"] for s in disk("spaces.json")]
-    t.ok("later: each space once in the file", len(ids) == len(set(ids)), ids)
-    pair("stop")
-    shutil.rmtree(cloud, ignore_errors=True)
-
-    # A folder, and another Mac that has Kitchen too: a world of its own.
-    shared = tempfile.mkdtemp(prefix="lun-later-")
-    # A harness of its own: `quit` ends every Lun its harness started.
-    spec = importlib.util.spec_from_file_location("sv_other", Path(sv.__file__))
-    far = importlib.util.module_from_spec(spec); spec.loader.exec_module(far)
-    far.APP = APP
-    far.use(NAME + "-b")
-    def theirs(): return [s["name"] for s in json.load(open(f"{far.SUPPORT}/spaces.json"))]
+    far = copied("-c")
     try:
-        world()
-        sv.quit(); put("sync.folder", shared); sv.launch()
-        far.setup(sidebar=True, spaces=True)
-        subprocess.run(["defaults", "write", far.SUITE, "sync.folder", shared], check=True)
-        far.launch()
-        t.ok("later: the other Mac has Kitchen", until(lambda: "Kitchen" in theirs(), 20), theirs())
-        sv.quit(); subprocess.run(["defaults", "delete", sv.SUITE, "sync.folder"]); sv.launch()
         go("Kitchen")
         choose("Work")
-        t.ok("later: moved here meanwhile", "Kitchen" in inside()["Work"], inside())
+        t.ok("later: moved, never having synced", inside()["Work"] == ["Work", "Kitchen"], inside())
+        pair(far, "start", folder=cloud); pair(far, "sync")
+        t.ok("later: iCloud has the other Mac's Kitchen", "Kitchen" in record(), record())
+        pair(sv, "start", folder=cloud); pair(sv, "fetch"); pair(sv, "sync")
+        space("new", personal(), name="Garden"); time.sleep(0.6)
+        pair(sv, "sync"); pair(far, "fetch")
+        t.ok("later: on here: Kitchen isn't said to be deleted", "Kitchen" in record() and "Garden" in theirs(far) and "Kitchen" in theirs(far), (record(), theirs(far)))
+        t.ok("later: nor is it here twice", inside() == {"Personal": ["Home", "Garden"], "Work": ["Work", "Kitchen"]}, inside())
+        profile("delete", personal(), name="Work"); time.sleep(1.5)
+        space("new", personal(), name="Shed"); time.sleep(0.6)
+        pair(sv, "sync"); pair(far, "fetch")
+        t.ok("later: Work deleted here, Kitchen with it: the other Mac keeps its own",
+             inside() == {"Personal": ["Home", "Garden", "Shed"]} and "Shed" in theirs(far) and "Kitchen" in theirs(far), (inside(), theirs(far)))
+        pair(sv, "stop"); pair(far, "stop")
+    finally:
+        far.finish()
+        shutil.rmtree(cloud, ignore_errors=True)
+    sv.quit()
+
+    shared = tempfile.mkdtemp(prefix="lun-later-")
+    world()
+    far = copied("-b", sync_folder=shared)
+    try:
+        go("Kitchen")
+        choose("Work")
         sv.quit(); put("sync.folder", shared); sv.launch()
-        space("new", next(w["n"] for w in windows() if w["profile"] == "Personal"), name="Garden")
-        t.ok("later: the folder on again, and it syncs", until(lambda: "Garden" in theirs(), 60), (theirs(), inside()))
-        time.sleep(4)
-        t.ok("later: the other Mac keeps Kitchen, once", theirs().count("Kitchen") == 1, theirs())
+        space("new", personal(), name="Garden")
+        t.ok("later: a folder on, and it syncs", until(lambda: "Garden" in theirs(far), 60), (theirs(far), inside()))
+        t.ok("later: the other Mac keeps Kitchen, once", theirs(far).count("Kitchen") == 1, theirs(far))
         ids = [s["id"] for s in disk("spaces.json")]
         t.ok("later: and here it is where it went, once", "Kitchen" in inside()["Work"] and "Kitchen" not in inside()["Personal"] and len(ids) == len(set(ids)), (inside(), ids))
+        there = next(w["n"] for w in windows() if w["profile"] == "Work")
+        go("Kitchen", there); space("delete", there); time.sleep(1)
+        t.ok("later: deleted here", not any("Kitchen" in s for s in inside().values()), inside())
+        space("new", personal(), name="Shed")
+        t.ok("later: which syncs", until(lambda: "Shed" in theirs(far), 60), (theirs(far), inside()))
+        t.ok("later: and the other Mac keeps its own", theirs(far).count("Kitchen") == 1, theirs(far))
+        sv.quit(); sv.launch()
+        space("new", personal(), name="Porch")
+        t.ok("later: after a relaunch too", until(lambda: "Porch" in theirs(far), 60) and "Kitchen" in theirs(far), theirs(far))
+        t.ok("later: and it hasn't come back here", not any("Kitchen" in s for s in inside().values()), inside())
     finally:
         far.finish()
         shutil.rmtree(shared, ignore_errors=True)
+
+
+def unsaved(t):
+    """What the disk won't take: a file that can't be replaced, as a full
+    disk leaves it. Its copy is made beforehand, so that it isn't what fails."""
+    world(())
+    go("Kitchen")
+    visit("bread")
+    choose("New Profile from This Space…")
+    n = on("Kitchen")["n"]
+    file = Path(sv.SUPPORT, "spaces.json")
+    Path(sv.SUPPORT, "Backups/synced").mkdir(parents=True, exist_ok=True)
+    shutil.copy(file, Path(sv.SUPPORT, f"Backups/synced/spaces.{int(time.time() * 1000)}.json"))
+    subprocess.run(["chflags", "uchg", str(file)], check=True)
+    try:
+        space("undomove", n); time.sleep(1.5)
+        t.ok("unsaved: Undo says it couldn't", "couldn't be saved" in space(window=n)["announcement"], space(window=n)["announcement"])
+    finally: subprocess.run(["chflags", "-R", "nouchg", sv.SUPPORT], check=True)
+    t.ok("unsaved: nothing has moved", inside() == {"Personal": ["Home"], "Kitchen": ["Kitchen"]}, inside())
+    visit("butter", on("Kitchen")["n"])
+    sv.quit(); sv.launch()
+    t.ok("unsaved: and the window went on saving", on("Kitchen") and set(names(on("Kitchen"))) == {"bread", "butter"}, windows())
 
 
 def pictures(t):
@@ -401,7 +469,7 @@ def pictures(t):
 
 t = sv.T()
 try:
-    for case in ([pictures] if PICTURES else [move, made, one, refuse, later]):
+    for case in ([pictures] if PICTURES else [move, made, one, refuse, later, unsaved]):
         if ONLY and case.__name__ not in ONLY: continue
         case(t)
         sv.quit()
