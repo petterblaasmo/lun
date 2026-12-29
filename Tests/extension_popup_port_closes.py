@@ -24,7 +24,7 @@ wrote 25 GB a day (#2858). A local extension that keeps count the same way:
 - the worker's own disconnect reaches the popup;
 - a page that opens a port for each request, 6,000 of them, leaves none open
   in the worker, and doesn't keep what hung on them: its process grew by
-  about 120 MB when it did, and by 75 at most without;
+  about 94 MB when it did, and by 30 without;
 - a website's content scripts keep their ports through all of it;
 - a worker WebKit let go meanwhile starts afresh for the next popup.
 """
@@ -265,7 +265,7 @@ def main():
         grown = megabytes(many) - before
         t.ok("6,000 ports opened and closed, none is left in the worker", state(asker).get("requests") == 0 and sv.ev(many, "window.asked") == 6000,
              (state(asker).get("requests"), sv.ev(many, "window.asked")))
-        t.ok("… nor what hung on them in the page", grown < 97, f"{grown:.0f} MB more")
+        t.ok("… nor what hung on them in the page", grown < 60, f"{grown:.0f} MB more")
         print(f"       ({grown:.0f} MB more)")
         sv.cmd({"do": "close", "id": many})
 
