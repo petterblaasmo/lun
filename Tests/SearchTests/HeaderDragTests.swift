@@ -47,6 +47,8 @@ final class HeaderDragTests: XCTestCase {
         XCTAssertEqual(drag.dragged(to: far, at: 1.04), .window)
         XCTAssertTrue(drag.taken)
         XCTAssertEqual(drag.dragged(to: far, at: 1.05), .taken, "handed over once")
+        XCTAssertNotNil(drag.release())
+        XCTAssertNil(drag.release(), "the page is let go of once")
     }
 
     func testThePagesWhereItIsNoGround() throws {

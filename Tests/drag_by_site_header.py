@@ -14,6 +14,7 @@ the page's own view: nothing is shown and the real mouse is left alone. On a
 test run the window is put where the drag got to, as the system's own window
 drag follows the real pointer.
 """
+import subprocess
 import sys
 import threading
 import time
@@ -104,7 +105,17 @@ PAGES = {
 }
 
 HEARD = script("var heard = []; ['pointerdown','mousedown','pointerup','mouseup','click'].forEach(function (n) {"
-               "addEventListener(n, function (e) { heard.push(n); if (n === 'mousedown') window.late = performance.now() - e.timeStamp; }, true); })")
+               "addEventListener(n, function (e) { heard.push(n === 'click' ? n + ' ' + (e.target.id || e.target.localName) : n); if (n === 'mousedown') window.late = performance.now() - e.timeStamp; }, true); })")
+
+
+# Where the window stands: hidden, or far off every screen once staged.
+HOME = [60, 80]
+
+
+def stage():
+    """The window drawn as if seen, far off every screen: a hidden page draws no frames."""
+    sv.cmd({"do": "fullscreen", "stage": True})
+    HOME[:] = [-20000, -22000]
 
 
 class Site(BaseHTTPRequestHandler):
@@ -118,7 +129,7 @@ class Site(BaseHTTPRequestHandler):
 
 
 def origin(place=False):
-    act = {"action": "frame", "n": 1, "frame": [60, 80, 1200, 800]} if place else {}
+    act = {"action": "frame", "n": 1, "frame": [*HOME, 1200, 800]} if place else {}
     return sv.cmd({"do": "windows", **act})["windows"][0]["frame"]
 
 
@@ -145,6 +156,9 @@ def main():
         origin(place=True)
         tab = sv.cmd({"do": "split", "action": "open", "url": f"{base}/0"})["resultID"]
         sv.cmd({"do": "select", "id": tab}); sv.cmd({"do": "wait", "id": tab, "seconds": 10})
+        stage()
+        sv.ev(tab, "window.n = 0; (function f() { n++; requestAnimationFrame(f); })(); 1"); time.sleep(0.5)
+        t.ok("the page draws its frames", sv.ev(tab, "n") > 10, sv.ev(tab, "n"))
         left = left_edge()
         t.ok("the page is beside the column, up to the window's top", left is not None, left)
         for n, (name, case) in enumerate(PAGES.items()):
@@ -161,13 +175,14 @@ def main():
                      heard and heard[0] == "pointerdown" and heard.count("pointerup") == 1
                      and heard.count("mouseup") == heard.count("mousedown"), heard)
             if case[1]:
-                t.ok(f"{name}: and no click", "click" not in heard, heard)
+                # As after any press let go elsewhere, the page as a whole may hear one.
+                t.ok(f"{name}: and no click on its header", heard[4:] in ([], ["click html"]), heard)
 
         sv.cmd({"do": "go", "id": tab, "url": f"{base}/0"}); sv.cmd({"do": "wait", "id": tab, "seconds": 10}); time.sleep(0.3)
         sv.ev(tab, "heard.length = 0; 1")
         t.ok("a shaky click on the ground doesn't move the window", not drag(left + 590, by=2))
         heard = sv.ev(tab, "heard")
-        t.ok("a shaky click on the ground is the page's", heard == ["pointerdown", "mousedown", "pointerup", "mouseup", "click"], heard)
+        t.ok("a shaky click on the ground is the page's", heard == ["pointerdown", "mousedown", "pointerup", "mouseup", "click h"], heard)
         t.ok("nor does a double-click's drag", not drag(left + 590, clicks=2))
         t.ok("nor one from below the header", not drag(left + 590, y=120))
         t.ok("after them, a drag on it still does", drag(left + 590))
@@ -178,12 +193,16 @@ def main():
         sv.sp("pair", id=other, **{"with": tab}, side="right"); time.sleep(0.5)
         t.ok("a pane of a Split View doesn't move the window", not drag(left + 200))
         sv.quit()
+        HOME[:] = [60, 80]
 
         # Lun's own bar above the page: that is what moves the window.
-        sv.setup(sidebar=True, toolbar=True); sv.launch()
+        sv.setup(sidebar=True)
+        subprocess.run(["defaults", "write", sv.SUITE, "address.place", "-string", "page"])
+        sv.launch()
         origin(place=True)
         tab = sv.cmd({"do": "split", "action": "open", "url": f"{base}/0"})["resultID"]
         sv.cmd({"do": "select", "id": tab}); sv.cmd({"do": "wait", "id": tab, "seconds": 10}); time.sleep(0.3)
+        t.ok("Lun's own bar lies above the page", not sv.cmd({"do": "hit", "x": left + 590, "y": 30})["view"].startswith("PageView"))
         t.ok("under Lun's own bar, the header is the page's", not drag(left + 590, y=80))
     finally:
         t.done(); sv.finish()

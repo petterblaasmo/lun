@@ -4650,9 +4650,10 @@ final class PageView: WKWebView, DraftHolder {
     }
 
     override func mouseUp(with event: NSEvent) {
-        if headerDrag?.taken == true { letGoOfHeader(); return }
+        let taken = headerDrag?.taken == true
+        if taken { letGoOfHeader() }
         headerDrag = nil
-        super.mouseUp(with: event)
+        if !taken { super.mouseUp(with: event) }
     }
 
     /// The system's drag keeps the release to itself, and the page is still
@@ -4669,7 +4670,6 @@ final class PageView: WKWebView, DraftHolder {
 
     private func letGoOfHeader() {
         guard let up = headerDrag?.release() else { return }
-        headerDrag = nil
         super.mouseUp(with: up)
     }
 

@@ -43,6 +43,7 @@ final class HeaderDrag {
     let press: NSEvent
     private var answer = Answer.waiting
     private var askedAt: TimeInterval = 0
+    private var released = false
 
     init(press: NSEvent) { self.press = press }
 
@@ -86,10 +87,12 @@ final class HeaderDrag {
         }
     }
 
-    /// The button let go for the page, far outside it: the page isn't left
-    /// with a button held down, nor given a click on its header.
+    /// The button let go for the page, once, far outside it: the page isn't
+    /// left with a button held down, nor given a click on its header.
     func release() -> NSEvent? {
-        NSEvent.mouseEvent(with: .leftMouseUp, location: NSPoint(x: -10_000, y: -10_000), modifierFlags: [],
+        guard !released else { return nil }
+        released = true
+        return NSEvent.mouseEvent(with: .leftMouseUp, location: NSPoint(x: -10_000, y: -10_000), modifierFlags: [],
                            timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: press.windowNumber,
                            context: nil, eventNumber: press.eventNumber, clickCount: 1, pressure: 0)
     }
@@ -158,6 +161,7 @@ final class HeaderDrag {
               if (x >= rects[i].left - 1 && x <= rects[i].right + 1 && y >= rects[i].top - 1 && y <= rects[i].bottom + 1) return false;
             }
           }
+          // Up from there to what is pinned; above that, only what would take a press.
           var wide = document.documentElement.clientWidth * 0.9, bar = null, pin = null, path = [];
           for (var n = e; n; n = up(n)) {
             var s = getComputedStyle(n);
@@ -166,7 +170,7 @@ final class HeaderDrag {
             if (n === document.body || n === document.documentElement) return false;
             path.push(n);
             var r = n.getBoundingClientRect();
-            if (!bar && /auto|scroll/.test(s.overflowX) && n.scrollWidth > n.clientWidth + 1) return false;
+            if (/auto|scroll/.test(s.overflowX) && n.scrollWidth > n.clientWidth + 1) return false;
             if (r.top >= -1 && r.top <= 1 && r.bottom > y && r.bottom <= \(tallest) && r.width >= wide) bar = bar || n;
             else if (bar && /auto|scroll/.test(s.overflowY) && n.scrollHeight > n.clientHeight + 1) return false;
             if (bar && (s.position === 'fixed' || (s.position === 'sticky' && Math.abs(parseFloat(s.top)) <= 1))) pin = n;
