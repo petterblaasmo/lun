@@ -924,11 +924,11 @@ final class Float {
             rewind.frame = NSRect(x: bounds.midX - 25 - 54, y: middle + 6, width: 38, height: 38)
             forward.frame = NSRect(x: bounds.midX + 25 + 16, y: middle + 6, width: 38, height: 38)
 
-            // A call's, in the middle, and clear of the row above when tucked.
+            // A call's, along the foot: in the middle they were over the face.
             let devices = [microphone, camera].filter { !$0.isHidden }
             var x = bounds.midX - (CGFloat(devices.count) * 44 + CGFloat(max(0, devices.count - 1)) * 16) / 2
             for button in devices {
-                button.frame = NSRect(x: x, y: tuckedFrom == nil ? bounds.midY - 22 : 14, width: 44, height: 44)
+                button.frame = NSRect(x: x, y: 14, width: 44, height: 44)
                 x += 60
             }
 
