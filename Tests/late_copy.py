@@ -43,7 +43,11 @@ function copy(what) {
 const worker = new Worker(URL.createObjectURL(new Blob(['onmessage = (e) => setTimeout(() => postMessage(e.data.what), e.data.wait)'])));
 worker.onmessage = (e) => copy(e.data);
 const later = (what, wait) => worker.postMessage({ what, wait });
-addEventListener('message', (e) => { if (e.data === 'copy') copy('told by the page') });
+// The frame copies late too, and tells the page how it went.
+addEventListener('message', (e) => {
+  if (e.data === 'copy') { later('told', 300); const t = setInterval(() => { if (said.told) { clearInterval(t); parent.postMessage({ told: said.told }, '*') } }, 50) }
+  else if (e.data.told) said.told = e.data.told;
+});
 </script>
 <button id=now onclick="copy('now')">Copy at once</button>
 <button id=bubble onclick="later('bubble', 30)">Copy a moment later</button>
@@ -149,9 +153,9 @@ def main():
         clear()
 
         # The page was clicked, its frame from another site was not.
-        frame = "document.querySelector('iframe')"
-        tap(tab, "#tell"); time.sleep(1)
-        t.ok("a frame of another site can't use the page's click", board(BOARD).get("text") == "", (board(BOARD), sv.ev(tab, frame + ".src")))
+        tap(tab, "#tell")
+        t.ok("a frame of another site can't use the page's click", said(tab, "told").startswith("refused"), said(tab, "told"))
+        t.ok("  and writes nothing", board(BOARD).get("text") == "", board(BOARD))
 
         tap(tab, "#late")
         t.ok("six seconds after the click is too late", said(tab, "late", 9).startswith("refused"), said(tab, "late"))
