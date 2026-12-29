@@ -1663,10 +1663,10 @@ struct SideBar: View {
                 .modifier(PinCarried(index: index, cells: cells,
                                      cross: { cross(tab, $0, from: .pins) },
                                      land: { land(tab, $0) },
-                                     done: { taken in
+                                     done: { stays in
                                          guard let shown = squarePlace, shown.tab == tab.id else { return }
                                          squarePlace = nil
-                                         if !taken { browser.moveDisplayedTab(tab, to: shown.place, byHand: true) }
+                                         if stays { browser.moveDisplayedTab(tab, to: shown.place, byHand: true) }
                                      }) { over in
                     squarePlace = browser.gridPlace(tab, over: over).map { (tab.id, $0) }
                 })
@@ -4509,7 +4509,9 @@ struct PinCarried: ViewModifier {
     /// Let go: true when the tabs took it.
     var land: ((CGPoint?) -> Bool)? = nil
     /// Put down, let go or called off, in the same change as it is no longer
-    /// held: true when the tabs took it.
+    /// held: true when it was let go among the squares, and goes where it
+    /// was shown. Called off it goes nowhere: a square of the space's own
+    /// held over the favourites would be shown by every space.
     var done: ((Bool) -> Void)? = nil
     /// A Button also fires its press when a carry is let go over it.
     var button = false
@@ -4572,13 +4574,14 @@ struct PinCarried: ViewModifier {
                 withAnimation(Motion.settle) {
                     held = false
                     travel = .zero
-                    done?(taken)
+                    done?(!taken)
                 }
             }
     }
 
-    /// Called off rather than let go: it stays in the cell it was last
-    /// moved to, and nothing is dropped across.
+    /// Called off rather than let go: back in its own cell, as nothing was
+    /// moved while it was carried, and nothing is dropped across. (An
+    /// extension's button moves as it goes: it stays where it had come.)
     private func callOff() {
         CarryGuard.close(ticket)
         guard held else { return }

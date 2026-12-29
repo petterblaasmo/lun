@@ -263,7 +263,7 @@ def calledoff():
     for how in ("calledOff", "escape"):
         carry([[18, 16], [18 - 38 * 2 - 6, 16]], strip=True, wide=True, row=id_of("y"), **{how: True})
         same(f"across the top, {how}")
-    sv.cmd({"do": "settings", "set": "tabs.layout", "value": "side"}); time.sleep(0.4)
+    sv.cmd({"do": "settings", "set": "tabs.layout", "value": "left"}); time.sleep(0.4)
     for name in "xy": pin(id_of(name), listed=True)
     time.sleep(0.4); was = pins(), rows()
     t.ok("calledoff: x and y as rows", was == ("suxy", "xy"), was)
