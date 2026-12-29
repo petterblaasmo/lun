@@ -84,4 +84,37 @@ final class EscapeStopsLoadingTests: XCTestCase {
         while tab.loading, Date() < until { RunLoop.main.run(until: Date().addingTimeInterval(0.05)) }
         XCTAssertFalse(tab.loading, "Escape the page didn't use stops it")
     }
+
+    /// Stopped the moment it is asked for, before the page's process has
+    /// begun it: WebKit goes on saying that it loads, and the tab doesn't.
+    /// The next page there loads as any other.
+    func testAStopWebKitMissesEndsTheLoadToo() throws {
+        let server = try LocalPageServer([
+            "/late": .init(type: "text/html", body: "late", breaksOff: 0, holds: 20),
+            "/next": .init(type: "text/html", body: "<title>Next</title>next"),
+        ])
+        defer { server.stop() }
+        _ = NSApplication.shared
+        let browser = Browser(record: WindowRecord())
+        browser.welcoming = false
+        defer { browser.closeAll() }
+        func wait(_ done: () -> Bool) {
+            let until = Date().addingTimeInterval(10)
+            while !done(), Date() < until { RunLoop.main.run(until: Date().addingTimeInterval(0.005)) }
+        }
+        let tab = browser.open(server.url("/late"), foreground: true)
+        wait { tab.web.isLoading }
+        XCTAssertTrue(tab.loading)
+        tab.stop()
+        wait { !tab.loading }
+        XCTAssertFalse(tab.loading, "stopped, it no longer says it loads")
+
+        var said: [Bool] = []
+        let watch = tab.nav.$loading.dropFirst().sink { said.append($0) }
+        tab.go(to: server.url("/next"))
+        wait { tab.title == "Next" && !tab.loading }
+        XCTAssertEqual(tab.title, "Next")
+        XCTAssertEqual(said, [true, false], "the next page says when it loads, and when it is in")
+        watch.cancel()
+    }
 }
