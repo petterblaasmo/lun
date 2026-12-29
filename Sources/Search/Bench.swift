@@ -5042,9 +5042,11 @@ final class Bench {
                 return
             }
             // "force": a force click on the element a selector names, in the
-            // tab in front, as far as a hidden run goes (BenchSeams.force).
+            // tab in front or, with "inside", in the peek, as far as a hidden
+            // run goes (BenchSeams.force).
             if let selector = request["force"] as? String {
-                guard let page = browser.active?.built else { answer(["error": "no page in front"]); return }
+                let tab = request["inside"] as? Bool == true ? browser.peekTab : browser.active
+                guard let page = tab?.built else { answer(["error": "no page in front"]); return }
                 page.evaluateJavaScript(Bench.locate(selector)) { value, _ in
                     MainActor.assumeIsolated {
                         guard let at = value as? [Double], at.count == 2 else { answer(["error": "nothing matches \(selector)"]); return }

@@ -4349,9 +4349,12 @@ final class PageView: WKWebView, DraftHolder {
     /// ForcePeek): the peek for a link, where a Shift-click would open one.
     /// Nil is WebKit's own: Look Up on text, and macOS's link preview where
     /// there is no peek to open, as within one. Not asked at all where the
-    /// page takes the press itself (webkitmouseforcewillbegin).
+    /// page takes the press itself (webkitmouseforcewillbegin). NSNull is
+    /// nothing at all: a press beside a peek puts that away, or one under the
+    /// column, whatever lies there on the page (see mouseDown).
     @objc(_immediateActionAnimationControllerForHitTestResult:withType:userData:)
     func forcePress(on hit: NSObject, type: Int, userData: Any?) -> Any? {
+        if covered { return NSNull() }
         guard ForcePeek.known, let link = PageView.link(hit: hit), Browser.peekable(link),
               browser?.peekOpener(for: self) != nil else { return nil }
         return ForcePeek { [weak self] finger in
