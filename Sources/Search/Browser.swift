@@ -12721,6 +12721,7 @@ extension Browser: WKNavigationDelegate, WKUIDelegate {
     func webView(_ webView: WKWebView, didStartProvisionalNavigation navigation: WKNavigation!) {
         if let page = webView as? PageView { page.pendingPage = page.startsNewPage ? navigation : nil }
         (webView as? PageView)?.arrive { $0.started() }
+        popupTab(for: webView)?.loadBegan()
         cancelDisplay(for: webView)
         // What the page behind asked and is still waiting to ask goes with
         // the page: shown later, it would pass for the next page's question.
