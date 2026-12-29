@@ -22,10 +22,14 @@ wrote 25 GB a day (#2858). A local extension that keeps count the same way:
 - what the popup says as it goes, down to unload, arrives before that;
 - both ends see the name the popup gave, and messages go both ways, once;
 - the worker's own disconnect reaches the popup;
+- a page that opens a port for each request, 6,000 of them, leaves none open
+  in the worker, and doesn't keep what hung on them: its process grew by
+  about 120 MB when it did, and by 75 at most without;
 - a website's content scripts keep their ports through all of it;
 - a worker WebKit let go meanwhile starts afresh for the next popup.
 """
 import json
+import re
 import shutil
 import subprocess
 import sys
@@ -53,7 +57,14 @@ FILES = {
     # Proton Pass's message broker, as far as ports go.
     "worker.js": """
 const ports = new Map(), log = [];
+let requests = 0;
 chrome.runtime.onConnect.addListener((port) => {
+  if (port.name === 'request') {
+    requests++;
+    port.onMessage.addListener((m) => port.postMessage(m));
+    port.onDisconnect.addListener(() => requests--);
+    return;
+  }
   ports.set(port.name, port);
   port.onMessage.addListener((m) => {
     log.push(port.name + ' ' + m);
@@ -64,7 +75,7 @@ chrome.runtime.onConnect.addListener((port) => {
 });
 chrome.runtime.onMessage.addListener((m, sender, reply) => {
   if (m === 'state') reply({ open: [...ports.keys()].filter((n) => !n.startsWith('content')),
-                             content: [...ports.keys()].filter((n) => n.startsWith('content')).length, log });
+                             content: [...ports.keys()].filter((n) => n.startsWith('content')).length, log, requests });
 });
 """,
     # Many, so that some share the number WebKit gives the popup's.
@@ -87,6 +98,15 @@ port.onMessage.addListener((m) => heard.push(m));
 port.onDisconnect.addListener(() => closed++);
 for (const last of ['pagehide', 'unload']) addEventListener(last, () => port.postMessage(last));
 port.postMessage('ping');
+""",
+    "many.html": "<!doctype html><title>many</title><script src=many.js></script>",
+    "many.js": """
+const ask = () => new Promise((done) => {
+  const port = chrome.runtime.connect({ name: 'request' });
+  port.onMessage.addListener(() => { port.disconnect(); done(); });
+  port.postMessage('ask');
+});
+window.many = async (n) => { window.asked = 0; for (; window.asked < n;) { await ask(); window.asked++; } };
 """,
     "asker.html": "<!doctype html><title>asker</title>",
 }
@@ -116,6 +136,14 @@ def state(asker):
         if isinstance(got, str): return json.loads(got)
         time.sleep(0.1)
     return {"open": ["no answer"], "content": 0, "log": []}
+
+
+def megabytes(tab):
+    """What the process of a tab's page holds."""
+    pid = next(x["process"] for x in sv.cmd({"do": "tabs"})["tabs"] if x["id"] == tab)
+    said = subprocess.run(["footprint", str(pid)], capture_output=True, text=True).stdout
+    size, unit = re.search(r"Footprint: ([\d.]+) (KB|MB|GB)", said).groups()
+    return float(size) * {"KB": 1 / 1024, "MB": 1, "GB": 1024}[unit]
 
 
 def loaded(name):
@@ -226,6 +254,20 @@ def main():
         t.ok("the panel closed, its port goes", now["open"] == [], now["open"])
         gone = [line for line in now["log"] if line.endswith(" gone")]
         t.ok("no port went twice", len(gone) == len(set(gone)), gone)
+
+        many = sv.cmd({"do": "ext-page", "id": id, "path": "many.html"})["id"]; time.sleep(1.5)
+        before = megabytes(many)
+        sv.ev(many, "many(6000); 1")
+        for _ in range(120):
+            if sv.ev(many, "window.asked") == 6000: break
+            time.sleep(0.5)
+        time.sleep(1.5)
+        grown = megabytes(many) - before
+        t.ok("6,000 ports opened and closed, none is left in the worker", state(asker).get("requests") == 0 and sv.ev(many, "window.asked") == 6000,
+             (state(asker).get("requests"), sv.ev(many, "window.asked")))
+        t.ok("… nor what hung on them in the page", grown < 97, f"{grown:.0f} MB more")
+        print(f"       ({grown:.0f} MB more)")
+        sv.cmd({"do": "close", "id": many})
 
         gone = sv.cmd({"do": "eval", "id": site, "js": "document.documentElement.getAttribute('data-gone') || ''"}).get("value")
         t.ok("the content script's ports are all still open", state(asker)["content"] == 30 and gone == "", (state(asker)["content"], gone))
