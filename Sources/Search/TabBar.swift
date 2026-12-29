@@ -541,6 +541,7 @@ struct TabBar: View {
                                   loose: group == nil ? looseFrames : nil,
                                   outside: { lifted in browser.dragOut(tab, at: TabDrag.shared.pointer(in: browser), tearing: lifted) },
                                   browser: browser, tab: tab,
+                                  limit: tab.pin == nil ? nil : { browser.pinPlace(tab, at: $0) },
                                   showPlace: places ? { showStripPlace(tab, run: run, from: index, to: $0, steps: steps) } : nil,
                                   holding: { now in
                                       carrying = now
@@ -555,7 +556,7 @@ struct TabBar: View {
                     if browser.prefs.usesTabGroups && tab.pin == nil {
                         browser.move(tab, within: group, to: $0)
                     } else {
-                        browser.moveDisplayedTab(tab, to: $0)
+                        browser.moveDisplayedTab(tab, to: $0, byHand: true)
                     }
                 })
                 // After Carried: its piece stays where the tab's place is while
@@ -1730,6 +1731,9 @@ struct Carried: ViewModifier {
     var land: ((CGPoint?) -> Bool)? = nil
     /// Over that block: faint, so the place it opened shows through.
     var faded = false
+    /// The place it would stay in for the one it is carried to: a pin isn't
+    /// shown where it won't hold (Browser.pinPlace).
+    var limit: ((Int) -> Int)? = nil
     /// Called with the place it would take among its own rows, instead of
     /// `move`: the rows are not moved for it, the place shown where it
     /// would land (SideBar.showPlace), and they move once when it is let go.
@@ -1857,7 +1861,8 @@ struct Carried: ViewModifier {
                             }
                             return
                         }
-                        let target = Carried.slot(at: start + travel, carrying: index, in: steps)
+                        let slot = Carried.slot(at: start + travel, carrying: index, in: steps)
+                        let target = limit?(slot) ?? slot
                         // Once for each place passed, whether the rows show
                         // it or move for it, not for each move of the hand.
                         // Off its row (lifted) it passes nobody.

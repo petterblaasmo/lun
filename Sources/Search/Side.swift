@@ -59,10 +59,10 @@ struct SideBar: View {
     var onDrag: (CGFloat?) -> Void = { _ in }
     @State private var onEdge = false
 
-    /// A pin, picked up out of the grid — a separate state from the loose
-    /// rows above, since the two gestures never happen at once but move on
-    /// two different axes.
-
+    /// A square carried along the grid, and where it would stay
+    /// (Browser.gridPlace): the grid is drawn with it there, and the row
+    /// moves once, when it is let go.
+    @State private var squarePlace: (tab: Tab.ID, place: Int)?
 
     /// A tab carried over the pins, or a pin over the tabs, and where it
     /// would land (see PinDrop).
@@ -1635,7 +1635,7 @@ struct SideBar: View {
     /// The grid itself: fixed-size cells, left-aligned, so a half-empty last
     /// row holds its ground rather than stretching to fill it.
     private var pinned: some View {
-        let tabs = pinnedTabs
+        let tabs = squarePlace.map { browser.squares(carrying: $0.tab, to: $0.place) } ?? pinnedTabs
         // A tab carried over the grid: one cell more, and the one it
         // would take left open for it.
         let ghost = ghostSquare
@@ -1662,7 +1662,14 @@ struct SideBar: View {
                 // not the column (idea 31).
                 .modifier(PinCarried(index: index, cells: cells,
                                      cross: { cross(tab, $0, from: .pins) },
-                                     land: { land(tab, $0) }) { browser.move(tab, to: $0) })
+                                     land: { land(tab, $0) },
+                                     done: { taken in
+                                         guard let shown = squarePlace, shown.tab == tab.id else { return }
+                                         squarePlace = nil
+                                         if !taken { browser.moveDisplayedTab(tab, to: shown.place, byHand: true) }
+                                     }) { over in
+                    squarePlace = browser.gridPlace(tab, over: over).map { (tab.id, $0) }
+                })
             }
             if let ghost, let tab = crossingTab {
                 PinGhost(tab: tab, width: all[ghost].width, height: all[ghost].height)
@@ -2066,8 +2073,9 @@ struct SideBar: View {
                                       space: "listed",
                                       cross: { cross(tab, $0, from: .listed) },
                                       land: { land(tab, $0) }, faded: crossing?.tab == tab.id && !ownPlace(tab),
+                                      limit: { browser.pinPlace(tab, at: $0 + squares) - squares },
                                       showPlace: { showPlace(tab, $0, among: index, listed: true) }) {
-                        browser.moveDisplayedTab(tab, to: $0 + squares)
+                        browser.moveDisplayedTab(tab, to: $0 + squares, byHand: true)
                     })
                 }
             }
@@ -4498,6 +4506,9 @@ struct PinCarried: ViewModifier {
     var cross: ((CGPoint) -> Bool)? = nil
     /// Let go: true when the tabs took it.
     var land: ((CGPoint?) -> Bool)? = nil
+    /// Put down, let go or called off, in the same change as it is no longer
+    /// held: true when the tabs took it.
+    var done: ((Bool) -> Void)? = nil
     /// A Button also fires its press when a carry is let go over it.
     var button = false
     let move: (Int) -> Void
@@ -4529,6 +4540,9 @@ struct PinCarried: ViewModifier {
             .gesture(carry, including: button ? .subviews : .all)
             .highPriorityGesture(carry, including: button ? .all : .subviews)
             .onChange(of: carrying) { _, now in if !now { callOff() } }
+            // Its square gone with the button still down: nothing here will
+            // hear the rest of the drag.
+            .onDisappear { callOff() }
     }
 
     /// Measured in the grid's own space, not the square's: a square that
@@ -4552,10 +4566,11 @@ struct PinCarried: ViewModifier {
             }
             .onEnded { value in
                 guard CarryGuard.close(ticket) else { return }
-                _ = land?(value.location)
+                let taken = land?(value.location) == true
                 withAnimation(Motion.settle) {
                     held = false
                     travel = .zero
+                    done?(taken)
                 }
             }
     }
@@ -4569,6 +4584,7 @@ struct PinCarried: ViewModifier {
         withAnimation(Motion.settle) {
             held = false
             travel = .zero
+            done?(false)
         }
     }
 
