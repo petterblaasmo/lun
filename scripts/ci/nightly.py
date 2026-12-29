@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
 """Whether main's last full test run passed, and the night's probes of the app
-itself (probes.yml). release.sh asks before it makes a release: a pull request's own run doesn't show what main does with every
-other one in it, and nobody has to look at the nightly.
+itself (probes.yml). release.sh asks before it makes a release: a pull
+request's own run doesn't show what main does with every other one in it, and
+nobody has to look at the nightly.
 
     scripts/ci/nightly.py [commit]      HEAD unless another is named
     scripts/ci/nightly.py --days 0      as if every run were an old one
