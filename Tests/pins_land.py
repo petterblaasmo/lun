@@ -13,6 +13,7 @@ column_carry.py). `--app PATH` runs another build, `--only NAME` one part.
 - grid: the same with the pinned rows drawn as squares down the column;
 - favourites: a space's own square carried among those every space shows,
   with Favorites on, and one of those carried out behind them;
+- calledoff: a drag taken away or stopped with Escape moves and shares nothing;
 - places: every pin of a row across the top put in every place;
 - bounds: the same with Favorites off, which goes no further than it holds.
 """
@@ -30,9 +31,10 @@ asked = argparse.ArgumentParser()
 asked.add_argument("--app")
 asked.add_argument("--only")
 asked = asked.parse_args()
-if asked.app:
-    sv.APP = str(Path(asked.app).resolve())
-    sv.WEBKIT = sv.copy_apart.webkit(sv.APP)
+# Where it really is: started through a link, a copy runs under the path it
+# points to, and split_view.py found none of its own to quit.
+sv.APP = str(Path(asked.app or sv.APP).resolve())
+sv.WEBKIT = sv.copy_apart.webkit(sv.APP)
 sv.use("pins-land")
 t = sv.T()
 OUT = Path(sv.SUPPORT) / "frames"
@@ -243,6 +245,35 @@ def favourites():
     t.ok("favourites: ⌘Z: a row of this space's again", pins() == "suxyr" and shared() == "su" and rows() == "r", (pins(), shared(), rows()))
 
 
+def calledoff():
+    """A space's own square over the favourites when the drag is taken away
+    (its look changing under the hand, the next press: CarryGuard) or stopped
+    with Escape (across the top, the only place Escape stops a pin's drag),
+    in the grid, across the top and as a row."""
+    squares(True)
+    def same(what, order="suxy", everywhere="su"):
+        now = pins(), shared(), elsewhere()
+        t.ok(f"calledoff: {what}: nothing moved or shared", now == (order, everywhere, everywhere), now)
+    across("y", 1, tiles=True, calledOff=True); same("a square over the favourites")
+    across("y", 2, tiles=True, calledOff=True); same("a square over its neighbour")
+    across("s", 1, tiles=True, calledOff=True); same("a favourite over another")
+    across("y", 1, tiles=True)
+    t.ok("calledoff: let go there after, it is one", pins() == "syux" and shared() == "syu", (pins(), shared()))
+    undo(); same("⌘Z of that")
+    sv.cmd({"do": "settings", "set": "tabs.layout", "value": "top"}); time.sleep(0.4)
+    for how in ("calledOff", "escape"):
+        carry([[18, 16], [18 - 38 * 2 - 6, 16]], strip=True, wide=True, row=id_of("y"), **{how: True})
+        same(f"across the top, {how}")
+    sv.cmd({"do": "settings", "set": "tabs.layout", "value": "left"}); time.sleep(0.4)
+    # Each goes first of the rows.
+    for name in "yx": pin(id_of(name), listed=True)
+    time.sleep(0.4); was = pins(), rows()
+    t.ok("calledoff: x and y as rows", was == ("suxy", "xy"), was)
+    for up in (20, 34, 84):
+        carry([[60, 16], [60, 16 - up]], column=True, row=id_of("y"), calledOff=True)
+        same(f"a row {up} up"); t.ok("calledoff: …still a row", rows() == "xy", rows())
+
+
 def bounds():
     squares(False)
     across("y", 0)
@@ -252,10 +283,13 @@ def bounds():
     holds("bounds", "usyx")
 
 
-PARTS = [strip, places, grid, favourites, bounds]
+PARTS = [strip, places, grid, favourites, calledoff, bounds]
 try:
     for part in PARTS:
-        if asked.only in (None, part.__name__): part()
+        # Each part starts a copy of its own: the one before is quit first.
+        if asked.only in (None, part.__name__): part(); sv.quit()
 finally:
-    t.done(); sv.finish()
+    sv.finish()
+    left = sv.ran & sv.running()
+    t.ok("every copy it started has quit", bool(sv.ran) and not left, (sv.ran, left)); t.done()
 sys.exit(1 if t.failed else 0)
