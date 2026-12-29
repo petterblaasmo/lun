@@ -47,6 +47,9 @@ BOX = "<div id=box style='position:absolute;top:300px;width:40px;height:40px;bac
 # name: (page, whether the window moves, what is done to the page first)
 PAGES = {
     "pinned header": (header(), True),
+    "words beside the ground and under the header": (
+        header("<span style='position:absolute;left:400px;top:20px'>Words</span><span style='position:absolute;left:760px;top:20px'>More</span>",
+               more="<p style='margin-top:70px'>" + "Words to select. " * 200), True),
     "YouTube's, pinned by a holder with no height": (
         "<div style='position:fixed;top:0;width:100%;height:0'><div id=h style='height:56px;background:#dde'>"
         "<div style='display:flex;justify-content:space-between;height:56px'><button>Menu</button><input><button>You</button></div>"
@@ -175,6 +178,8 @@ def main():
                      heard and heard[0] == "pointerdown" and heard.count("pointerup") == 1
                      and heard.count("mouseup") == heard.count("mousedown"), heard)
             if case[1]:
+                picked = sv.ev(tab, "String(getSelection())")
+                t.ok(f"{name}: and nothing selected", picked == "", picked)
                 # As after any press let go elsewhere, the page as a whole may hear one.
                 t.ok(f"{name}: and no click on its header", heard[4:] in ([], ["click html"]), heard)
 

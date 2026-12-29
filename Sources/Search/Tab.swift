@@ -4619,6 +4619,8 @@ final class PageView: WKWebView, DraftHolder {
               let window, !window.styleMask.contains(.fullScreen), fullscreenState == .notInFullscreen, magnification < 1.01,
               HeaderDrag.atTop(gap: window.frame.height - convert(bounds, to: nil).maxY),
               let spot = HeaderDrag.spot(self, event.locationInWindow),
+              // A hand's: an agent's press is made up, and moves no window.
+              Store.testing || NSEvent.pressedMouseButtons & 1 != 0,
               // The page in front alone: not a small window's, a peek's or a pane's.
               let browser, browser.active?.built === self, !browser.peekInFront, browser.visibleTabIDs.count == 1
         else { return }
