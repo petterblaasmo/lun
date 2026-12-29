@@ -11323,6 +11323,12 @@ final class Browser: NSObject, ObservableObject {
         }
     }
 
+    /// ⌘T's floating field, nothing typed, on the New Tab row it picks by
+    /// itself (guess): no row you went to.
+    var onRowItCameUpOn: Bool {
+        launching && typing.pickedByTyping && typed.trimmingCharacters(in: .whitespaces).isEmpty
+    }
+
     private func guess() {
         // Only ever under an empty field's places (see weekTip).
         var tip: FirstWeek.Tip?
@@ -12715,6 +12721,7 @@ extension Browser: WKNavigationDelegate, WKUIDelegate {
     func webView(_ webView: WKWebView, didStartProvisionalNavigation navigation: WKNavigation!) {
         if let page = webView as? PageView { page.pendingPage = page.startsNewPage ? navigation : nil }
         (webView as? PageView)?.arrive { $0.started() }
+        popupTab(for: webView)?.loadBegan()
         cancelDisplay(for: webView)
         // What the page behind asked and is still waiting to ask goes with
         // the page: shown later, it would pass for the next page's question.

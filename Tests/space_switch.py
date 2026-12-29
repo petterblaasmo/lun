@@ -113,9 +113,10 @@ try:
         global scale
         r = sv.cmd({"do": "film", "action": "still", "path": f"{out}/{name}", "frames": 2, "every": 0.05})
         image = Image.open(r["frames"][-1]["file"]).convert("L")
-        # The film is the window's corner, 380 points across.
+        # The film is the window's corner, 380 points across; the rows are
+        # what moves, under the address, which stays as it is.
         scale = image.size[0] / 380
-        return image.crop((0, int(40 * scale), image.size[0], image.size[1]))
+        return image.crop((0, int(86 * scale), image.size[0], image.size[1]))
 
     for wheel, how in [(0, "as it came"), (-240, "wheeled up")]:
         if wheel:

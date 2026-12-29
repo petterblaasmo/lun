@@ -9,7 +9,7 @@ A signature says who made an app, not what is in it. This page says what a relea
 `build.sh` does the work, for Apple silicon and, in the releases that have a new Intel build, once more for Intel:
 
 1. Swift's package manager builds the app, `lun` (what a coding agent runs) and the Dock icon's plug-in, for size (`-Osize`). There are no packages from elsewhere. What others wrote and Lun carries is in `Autoconsent/`, `Mermaid/` and [THIRD_PARTY_NOTICES.md](../THIRD_PARTY_NOTICES.md).
-2. The names are taken out of the binaries. From 0.6.15 they are beside the release, in the `dSYM` ZIPs.
+2. The names are taken out of the binaries. From 0.7.0 they are beside the release, in the `dSYM` ZIPs.
 3. The app is signed with a Developer ID (team `VQL4SPXAL3`), and Apple notarises the disk image and the ZIP.
 4. The updater's feed, `appcast.json`, gets the ZIP's and the disk image's SHA-256, and is signed with the same Developer ID. Lun installs an update only when the feed's signature, the ZIP's hash and the new app's signature all hold.
 
@@ -50,7 +50,7 @@ With the Xcode the release's notes name, at `/Applications/Xcode.app`. Another v
 
 ```sh
 git clone https://github.com/petterblaasmo/lun && cd lun
-git checkout v0.6.15
+git checkout v0.7.0
 SEARCH_BENCH=0 ./build.sh
 python3 scripts/compare_builds.py /Applications/Lun.app build/Lun.app
 ```

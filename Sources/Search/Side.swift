@@ -1369,8 +1369,16 @@ struct SideBar: View {
             for tab in drawn.tabs {
                 add(tab.id, .tab(tab, group: drawn.group), lines(tab) * rowHeight, front: tab.id == front)
             }
+            // The room under a coloured group's last tab, as in the column:
+            // without it, all under the group moved down as the space landed.
+            let foot = washFoot(drawn.group, rows: !drawn.tabs.isEmpty)
+            if let last = out.last, foot > 0 {
+                out[out.count - 1] = PreviewLine(id: last.id, kind: last.kind, y: last.y, height: last.height,
+                                                 after: last.after + foot, front: last.front)
+                y += foot
+            }
             if let colour = drawn.group.colour, let last = out.last {
-                tints.append(PreviewTint(id: drawn.group.id, colour: colour, top: top, bottom: last.y + last.height))
+                tints.append(PreviewTint(id: drawn.group.id, colour: colour, top: top, bottom: last.y + last.height + foot))
             }
         }
         if keeps { add("keep", .keep, KeepLine.height) }

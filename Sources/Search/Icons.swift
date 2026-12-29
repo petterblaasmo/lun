@@ -1109,6 +1109,19 @@ final class SVGIcons: NSObject, WKNavigationDelegate {
         return head.contains("<svg")
     }
 
+    /// The SVG with its questions about the look answered. macOS 26.6's WebKit
+    /// gives an SVG in an <img> of a dark view the light look every other
+    /// time, by chance, and a black icon then stayed on a dark column. So
+    /// `prefers-color-scheme` is a width here, one every drawing has or none.
+    nonisolated static func settled(_ data: Data, dark: Bool) -> Data {
+        guard let text = String(data: data, encoding: .utf8) else { return data }
+        func answer(_ look: String, _ yes: Bool, in text: String) -> String {
+            text.replacingOccurrences(of: "prefers-color-scheme\\s*:\\s*\(look)\\b", with: yes ? "min-width: 0px" : "min-width: 99999px",
+                                      options: [.regularExpression, .caseInsensitive])
+        }
+        return Data(answer("light", !dark, in: answer("dark", dark, in: text)).utf8)
+    }
+
     /// The SVG drawn into a square PNG, or nil if it can't be.
     func png(from data: Data) async -> Data? {
         guard data.count <= SVGIcons.limit, let web = await view() else { return nil }
@@ -1118,7 +1131,7 @@ final class SVGIcons: NSObject, WKNavigationDelegate {
             running -= 1
             letGoLater()
         }
-        let source = "data:image/svg+xml;base64," + data.base64EncodedString()
+        let source = "data:image/svg+xml;base64," + SVGIcons.settled(data, dark: dark).base64EncodedString()
         let prefix = "data:image/png;base64,"
         return await withCheckedContinuation { (answer: CheckedContinuation<Data?, Never>) in
             var done = false

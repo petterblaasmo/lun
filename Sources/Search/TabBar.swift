@@ -3060,8 +3060,11 @@ struct TabPress: ViewModifier {
             // opened the tab.
             let opened = TabPress.openedAt.map { ProcessInfo.processInfo.systemUptime - $0 < NSEvent.doubleClickInterval } ?? false
             TabPress.openedAt = nil
+            // Nor a press on the tab's cross, which is the cross's alone: the
+            // tab came to the front to be closed, and the video playing in
+            // the one you were on floated out of its page (#308).
             guard enabled, TabClick.flags.intersection([.command, .control, .shift, .option]).isEmpty,
-                  !TabPress.otherButton else { return }
+                  !TabPress.otherButton, !TabClick.onCross else { return }
             if let again, TabClick.clicks == 2 {
                 selected = false
                 again(opened)
@@ -3287,7 +3290,12 @@ struct CloseClick: NSViewRepresentable {
             guard armed, let event = NSApp.currentEvent,
                   event.type == .leftMouseDown, event.modifierFlags.intersection([.command, .control, .option, .shift]).isEmpty
             else { return nil }
-            return super.hitTest(point)
+            let hit = super.hitTest(point)
+            // Said here and not first in mouseDown: SwiftUI hears the press
+            // before this view is handed it, and the tab answers it at once
+            // (TabPress).
+            if hit != nil { CloseClick.pressedAt = event.timestamp }
+            return hit
         }
 
         override func mouseDown(with event: NSEvent) {

@@ -134,6 +134,8 @@ In the public domain (the painters died long ago), from Wikimedia Commons,
 as lunbrowser.com shows them: 900 px wide, as WebP (JPEG where noted), kept in WhatsNew/ for
 lunbrowser.com/changelog. The app doesn't carry them.
 
+- `balke-vardohus-900.webp`: Vardøhus Fortress, by Peder Balke, about 1870, cropped.
+  https://commons.wikimedia.org/wiki/File:Peder_Balke_-_Vard%C3%B8hus_Fortress_-_NG.M.01321_-_National_Museum_of_Art,_Architecture_and_Design.jpg
 - `baade-winter-900.webp`: Winter, by Knud Baade, 1834, cropped.
   https://commons.wikimedia.org/wiki/File:Knud_Baade_-_Winter_-_NMK.2022.0384_-_National_Museum_of_Art,_Architecture_and_Design.jpg
 - `skredsvig-snow-900.webp`: Snow, by Christian Skredsvig, 1901, cropped.

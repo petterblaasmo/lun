@@ -12,8 +12,8 @@
     "Coverage",
     "Issues"
   ],
-  "version": 5,
-  "display": "1.4",
+  "version": 6,
+  "display": "1.5",
   "api": 1,
   "principal": "SearchDevToolsFull",
   "menu": [

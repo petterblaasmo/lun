@@ -12,6 +12,15 @@ final class IconLookTests: XCTestCase {
         super.setUp()
     }
 
+    func testAnSVGsLookIsSettledBeforeItIsDrawn() {
+        let svg = Data("<svg><style>@media (prefers-color-scheme: dark){a}@media (PREFERS-color-scheme:light){b}</style></svg>".utf8)
+        func settled(_ dark: Bool) -> String { String(decoding: SVGIcons.settled(svg, dark: dark), as: UTF8.self) }
+        XCTAssertEqual(settled(true), "<svg><style>@media (min-width: 0px){a}@media (min-width: 99999px){b}</style></svg>")
+        XCTAssertEqual(settled(false), "<svg><style>@media (min-width: 99999px){a}@media (min-width: 0px){b}</style></svg>")
+        let plain = Data([0xFF, 0xFE, 0x3C])
+        XCTAssertEqual(SVGIcons.settled(plain, dark: true), plain)
+    }
+
     func testATabKeepsItsDarkIconInTheLightUntilItsLightOneComes() async throws {
         _ = NSApplication.shared
         let look = NSApp.appearance

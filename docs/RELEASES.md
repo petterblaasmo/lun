@@ -63,10 +63,10 @@ A release without an Intel build carries the last one's disk image and feed on, 
 
 ## Reading a crash report
 
-The app people run has no names in it, only addresses. From 0.6.15 each release has the names beside it, one ZIP for each chip it was built for: `Lun-0.6.15-dSYM-arm64.zip` for Apple silicon, `Lun-0.6.15-dSYM-x86_64.zip` for Intel. Unzip the one for the report's version and chip, and ask:
+The app people run has no names in it, only addresses. From 0.7.0 each release has the names beside it, one ZIP for each chip it was built for: `Lun-0.7.0-dSYM-arm64.zip` for Apple silicon, `Lun-0.7.0-dSYM-x86_64.zip` for Intel. Unzip the one for the report's version and chip, and ask:
 
 ```sh
-atos -o Lun-0.6.15-dSYM-arm64/Lun.app.dSYM/Contents/Resources/DWARF/Search -arch arm64 -l 0x1004c0000 0x1012c5bc8
+atos -o Lun-0.7.0-dSYM-arm64/Lun.app.dSYM/Contents/Resources/DWARF/Search -arch arm64 -l 0x1004c0000 0x1012c5bc8
 ```
 
-`-l` is the address Lun was loaded at in the report, and after it come the addresses to name, as many as there are. For offsets into Lun rather than addresses, `-offset` takes the place of `-l` and its address. The names are the right ones when `dwarfdump --uuid Lun-0.6.15-dSYM-arm64/Lun.app.dSYM` says the report's UUID for Lun. A crash in Developer Tools is read the same way from `DevToolsFull.bundle.dSYM` in the same ZIP.
+`-l` is the address Lun was loaded at in the report, and after it come the addresses to name, as many as there are. For offsets into Lun rather than addresses, `-offset` takes the place of `-l` and its address. The names are the right ones when `dwarfdump --uuid Lun-0.7.0-dSYM-arm64/Lun.app.dSYM` says the report's UUID for Lun. A crash in Developer Tools is read the same way from `DevToolsFull.bundle.dSYM` in the same ZIP.

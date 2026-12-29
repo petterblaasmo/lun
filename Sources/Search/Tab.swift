@@ -1870,8 +1870,8 @@ final class Tab: ObservableObject, Identifiable, HandsKeysBack {
                 MainActor.assumeIsolated {
                     guard let self else { return }
                     if let page = self.built { page.arrive { $0.loading(page.isLoading) } }
-                    // Or waiting its turn to (see sayLoading).
-                    self.loading = self.built?.isLoading == true || self.waitsTurn
+                    self.missedStop = false
+                    self.sayLoading()
                     self.soundStayed()
                 }
             },
@@ -3026,8 +3026,12 @@ final class Tab: ObservableObject, Identifiable, HandsKeysBack {
     }
 
     private var loadGeneration: UInt64 = 0 {
-        // A load waiting its turn is no longer the one wanted (see awaiting).
-        didSet { if awaiting != nil { awaiting = nil; sayLoading() } }
+        // A load waiting its turn is no longer the one wanted (see awaiting),
+        // and what WebKit says of loading is about a new one.
+        didSet {
+            missedStop = false
+            if awaiting != nil { awaiting = nil; sayLoading() }
+        }
     }
 
     /// `web.load`, checked a moment later rather than trusted outright: a
@@ -3124,7 +3128,21 @@ final class Tab: ObservableObject, Identifiable, HandsKeysBack {
     /// its turn, an agent or an extension waiting for the page waits on, and
     /// it isn't put to sleep as a page with nothing to load.
     private func sayLoading() {
-        loading = built?.isLoading == true || waitsTurn
+        loading = built?.isLoading == true && !missedStop || waitsTurn
+    }
+
+    /// WebKit still says it loads what you stopped, with nothing coming (see
+    /// stop). Until the next load begins, or WebKit says something else.
+    private var missedStop = false
+    /// How many loads WebKit has begun in this tab.
+    private var begun = 0
+
+    /// WebKit began a load (Browser.didStartProvisionalNavigation).
+    func loadBegan() {
+        begun &+= 1
+        guard missedStop else { return }
+        missedStop = false
+        sayLoading()
     }
 
     /// On screen in its window, or about to be: the tab in front, a page of
@@ -3350,7 +3368,20 @@ final class Tab: ObservableObject, Identifiable, HandsKeysBack {
     }
     func stop() {
         loadGeneration &+= 1
-        web.stopLoading()
+        let view = web
+        view.stopLoading()
+        // Stopped before the page's process has begun it — in the first
+        // milliseconds, or half a second on a busy Mac whose process is still
+        // starting — a load is over, and WebKit never says so: isLoading
+        // stays true and the tab's ring went on turning. A stop it did hear
+        // ends the load within a few milliseconds.
+        let token = loadGeneration, before = begun
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.25) { [weak self, weak view] in
+            guard let self, let view, self.loadGeneration == token, self.begun == before, self.built === view, view.isLoading else { return }
+            self.missedStop = true
+            view.arrive { $0.loading(false) }
+            self.sayLoading()
+        }
     }
     /// Straight through, every time. A page that has to be fetched again is
     /// fetched again — nothing is kept behind to make that look otherwise.

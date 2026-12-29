@@ -95,9 +95,10 @@ def dot_tint(image, scale):
 
 
 def rows(image, scale):
-    """The column's rows from the first heading down to the loose tabs,
-    short of the tab in front and the column's edge."""
-    return image.crop((0, int(52 * scale), int(200 * scale), int(370 * scale))).convert("L")
+    """The column's rows from the first heading, under the address (the
+    window's until the space lands), down to the loose tabs, short of the
+    tab in front and the column's edge."""
+    return image.crop((0, int(86 * scale), int(200 * scale), int(370 * scale))).convert("L")
 
 
 def run(name, req, to):
