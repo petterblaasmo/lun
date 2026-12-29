@@ -101,7 +101,7 @@ def near(at, want):
 
 def lift(name):
     id = sv.sp("open", url=f"{sv.BASE}/{name}")["resultID"]
-    until(lambda: sv.ev(id, "!v.paused && v.readyState > 2") is True, 15)
+    until(lambda: sv.ev(id, "!!window.v && !v.paused && v.readyState > 2") is True, 15)
     out = sv.cmd({"do": "float", "action": "lift", "wait": 1.5})
     t.ok(f"{name}: it floats", out["showing"] and out["floating"] == id, out)
     return id

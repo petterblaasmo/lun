@@ -53,6 +53,24 @@ import XCTest
         XCTAssertEqual(page.evaluateScript("heard.length").toInt32(), 0)
     }
 
+    /// Pressed and pulled at once, it is still on its way to where it was
+    /// pressed: stopped there, WebKit left it on its way for good.
+    func testItIsNotStoppedOnItsWaySomewhere() throws {
+        let page = try page()
+        page.evaluateScript(Isolate.seek(to: 20, held: false))
+        page.evaluateScript(Isolate.seek(to: 30, held: true))
+        XCTAssertEqual(log(page), "20")
+        page.evaluateScript("arrive()")
+        XCTAssertEqual(log(page), "20 pause 30")
+        // Let go before it ever got there, it was never stopped.
+        let quick = try self.page()
+        quick.evaluateScript(Isolate.seek(to: 20, held: false))
+        quick.evaluateScript(Isolate.seek(to: 30, held: true))
+        quick.evaluateScript(Isolate.seek(to: 40, held: false))
+        quick.evaluateScript("arrive()")
+        XCTAssertEqual(log(quick), "20 40")
+    }
+
     func testAPausedVideoStaysPaused() throws {
         let page = try page()
         page.evaluateScript("video.paused = true")

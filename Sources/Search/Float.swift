@@ -2621,17 +2621,22 @@ enum Isolate {
             return true;
           }
           if (!drag) {
-            drag = window.__officeFloatDrag = { video: video, played: !video.paused, to: null };
-            drag.next = function () {
-              if (drag.to === null) return;
-              var on = drag.to;
+            drag = window.__officeFloatDrag = { video: video, played: false, still: false, to: null };
+            // Stopped only between two places: WebKit, told to pause as it
+            // sets off for one, may never get there.
+            drag.go = function (to) {
               drag.to = null;
-              video.currentTime = on;
+              if (!drag.still) {
+                drag.still = true;
+                drag.played = !video.paused;
+                if (drag.played) video.pause();
+              }
+              video.currentTime = to;
             };
+            drag.next = function () { if (drag.to !== null) drag.go(drag.to); };
             video.addEventListener('seeked', drag.next);
-            if (drag.played) video.pause();
           }
-          if (video.seeking) drag.to = to; else video.currentTime = to;
+          if (video.seeking) drag.to = to; else drag.go(to);
           return true;
         })();
         """
