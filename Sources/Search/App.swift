@@ -1030,6 +1030,20 @@ struct ContentView: View {
             // The column of tabs is Fold's, in its place beside the page or
             // folded away (see Fold.swift).
 
+            // Brought down over the page in full screen (`revealed`), the bars
+            // take every press on them: between their buttons and round them
+            // it went on to the page beneath, and followed a link there.
+            if revealed > 0 {
+                Color.clear
+                    .contentShape(Rectangle())
+                    .onTapGesture {}
+                    .accessibilityHidden(true)
+                    .frame(height: chrome.height)
+                    .padding(.leading, sideOnRight ? farGap + panelRoom : chrome.width)
+                    .padding(.trailing, sideOnRight ? chrome.width : farGap + panelRoom)
+                    .offset(y: revealed)
+            }
+
             if !browser.sidebar, !browser.folded, fullscreenTab == nil {
                 TabBar(browser: browser)
                     .environment(\.greys, topCard ? .frame : .white)
@@ -1573,7 +1587,8 @@ struct ContentView: View {
             // The column folded away, and out again at the edge (see Fold.swift).
             .overlay(alignment: sideOnRight ? .trailing : .leading) {
                 if fullscreenTab == nil {
-                    Fold(browser: browser, prefs: browser.prefs, onDrag: { [edges] in edges.side = $0 })
+                    Fold(browser: browser, prefs: browser.prefs, onDrag: { [edges] in edges.side = $0 },
+                         underBars: revealed > 0 && chrome.height >= Fold.top)
                 }
             }
             // With the column folded away: back, forward and the address,
