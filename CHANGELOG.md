@@ -60,7 +60,7 @@
 
 ### Faster and lighter
 
-- Lun is about a third smaller to download.
+- Lun is 18% smaller to download, with the longer ad and tracker lists in it.
 - Lun never lets all its pages together take more than about half of the Mac's memory: past that, the page you used longest ago goes to sleep. Pages with sound, calls, downloads or something typed are left alone. A tab's right-click menu says how much memory it holds.
 - Scrolling long, complex pages costs less: on a Wikipedia article the page uses less than half the processor time it did. Pages with many frames and many ads are lighter too.
 - Picking a tab, scrolling a long tab list and clearing history are quicker, most of all with many tabs.

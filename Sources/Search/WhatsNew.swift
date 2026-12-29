@@ -98,7 +98,7 @@ enum WhatsNew {
                 Feature(symbol: "shield", title: "Block ads and trackers", line: "Now with EasyList and EasyPrivacy"),
                 Feature(symbol: "clock.arrow.circlepath", title: "Bring Back a Space", line: "For a week after you delete it, in the File menu"),
             ],
-            more: ["A year of history", "Mute a whole site", "Watch part of a page for changes", "Arc's spaces, tabs and Boosts come along", "A third smaller to download"]
+            more: ["A year of history", "Mute a whole site", "Watch part of a page for changes", "Arc's spaces, tabs and Boosts come along", "18% smaller to download"]
         ),
         Release(
             version: "0.6.14",
