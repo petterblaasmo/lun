@@ -4363,6 +4363,19 @@ final class Bench {
             // the Dock's menu chosen. Reads only, otherwise.
             guard Store.testing else { answer(["error": "menus only works on a --test run"]); return }
             var menus: [String: [String]] = [:]
+            // "item": the one line of that title, whether it can be chosen,
+            // and, with "press", chosen as the pointer would.
+            if let title = request["item"] as? String {
+                let holding = NSApp.mainMenu?.items.compactMap(\.submenu).first { menu in
+                    menu.delegate?.menuNeedsUpdate?(menu)
+                    return menu.items.contains { $0.title == title }
+                }
+                let at = holding?.items.firstIndex { $0.title == title } ?? -1
+                let enabled = at >= 0 && holding?.items[at].isEnabled == true
+                if enabled, request["press"] as? Bool == true { holding?.performActionForItem(at: at) }
+                answer(["menu": holding?.title ?? "", "enabled": enabled])
+                return
+            }
             // Items that put a window in full screen, wherever they are,
             // with their keys and action (#1176). Read, never pressed.
             var fullScreen: [[String: Any]] = []
@@ -6550,6 +6563,7 @@ final class Bench {
             // server, stale or not (film, by drawing the views afresh, shows
             // what they would draw now). "frames" pictures "every" seconds
             // apart; after the first, "action": "space" (⌃N to "index"),
+            // "panel" (the side panel opened on "site", or closed),
             // "swipe" (two fingers, "dx"), "pinfolder" (a folder's menu fold,
             // "name"), "hold" (holdDrag), "land" (links opened behind the page,
             // "urls", and the tab "id" sent to the space at "index"),
@@ -6741,6 +6755,8 @@ final class Bench {
                 if index == (request["at"] as? Int ?? 0) {
                     switch request["action"] as? String {
                     case "fold": browser.toggleFold()
+                    // The side panel opened on "site", or closed.
+                    case "panel": FoldFrames.act("panel", site: (request["site"] as? String).flatMap(URL.init(string:)), in: browser)
                     case "pinfolder":
                         // A pin folder ("name") folded or opened as its
                         // heading's menu does it (Collapse/Expand Folder).

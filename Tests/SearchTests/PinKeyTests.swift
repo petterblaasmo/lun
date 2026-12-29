@@ -40,13 +40,44 @@ final class PinKeyTests: XCTestCase {
         }
     }
 
+    /// Back to Pinned Page (#1790): a pin that wandered goes home, square
+    /// or row; one at its page stays, its letter let be; no other tab moves.
+    func testBackToPinnedPageTakesAPinHome() throws {
+        for rows in [true, false] {
+            // Sites, the page it is pinned at as well: WebKit spells
+            // about:blank's # as %23 once it goes there.
+            let start = URL(string: "https://pin.invalid/home#part")!
+            try withBrowser(rows: rows, at: start) { browser, tab in
+                let away = URL(string: "https://pin.invalid/away#part")!
+                tab.setAddressOptimistically(away)
+                press("tabs.pinHome", browser)
+                XCTAssertEqual(tab.address, away, "a tab that is no pin has no page to go back to")
+
+                browser.pin(tab, listed: rows)
+                let home = try XCTUnwrap(tab.home)
+                tab.setAddressOptimistically(URL(string: "https://pin.invalid/further")!)
+                press("tabs.pinHome", browser)
+                XCTAssertEqual(tab.address, home, rows ? "a row" : "a square")
+
+                press("tabs.pinHome", browser)
+                XCTAssertEqual(tab.address, home)
+                XCTAssertNil(browser.editingPin, "at home, the letter isn't changed as a double-click's is")
+            }
+        }
+    }
+
+    func testBackToPinnedPageHasNoKeyUntilYouGiveItOne() throws {
+        XCTAssertNil(try XCTUnwrap(Command.named("tabs.pinHome")).defaultKey)
+    }
+
     /// As a key of your own runs it, through its command.
     private func press(_ id: String, _ browser: Browser) {
         guard let command = Command.named(id) else { return XCTFail("no \(id) command") }
         command.run(browser)
     }
 
-    private func withBrowser(rows: Bool, _ body: (Browser, Tab) throws -> Void) throws {
+    private func withBrowser(rows: Bool, at start: URL = URL(string: "about:blank#pin")!,
+                             _ body: (Browser, Tab) throws -> Void) throws {
         _ = NSApplication.shared
         NSApp.setActivationPolicy(.prohibited)
         let browser = Browser(record: WindowRecord())
@@ -62,7 +93,7 @@ final class PinKeyTests: XCTestCase {
         prefs.listsPins = rows
         browser.newTab()
         let tab = try XCTUnwrap(browser.tabs.last)
-        tab.restore(url: URL(string: "about:blank#pin")!, title: "Pin")
+        tab.restore(url: start, title: "Pin")
         browser.select(tab)
         try body(browser, tab)
     }
