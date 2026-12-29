@@ -86,13 +86,14 @@ try:
 
     def corners(tag):
         """The card's corner and the column's ground, in the frames where
-        the column is all the way out. Pictured as it comes out: the real
-        pointer, wherever it is, sends a peeked column back in."""
+        the column is all the way out, the pointer said to be over it: the
+        real one, wherever it is, sends a peeked column back in."""
+        sv.cmd({"do": "edgepointer", "x": 60, "down": 300})
         path = f"{os.environ.get('FOLD_CARD_SHOTS', sv.SUPPORT)}/peek-{tag}"
         shot = sv.cmd({"do": "layershot", "path": path, "wide": True, "stage": True,
                        "frames": 16, "every": 1 / 60, "action": "peek"})
         time.sleep(0.4)
-        sv.cmd({"do": "ui", "peek": False}); time.sleep(0.6)
+        sv.cmd({"do": "edgepointer"}); sv.cmd({"do": "ui", "peek": False}); time.sleep(0.6)
         s = shot["scale"]
         found = []
         for f in shot["frames"]:

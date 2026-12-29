@@ -101,6 +101,12 @@ def stays(name):
              min(down) >= 17.9 and max(down) <= 24.1 and max(steps) <= 3, (min(down), max(down), max(steps)))
 
 
+def over(column):
+    """The pointer said to be over the column: the Mac's own, wherever it is,
+    sends a column out over the page back in. Or the Mac's own again."""
+    sv.cmd({"do": "edgepointer", **({"x": 60, "down": 300} if column else {})})
+
+
 # The fade ends on a spring's tail, at 0.99994: nothing a screen can show.
 WHOLE = 0.998
 
@@ -130,13 +136,13 @@ try:
         t.ok(f"{name}: folded, at the start of the row", not hidden and near(lights, ROW), (hidden, lights))
         picture(f"{name.replace(' ', '-')}-folded")
         # The column out over the page has them in its own corner.
-        sv.cmd({"do": "ui", "peek": True}); time.sleep(0.4)
+        over(True); sv.cmd({"do": "ui", "peek": True}); time.sleep(0.4)
         hidden, lights = at_rest()
         gap = 8 if cards else 0
         t.ok(f"{name}: the column out over the page, in its corner",
              not hidden and near(lights, [[x + gap, y + gap] for x, y in CORNER]), (hidden, lights))
         picture(f"{name.replace(' ', '-')}-peek")
-        sv.cmd({"do": "ui", "peek": False}); time.sleep(0.4)
+        over(False); sv.cmd({"do": "ui", "peek": False}); time.sleep(0.4)
         t.ok(f"{name}: and back in the row after", near(at_rest()[1], ROW), at_rest())
         # A page filling the window takes the row, and so do the settings
         # that have none: the buttons go with the column there.
@@ -161,7 +167,7 @@ try:
     sv.cmd({"do": "ui", "folded": True}); time.sleep(0.8)
     t.ok("on the right: folded, at the start of the row", not at_rest()[0] and near(at_rest()[1], ROW), at_rest())
     picture("right-folded")
-    sv.cmd({"do": "ui", "peek": True}); time.sleep(0.4)
+    over(True); sv.cmd({"do": "ui", "peek": True}); time.sleep(0.4)
     t.ok("on the right: the column out over the page leaves them there", near(at_rest()[1], ROW), at_rest())
     picture("right-peek")
     sv.cmd({"do": "ui", "peek": False, "folded": False}); time.sleep(0.6)
@@ -171,7 +177,7 @@ try:
     sv.cmd({"do": "ui", "folded": True}); time.sleep(0.8)
     t.ok("icons only: folded, side by side in the row", not at_rest()[0] and near(at_rest()[1], ROW), at_rest())
     picture("icons-folded")
-    sv.cmd({"do": "ui", "peek": True}); time.sleep(0.4)
+    over(True); sv.cmd({"do": "ui", "peek": True}); time.sleep(0.4)
     at = at_rest()[1]
     t.ok("icons only: out over the page, one above the other", len({x for x, _ in at}) == 1 and len({y for _, y in at}) == 3, at)
     picture("icons-peek")
