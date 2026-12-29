@@ -165,13 +165,14 @@ final class HeaderDrag {
           }
           // Nor just beside words: somebody picking them starts a little off
           // them as often as on them.
-          var caret = document.caretRangeFromPoint(x, y), word = caret && caret.startContainer;
-          if (word && word.nodeType === 3 && /\\S/.test(word.data) && word.parentElement && getComputedStyle(word.parentElement).webkitUserSelect !== 'none') {
+          for (var off = -\(beside); off <= \(beside); off += 8) {
+            var caret = document.caretRangeFromPoint(x + off, y), word = caret && caret.startContainer;
+            if (!word || word.nodeType !== 3 || !/\\S/.test(word.data) || !word.parentElement || getComputedStyle(word.parentElement).webkitUserSelect === 'none') continue;
             var line = document.createRange();
             line.selectNodeContents(word);
             var lines = line.getClientRects();
             for (var k = 0; k < lines.length; k++) {
-              if (x >= lines[k].left - \(beside) && x <= lines[k].right + \(beside) && y >= lines[k].top - 1 && y <= lines[k].bottom + 1) return false;
+              if (x + off >= lines[k].left && x + off <= lines[k].right && y >= lines[k].top - 1 && y <= lines[k].bottom + 1) return false;
             }
           }
           // Up from there to what is pinned; above that, only what would take a press.
