@@ -49,7 +49,8 @@ enum Web {
     @MainActor static func release(_ controller: WKUserContentController) {
         for name in [ScrollRelay.name, VeilRelay.name, FormRelay.name, ImageRelay.name, MediaKeys.name,
                      StoreRelay.name, PasskeyRelay.name, MiddleRelay.name, IconRelay.name, PopupGestureRelay.name, DuskRelay.name,
-                     TranslateRelay.name, PageDrafts.name, MeetPiPRelay.name, CardRelay.name, DataRelay.name, SelectionRelay.name, PlayerTrack.name] {
+                     TranslateRelay.name, PageDrafts.name, MeetPiPRelay.name, CardRelay.name, DataRelay.name, SelectionRelay.name, PlayerTrack.name,
+                     LateCopy.name] {
             controller.removeScriptMessageHandler(forName: name, contentWorld: world)
             controller.removeScriptMessageHandler(forName: name, contentWorld: .page)
         }
@@ -1794,6 +1795,7 @@ final class Tab: ObservableObject, Identifiable, HandsKeysBack {
         controller.add(cardRelay, contentWorld: Web.world, name: CardRelay.name)
         controller.add(PageDrafts.shared, contentWorld: Web.world, name: PageDrafts.name)
         controller.addScriptMessageHandler(passkeyRelay, contentWorld: Web.world, name: PasskeyRelay.name)
+        if LateCopy.helps { controller.addScriptMessageHandler(LateCopy.shared, contentWorld: Web.world, name: LateCopy.name) }
         hovered.tab = self
         controller.add(hovered, contentWorld: .defaultClient, name: HoveredLink.name)
         controller.add(middles, contentWorld: Web.world, name: MiddleRelay.name)
@@ -2077,6 +2079,13 @@ final class Tab: ObservableObject, Identifiable, HandsKeysBack {
         // The Return that picks a word in an input method isn't a page's
         // "send" (see CompositionReturn.swift).
         add(CompositionReturn.script, .atDocumentStart, mainFrameOnly: false, in: .page)
+        // Every frame, only where this Mac's WebKit turns down a page that
+        // copies a moment after the click (see LateCopy.swift).
+        if LateCopy.old { add(LateCopy.asOld, .atDocumentStart, mainFrameOnly: false, in: .page) }
+        if LateCopy.helps {
+            add(LateCopy.page, .atDocumentStart, mainFrameOnly: false, in: .page)
+            add(LateCopy.bridge, .atDocumentStart, mainFrameOnly: false, in: Web.world)
+        }
         // Only on Meet, with Settings › Videos › Google Meet's own mini
         // window on: Chrome's little window for a call (see MeetPiP.swift).
         if MeetPiP.applies(url ?? pageAddress) {
