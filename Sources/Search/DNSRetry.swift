@@ -98,6 +98,13 @@ final class DNSRetry {
     /// Whether that page was only asked for, and sent nothing.
     var asksByGET: Bool { asked.map { ["GET", "HEAD"].contains(($0.method ?? "GET").uppercased()) } ?? false }
 
+    /// Whether the tab last went to `url` by a form or anything but a plain
+    /// GET (EmptyAnswer).
+    func askedByForm(_ url: URL) -> Bool {
+        guard let asked, Self.same(asked.url, url) else { return false }
+        return asked.form || !["GET", "HEAD"].contains((asked.method ?? "GET").uppercased())
+    }
+
     /// The field sent the tab to an address it made from what was typed.
     func typedGuess(_ url: URL) { guessed = url }
 
