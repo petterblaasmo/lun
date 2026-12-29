@@ -4380,12 +4380,9 @@ final class PageView: WKWebView, DraftHolder {
     }
 
     /// The press in hand has opened a peek: what the finger does until it
-    /// lifts drags no link and selects no text on the page underneath.
+    /// lifts drags no link and selects no text on the page underneath (see
+    /// mouseDragged).
     private var forced = false
-
-    override func mouseDragged(with event: NSEvent) {
-        if !forced { super.mouseDragged(with: event) }
-    }
 
     /// Where the menu with Peek at Link in it was opened, from the window's
     /// top left: the peek comes out of the link, not of the menu's item.
@@ -4632,6 +4629,7 @@ final class PageView: WKWebView, DraftHolder {
     }
 
     override func mouseDragged(with event: NSEvent) {
+        if forced { return }
         let now = ProcessInfo.processInfo.systemUptime
         switch headerDrag?.dragged(to: event.locationInWindow, at: now) ?? .page {
         case .page: super.mouseDragged(with: event)
