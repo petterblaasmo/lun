@@ -3815,8 +3815,9 @@ final class Browser: NSObject, ObservableObject {
     /// The window a "Pop-up blocked" line is about, and the tab that asked:
     /// clicked, the line opens it as the tab's sign would (PopUnders.swift).
     var announcedPopup: (tab: Tab.ID, popup: BlockedPopup)? { said?.popup }
-    /// The plan of a coding agent's a line says was carried out: Undo on the
-    /// line takes it back (PlanUndo).
+    /// The plan of a coding agent's a line says was carried out, or a space
+    /// moved to this profile: Undo on the line takes it back (PlanUndo,
+    /// SpaceMove).
     var announcedPlan: UUID? { said?.plan }
     /// "Always open notion.so in Work?", after a tab was moved there (see
     /// SpaceRoutes.offer).
@@ -3951,12 +3952,16 @@ final class Browser: NSObject, ObservableObject {
     /// Undo on the line that says a plan was carried out: what ⌘Z does.
     func undoAnnounced() {
         guard announcesPlan else { return }
+        let moved = announcedPlan == SpaceMove.last?.id
         letGoSaid()
-        undoPlan()
+        if moved { SpaceMove.undo(in: self) } else { undoPlan() }
     }
 
     /// Whether that line has an Undo.
-    var announcesPlan: Bool { announcedPlan != nil && announcedPlan == lastPlan?.id && canUndoPlan }
+    var announcesPlan: Bool {
+        guard let id = announcedPlan else { return false }
+        return id == lastPlan?.id && canUndoPlan || id == SpaceMove.last?.id && SpaceMove.canUndo(in: self)
+    }
 
     /// A line no longer true, taken down if it is still up or waiting.
     func takeBack(_ text: String) {
@@ -5982,6 +5987,10 @@ final class Browser: NSObject, ObservableObject {
         record.rows = allRows()
         usesFiles = false
     }
+
+    /// Its profile goes with its space (SpaceMove): it writes nothing more,
+    /// over a row that is another window's by now.
+    func standDown() { retired = true }
 
     /// Its window closed for good, with others open: every page let go.
     func closeAll() {
@@ -8014,6 +8023,20 @@ final class Browser: NSObject, ObservableObject {
         for browser in Browsers.all.filter({ $0 !== self && $0.profileID == profileID }) + [self] {
             browser.drop(ghosts: Set(browser.ghosts.filter { History.kept($0.url).map(back.contains) == true }.map(\.id)))
         }
+    }
+
+    /// Closed in a space that goes to another profile (SpaceMove): out of
+    /// here, and given to the window it goes to.
+    func giveUp(closedIn space: UUID) -> [Ghost] {
+        let going = ghosts.filter { $0.space == space }
+        drop(ghosts: Set(going.map(\.id)))
+        if lastPlan?.space == space { lastPlan = nil }
+        return going
+    }
+
+    func take(closed: [Ghost]) {
+        guard !closed.isEmpty else { return }
+        ghosts = (ghosts + closed).sorted { $0.at < $1.at }
     }
 
     private func drop(ghosts gone: Set<Ghost.ID>) {

@@ -480,6 +480,20 @@ enum ICloudMerge {
         theirs + ours.filter { mine in !theirs.contains { $0.id == mine.id } }
     }
 
+    /// Ours as they go up: with those of the record that live in another
+    /// profile here (`away`), as it has them and where. Left out, they would
+    /// read as deleted, and every other Mac would delete them, sign-ins and
+    /// all.
+    static func carrying(_ ours: [Space], away: Set<UUID>, record: [Space]) -> [Space] {
+        let mine = Set(ours.map(\.id))
+        var out = ours
+        for (at, space) in record.enumerated() where away.contains(space.id) && !mine.contains(space.id) {
+            let after = record[..<at].last { before in out.contains { $0.id == before.id } }
+            out.insert(space, at: after.flatMap { before in out.firstIndex { $0.id == before.id } }.map { $0 + 1 } ?? 0)
+        }
+        return out
+    }
+
     /// Another Mac's spaces met with ours, space by space (#520). `base` is
     /// the list iCloud had as this Mac last knew it: what changed on one
     /// side since then is kept, whichever list is newer. A space made on
@@ -687,6 +701,9 @@ protocol ICloudLocal: AnyObject {
     /// The groups the open tabs are in (see ICloudMerge.groups).
     func openGroups(for pages: [DeviceTabs.Page]) -> [DeviceTabs.Group]?
     func spaces() -> [Space]
+    /// The spaces of other profiles, which don't sync. One iCloud has was
+    /// Personal's once (SpaceMove).
+    func spacesAway() -> Set<UUID>
     /// `removing`: spaces here and not in `spaces` are deleted, as Delete
     /// Space does.
     func adopt(spaces: [Space], removing: Bool)
@@ -723,6 +740,8 @@ extension ICloudLocal {
     func misread() -> Bool { false }
     /// Nothing to copy, for the same.
     func copyLists() -> Bool { true }
+    /// None, for a stand-in with one profile.
+    func spacesAway() -> Set<UUID> { [] }
     /// None, for a stand-in whose spaces each have their own.
     func pinsInEverySpace() -> [PinDef] { [] }
     /// None, for a stand-in that has no groups.
@@ -1411,7 +1430,9 @@ final class ICloudSync: ObservableObject {
             // Mac had (see ICloudLedger.joining).
             if first { ledger.joining = (ledger.joining ?? []).union([key]) }
         }
-        put("spaces", spaces.map(ICloudMerge.forCloud), .spaces, nothing: ICloudMerge.isStart(spaces: spaces))
+        let listed = ICloudMerge.carrying(spaces, away: local.spacesAway(),
+                                          record: ledger.values["spaces"].flatMap { ICloudMerge.decode([Space].self, $0) } ?? [])
+        put("spaces", listed.map(ICloudMerge.forCloud), .spaces, nothing: ICloudMerge.isStart(spaces: spaces))
         let everySpace = local.pinsInEverySpace()
         for space in spaces {
             // The folders before the pins, as they are applied.
@@ -1865,7 +1886,9 @@ final class ICloudSync: ObservableObject {
             let folders = ICloudMerge.adopt(folders: theirs, local: mine, joining: joining)
             if folders != mine { local.adopt(pinFolders: folders, space: space) }
         } else if key == "spaces" {
-            guard let theirs = ICloudMerge.decode([Space].self, data) else { return }
+            guard let came = ICloudMerge.decode([Space].self, data) else { return }
+            // Not one that lives in another profile here: `publish` carries it.
+            let away = local.spacesAway(), theirs = came.filter { !away.contains($0.id) }
             let before = local.spaces()
             let met = joining ? ICloudMerge.union(spaces: theirs, before)
                 : ICloudMerge.merge(spaces: theirs, ours: before, base: base, theirsNewer: theirsNewer)
@@ -2416,6 +2439,8 @@ final class MacSide: ICloudLocal {
     }
 
     func spaces() -> [Space] { Spaces.read(profile: Profile.personalID) }
+
+    func spacesAway() -> Set<UUID> { Spaces.away(from: Profile.personalID) }
 
     func adopt(spaces list: [Space], removing: Bool) {
         let before = spaces()

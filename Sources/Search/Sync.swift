@@ -467,13 +467,16 @@ final class Sync: ObservableObject {
         out.merge(SyncItems.pins(bySpace: bySpace, shared: Pins.shared(profile), base: base)) { a, _ in a }
         out.merge(SyncItems.pinFolders(folders)) { a, _ in a }
         out.merge(SyncItems.bookmarks(Profiles.bookmarks(profile).roots)) { a, _ in a }
-        return out
+        return SyncItems.carrying(out, away: Spaces.away(from: profile), base: base)
     }
 
     /// The merged items made so: spaces first, so pins have their space;
     /// then each space's folders, so pins land in theirs at once.
     static func apply(_ live: [String: String], to profile: Profile) {
         let id = profile.id
+        // Not one that lives in another profile here: it would be there twice.
+        let others = SyncItems.living(Spaces.away(from: id), in: live)
+        let live = live.filter { others[$0.key] == nil }
         let home = profile.home
         let local = Spaces.read(profile: id)
         let spaces = SyncItems.applySpaces(live, to: local, profile: id, home: home)

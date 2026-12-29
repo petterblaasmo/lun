@@ -221,6 +221,45 @@ final class ClosedWindows: ObservableObject {
         write()
     }
 
+    /// A space going to another profile (SpaceMove): its row in each closed
+    /// window of its old one, as a window of the new one closed at the same
+    /// moment, or back in the one it was taken out of. The old lines keep it
+    /// until the space has gone (`takeOut`).
+    func lend(space: UUID, of source: UUID, to target: UUID) {
+        load()
+        let key = space.uuidString
+        var out = list
+        for window in list where window.profile == source {
+            guard let row = window.record.rows[key], row.tabs.contains(where: { $0.pin == nil }) else { continue }
+            if let at = out.firstIndex(where: { $0.profile == target && $0.at == window.at && $0.inFiles != true && $0.record.rows[key] == nil }) {
+                out[at].record.rows[key] = row
+                continue
+            }
+            var record = WindowRecord(space: space)
+            (record.frame, record.folded, record.sidebar) = (window.record.frame, window.record.folded, window.record.sidebar)
+            record.rows = [key: row]
+            var piece = ClosedWindow(record: record, at: window.at, profile: target)
+            (piece.earlier, piece.brief) = (window.earlier, window.brief)
+            out.insert(piece, at: (out.firstIndex { $0.id == window.id } ?? out.count - 1) + 1)
+        }
+        guard out.count != list.count || zip(out, list).contains(where: { $0.record.rows.count != $1.record.rows.count }) else { return }
+        list = out
+        write()
+    }
+
+    /// And out of its old profile's: a window with nothing else goes.
+    func takeOut(space: UUID, of profile: UUID) {
+        let key = space.uuidString
+        guard list.contains(where: { $0.profile == profile && $0.record.rows[key] != nil }) else { return }
+        list = list.compactMap { window in
+            guard window.profile == profile, window.record.rows[key] != nil else { return window }
+            var left = window
+            left.record.rows[key] = nil
+            return left.holds || !window.holds ? left : nil
+        }
+        write()
+    }
+
     /// A window of `profile` has its session files from now on: `showing`,
     /// it opened with what they held, which was its last window closed; or
     /// it brought rows of its own, written over them, and that window's

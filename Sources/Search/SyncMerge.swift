@@ -363,6 +363,49 @@ enum SyncItems {
         SyncMerge.value(String.self, text).flatMap(OKLab.init(hex:)).map(\.hex)
     }
 
+    // MARK: spaces that live in another profile here
+
+    /// The items of `spaces`, in a scope that still has them though they
+    /// live in another profile on this Mac (SpaceMove): each space, its look,
+    /// its pins and its pin folders.
+    static func living(_ spaces: Set<UUID>, in live: [String: String]) -> [String: String] {
+        guard !spaces.isEmpty else { return [:] }
+        let ids = Set(spaces.map(\.uuidString))
+        var pins = Set<String>()
+        for key in live.keys where key.hasPrefix("pin:") {
+            let parts = key.split(separator: ":")
+            if parts.count == 3, ids.contains(String(parts[1])) { pins.insert(String(parts[2])) }
+        }
+        return live.filter { key, _ in
+            let parts = key.split(separator: ":").map(String.init)
+            switch parts.first {
+            case "space", "gradient", "strength", "dial", "owncolour", "grain", "appearance", "pinfolders", "pin", "pinfolder":
+                return parts.count > 1 && ids.contains(parts[1])
+            case "order": return parts.count == 3 && parts[1] == "pins" && ids.contains(parts[2])
+            case "title": return parts.count == 3 && pins.contains(parts[2])
+            case "infolder": return parts.count == 2 && pins.contains(parts[1])
+            default: return false
+            }
+        }
+    }
+
+    /// This Mac's items with those carried along as they were agreed, so
+    /// that none of them reads as deleted here: the other Macs would delete
+    /// the space, with its sign-ins. Its place in the order stays too, or two
+    /// Macs would take turns writing it.
+    static func carrying(_ mine: [String: String], away: Set<UUID>, base: [String: String]) -> [String: String] {
+        let kept = living(away, in: base)
+        let there = Set(away.map(\.uuidString).filter { kept["space:" + $0] != nil })
+        guard !there.isEmpty else { return mine }
+        var out = mine.merging(kept) { a, _ in a }
+        func order(_ items: [String: String]) -> [String] { items[spacesOrder].flatMap { SyncMerge.value([String].self, $0) } ?? [] }
+        let here = order(mine), agreed = order(base)
+        var whole = agreed.filter { there.contains($0) || here.contains($0) }
+        if whole.filter({ !there.contains($0) }) != here { whole = here + whole.filter(there.contains) }
+        out[spacesOrder] = SyncMerge.text(whole)
+        return out
+    }
+
     // MARK: pins
 
     static let sharedSpace = "shared"

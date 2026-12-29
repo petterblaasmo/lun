@@ -47,7 +47,10 @@ final class Profiles: ObservableObject {
     /// unless moved (see move). The order is profiles.json's own.
     @Published private(set) var list: [Profile]
 
-    private init() { list = Profiles.read() }
+    private init() {
+        // Without one a move of a space cut short left (SpaceMove).
+        list = SpaceMove.finished(Profiles.read(), spaces: Spaces.read(), holds: SpaceMove.holds)
+    }
 
     /// More than one: only then does anything about profiles show.
     var several: Bool { list.count > 1 }
@@ -204,6 +207,27 @@ final class Profiles: ObservableObject {
         guard let at = list.firstIndex(where: { $0.id == id }), list[at].home != space else { return }
         list[at].home = space
         write()
+    }
+
+    /// The list as a move of a space makes it (SpaceMove).
+    func adopt(_ list: [Profile]) {
+        self.list = list
+        write()
+    }
+
+    /// A profile made for a space, and off the list since the space went
+    /// back: what little Lun made for it goes. Never a space's, which `delete`
+    /// would erase: it has none.
+    func sweep(_ id: UUID) {
+        guard id != Profile.personalID, !list.contains(where: { $0.id == id }),
+              !Spaces.read().contains(where: { $0.profileID == id }) else { return }
+        if #available(macOS 15.4, *) { Extensions.forgetProfile(id) }
+        Spaces.eraseStore(Profiles.stores.removeValue(forKey: id), id: id)
+        BrowserProxy.shared.forget(route: SpaceProxy.key(profile: id))
+        Profiles.histories.removeValue(forKey: id)?.retire()
+        Profiles.bookmarkLists.removeValue(forKey: id)?.retire()
+        Archive.forget(profile: id)
+        Store.settings.removeObject(forKey: "space.current.\(id.uuidString)")
     }
 
     /// A profile and all it holds, gone: its windows close, its spaces go

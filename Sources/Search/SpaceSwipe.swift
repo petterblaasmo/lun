@@ -885,7 +885,8 @@ struct NewSpaceCard: View {
     static var staged: (name: String, icon: String?, colour: Int, signIns: SignInStart)?
 
     private var saying: String {
-        signIns.saying(home: SignInCopy.home(among: browser.spaces, owns: Spaces.ownsStore))
+        signIns.saying(home: SignInCopy.home(among: browser.spaces, owns: Spaces.ownsStore),
+                       apart: SignInCopy.apart(browser.spaces, owns: Spaces.ownsStore))
     }
 
     var body: some View {

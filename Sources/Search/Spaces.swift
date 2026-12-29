@@ -245,6 +245,13 @@ enum Spaces {
             ?? (profile == Profile.personalID ? Space.firstID : other ?? Space.firstID)
     }
 
+    /// The spaces that live in other profiles than this one. A sync of this
+    /// one that still knows one of them neither takes it in here nor says it
+    /// was deleted (SpaceMove).
+    static func away(from profile: UUID) -> Set<UUID> {
+        Set(read().filter { $0.profileID != profile }.map(\.id))
+    }
+
     /// The whole list, every profile's spaces.
     static func write(_ spaces: [Space]) {
         guard let data = try? JSONEncoder().encode(spaces) else { return }
@@ -1224,6 +1231,7 @@ extension Browser {
             SpaceSwipe.shared.slide(self, to: spaces.count, from: here)
         } else {
             Ask.newSpace(
+                apart: SignInCopy.apart(spaces, owns: Spaces.ownsStore),
                 then: { name, signIns in self.addSpace(named: name, signIns: signIns) },
                 cancelled: { self.cancelSpaceCreation() }
             )
@@ -2327,7 +2335,7 @@ enum SpaceMenu {
 
     private static var actions: [Action] = []
 
-    private static func item(_ title: String, key: String = "", checked: Bool = false, _ run: @escaping () -> Void) -> NSMenuItem {
+    static func item(_ title: String, key: String = "", checked: Bool = false, _ run: @escaping () -> Void) -> NSMenuItem {
         let action = Action(run)
         actions.append(action)
         let item = NSMenuItem(title: title, action: #selector(Action.fire), keyEquivalent: key)
@@ -2486,6 +2494,7 @@ enum SpaceMenu {
         downloads.submenu = places
         menu.addItem(downloads)
         menu.addItem(proxy(for: here, in: browser))
+        if let moving = moving(here, in: browser) { menu.addItem(moving) }
         if browser.canDeleteSpace(here.id) {
             menu.addItem(.separator())
             // Signed in with the others, it has no cookies of its own to erase.
@@ -2555,8 +2564,8 @@ enum Ask {
 
     /// A new space's name, and what it is signed in to — for when the
     /// column isn't there to hold the card.
-    static func newSpace(then: @escaping (String, SignInStart) -> Void, cancelled: @escaping () -> Void) {
-        let question = newSpace()
+    static func newSpace(apart: Bool = false, then: @escaping (String, SignInStart) -> Void, cancelled: @escaping () -> Void) {
+        let question = newSpace(apart: apart)
         question.ask(over: Links.window) { ok in
             let name = question.text.trimmingCharacters(in: .whitespacesAndNewlines)
             guard ok, !name.isEmpty else { cancelled(); return }
@@ -2564,9 +2573,11 @@ enum Ask {
         }
     }
 
-    static func newSpace() -> Question {
+    static func newSpace(apart: Bool = false) -> Question {
         Question("New Space",
-                 detail: "Its own tabs and pins. With a copy it starts signed in to most sites, and signing out there leaves your other spaces as they are. "
+                 detail: "Its own tabs and pins. "
+                    + (apart ? SignInStart.noneShared
+                        : "With a copy it starts signed in to most sites, and signing out there leaves your other spaces as they are.") + " "
                     + SignInStart.stillShared,
                  confirm: "Create", fields: [.init(placeholder: "Work")],
                  choice: .init(label: "Sign-ins:", options: SignInStart.allCases.map(\.nameInMenu)))
