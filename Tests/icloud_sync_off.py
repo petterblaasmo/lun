@@ -36,7 +36,7 @@ try:
     signed = "iCloud.com.lunbrowser.lun" in subprocess.run(
         ["codesign", "-d", "--entitlements", ":-", sv.APP], capture_output=True, text=True).stdout
     t.ok("the signature's iCloud entitlement is seen from inside", s["entitled"] is signed, (s["entitled"], signed))
-    t.ok("Settings says why", s["summary"] == ("Off in a test run" if signed else "Needs a build of Search signed for iCloud"), s["summary"])
+    t.ok("Settings says why", s["summary"] == ("Off in a test run" if signed else "Needs a build of Lun signed for iCloud"), s["summary"])
     s = state(turn="on")
     t.ok("asked to turn on, a test run stays off", (s["on"], s["scheduled"], s["stored"]) == (False, False, False), s)
     found = [f["id"] for f in sv.cmd({"do": "settings", "find": "icloud"})["found"]]

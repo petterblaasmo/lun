@@ -16,7 +16,7 @@ local extensions and a list whose end is cut off:
   the launch after;
 - a list that can't be set aside (its folder takes no changes at launch)
   isn't written over when the folder takes them again and an extension is
-  added; once it can be set aside, at the next launch, it is.
+  added: it is set aside then, as it was, before the new list is written.
 """
 import json
 import os
@@ -109,10 +109,12 @@ def main():
         os.chmod(FOLDER, 0o755)
         add("Three")
         t.ok("the extension added runs", names() == ["Three"], names())
-        t.ok("the damaged list isn't written over", LIST.read_bytes() == bad, LIST.read_bytes()[:80])
+        t.ok("the damaged list isn't written over: it is set aside as it was",
+             aside() == [bad], [p.name for p in FOLDER.iterdir()])
+        t.ok("and the new one saved in its place", listed() == ["Three"], listed())
         sv.quit()
         sv.launch(); started()
-        t.ok("it is set aside at the next launch that can", aside() == [bad], [p.name for p in FOLDER.iterdir()])
+        t.ok("nothing more is set aside at the launch after", names() == ["Three"] and aside() == [bad], (names(), len(aside())))
     finally:
         if FOLDER.exists(): os.chmod(FOLDER, 0o755)
         sv.finish()

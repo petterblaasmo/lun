@@ -69,8 +69,11 @@ RETIRED = {"toolbar.left", "glyph", "tabs.reading", "tabs.newAfterLast", "tabs.l
            "fullscreen.keepsWindow", "pages.120.mode", "pins.home", "pins.peek", "passkeys", "swipe.history",
            # Fixed on (RetiredSettings.fixed).
            "tabs.give", "motion.light", "tabs.popupWindows", "reader.follows", "commandbar", "downloads.button",
-           # Links from other apps open in a tab.
-           "links.little",
+           # Cut in December 2026, at their default or fixed on.
+           "quit.confirm", "sidebar.hides", "layout.cards", "bookmarks.iconsOnly", "tabs.sleep", "tabs.sleep.pace",
+           "field.top", "float.leave", "float.away", "fullscreen.inPlace", "pageZoom", "pages.capture", "pins.list",
+           "start.fresh", "sites.keep", "notifications.ask", "links.peek", "links.peekClick", "autoscroll",
+           "fold.loadingLine", "tabs.switcherLeavesOutPins",
            # The Mac's own text size decides (MacTextSize): a note says so.
            "sidebar.roomy"}
 BEFORE = {k: v for k, v in BEFORE.items() if k not in RETIRED}
@@ -106,7 +109,7 @@ def case_reachable(t):
     t.ok("results carry section and group", found and all(i["page"] and i["groupTitle"] for i in found), found)
     t.ok("…in Browsing › Video", any(i["page"] == "browsing" and i["groupTitle"] == "Video" for i in found))
     shown = [i for i in items if not i["findOnly"]]
-    t.ok("at most ninety-one rows in the sections", 65 <= len(shown) <= 91, len(shown))
+    t.ok("forty rows or so in the sections", 30 <= len(shown) <= 50, len(shown))
     t.ok("eight sections, Themes part of Appearance", len(every["pages"]) == 8 and "themes" not in every["pages"], every["pages"])
     sv.cmd({"do": "ui", "show": "search://settings/themes"}); time.sleep(0.6)
     t.ok("search://settings/themes opens Appearance", settings()["settingsPage"] == "appearance", settings()["settingsPage"])
@@ -172,7 +175,8 @@ def case_merged(t):
     put("tabs.sleep", "never")
     t.ok("Sleep: Never writes tabs.sleep off", read("tabs.sleep") == "0")
     put("tabs.sleep", "later")
-    t.ok("Sleep: Later writes on and the pace", (read("tabs.sleep"), read("tabs.sleep.pace")) == ("1", "later"))
+    t.ok("Sleep: Later writes on and the pace", (read("tabs.sleep"), read("tabs.sleep.pace")) == ("1", "later"),
+         (read("tabs.sleep"), read("tabs.sleep.pace")))
     put("float.own", "tabsOrApps")
     t.ok("Float: Tabs or apps writes both on", (read("float.leave"), read("float.away")) == ("1", "1"))
     put("float.own", "never")
@@ -180,7 +184,8 @@ def case_merged(t):
     put("pins.keep", False)
     t.ok("Pins keep their site off writes both keys", (read("pins.home"), read("pins.peek")) == ("0", "0"))
     put("links.peek", "optionShift")
-    t.ok("Peek: Option-Shift writes on and the click", (read("links.peek"), read("links.peekClick")) == ("1", "optionShift"))
+    t.ok("Peek: Option-Shift writes on and the click", (read("links.peek"), read("links.peekClick")) == ("1", "optionShift"),
+         (read("links.peek"), read("links.peekClick")))
     put("links.peek", "off")
     t.ok("Peek: Off writes links.peek off, keeps the click", (read("links.peek"), read("links.peekClick")) == ("0", "optionShift"))
     # Set Up Like Arc, from a world that is nothing like it: tabs on top
