@@ -363,10 +363,10 @@ enum SyncItems {
         SyncMerge.value(String.self, text).flatMap(OKLab.init(hex:)).map(\.hex)
     }
 
-    // MARK: spaces that live in another profile here
+    // MARK: spaces that went to another profile here
 
     /// The items of `spaces`, in a scope that still has them though they
-    /// live in another profile on this Mac (SpaceMove): each space, its look,
+    /// went to another profile on this Mac (SpaceMove): each space, its look,
     /// its pins and its pin folders.
     static func living(_ spaces: Set<UUID>, in live: [String: String]) -> [String: String] {
         guard !spaces.isEmpty else { return [:] }
@@ -387,6 +387,18 @@ enum SyncItems {
             default: return false
             }
         }
+    }
+
+    /// The spaces some items are of, deleted ones too.
+    static func spaces(in keys: some Sequence<String>) -> Set<UUID> {
+        Set(keys.compactMap { key in
+            let parts = key.split(separator: ":").map(String.init)
+            switch parts.first {
+            case "space", "pin", "pinfolder", "pinfolders": return parts.count > 1 ? UUID(uuidString: parts[1]) : nil
+            case "order": return parts.count == 3 ? UUID(uuidString: parts[2]) : nil
+            default: return nil
+            }
+        })
     }
 
     /// This Mac's items with those carried along as they were agreed, so

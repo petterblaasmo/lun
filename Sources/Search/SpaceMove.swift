@@ -10,7 +10,8 @@ import AppKit
 //
 // THE ORDER, so that Lun ending between any two writes leaves every space in
 // a listed profile, with the sign-ins it had:
-//   1. The lists are copied (Backups.beforeMove). Not copied, nothing is done.
+//   1. The lists are copied (Backups.beforeMove), and it is noted that the
+//      space leaves its profile (SpaceTrail). Not done, nothing is done.
 //   2. Its tabs, from every window, are written to its own file, and only
 //      then are they let go of in windows.json.
 //   3. `writes`: the space that becomes the old profile's home is told it has
@@ -24,9 +25,13 @@ import AppKit
 // SYNC. A space that leaves a profile's list looks deleted to the other Macs,
 // which would delete theirs, sign-ins and history with it. Only Personal goes
 // to iCloud; the folder sync takes every profile. So while either is on, no
-// space leaves or enters a list it syncs (`refusal`). Turned on later, neither
-// says a space is deleted that lives in another profile here, nor takes it in
-// a second time (ICloudMerge.carrying, SyncItems.living).
+// space leaves or enters a list it syncs (`refusal`). Nor does one that has
+// ever synced, though it is off now: the others have it still, and an older
+// Lun on these files would send the deletion. What is left is a Mac copied to
+// another before either synced: there neither sync, turned on later, says a
+// space is deleted that has moved out of its profile, wherever it is by then,
+// nor takes it in a second time (SpaceTrail, ICloudMerge.carrying,
+// SyncItems.living).
 
 @MainActor
 enum SpaceMove {
@@ -37,29 +42,35 @@ enum SpaceMove {
         /// The profile's only one.
         case last
         case iCloud, folder
+        /// Another device may have it, though no sync is on now.
+        case synced
 
         var line: String {
             switch self {
             case .last: "A profile keeps at least one space"
             case .iCloud: "Not while Sync with iCloud is on"
             case .folder: "Not while syncing Macs through a folder"
+            case .synced: "Not once it has synced with your other devices"
             }
         }
     }
 
     /// `target` nil: a new profile, which no sync has. Pure, for the tests.
-    nonisolated static func refusal(from source: UUID, to target: UUID?, spaces: Int, iCloud: Bool, folder: Bool) -> Refusal? {
+    nonisolated static func refusal(from source: UUID, to target: UUID?, spaces: Int, iCloud: Bool, folder: Bool,
+                                    synced: @autoclosure () -> Bool) -> Refusal? {
         if folder { return .folder }
         if iCloud, source == Profile.personalID || target == Profile.personalID { return .iCloud }
+        if synced() { return .synced }
         return spaces > 1 ? nil : .last
     }
 
     /// `leaving` a profile that goes with it (undo): then it may be the last.
-    private static func refusal(from source: UUID, to target: UUID?, leaving: Bool = false) -> Refusal? {
+    private static func refusal(of id: UUID, from source: UUID, to target: UUID?, leaving: Bool = false) -> Refusal? {
         // On is on, though it waits, for a build that can or for a disk.
         let folder = Sync.shared.on || Store.settings.string(forKey: Sync.folderKey)?.isEmpty == false
         return refusal(from: source, to: target, spaces: leaving ? 2 : Spaces.read(profile: source).count,
-                       iCloud: ICloudSync.shared.on, folder: folder)
+                       iCloud: ICloudSync.shared.on, folder: folder,
+                       synced: SpaceTrail.knows(id, in: [source, target].compactMap { $0 }))
     }
 
     // MARK: - the lists, write by write
@@ -139,11 +150,11 @@ enum SpaceMove {
     static func choices(for space: Space, in browser: Browser) -> [Choice]? {
         guard Spaces.ownsStore(space.id), !browser.isPrivate, !browser.isPopup else { return nil }
         let source = browser.profileID
-        if let refused = refusal(from: source, to: nil) { return [.no(refused.line)] }
+        if let refused = refusal(of: space.id, from: source, to: nil) { return [.no(refused.line)] }
         var out: [Choice] = []
         var said: Refusal?
         for profile in Profiles.shared.list where profile.id != source {
-            let refused = refusal(from: source, to: profile.id)
+            let refused = refusal(of: space.id, from: source, to: profile.id)
             said = said ?? refused
             out.append(refused == nil ? .to(profile) : .no(profile.name))
         }
@@ -229,7 +240,7 @@ enum SpaceMove {
         let made = !Profiles.shared.list.contains { $0.id == target.id }
         guard target.id != source.id, Spaces.ownsStore(id), let place = listed.firstIndex(where: { $0.id == id }) else { return false }
         // Asked again: sync may have come on while the question was up.
-        if let refused = refusal(from: source.id, to: made ? nil : target.id) {
+        if let refused = refusal(of: id, from: source.id, to: made ? nil : target.id) {
             browser.announce("“\(listed[place].name)” wasn't moved. \(refused.line)")
             return false
         }
@@ -252,7 +263,7 @@ enum SpaceMove {
         // another space keeps it, and anything besides keeps the space there.
         let alone = Spaces.listed(profile: done.target.id).count < 2
         if alone, !done.made || !isBare(done.target.id, but: done.space) { return false }
-        return refusal(from: done.target.id, to: done.source.id, leaving: alone) == nil
+        return refusal(of: done.space, from: done.target.id, to: done.source.id, leaving: alone) == nil
     }
 
     static func undo(in browser: Browser) {
@@ -280,13 +291,19 @@ enum SpaceMove {
                               in browser: Browser) -> Browser? {
         let start = Lists.now
         guard let space = start.spaces.first(where: { $0.id == id }), !writes.isEmpty else { return nil }
+        var closed: [(window: Browser, ghosts: [Browser.Ghost])] = []
         func failed() -> Browser? {
+            SpaceTrail.back(id, in: source.id)
+            for (window, ghosts) in closed { window.take(closed: ghosts) }
             browser.announce("“\(space.name)” wasn't moved: the change couldn't be saved")
             return nil
         }
         // Last time's other windows may hold tabs of it.
         Browsers.restoreOnce()
         guard landed("spaces.json"), landed("profiles.json"), Backups.own.beforeMove() else { return failed() }
+        // A profile that goes with its space has no sync to mistake it.
+        if !dropping { SpaceTrail.leaves(id, source.id) }
+        guard landed(SpaceTrail.name) else { return failed() }
 
         // Its tabs, from every window, as one row, on disk under its own id.
         let windows = Browsers.saved.filter { $0.profileID == source.id }
@@ -294,20 +311,21 @@ enum SpaceMove {
         for window in windows where window.spaceID == id { window.writeSession(now: true) }
         var row = DeletedSpace.joined(DeletedSpace.rows(of: space, asked: browser), pins: Pins.defs(id))
         // A link's small window has a page of the space's too, in no row.
-        for little in littles(of: id) {
-            if !little.lifted, !little.tab.popup { row.tabs += browser.session([little.tab], active: nil).tabs }
-            little.leave()
+        for little in littles(of: id) where !little.lifted && !little.tab.popup {
+            row.tabs += browser.session([little.tab], active: nil).tabs
         }
-        let closed = windows.flatMap { $0.giveUp(closedIn: id) }
-        for window in windows {
-            // One that goes with its profile writes nothing more.
-            if dropping { window.standDown() } else {
+        // A file that didn't read and is there still is never written over
+        // (Store.held), so the row would be nowhere: no window lets go of it.
+        guard landed("session-\(id.uuidString).json") else { return failed() }
+        closed = windows.map { ($0, $0.giveUp(closedIn: id)) }
+        if !dropping {
+            for window in windows {
                 if window.spaceID == id, let next = window.spaces.first(where: { $0.id != id }) { window.enter(next.id) }
                 window.forget(space: id)
             }
         }
         Session.write(now: true, space: id, row)
-        guard Disk.waiting(for: Session.place(id)) == nil else {
+        guard landed("session-\(id.uuidString).json") else {
             // Kept in memory until there is room, and read from there.
             if !dropping { browser.enter(id) }
             return failed()
@@ -328,13 +346,17 @@ enum SpaceMove {
                 return failed()
             }
         }
+        // Done. Only now does anything close for good, or stop writing.
+        SpaceTrail.back(id, in: target.id)
+        for little in littles(of: id) { little.leave() }
+        if dropping { for window in windows { window.standDown() } }
         ClosedWindows.shared.takeOut(space: id, of: source.id)
         Archive.move(space: id, from: source.id, to: target.id)
         Store.settings.set(id.uuidString, forKey: "space.current.\(target.id.uuidString)")
 
         let shown = window(of: target.id, taking: id, row, from: browser)
         shown.enter(id)
-        shown.take(closed: closed)
+        shown.take(closed: closed.flatMap(\.ghosts))
         if dropping {
             // The one with its files last: another would be given them, and
             // write its own row over the one just moved.

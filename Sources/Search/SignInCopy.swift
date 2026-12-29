@@ -61,9 +61,9 @@ enum SignInStart: CaseIterable {
 
     /// The line under the choice. A space with sign-ins of its own has its
     /// own history too (Spaces.history), but never its own bookmarks or
-    /// extensions: those are its profile's, and it is here, taken for the
-    /// one, that the other was missed (#1958). `home`: the space the copy is of, by name,
-    /// where "your other spaces" could be taken for another (SignInCopy.home).
+    /// extensions: those are its profile's. It says so, as such a space was
+    /// taken for a profile (#1958). `home`: the name of the space the copy is
+    /// of, where "your other spaces" could mean another (SignInCopy.home).
     /// `apart`: every space of the profile has sign-ins of its own, as in
     /// one made from a space (SpaceMove), so there are none to share or copy.
     func saying(home: String? = nil, apart: Bool = false) -> String {

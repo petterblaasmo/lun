@@ -245,11 +245,14 @@ enum Spaces {
             ?? (profile == Profile.personalID ? Space.firstID : other ?? Space.firstID)
     }
 
-    /// The spaces that live in other profiles than this one. A sync of this
-    /// one that still knows one of them neither takes it in here nor says it
-    /// was deleted (SpaceMove).
+    /// The spaces that live in other profiles than this one, and those moved
+    /// out of it that have been deleted since (SpaceTrail). A sync of this one
+    /// that still knows one of them neither takes it in here nor says it was
+    /// deleted (SpaceMove). Never one that is here.
     static func away(from profile: UUID) -> Set<UUID> {
-        Set(read().filter { $0.profileID != profile }.map(\.id))
+        let all = read()
+        return Set(all.filter { $0.profileID != profile }.map(\.id)).union(SpaceTrail.left(profile))
+            .subtracting(all.filter { $0.profileID == profile }.map(\.id))
     }
 
     /// The whole list, every profile's spaces.

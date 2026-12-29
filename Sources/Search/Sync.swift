@@ -262,7 +262,8 @@ final class Sync: ObservableObject {
 
     private var scopes: [String] { ["app"] + Profiles.shared.list.map { Sync.scope($0.id) } }
 
-    nonisolated static func scope(_ profile: UUID) -> String { "profile-" + profile.uuidString }
+    nonisolated private static let scope = "profile-"
+    nonisolated static func scope(_ profile: UUID) -> String { scope + profile.uuidString }
 
     /// What this Mac last agreed with the folder, per scope: in Search's own
     /// folder, never in the shared one.
@@ -293,6 +294,7 @@ final class Sync: ObservableObject {
         // Read by now, whatever this pass asks for first: which of them
         // didn't read is known before anything is stamped as deleted.
         _ = Spaces.read()
+        _ = SpaceTrail.read()
         Pins.load()
         PinFolders.load()
         let misread = Store.misread
@@ -406,6 +408,10 @@ final class Sync: ObservableObject {
         let here = current(SyncMerge.live(base))
         let merged = SyncMerge.pass(current: behind ? SyncMerge.agreed(here, base: base) : here, base: got.state, theirs: got.theirs, device: device, now: now,
                                     understood: SyncItems.understood)
+        // Before the folder has them, or this Mac does.
+        if scope.hasPrefix(Sync.scope), let profile = UUID(uuidString: String(scope.dropFirst(Sync.scope.count))) {
+            SpaceTrail.note(SyncItems.spaces(in: merged.keys), in: profile)
+        }
         let live = SyncMerge.live(merged)
         if live != here { apply(live) }
         // This Mac's file, only when it says something new.

@@ -225,6 +225,10 @@ struct ICloudLedger: Codable, Equatable {
     /// first launch (`reread`), since iCloud won't hand it over again.
     /// Optional, so a ledger from before it reads.
     var unread: [String: Unread]?
+    /// Kept by a build that notes every space it ever held (SpaceTrail),
+    /// this one's emptying included. An older build drops it, and its
+    /// ledger, empty or not, may have held any of Personal's.
+    var noted: Bool?
 
     struct Unread: Codable, Equatable {
         var data: Data
@@ -258,7 +262,7 @@ struct ICloudLedger: Codable, Equatable {
             mine.mac = mac
             return mine
         }
-        return ICloudLedger(folders: true, mac: mac)
+        return ICloudLedger(folders: true, mac: mac, noted: true)
     }
 
     /// Something here, offered: true when it differs from the last JSON
@@ -307,7 +311,7 @@ struct ICloudLedger: Codable, Equatable {
     }
 
     /// Everything forgotten but which device this is.
-    func fresh() -> ICloudLedger { ICloudLedger(device: device, folders: true, mac: mac) }
+    func fresh() -> ICloudLedger { ICloudLedger(device: device, folders: true, mac: mac, noted: true) }
 }
 
 /// Something that tells this Mac from one set up from it with Migration
@@ -701,9 +705,13 @@ protocol ICloudLocal: AnyObject {
     /// The groups the open tabs are in (see ICloudMerge.groups).
     func openGroups(for pages: [DeviceTabs.Page]) -> [DeviceTabs.Group]?
     func spaces() -> [Space]
-    /// The spaces of other profiles, which don't sync. One iCloud has was
-    /// Personal's once (SpaceMove).
+    /// The spaces of other profiles, which don't sync, and those moved to
+    /// one, deleted there or not. One iCloud has was Personal's once
+    /// (SpaceMove).
     func spacesAway() -> Set<UUID>
+    /// iCloud has, or is about to have, these: they stay in Personal from
+    /// now on (SpaceTrail).
+    func synced(_ spaces: Set<UUID>)
     /// `removing`: spaces here and not in `spaces` are deleted, as Delete
     /// Space does.
     func adopt(spaces: [Space], removing: Bool)
@@ -742,6 +750,7 @@ extension ICloudLocal {
     func copyLists() -> Bool { true }
     /// None, for a stand-in with one profile.
     func spacesAway() -> Set<UUID> { [] }
+    func synced(_ spaces: Set<UUID>) {}
     /// None, for a stand-in whose spaces each have their own.
     func pinsInEverySpace() -> [PinDef] { [] }
     /// None, for a stand-in that has no groups.
@@ -952,6 +961,9 @@ final class ICloudSync: ObservableObject {
         }
         if let saved {
             ledger = saved.claimed(by: mac)
+            // Its spaces, and those it may have had, were noted just before
+            // (SpaceTrail.settle, at launch).
+            ledger.noted = true
             if ledger != saved { save() }
         } else {
             ledger = ledger.fresh()
@@ -1049,7 +1061,7 @@ final class ICloudSync: ObservableObject {
         forgetErasing()
         // A new id each time: turning off took the old one's record away,
         // and two Macs cloned before ICloudLedger.mac part this way.
-        ledger = ICloudLedger(folders: true, mac: mac)
+        ledger = ICloudLedger(folders: true, mac: mac, noted: true)
         save()
         begin()
     }
@@ -2196,8 +2208,15 @@ final class ICloudSync: ObservableObject {
     // MARK: kept on disk
 
     private var saving = false
+    /// The spaces `local` has been told have synced.
+    private var told: Set<UUID> = []
 
     private func save() {
+        // Before anything empties the ledger: the others have them still.
+        if let known = ledger.spaces, !known.isSubset(of: told) {
+            told.formUnion(known)
+            local.synced(known)
+        }
         guard file != nil, !saving else { return }
         saving = true
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) { [weak self] in
@@ -2442,6 +2461,8 @@ final class MacSide: ICloudLocal {
 
     func spacesAway() -> Set<UUID> { Spaces.away(from: Profile.personalID) }
 
+    func synced(_ spaces: Set<UUID>) { SpaceTrail.note(spaces, in: Profile.personalID) }
+
     func adopt(spaces list: [Space], removing: Bool) {
         let before = spaces()
         if removing {
@@ -2527,6 +2548,7 @@ final class MacSide: ICloudLocal {
 
     func misread() -> Bool {
         _ = Spaces.read()
+        _ = SpaceTrail.read()
         Pins.load()
         PinFolders.load()
         defer { Store.misread = [] }

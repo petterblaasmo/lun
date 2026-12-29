@@ -4484,6 +4484,8 @@ final class Browser: NSObject, ObservableObject {
             WhatsNew.openIfDue(in: self)
             // Once a day, quietly: is there a newer one?
             Updater.shared.checkIfDue { [weak self] line in self?.announce(line) }
+            // Before either sync: which spaces have been in one.
+            SpaceTrail.settle()
             // With your other Macs, if that is on (see Sync.swift).
             Sync.shared.start()
             // With iCloud, if that is on instead (see ICloudSync.swift).
@@ -5988,8 +5990,8 @@ final class Browser: NSObject, ObservableObject {
         usesFiles = false
     }
 
-    /// Its profile goes with its space (SpaceMove): it writes nothing more,
-    /// over a row that is another window's by now.
+    /// Its profile has gone with its space (SpaceMove): it writes nothing
+    /// more, over a row that is another window's by now.
     func standDown() { retired = true }
 
     /// Its window closed for good, with others open: every page let go.
