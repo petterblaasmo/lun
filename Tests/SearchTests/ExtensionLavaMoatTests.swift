@@ -36,7 +36,7 @@ final class ExtensionLavaMoatTests: XCTestCase {
 
     func testPageConnectsAfterWeakRefIsLockedAway() throws {
         let js = try context(content: false)
-        lockAway(["WeakRef"], in: js)
+        lockAway(["WeakRef", "crypto"], in: js)
         js.evaluateScript("globalThis.port = chrome.runtime.connect();")
         XCTAssertNil(js.exception?.toString())
         XCTAssertEqual(js.evaluateScript("fixture.nativePorts.length")?.toInt32(), 1)
