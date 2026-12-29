@@ -4419,8 +4419,8 @@ final class Bench {
                     "settingsPage": browser.settingsPage.rawValue])
 
         case "greyed":
-            // One item of the menu bar ("in" its menu, "title" how it
-            // starts), as it stands: read, with nothing opened or updated,
+            // One item of the menu bar ("in" its menu, or a submenu there,
+            // "title" how it starts), as it stands: read, with nothing opened or updated,
             // which would put right what a key would have met. "opened": the
             // menu bar told it is being used, as a click on it does, and
             // read once a turn of that has passed. "key": the item's own key
@@ -4428,8 +4428,8 @@ final class Bench {
             // Lun nor the page took: "fired", whether an item answered it.
             guard Store.testing else { answer(["error": "greyed only works on a --test run"]); return }
             guard let main = NSApp.mainMenu, let title = request["title"] as? String,
-                  let item = main.items.first(where: { $0.title == request["in"] as? String })?.submenu?
-                      .items.first(where: { $0.title.hasPrefix(title) })
+                  let menu = main.items.first(where: { $0.title == request["in"] as? String })?.submenu,
+                  let item = (menu.items + menu.items.flatMap { $0.submenu?.items ?? [] }).first(where: { $0.title.hasPrefix(title) })
             else { answer(["error": "no such item"]); return }
             var out: [String: Any] = ["item": item.title, "greyed": !item.isEnabled]
             if request["opened"] as? Bool == true {
