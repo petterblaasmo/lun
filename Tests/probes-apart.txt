@@ -20,6 +20,7 @@
 
 copy_apart  helper  # what every probe asks before it opens an app
 keyboard  helper  # key codes for the keyboard in use
+perf_tools  helper  # what the timed ones share
 probe_settings  helper  # a world's settings file, taken away with it
 run-ci-tests  helper  # runs the unit tests
 
@@ -41,35 +42,45 @@ float_quality  internet  # hls.js and a test stream, for over a minute
 link_menu  internet  # Wikipedia and Twitch
 meet_effects  internet  # Google Meet's own effects script
 onepassword_inline  internet  # 1Password from the store, and only with SEARCH_1PASSWORD=1
+password_managers  internet  # password managers from the store
 site_search  internet  # what duckduckgo.com and search.brave.com say of their search
 store_add_button  internet  # an extension's page in the store
+whats_new  internet  # the notes on lunbrowser.com
 x_login  internet  # x.com's sign-in page
 youtube_black  internet  # youtube.com
 youtube_hold  internet  # youtube.com
 
 arc_many_pins  timing  # how long the browser takes with thousands of pins
 bookmark_redraws  timing  # what a bookmark kept costs with 200 tabs
+extension_cold_start  timing  # an extension's first start
 field_full_window  timing  # how long a field takes to have the keys
 fold_pacing  timing  # every frame of ⌘S
 fold_to_icons_pace  timing  # every frame of ⌘S to icons
 look_pace  timing  # every frame of the colour picker
 mem_at_rest  timing  # memory at rest
 mem_many_tabs  timing  # memory with many tabs
-memory_close  timing  # memory given back
+memory_close  timing  # memory given back, by real sites, so internet too
 nav_click  timing  # a followed link against a typed address
 peek_pace  timing  # every frame of the column out for a look
 perf_many_tabs  timing  # what 50 to 400 tabs cost
 resize_pace  timing  # every frame of a resize
+scroll_cost  timing  # what a scroll costs
 shim_cost  timing  # what the shim costs a page load
 side_hover  timing  # what the pointer over the rows costs
 sleep_shut  timing  # how long the app stops answering, and memory
+sleep_pictures  timing  # what the pictures of sleeping tabs weigh
 space_pace  timing  # every frame of a swipe between spaces
 space_switch_time  timing  # a switch between spaces of many tabs
+uptime_churn  timing  # what is kept as tabs open and close for a week
+video_speed_gaps  timing  # how long the picture stands still as the speed changes
 
 column_carry  pillow 900  # every frame of a carry, looked at pixel by pixel
 drag_copy  pillow
+drag_over  pillow 600
 fold_card  pillow
 group_landing  pillow
+increase_contrast  pillow
+landings  pillow
 pin_folder_fold  pillow
 side_bookmarks_scroll  pillow
 space_empty_ahead  pillow settings  # `defaults write` while Lun runs
@@ -78,6 +89,8 @@ space_roomy  pillow
 space_switch  pillow
 space_switch_paint  pillow
 split_settings_pane  pillow
+tab_lift  pillow
+text_size  pillow
 
 agent_ask  settings  # a site chosen just before Lun is quit
 defaults_write  settings  # `defaults write` while Lun runs
@@ -85,11 +98,20 @@ dusk_offer  settings  # an answer given just before Lun is quit
 extension_optional_grants  settings  # a yes given just before Lun is quit
 extension_worker_cookies  settings  # turns extensions.credentialedFetch off while Lun runs
 fold_to_icons  settings  # a setting changed just before Lun is quit
+panel_lax  settings  # a setting changed just before Lun is quit
+pin_one_page  settings  # what it kept, read after Lun is quit and started again
 private_extensions  settings  # an extension let into private windows just before Lun is quit
+reader_look  settings  # reads each setting the moment it is changed
+settings_layout  settings 900  # reads each setting the moment it is changed
+sync_default  settings  # what was chosen just before Lun is quit
+zen_open_tabs  settings  # what it kept, read after Lun is quit and started again
 
 bench_mcp  alone  # starts worlds of its own, and refuses while another Lun of this build runs
 extension_copies  alone  # quits every Lun of this build when it is done
 
-link_chooser  900  # links into three spaces, over and over, each way
+link_chooser  settings 900  # links into three spaces, over and over, each way
 field_keeps_keys  600  # the field raised in every way there is, three times each
+memory_limit  600  # waits for memory to be given back
+overlay_pointer  900  # the pointer over every kind of thing that lies over a page
 pin_site_card  600  # a pin's card for five kinds of pin, each fresh, on, put down and brought back
+split_view  900  # everything of Split View
