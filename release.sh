@@ -168,7 +168,7 @@ fixed already, have every test run again on main (about half an hour):
 
   gh workflow run ci.yml --ref main
 
-The night's probes, if it was they that failed (about half an hour too):
+The night's probes, if it was they that failed (about three quarters of an hour):
 
   gh workflow run probes.yml --ref main
 
