@@ -2595,13 +2595,14 @@ enum Ask {
     }
 
     /// `returnCancels`: Return is Cancel's, for a yes that can't be undone.
-    static func sure(_ title: String, detail: String, confirm: String, returnCancels: Bool = false, then: @escaping () -> Void) {
+    /// `destructive` false: nothing goes that Undo doesn't bring back.
+    static func sure(_ title: String, detail: String, confirm: String, destructive: Bool = true, returnCancels: Bool = false, then: @escaping () -> Void) {
         if Store.testing, let yes = testing {
             asked.append(title)
             if yes { then() }
             return
         }
-        Question(title, detail: detail, confirm: confirm, destructive: true, returnCancels: returnCancels)
+        Question(title, detail: detail, confirm: confirm, destructive: destructive, returnCancels: returnCancels)
             .ask(over: Links.window) { ok in if ok { then() } }
     }
 

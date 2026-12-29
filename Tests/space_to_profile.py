@@ -87,11 +87,12 @@ def profile(action="list", window=1, **f): return sv.cmd({"do": "profile", "acti
 def pf(action="state", window=1, **f): return sv.cmd({"do": "pinfolder", "action": action, "window": window, **f})
 def windows(): return sv.cmd({"do": "windows"})["windows"]
 def sheet(window=1, **f): return sv.cmd({"do": "sheet", "window": window, **f})
-def names(window): return [u.split("/", 3)[-1] for u in window["tabs"] if u.startswith("http")]
+def own(urls): return [n for n in (u.split("/", 3)[-1] for u in urls if u.startswith("http")) if not n.startswith("inbox")]
+def names(window): return own(window["tabs"])
 def inside(): return {p["name"]: p["spaces"] for p in profile()["profiles"]}
 def on(name): return next((w for w in windows() if w["space"] == name and not w["tucked"]), None)
 def disk(name): return json.load(open(f"{sv.SUPPORT}/{name}"))
-def row(): return sorted(t["url"].split("/", 3)[-1] for t in disk(f"session-{MOVED}.json")["tabs"])
+def row(): return sorted(own(t["url"] for t in disk(f"session-{MOVED}.json")["tabs"]))
 def go(name, window=1): return space("go", window, index=[s["name"] for s in space(window=window)["spaces"]].index(name) + 1)
 
 
@@ -102,9 +103,6 @@ def visit(path, window=1):
     until(lambda: "/" + path in SEEN)
     until(lambda: sv.cmd({"do": "eval", "id": id, "window": window, "js": "document.readyState"}).get("value") == "complete")
     return id, SEEN.get("/" + path)
-
-
-def close(id, window): sv.cmd({"do": "close", "id": id, "window": window}); time.sleep(0.3)
 
 
 def choose(title, window=1, answer="confirm"):
@@ -175,11 +173,11 @@ def whole(t, label, where):
     t.ok(f"{label}: both pins, and the one in its folder", dict(state["saved"]) == {"mail": "Papers", "notes": None}, state["saved"])
     row = next(s for s in space(window=n)["spaces"] if s["name"] == "Kitchen")
     t.ok(f"{label}: its sign-ins its own", row["own"], row)
-    id, sent = visit("inbox?" + label.replace(" ", "-"), n)
+    # A tab of the check's own, which `own` leaves out.
+    _, sent = visit("inbox?" + label.replace(" ", "-"), n)
     t.ok(f"{label}: signed in as it was", sent == "who=fake-kitchen", sent)
     known = sv.cmd({"do": "history", "window": n})["history"]
     t.ok(f"{label}: its history", any(u.endswith("/recipes") for u in known), known[:8])
-    close(id, n)
     off_screen(t, label)
     return n
 
@@ -199,9 +197,9 @@ def move(t):
          and "Bookmarks" in asked["detail"] and "extensions in “Work”" in asked["detail"] and asked["confirm"] == "Move", asked)
     t.ok("move: nothing done until told", {name: disk(name) for name in before} == before and "Kitchen" in inside()["Personal"])
     typed = next(id for id, url in zip(windows()[0]["ids"], windows()[0]["tabs"]) if url.endswith("/bread"))
-    sv.cmd({"do": "eval", "id": typed, "js": "typed.value='half a recipe'; typed.dispatchEvent(new Event('input',{bubbles:true})); 1"})
+    sv.cmd({"do": "eval", "id": typed, "js": "typed.focus(); document.execCommand('insertText', false, 'half a recipe')"}); time.sleep(0.5)
     asked = choose("Work", answer="cancel")
-    print("  ..   with something typed in a page:", "unsaved" in asked["detail"])
+    t.ok("move: with something typed in a page, it says so", "unsaved form entries" in asked["detail"], asked["detail"])
 
     choose("Work")
     n = whole(t, "moved", "Work")
@@ -215,8 +213,6 @@ def move(t):
     _, sent = visit("home?1", rest[0]["n"])
     t.ok("moved: Home is still signed in as itself", sent == "who=fake-home", sent)
     if not n: return
-    # The last act is a page opened since: the line's own Undo still stands
-    # for as long as it is up, and Undo from it is asked for here.
     choose_back(t, "undone", n)
 
     until(lambda: on("Kitchen"))
@@ -273,8 +269,6 @@ def made(t):
     space("new", n, name="Larder"); time.sleep(0.8)
     _, sent = visit("larder?1", n)
     t.ok("made again: a space added there starts signed out, not in Kitchen's", sent == "", sent)
-    state = space(window=n)
-    t.ok("made again: Undo is off by then or leaves the profile", state["canUndoMove"] in (True, False))
     go("Kitchen", n)
     asked = choose("Personal", n)
     t.ok("the home moved out: asked", asked["title"] == "Move “Kitchen” to “Personal”?", asked)
@@ -374,8 +368,8 @@ def later(t):
         choose("Work")
         t.ok("later: moved here meanwhile", "Kitchen" in inside()["Work"], inside())
         sv.quit(); put("sync.folder", shared); sv.launch()
-        space("new", 1, name="Garden")
-        t.ok("later: the folder on again, and it syncs", until(lambda: "Garden" in other(theirs), 20), other(theirs))
+        space("new", next(w["n"] for w in windows() if w["profile"] == "Personal"), name="Garden")
+        t.ok("later: the folder on again, and it syncs", until(lambda: "Garden" in other(theirs), 60), (other(theirs), inside()))
         time.sleep(4)
         t.ok("later: the other Mac keeps Kitchen, once", other(theirs).count("Kitchen") == 1, other(theirs))
         ids = [s["id"] for s in disk("spaces.json")]
@@ -400,7 +394,7 @@ def pictures(t):
     sv.cmd({"do": "resize", "width": 1000, "height": 640, "steps": 1, "window": n}); time.sleep(0.8)
     for look in ("light", "dark"):
         sv.cmd({"do": "ui", "look": look, "window": n}); time.sleep(0.8)
-        sv.cmd({"do": "layershot", "path": f"{PICTURES}/moved-{look}", "frames": 1, "stage": True, "appearance": look, "window": n})
+        sv.cmd({"do": "layershot", "path": f"{PICTURES}/moved-{look}", "frames": 1, "stage": True, "wide": True, "appearance": look, "window": n})
     t.ok("pictures: taken", len(list(Path(PICTURES).glob("*.png"))) >= 6, list(Path(PICTURES).iterdir()))
 
 

@@ -166,7 +166,7 @@ enum SpaceMove {
             let detail = detail(from: source.name, to: target?.name, pins: browser.prefs.showsSharedPins && !Pins.shared(source.id).isEmpty,
                                 unsaved: unsaved, privately: tabs.contains(where: \.shy))
             if let target {
-                Ask.sure("Move “\(space.name)” to “\(target.name)”?", detail: detail, confirm: "Move") {
+                Ask.sure("Move “\(space.name)” to “\(target.name)”?", detail: detail, confirm: "Move", destructive: false) {
                     move(space.id, to: target, in: browser)
                 }
             } else {
