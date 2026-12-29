@@ -221,7 +221,9 @@ struct TabBar: View {
                                 .onChange(of: row.overflowing, initial: true) { _, now in TabBar.scrolls = now }
                                 // Another space's run comes in on its tab,
                                 // not gliding there from where the last was.
-                                .onChange(of: browser.activeID) { _, _ in
+                                // The space too: a pin that stays in front into
+                                // the next one is the same tab.
+                                .onChange(of: [browser.spaceID, browser.activeID]) {
                                     let arrived = revealedSpace != browser.spaceID
                                     revealedSpace = browser.spaceID
                                     reveal(reader, in: geo.size.width, gliding: !arrived)
@@ -419,7 +421,7 @@ struct TabBar: View {
                 .fixedSize()
                 .allowsHitTesting(false)
         } else {
-            page(browser.row(of: browser.spaces[index].id), in: strip)
+            page(browser.arrivingRow(browser.spaces[index].id), in: strip)
         }
     }
 
@@ -2535,7 +2537,7 @@ struct TabMenu: View {
     private func spaceMenu(_ moving: [Tab], within: Bool) -> some View {
         let make: () -> Void = {
             browser.askForSpace { space in
-                send(moving, to: space.id) { browser.switchSpace(to: space.id) }
+                send(moving, to: space.id) { browser.switchSpace(to: space.id, keepsPin: false) }
             }
         }
         if browser.spaces.count < 2 {

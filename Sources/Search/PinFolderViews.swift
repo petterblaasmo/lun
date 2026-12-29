@@ -261,7 +261,7 @@ struct PinFolderHeading: View {
                 Button("New Space…") {
                     browser.askForSpace { space in
                         browser.move(pinFolder: folder.id, toSpace: space.id) {
-                            browser.switchSpace(to: space.id)
+                            browser.switchSpace(to: space.id, keepsPin: false)
                         }
                     }
                 }

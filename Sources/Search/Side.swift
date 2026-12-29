@@ -938,7 +938,7 @@ struct SideBar: View {
     private func mapPage(_ space: UUID, row other: Parked? = nil, owner: Browser? = nil) -> some View {
         let _ = Bench.count("map")
         let here = other == nil && space == browser.spaceID
-        let row = other ?? browser.row(of: space)
+        let row = other ?? browser.arrivingRow(space)
         // Only when it isn't scrolled where the map would draw it anyway,
         // as it is once it has come: told every time, its rows in sight were
         // all made again as a swipe set off.
@@ -1025,6 +1025,7 @@ struct SideBar: View {
                                         browser.columnScrolled = (browser.spaceID, $0)
                                         room.sign.scrolled(to: $0, room: room.height, in: browser.spaceID)
                                     }
+                                    .id(SideBar.topMark)
                                 }
                                 .coordinateSpace(name: "scroll")
                                 // The room or the rows settling just after a
@@ -1036,7 +1037,10 @@ struct SideBar: View {
                                 }
                                 // The tab you go to is the tab you see — ⌘1–⌘9,
                                 // ⇧⌘], a link opening beside the one on screen.
-                                .onChange(of: browser.activeID) { _, id in
+                                // And the space: a pin that stays in front into
+                                // the next one is the same tab.
+                                .onChange(of: [browser.spaceID, browser.activeID]) {
+                                    let id = browser.activeID
                                     // Another space's row is in this same scroll,
                                     // which was still where the last space was
                                     // left: it came in there and then glided down
@@ -1047,14 +1051,14 @@ struct SideBar: View {
                                     guard let id else { return }
                                     let representative = browser.activeSplit?.left ?? id
                                     if arrived {
-                                        scroll(proxy, to: representative, anchor: .center)
+                                        arrive(proxy, at: representative)
                                         // Again a turn later: its rows are placed by
                                         // what they add up to (loose), and the mark
                                         // asked for at once could still be where the
                                         // last space had it.
                                         DispatchQueue.main.async {
                                             guard browser.activeID == id else { return }
-                                            scroll(proxy, to: representative, anchor: .center)
+                                            arrive(proxy, at: representative)
                                         }
                                         room.arrived = Date()
                                         return
@@ -1159,7 +1163,7 @@ struct SideBar: View {
                 .coordinateSpace(name: "column")
                 .animation(Motion.settle, value: crossing)
             } else {
-                preview(browser.parked[browser.spaces[index].id] ?? Parked(tabs: [], active: nil),
+                preview(browser.arrivingRow(browser.spaces[index].id),
                         space: browser.spaces[index].id, marks: browser.bookmarks)
             }
         }
@@ -2693,9 +2697,23 @@ struct SideBar: View {
     private func settleArrival(_ proxy: ScrollViewProxy) {
         guard let at = room.arrived, Date().timeIntervalSince(at) < 0.6,
               let id = browser.activeSplit?.left ?? browser.activeID else { return }
-        scroll(proxy, to: id, anchor: .center)
+        arrive(proxy, at: id)
     }
 
+    /// Where a space's rows stand as it comes in, as the map drew them
+    /// (centred): its tab in front in the middle, or their top under a
+    /// square, which is over the scroll and not in it.
+    private func arrive(_ proxy: ScrollViewProxy, at id: Tab.ID) {
+        if browser.squarePins.contains(where: { $0.id == id }) {
+            room.sign.sent()
+            proxy.scrollTo(SideBar.topMark, anchor: .top)
+        } else {
+            scroll(proxy, to: id, anchor: .center)
+        }
+    }
+
+    /// The scroll's mark for the top of its rows (see arrive).
+    static let topMark = "column-top-mark"
     /// The scroll's mark for the tab in front (see loose).
     static let activeMark = "column-active-mark"
 
