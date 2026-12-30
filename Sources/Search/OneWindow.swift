@@ -249,7 +249,8 @@ extension Browsers {
         bring(next, over: current)
         if next.prefs.usesSpaces {
             next.quietArrival = (id, Date())
-            next.enter(id)
+            // The pin in front there wasn't on screen: nothing to keep up.
+            next.enter(id, keepsPin: false)
         }
     }
 

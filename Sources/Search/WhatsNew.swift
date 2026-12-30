@@ -88,6 +88,19 @@ enum WhatsNew {
     /// Newest first: the card opens on the first and ‹ goes down the list.
     static let releases: [Release] = [
         Release(
+            version: "0.7.4",
+            date: "30 December",
+            headline: "Pins and spaces stay put.",
+            lead: "A pin stays where you let it go, and one you keep in every space stays in front as you change space.",
+            painting: "NEW-900.webp",
+            features: [
+                Feature(symbol: "pin", title: "Pinned tabs", line: "Out of a folder or in among your favourites, where you drop them"),
+                Feature(symbol: "square.stack.3d.up", title: "A pin in every space", line: "Stays in front when you change space"),
+                Feature(symbol: "circle.fill", title: "Tab groups", line: "A dot in their colour, where a folder has its icon"),
+            ],
+            more: ["New spaces and profiles say what each keeps to itself"]
+        ),
+        Release(
             version: "0.7.3",
             date: "30 December",
             headline: "Arc's spaces, found again.",

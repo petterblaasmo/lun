@@ -5448,6 +5448,14 @@ final class Bench {
             } else if request["fold"] as? Bool == true {
                 guard let group else { answer(["error": "no group “\(named)”"]); return }
                 browser.toggleTabGroup(group.id)
+            } else if let into = request["into"] as? String {
+                // Move Group Into, from its heading's menu.
+                guard let group, let other = browser.tabGroups.first(where: { $0.name == into }) else { answer(["error": "no group “\(named)” or “\(into)”"]); return }
+                browser.nestTabGroup(group.id, into: other.id)
+            } else if let on = request["rename"] as? Bool {
+                // Rename Group, from its heading's menu: the field, up or not.
+                guard let group else { answer(["error": "no group “\(named)”"]); return }
+                browser.editingGroupID = on ? group.id : nil
             } else if request["keep"] as? Bool == true {
                 // Keep as Folder, from its heading's menu.
                 guard let group, browser.canKeepAsFolder(group.id) else { answer(["error": "no group “\(named)” to keep"]); return }
@@ -6883,8 +6891,10 @@ final class Bench {
                         }
                         // "option": ⌥ held from the press to the letting go.
                         // "escape": Escape pressed at the last, before it is let go.
+                        // "calledOff": the drag taken away there (CarryGuard).
                         self.handCarry(points, in: held, holding: request["option"] as? Bool == true ? .option : [],
-                                       escaping: request["escape"] as? Bool == true) { sent in hands.append([(CACurrentMediaTime() - started) * 1000] + sent) }
+                                       escaping: request["escape"] as? Bool == true,
+                                       calledOff: request["calledOff"] as? Bool == true) { sent in hands.append([(CACurrentMediaTime() - started) * 1000] + sent) }
                     case "hold": self.holdDrag(request, in: held, of: browser)
                     case "swipe":
                         let dx = request["dx"] as? Double ?? -160
@@ -8252,7 +8262,8 @@ final class Bench {
                 "swipe": Double(browser.spaceSwipe),
                 // Each space off screen as a swipe draws it passing by
                 // (Parked.drawn): its groups, folded or not, and their tabs.
-                "drawn": Dictionary(uniqueKeysWithValues: browser.parked.map { id, row in
+                "drawn": Dictionary(uniqueKeysWithValues: browser.parked.keys.map { id in
+                    let row = browser.arrivingRow(id)
                     let (groups, loose) = row.drawn(groupsOn: browser.prefs.usesTabGroups, splitView: browser.prefs.splitView)
                     return (browser.spaces.first { $0.id == id }?.name ?? id.uuidString, [
                         "groups": groups.map { ["name": $0.group.name, "collapsed": $0.group.collapsed,
@@ -8840,7 +8851,7 @@ final class Bench {
     /// "column"), which never becomes key, so the press is not taken as
     /// the one that would make it so. Told each point as it is sent.
     private func handCarry(_ points: [[Double]], in window: NSWindow, holding keys: NSEvent.ModifierFlags = [], escaping: Bool = false,
-                           told: @escaping ([Double]) -> Void) {
+                           calledOff: Bool = false, told: @escaping ([Double]) -> Void) {
         for (step, at) in points.enumerated() {
             DispatchQueue.main.asyncAfter(deadline: .now() + Double(step) / 60) {
                 let kind: NSEvent.EventType = step == 0 ? .leftMouseDown
@@ -8853,6 +8864,7 @@ final class Bench {
                     pressure: kind == .leftMouseUp ? 0 : 1) else { return }
                 told(at)
                 if escaping, kind == .leftMouseUp { TabDrag.shared.cancel() }
+                if calledOff, kind == .leftMouseUp { CarryGuard.endAll() }
                 TabClick.note(event)
                 window.sendEvent(event)
                 if kind == .leftMouseUp { TabDrag.testPointer = nil }

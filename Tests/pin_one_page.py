@@ -94,10 +94,8 @@ def case_same_document_runs_on(t):
     # Two fingers to the next space: its page shown ahead, then taken.
     swiped = space("swipe", dx=-180)
     t.ok("a swipe takes the next space", swiped["spaceID"] == swiped["spaceIDs"][1], swiped["spaceID"])
-    t.ok("…its own tab in front", front(swiped)["url"].endswith("/second-loose"), front(swiped))
+    t.ok("…the pin still in front", swiped["activeID"] == pin, front(swiped))
     t.ok("…and the page came", shared(swiped)["id"] == pin and shared(swiped)["web"] == web, shared(swiped))
-    select(pin)
-    time.sleep(0.5)
     home = space("swipe", dx=180)
     t.ok("in front in both, a swipe back keeps it in front", home["activeID"] == pin and shared(home)["web"] == web,
          (home["activeID"], shared(home)))
@@ -137,9 +135,14 @@ def case_two_pins_and_restart(t):
     web = next(x["web"] for x in restored["tabs"] if x["id"] == active)
     t.ok("…with its page", bool(web), web)
     second = space("go", index=2)
-    t.ok("the second space has its own tab in front", front(second)["url"].endswith("/second-loose"), front(second))
+    t.ok("the second space has the pin in front too", second["activeID"] == active, front(second))
     same = next(x["web"] for x in second["tabs"] if x["id"] == active)
     t.ok("…and the pin there is the same page", same == web, (web, same))
+    # Its own tab, for when you come from a tab that stays behind.
+    space("go", index=1)
+    sv.page("first-loose")
+    second = space("go", index=2)
+    t.ok("from a loose tab, the second space is on its own", front(second)["url"].endswith("/second-loose"), front(second))
 
 
 def case_live_page_past_a_separate_space(t):

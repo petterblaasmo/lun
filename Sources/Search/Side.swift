@@ -59,10 +59,10 @@ struct SideBar: View {
     var onDrag: (CGFloat?) -> Void = { _ in }
     @State private var onEdge = false
 
-    /// A pin, picked up out of the grid — a separate state from the loose
-    /// rows above, since the two gestures never happen at once but move on
-    /// two different axes.
-
+    /// A square carried along the grid, and where it would stay
+    /// (Browser.gridPlace): the grid is drawn with it there, and the row
+    /// moves once, when it is let go.
+    @State private var squarePlace: (tab: Tab.ID, place: Int)?
 
     /// A tab carried over the pins, or a pin over the tabs, and where it
     /// would land (see PinDrop).
@@ -938,7 +938,7 @@ struct SideBar: View {
     private func mapPage(_ space: UUID, row other: Parked? = nil, owner: Browser? = nil) -> some View {
         let _ = Bench.count("map")
         let here = other == nil && space == browser.spaceID
-        let row = other ?? browser.row(of: space)
+        let row = other ?? browser.arrivingRow(space)
         // Only when it isn't scrolled where the map would draw it anyway,
         // as it is once it has come: told every time, its rows in sight were
         // all made again as a swipe set off.
@@ -1025,6 +1025,7 @@ struct SideBar: View {
                                         browser.columnScrolled = (browser.spaceID, $0)
                                         room.sign.scrolled(to: $0, room: room.height, in: browser.spaceID)
                                     }
+                                    .id(SideBar.topMark)
                                 }
                                 .coordinateSpace(name: "scroll")
                                 // The room or the rows settling just after a
@@ -1036,7 +1037,10 @@ struct SideBar: View {
                                 }
                                 // The tab you go to is the tab you see — ⌘1–⌘9,
                                 // ⇧⌘], a link opening beside the one on screen.
-                                .onChange(of: browser.activeID) { _, id in
+                                // And the space: a pin that stays in front into
+                                // the next one is the same tab.
+                                .onChange(of: [browser.spaceID, browser.activeID]) {
+                                    let id = browser.activeID
                                     // Another space's row is in this same scroll,
                                     // which was still where the last space was
                                     // left: it came in there and then glided down
@@ -1047,14 +1051,14 @@ struct SideBar: View {
                                     guard let id else { return }
                                     let representative = browser.activeSplit?.left ?? id
                                     if arrived {
-                                        scroll(proxy, to: representative, anchor: .center)
+                                        arrive(proxy, at: representative)
                                         // Again a turn later: its rows are placed by
                                         // what they add up to (loose), and the mark
                                         // asked for at once could still be where the
                                         // last space had it.
                                         DispatchQueue.main.async {
                                             guard browser.activeID == id else { return }
-                                            scroll(proxy, to: representative, anchor: .center)
+                                            arrive(proxy, at: representative)
                                         }
                                         room.arrived = Date()
                                         return
@@ -1159,7 +1163,7 @@ struct SideBar: View {
                 .coordinateSpace(name: "column")
                 .animation(Motion.settle, value: crossing)
             } else {
-                preview(browser.parked[browser.spaces[index].id] ?? Parked(tabs: [], active: nil),
+                preview(browser.arrivingRow(browser.spaces[index].id),
                         space: browser.spaces[index].id, marks: browser.bookmarks)
             }
         }
@@ -1219,6 +1223,10 @@ struct SideBar: View {
     @MainActor static var drawnPinFrames: [UUID: CGRect] = [:]
     /// Where those lines' own space starts down the window. Test runs only.
     @MainActor static var drawnPinTop: CGFloat?
+    /// The squares as each window's grid last drew them, one carried where it
+    /// would land. By browser: a window left open may draw again at any time.
+    /// Test runs only.
+    @MainActor static var drawnSquares: [ObjectIdentifier: [UUID]] = [:]
     /// Where the groups and loose rows were last laid out, in the column. Test runs only.
     @MainActor static var drawnRows: CGRect?
 
@@ -1635,7 +1643,8 @@ struct SideBar: View {
     /// The grid itself: fixed-size cells, left-aligned, so a half-empty last
     /// row holds its ground rather than stretching to fill it.
     private var pinned: some View {
-        let tabs = pinnedTabs
+        let tabs = squarePlace.map { browser.squares(carrying: $0.tab, to: $0.place) } ?? pinnedTabs
+        if Store.testing { SideBar.drawnSquares[ObjectIdentifier(browser)] = tabs.map(\.id) }
         // A tab carried over the grid: one cell more, and the one it
         // would take left open for it.
         let ghost = ghostSquare
@@ -1662,7 +1671,14 @@ struct SideBar: View {
                 // not the column (idea 31).
                 .modifier(PinCarried(index: index, cells: cells,
                                      cross: { cross(tab, $0, from: .pins) },
-                                     land: { land(tab, $0) }) { browser.move(tab, to: $0) })
+                                     land: { land(tab, $0) },
+                                     done: { stays in
+                                         guard let shown = squarePlace, shown.tab == tab.id else { return }
+                                         squarePlace = nil
+                                         if stays { browser.moveDisplayedTab(tab, to: shown.place, byHand: true) }
+                                     }) { over in
+                    squarePlace = browser.gridPlace(tab, over: over).map { (tab.id, $0) }
+                })
             }
             if let ghost, let tab = crossingTab {
                 PinGhost(tab: tab, width: all[ghost].width, height: all[ghost].height)
@@ -1900,7 +1916,9 @@ struct SideBar: View {
     /// Where a pin let go at `y` in the rows' own space would go.
     private func folderPlace(for id: UUID, y: CGFloat) -> PinTree.Place? {
         let measured = measuredPinLines()
-        return PinTree.place(y: y, lines: measured.lines, folders: measured.folders, carrying: id)
+        guard let place = PinTree.place(y: y, lines: measured.lines, folders: measured.folders, carrying: id),
+              let tab = browser.tabs.first(where: { $0.id == id }) else { return nil }
+        return browser.holding(place, for: tab)
     }
 
     /// The pin folders' lines as measured, for where something let go
@@ -2066,8 +2084,9 @@ struct SideBar: View {
                                       space: "listed",
                                       cross: { cross(tab, $0, from: .listed) },
                                       land: { land(tab, $0) }, faded: crossing?.tab == tab.id && !ownPlace(tab),
+                                      limit: { browser.pinPlace(tab, at: $0 + squares) - squares },
                                       showPlace: { showPlace(tab, $0, among: index, listed: true) }) {
-                        browser.moveDisplayedTab(tab, to: $0 + squares)
+                        browser.moveDisplayedTab(tab, to: $0 + squares, byHand: true)
                     })
                 }
             }
@@ -2683,9 +2702,23 @@ struct SideBar: View {
     private func settleArrival(_ proxy: ScrollViewProxy) {
         guard let at = room.arrived, Date().timeIntervalSince(at) < 0.6,
               let id = browser.activeSplit?.left ?? browser.activeID else { return }
-        scroll(proxy, to: id, anchor: .center)
+        arrive(proxy, at: id)
     }
 
+    /// Where a space's rows stand as it comes in, as the map drew them
+    /// (centred): its tab in front in the middle, or their top under a
+    /// square, which is over the scroll and not in it.
+    private func arrive(_ proxy: ScrollViewProxy, at id: Tab.ID) {
+        if browser.squarePins.contains(where: { $0.id == id }) {
+            room.sign.sent()
+            proxy.scrollTo(SideBar.topMark, anchor: .top)
+        } else {
+            scroll(proxy, to: id, anchor: .center)
+        }
+    }
+
+    /// The scroll's mark for the top of its rows (see arrive).
+    static let topMark = "column-top-mark"
     /// The scroll's mark for the tab in front (see loose).
     static let activeMark = "column-active-mark"
 
@@ -4498,6 +4531,11 @@ struct PinCarried: ViewModifier {
     var cross: ((CGPoint) -> Bool)? = nil
     /// Let go: true when the tabs took it.
     var land: ((CGPoint?) -> Bool)? = nil
+    /// Put down, let go or called off, in the same change as it is no longer
+    /// held: true when it was let go among the squares, and goes where it
+    /// was shown. Called off it goes nowhere: a square of the space's own
+    /// held over the favourites would be shown by every space.
+    var done: ((Bool) -> Void)? = nil
     /// A Button also fires its press when a carry is let go over it.
     var button = false
     let move: (Int) -> Void
@@ -4529,6 +4567,9 @@ struct PinCarried: ViewModifier {
             .gesture(carry, including: button ? .subviews : .all)
             .highPriorityGesture(carry, including: button ? .all : .subviews)
             .onChange(of: carrying) { _, now in if !now { callOff() } }
+            // Its square gone with the button still down: nothing here will
+            // hear the rest of the drag.
+            .onDisappear { callOff() }
     }
 
     /// Measured in the grid's own space, not the square's: a square that
@@ -4552,16 +4593,18 @@ struct PinCarried: ViewModifier {
             }
             .onEnded { value in
                 guard CarryGuard.close(ticket) else { return }
-                _ = land?(value.location)
+                let taken = land?(value.location) == true
                 withAnimation(Motion.settle) {
                     held = false
                     travel = .zero
+                    done?(!taken)
                 }
             }
     }
 
-    /// Called off rather than let go: it stays in the cell it was last
-    /// moved to, and nothing is dropped across.
+    /// Called off rather than let go: back in its own cell, as nothing was
+    /// moved while it was carried, and nothing is dropped across. (An
+    /// extension's button moves as it goes: it stays where it had come.)
     private func callOff() {
         CarryGuard.close(ticket)
         guard held else { return }
@@ -4569,6 +4612,7 @@ struct PinCarried: ViewModifier {
         withAnimation(Motion.settle) {
             held = false
             travel = .zero
+            done?(false)
         }
     }
 
