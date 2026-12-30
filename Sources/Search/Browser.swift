@@ -6363,7 +6363,7 @@ final class Browser: NSObject, ObservableObject {
     /// pair, the same as taking it apart.
     ///
     /// `inRow`: the page stays in the row, where it stood (Remove from Split
-    /// View, ⌥-click, Put Away). One from between the others then goes after
+    /// View, ⌥-click). One from between the others then goes after
     /// the last of them: a split is written only while its pages stand next
     /// to each other (see holds), and with this one left between them it
     /// was on screen and gone after a relaunch, from pins.json too. The
