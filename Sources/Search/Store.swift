@@ -379,7 +379,7 @@ enum Store {
         get { settings.stringArray(forKey: "lists.misread") ?? [] }
         set { settings.set(newValue.isEmpty ? nil : newValue, forKey: "lists.misread") }
     }
-    private static let synced = ["spaces.json", "pins.json", "pin-folders.json"]
+    private static let synced = ["spaces.json", "pins.json", "pin-folders.json", SpaceTrail.name]
 
     private enum Found<T> {
         case missing, empty, kept(T), damaged

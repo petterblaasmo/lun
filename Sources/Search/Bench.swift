@@ -8190,11 +8190,20 @@ final class Bench {
                 }
             case "menu":
                 // A space chosen from the space's menu, by its title, as a click would.
-                let menu = SpaceMenu.menu(for: browser)
+                // "in": a submenu's title, for a line of that one.
+                var menu = SpaceMenu.menu(for: browser)
+                if let holder = request["in"] as? String {
+                    guard let sub = menu.items.first(where: { $0.title == holder })?.submenu else { answer(["error": "no “\(holder)” in the menu"]); return }
+                    menu = sub
+                }
                 guard let at = menu.items.firstIndex(where: { $0.title == request["title"] as? String && $0.action != nil }) else {
                     answer(["error": "no such space in the menu"]); return
                 }
                 menu.performActionForItem(at: at)
+            case "undomove":
+                // Undo on the line that says a space went to another profile.
+                guard browser.announcesPlan else { answer(["error": "nothing to undo", "announcement": browser.announcement ?? ""]); return }
+                browser.undoAnnounced()
             case "back":
                 // File › Bring Back a Space as it would open, or a line in
                 // it, by its title, chosen as a click would.
@@ -8229,6 +8238,10 @@ final class Bench {
                 "proxyMenu": (SpaceMenu.menu(for: browser).items.first { $0.title == "Proxy" }?.submenu?.items ?? []).map { item -> [String: Any] in
                     ["title": item.title, "on": item.state == .on, "enabled": item.action != nil, "tip": item.toolTip ?? ""]
                 },
+                // Move to Profile as it would open; [] without one.
+                "moving": (SpaceMenu.menu(for: browser).items.first { $0.title == "Move to Profile" }?.submenu?.items ?? [])
+                    .filter { !$0.isSeparatorItem }.map { ["title": $0.title, "enabled": $0.isEnabled && $0.action != nil] },
+                "announcement": browser.announcement ?? "", "canUndoMove": SpaceMove.canUndo(in: browser),
                 "parked": browser.parked.map { [$0.key.uuidString: $0.value.tabs.count] },
                 "tabs": browser.tabs.count,
                 "making": browser.makingSpace,

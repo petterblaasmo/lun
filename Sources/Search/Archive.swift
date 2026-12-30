@@ -102,6 +102,26 @@ final class Archive: ObservableObject {
         }
     }
 
+    /// A signed-out space gone to another profile (SpaceMove): what was closed
+    /// there goes along, in the new list before it leaves the old one. What
+    /// there is no room for stays, rather than push anything out.
+    static func move(space: UUID, from source: UUID, to target: UUID) {
+        let old = of(source), new = of(target)
+        guard old !== new, !new.retired else { return }
+        var room = Dictionary(grouping: new.tabs, by: \.closer).mapValues { cap - $0.count }
+        let going = old.tabs.filter { tab in
+            guard tab.space == space, room[tab.closer, default: cap] > 0 else { return false }
+            room[tab.closer, default: cap] -= 1
+            return true
+        }
+        guard !going.isEmpty else { return }
+        let ids = Set(going.map(\.id))
+        new.tabs = trimmed(new.tabs + going, now: Date())
+        new.save()
+        old.tabs.removeAll { ids.contains($0.id) }
+        old.save()
+    }
+
     // MARK: - changing it
 
     /// A tab just closed, by Lun unless told. A page already here moves to

@@ -187,11 +187,17 @@ struct Backups: Sendable {
     /// The lists as they are, before a merge (ICloudSync): true once every
     /// one there is has a copy. None is made of a file the newest copy of
     /// which is the same.
-    func beforeSync(now: Date = Date()) -> Bool {
+    func beforeSync(now: Date = Date()) -> Bool { copyAside(Self.mergedLists, now: now) }
+
+    /// The same before a space goes to another profile (SpaceMove), with the
+    /// profiles.
+    func beforeMove(now: Date = Date()) -> Bool { copyAside(Self.mergedLists + ["profiles.json"], now: now) }
+
+    private func copyAside(_ lists: [String], now: Date) -> Bool {
         Self.lock.lock()
         defer { Self.lock.unlock() }
         var all = true
-        for name in Self.mergedLists {
+        for name in lists {
             let live = home.appendingPathComponent(name), stem = Self.stem(name)
             let kept = stamped(synced).filter { $0.stem == stem }.map(\.url)
             guard let size = Self.size(live), size > 0 else { continue }
@@ -400,14 +406,16 @@ struct Backups: Sendable {
     /// that can't be looked into may, and goes.
     @MainActor static func forget(profile: UUID, spaces: [UUID]) {
         settle()
-        own.forget([profile] + spaces)
+        // Not one that was the profile's once and has gone to another
+        // (SpaceMove): the old lists still have it there.
+        own.forget([profile] + spaces, but: Set(Spaces.read().map(\.id)))
     }
 
-    func forget(_ ids: [UUID]) {
+    func forget(_ ids: [UUID], but living: Set<UUID> = []) {
         // The profile's spaces deleted before it, by the lists that had them.
         let known = copies(of: "spaces.json").compactMap { try? Data(contentsOf: $0) }
             .compactMap { try? JSONDecoder().decode([Space].self, from: $0) }.joined()
-        let theirs = known.filter { space in space.profile.map { ids.contains($0) } ?? false }.map(\.id)
+        let theirs = known.filter { space in !living.contains(space.id) && space.profile.map { ids.contains($0) } ?? false }.map(\.id)
         let all = Set(ids + theirs).map(\.uuidString)
         Self.disown { ids.contains($0.profile) }
         let spaces = everyKept().map(\.url)

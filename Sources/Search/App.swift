@@ -3031,6 +3031,9 @@ struct ContentView: View {
                 browser.undoMove()
             } else if browser.prefs.undoReopensTab, browser.canUndoClose {
                 browser.undoClose()
+            } else if Browser.planJustDone, SpaceMove.canUndo(in: browser) {
+                // Only just after: later on, words typed there are ⌘Z's.
+                SpaceMove.undo(in: browser)
             } else if browser.canUndoPlan, Browser.planJustDone || !undoesTyping(event) {
                 browser.undoPlan()
             } else {

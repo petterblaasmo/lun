@@ -191,6 +191,14 @@ final class LittleWindow: NSObject, NSWindowDelegate {
     /// The small windows open now, newest last — for the bench.
     static var all: [LittleWindow] { open }
 
+    /// Its space goes to another profile, and its page with it (SpaceMove):
+    /// closed with nothing for ⇧⌘T, or for the row, which has it already.
+    func leave() {
+        (lifted, liftedSpace, returnsTo) = (false, nil, nil)
+        tab.errand.left = false
+        window.close()
+    }
+
     /// Closed as its button closes it — for the bench.
     func close() { window.performClose(nil) }
 

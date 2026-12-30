@@ -117,6 +117,7 @@ extension Browser {
     func keepPlan(_ plan: PlanUndo) {
         (Browser.lastMove, Browser.lastClose) = (nil, nil)
         lastPlan = plan
+        SpaceMove.forget()
         Browser.planJustDone = true
         // What it holds of closed tabs goes when it does.
         DispatchQueue.main.asyncAfter(deadline: .now() + PlanUndo.kept) { [weak self] in
