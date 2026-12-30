@@ -99,7 +99,8 @@ enum WhatsNew {
                 Feature(symbol: "square.stack.3d.up", title: "A pin in every space", line: "Stays in front when you change space"),
                 Feature(symbol: "circle.fill", title: "Tab groups", line: "A dot in their colour, where a folder has its icon"),
             ],
-            more: ["New spaces and profiles say what each keeps to itself"]
+            more: ["⌘W closes a tab in a group at once", "Ad lists kept fresh every week", "What's New opens behind your tab",
+                   "New spaces and profiles say what each keeps to itself"]
         ),
         Release(
             version: "0.7.3",
