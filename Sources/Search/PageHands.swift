@@ -17,8 +17,10 @@ import WebKit
 /// them, so the two speak of a page in the same words. Every value given
 /// to one goes in as JSON, never as script.
 enum PageScripts {
-    /// Shared by every script below.
-    static let helpers = #"""
+    /// Shared by every script below. OwnWorlds' guard comes first though
+    /// Tab.arm has run it already: without it a read would find a password
+    /// inside its own box, so none is made that didn't bring it.
+    static let helpers = OwnWorlds.guarded + #"""
     var ROLES = {button:1, link:1, checkbox:1, radio:1, switch:1, tab:1, menuitem:1, menuitemcheckbox:1,
       menuitemradio:1, option:1, combobox:1, textbox:1, searchbox:1, slider:1, spinbutton:1, listbox:1,
       heading:1, dialog:1, alertdialog:1, alert:1, treeitem:1, gridcell:1, iframe:1};
@@ -110,8 +112,9 @@ enum PageScripts {
       return ti !== null && +ti >= 0 ? r : null;
     }
     function candidates() {
-      // The document's, then each open shadow root's: a closed one is the
-      // page's own business.
+      // The document's, then each shadow root's: the open ones, and from
+      // macOS 27 the page's own closed ones (OwnWorlds). An extension's or
+      // a captcha's stays shut, and before it every closed one does.
       var out = [], roots = [document];
       while (roots.length) {
         var root = roots.shift();
@@ -120,6 +123,12 @@ enum PageScripts {
         for (var i = 0; i < all.length; i++) if (all[i].shadowRoot) roots.push(all[i].shadowRoot);
       }
       return out;
+    }
+    // In a closed shadow root, at any depth: the page's own scripts and a
+    // selector, a test's or evaluate's, can't get there.
+    function closedIn(el) {
+      for (var r = el.getRootNode(); r && r.host; r = r.host.getRootNode()) if (r.mode === 'closed') return true;
+      return false;
     }
     // A read's elements, kept under `key` for touch, and those of the reads
     // before it, `most` in all: a handle works until its element goes.
@@ -173,7 +182,7 @@ enum PageScripts {
         if (el.readOnly) n.readonly = true;
         // By localName: an XML document's names are not in capitals.
         if (el.localName === 'a' && el.href && typeof el.href === 'string') n.href = String(el.href).slice(0, 300);
-        if (el.getRootNode() !== document) n.shadow = true;
+        if (el.getRootNode() !== document) n.shadow = closedIn(el) ? 'closed' : true;
         n.box = [Math.round(r.left), Math.round(r.top), Math.round(r.width), Math.round(r.height)];
         n.inView = r.bottom > 0 && r.right > 0 && r.top < vh && r.left < vw;
         els.push(el); nodes.push(n);
@@ -442,7 +451,8 @@ enum PageScripts {
     /// password: the shared secret set), and everything whose inside isn't
     /// read here and so can't be vouched for — every frame, whoever's it
     /// is, every embed and object, and an element that draws something but
-    /// shows no inside to read, as one with a closed shadow root does. A
+    /// shows no inside to read, as one with a closed shadow root left shut
+    /// (OwnWorlds; before macOS 27, every one) does. A
     /// custom element that does so is always counted; a standard one that
     /// can carry a shadow root (div, span, section…) only up to a field's or
     /// a widget's size, or every empty background would go too. A closed

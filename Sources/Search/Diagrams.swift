@@ -14,7 +14,7 @@ import WebKit
 // read stays as the code it was.
 
 enum Diagrams {
-    @MainActor static let world = WKContentWorld.world(name: "Lun Diagrams")
+    @MainActor static let world = OwnWorlds.make("Lun Diagrams")
 
     /// As build.sh packs it into the app, and as it is in the repository.
     nonisolated static let packedName = "mermaid.js.lzma"

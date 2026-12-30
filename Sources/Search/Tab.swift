@@ -20,8 +20,9 @@ enum Web {
     /// as an app's embedded web view rather than a browser. Google answered
     /// that with a CAPTCHA every few searches, and refused sign-ins as "not
     /// secure" (24 Sep 2026). Only Search's passkey patch has to stand in
-    /// the page's own world, and nothing there leads back to it.
-    @MainActor static let world = WKContentWorld.world(name: "Search")
+    /// the page's own world, and nothing there leads back to it. From macOS
+    /// 27 it sees into the page's closed shadow roots too (OwnWorlds.swift).
+    @MainActor static let world = OwnWorlds.make("Search", closedRoots: true)
 
     /// The kinds of address a tab's page can have. Any other is a link for
     /// another app, and is handed to it (Browser.handOff).
@@ -2035,6 +2036,11 @@ final class Tab: ObservableObject, Identifiable, HandsKeysBack {
         if let drawsData {
             add(DataPages.script(drawsData), .atDocumentStart, mainFrameOnly: true, in: Web.world)
             add(DataPages.end, .atDocumentEnd, mainFrameOnly: true, in: Web.world)
+        }
+        // First, in every frame: what the scripts below may see of a closed
+        // shadow root (OwnWorlds). Nothing before macOS 27.
+        if OwnWorlds.closedRoots {
+            add(OwnWorlds.guarding, .atDocumentStart, mainFrameOnly: false, in: Web.world)
         }
         add(PopupGestureRelay.script, .atDocumentStart, mainFrameOnly: false, in: Web.world)
         add(ScrollRelay.script, .atDocumentEnd, mainFrameOnly: true, in: Web.world)

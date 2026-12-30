@@ -19,7 +19,7 @@ import WebKit
 @MainActor
 enum AgentAudits {
     /// The audits' world: their own, apart from the page's and Lun's.
-    static let world = WKContentWorld.world(name: "lun-agent-audit")
+    static let world = OwnWorlds.make("lun-agent-audit")
 
     /// Tabs whose next document gets the load observer.
     private static var observing = Set<Tab.ID>()
