@@ -572,6 +572,144 @@ final class FloatGestureTests: XCTestCase {
 
     // MARK: - kept on screen (#872)
 
+    // MARK: - the line along the foot (#1801)
+
+    /// A video of 200 seconds, a quarter through, and what the line asks of
+    /// its page: where to, and whether it is still held.
+    private func withLine(length: Double = 200, _ body: (NSWindow, Float.Controls, Float.Controls.Line, () -> [(to: Double, held: Bool)]) throws -> Void) throws {
+        try withFloat(flicks: false) { _, panel, controls in
+            var asked: [(to: Double, held: Bool)] = []
+            controls.onSeek = { to, held, heard in asked.append((to, held)); heard() }
+            controls.follow(0.25, of: length, playing: true)
+            controls.layoutSubtreeIfNeeded()
+            let line = try XCTUnwrap(controls.subviews.compactMap { $0 as? Float.Controls.Line }.first)
+            try body(panel, controls, line) { asked }
+        }
+    }
+
+    func testAPressOnTheLineGoesThereAndMovesNothing() throws {
+        try withLine { panel, controls, line, asked in
+            let was = panel.frame, hand = NSPoint(x: 900, y: 500)
+            controls.press(at: NSPoint(x: line.frame.minX + line.frame.width * 0.75, y: line.frame.midY), pointer: hand)
+            // A click's shake is no drag.
+            controls.drag(to: NSPoint(x: hand.x + 1, y: hand.y + 1))
+            controls.release()
+            XCTAssertEqual(asked().map(\.to), [150])
+            XCTAssertEqual(asked().map(\.held), [false])
+            XCTAssertEqual(line.through, 0.75)
+            XCTAssertEqual(panel.frame, was)
+        }
+    }
+
+    func testTheLineFollowsTheHandAndEndsWhereItIsLetGo() throws {
+        try withLine { panel, controls, line, asked in
+            let was = panel.frame, hand = NSPoint(x: 900, y: 500)
+            controls.press(at: NSPoint(x: line.frame.midX, y: line.frame.minY + 1), pointer: hand)
+            // Off the line and out of the window, it is still in hand.
+            controls.drag(to: NSPoint(x: hand.x + line.frame.width / 4, y: hand.y + 300))
+            // Where the page says it is meanwhile is behind.
+            controls.follow(0.1, of: 200, playing: false)
+            XCTAssertEqual(line.through, 0.75)
+            XCTAssertTrue(controls.playing, "standing still for the hand is not paused")
+            controls.drag(to: NSPoint(x: hand.x - 5000, y: hand.y))
+            controls.release()
+            XCTAssertEqual(asked().map(\.to), [100, 150, 0, 0])
+            XCTAssertEqual(asked().map(\.held), [false, true, true, false])
+            XCTAssertEqual(panel.frame, was)
+            // Let go, the next press moves the window again.
+            controls.press(at: NSPoint(x: was.width / 2, y: line.frame.maxY + 10), pointer: hand)
+            controls.drag(to: NSPoint(x: hand.x + 40, y: hand.y + 20))
+            controls.release()
+            XCTAssertEqual(panel.frame.origin, NSPoint(x: was.minX + 40, y: was.minY + 20))
+            XCTAssertEqual(asked().count, 4)
+        }
+    }
+
+    /// A page slow to answer has one place asked of it at a time.
+    func testASlowPageIsSentOnlyWhereTheLineHasGotTo() throws {
+        try withLine { _, controls, line, _ in
+            var asked: [Double] = [], heard: [() -> Void] = []
+            controls.onSeek = { to, held, done in asked.append(to.rounded()); if held { heard.append(done) } }
+            let hand = NSPoint(x: 900, y: 500), tenth = line.frame.width / 10
+            controls.press(at: NSPoint(x: line.frame.minX, y: line.frame.midY), pointer: hand)
+            for n in 1...5 { controls.drag(to: NSPoint(x: hand.x + tenth * CGFloat(n), y: hand.y)) }
+            XCTAssertEqual(asked, [0, 20])
+            heard.removeFirst()()
+            XCTAssertEqual(asked, [0, 20, 100], "the steps between are not caught up with")
+            controls.drag(to: NSPoint(x: hand.x + tenth * 6, y: hand.y))
+            controls.release()
+            XCTAssertEqual(asked, [0, 20, 100, 120], "let go, it waits for nobody")
+            heard.removeFirst()()
+            XCTAssertEqual(asked.count, 4)
+        }
+    }
+
+    /// Closed with the line in hand, the video is let go of too.
+    func testClosingLetsGoOfTheLine() throws {
+        try withFloat(flicks: false) { floater, _, controls in
+            var asked: [Bool] = []
+            floater.onSeek = { _, held, heard in asked.append(held); heard() }
+            controls.follow(0.5, of: 60, playing: true)
+            controls.layoutSubtreeIfNeeded()
+            controls.press(at: NSPoint(x: 200, y: 14), pointer: .zero)
+            controls.drag(to: NSPoint(x: 30, y: 0))
+            floater.drop()
+            XCTAssertEqual(asked, [false, true, false])
+        }
+    }
+
+    /// The corners, the last points of the edge and the rest of the window
+    /// are what they were, at the smallest it goes too.
+    func testTheLineKeepsClearOfWhatSizesTheWindow() {
+        for size in [NSSize(width: 260, height: 146), NSSize(width: 440, height: 247), NSSize(width: 1200, height: 675)] {
+            let bounds = NSRect(origin: .zero, size: size), strip = Float.lineStrip(in: bounds)
+            XCTAssertGreaterThan(strip.minY, 3, "macOS sizes by the last 3 points")
+            XCTAssertLessThan(strip.maxY, bounds.midY - 25, "under the buttons")
+            for x in stride(from: strip.minX, to: strip.maxX, by: 1) {
+                for y in [strip.minY, strip.midY, strip.maxY - 0.1] {
+                    XCTAssertNil(Float.corner(at: NSPoint(x: x, y: y), in: bounds))
+                }
+            }
+        }
+    }
+
+    func testWithNoEndSmallOrOnACallThereIsNoLine() throws {
+        try withLine { panel, controls, line, asked in
+            XCTAssertFalse(line.isHidden)
+            let on = NSPoint(x: line.frame.midX, y: line.frame.midY), was = panel.frame
+            controls.follow(0, of: 0, playing: true)
+            XCTAssertTrue(line.isHidden, "a live stream")
+            controls.press(at: on, pointer: .zero)
+            controls.drag(to: NSPoint(x: 30, y: 0))
+            controls.release()
+            XCTAssertEqual(panel.frame.minX, was.minX + 30, "where it was is the window's to be moved by")
+            XCTAssertEqual(asked().count, 0)
+            controls.follow(0.5, of: 60, playing: true)
+            XCTAssertFalse(line.isHidden)
+            controls.devices = Tab.Capture(camera: .active, microphone: .active)
+            controls.follow(0.5, of: 60, playing: true)
+            XCTAssertTrue(line.isHidden, "a call")
+            controls.devices = nil
+            XCTAssertFalse(line.isHidden)
+            controls.benchMinimize()
+            controls.follow(0.5, of: 60, playing: true)
+            XCTAssertTrue(line.isHidden, "tucked small")
+        }
+    }
+
+    func testVoiceOverStepsAlongTheLine() throws {
+        try withLine { _, _, line, asked in
+            XCTAssertEqual(line.accessibilityRole(), .slider)
+            XCTAssertEqual(line.accessibilityValue() as? Double, 0.25)
+            XCTAssertEqual(line.accessibilityValueDescription(), "0:50 of 3:20")
+            XCTAssertTrue(line.accessibilityPerformIncrement())
+            XCTAssertEqual(line.accessibilityValueDescription(), "1:05 of 3:20")
+            XCTAssertTrue(line.accessibilityPerformDecrement())
+            XCTAssertEqual(asked().map { $0.to.rounded() }, [65, 50])
+            XCTAssertEqual(asked().map(\.held), [false, false])
+        }
+    }
+
     func testDraggingStopsFlushAgainstTheScreensEdges() {
         let area = NSRect(x: 0, y: 0, width: 1440, height: 875)
         let size = NSSize(width: 440, height: 247)

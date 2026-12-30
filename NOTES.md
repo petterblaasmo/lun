@@ -1,1 +1,1 @@
-Lun 0.7.1: a click on a video player no longer opens ad tabs, Vimium's find mode and Proton Pass work as they should, and so do copy buttons that answer a moment late.
+Lun 0.7.2: leave the tab of a video call and the person you're talking to comes along in Lun's little window, drag the floating video's line to go anywhere in it, and force click a link to peek at it.

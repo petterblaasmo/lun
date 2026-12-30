@@ -88,8 +88,21 @@ enum WhatsNew {
     /// Newest first: the card opens on the first and ‹ goes down the list.
     static let releases: [Release] = [
         Release(
+            version: "0.7.2",
+            date: "30 December",
+            headline: "Calls that come with you.",
+            lead: "Leave the tab of a video call, and the person you're talking to comes along in Lun's little window.",
+            painting: "eckersberg-sunset-900.webp",
+            features: [
+                Feature(symbol: "video", title: "Video calls", line: "With buttons for your microphone and camera"),
+                Feature(symbol: "slider.horizontal.below.rectangle", title: "The floating video", line: "Click or drag its line to go anywhere in it"),
+                Feature(symbol: "hand.tap", title: "Force click a link", line: "Peek at it, as Shift-click does"),
+            ],
+            more: ["Move the window by a site's own header"]
+        ),
+        Release(
             version: "0.7.1",
-            date: "29 December",
+            date: "30 December",
             headline: "Sites and extensions, fixed.",
             lead: "A click on a video player no longer opens ads, Vimium finds what you type, and ChatGPT's copy buttons copy.",
             painting: "kielland-peat-900.webp",

@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.7.2
+
+- Leave the tab of a video call and the person you're talking to comes along in Lun's little window, with buttons for your microphone and camera. Closing the window doesn't hang up. Not in Zoom or Slack yet.
+- Click or drag the line in the floating video to go to another place in it. The picture follows as you drag, with the time above the line.
+- Force click a link to peek at it, just as Shift-click does. On text, a force click still looks the word up.
+- Drag the empty part of a site's own header, such as YouTube's, to move the window when Lun has no bar above the page.
+
 ## 0.7.1
 
 - With Block ads and trackers on, a click on a video player from another site no longer opens ad tabs or sends the page somewhere else. What was stopped is shown beside the tab's title, with Open if you wanted it.
@@ -546,7 +553,7 @@
 - A Settings tab you leave and come back to opens where you were reading, with Find a setting's results too, instead of back at the top (macOS 15 and later). Picking a section still opens it at its top.
 - File › Share… has QR Code: the page's address as a code a phone's camera opens, made on this Mac.
 - A markdown file in reading mode draws its Mermaid diagrams: a `mermaid` code block (a flowchart, a sequence diagram, a Gantt chart…) shows as the diagram, in Lun's own greys, in the reading page's light or dark. Mermaid comes with Lun, so nothing is fetched to draw one, and a block it can't read stays as code.
-- Sync with iCloud takes your history along: the address field offers places you visited on your other Macs, under your own, as "Visited on" that Mac. Each Mac sends its last 500 places, end-to-end encrypted, at most every five minutes and at once when you clear its history; turning sync off takes them away again. Only the Personal profile's history goes, never a private window's or a space signed out of the others.
+- Sync with iCloud takes your history along: the address field offers places you visited on your other Macs, under your own, as "Visited on" that Mac. Each Mac sends its last 500 places, encrypted, at most every five minutes and at once when you clear its history; turning sync off takes them away again. Only the Personal profile's history goes, never a private window's or a space signed out of the others.
 - A PDF has its pages and contents a click away: the button in its top corner opens a column of the pages, small, and the document's contents where it has them; choosing one goes there. Back still leaves the PDF, not each page you went to. Reading, finding, zooming and filling in forms stay WebKit's own.
 - In full screen, the menu bar coming down no longer pushes the page down with it: the tabs, the address and the bookmarks bar come down over the top of the page, as in Safari, and the page stays where it is, so it doesn't jump or load its layout again each time the pointer reaches the top of the screen. A video filling the screen stays put too.
 - While coding agents may use Lun, a tab of yours on a dev server on this Mac (localhost, 127.0.0.1, [::1], .localhost and .test) keeps its console, errors and requests from its first load, as an agent's own pages do, so they are there when an agent asks, even for what happened before it connected. No other site is recorded, nor any private tab, and a tab leaving for another site stops recording before its request goes. With Web Inspector already open on the tab, it is left as it is.
