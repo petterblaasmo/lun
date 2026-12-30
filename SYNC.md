@@ -453,8 +453,8 @@ hold rows and other folders. Which folder a pin is in is the pin's own
 - **Pins shown in every space stay on each Mac.** One moved there from a
   space stays in that space's record, by its `id` or as the same `home`, so
   the other devices keep it. It leaves the record when it is unpinned there.
-- **Mac only, not in this contract:** the shared pins themselves (above), the
-  folder sync (mutually exclusive with this one), a space's downloads folder.
+- **Mac only, not in this contract:** the shared pins themselves (above), a
+  space's downloads folder.
 - **A space's proxy stays on this Mac.** It is kept in the Mac's own
   settings and keychain, never on `Space`: nothing of it is in `spaces`.
 - **Passwords, site data, private tabs, and history beyond each device's

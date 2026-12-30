@@ -370,11 +370,11 @@ enum Store {
         return copy?.value
     }
 
-    /// The lists both syncs carry that didn't read, until a sync has met
-    /// them (Sync.pass, ICloudSync.recover). One that is back as an older
-    /// copy has it, or isn't back at all, lacks what this Mac had since; a
-    /// sync that took that for deleted here would delete it on every other
-    /// Mac. In the settings, as Lun can quit before a sync has run.
+    /// The lists Sync with iCloud carries that didn't read, until it has met
+    /// them (ICloudSync.recover). One that is back as an older copy has it,
+    /// or isn't back at all, lacks what this Mac had since; a sync that took
+    /// that for deleted here would delete it on every other Mac. In the
+    /// settings, as Lun can quit before a sync has run.
     static var misread: [String] {
         get { settings.stringArray(forKey: "lists.misread") ?? [] }
         set { settings.set(newValue.isEmpty ? nil : newValue, forKey: "lists.misread") }

@@ -61,7 +61,8 @@ struct SpaceTrail: Codable, Equatable {
         return profiles.contains { unread.contains($0) || trail.synced[$0.uuidString]?.contains(id.uuidString) == true }
     }
 
-    /// What the syncs' own records on this Mac say, taken in: at launch, and
+    /// What the syncs' own records on this Mac say (iCloud's, and what syncing
+    /// through a folder left, FolderSyncGone), taken in: at launch, and
     /// before a space moves, as an older Lun may have run since. The profiles
     /// with a record that can't be read. A space back in a profile, or never
     /// gone from it because Lun ended first, hasn't left it.
@@ -75,13 +76,13 @@ struct SpaceTrail: Codable, Equatable {
                 trail.left[profile] = gone.isEmpty ? nil : gone
             }
             for profile in Set(spaces.map(\.profileID)).union(Profiles.read().map(\.id)) {
-                let state = Sync.stateFile(Sync.scope(profile))
-                guard records.fileExists(atPath: state.path) else { continue }
-                guard let data = Disk.contents(of: state), let base = try? JSONDecoder().decode([String: SyncEntry].self, from: data) else {
+                let record = FolderSyncGone.record(of: profile)
+                guard records.fileExists(atPath: record.path) else { continue }
+                guard let known = Disk.contents(of: record).flatMap(FolderSyncGone.spaces) else {
                     unread.insert(profile)
                     continue
                 }
-                trail.synced[profile.uuidString, default: []].formUnion(SyncItems.spaces(in: base.keys).map(\.uuidString))
+                trail.synced[profile.uuidString, default: []].formUnion(known.map(\.uuidString))
             }
             let ledger = Store.file("icloud.json"), personal = Profile.personalID
             guard records.fileExists(atPath: ledger.path) else { return }

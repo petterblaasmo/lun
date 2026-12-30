@@ -73,18 +73,6 @@ final class FavoritesSettingTests: XCTestCase {
         XCTAssertTrue(prefs.favorites)
     }
 
-    func testICloudCarriesIt() {
-        let prefs = Preferences()
-        let was = prefs.favorites
-        defer { prefs.favorites = was }
-        prefs.favorites = true
-        let items = SyncSettings.items(prefs)
-        XCTAssertEqual(items["set:pins.favorites"], "true")
-        prefs.favorites = false
-        SyncSettings.apply(items, to: prefs)
-        XCTAssertTrue(prefs.favorites)
-    }
-
     func testFindASettingFindsIt() {
         for words in ["favorites", "favourites", "favorite", "large icons", "every space"] {
             XCTAssertTrue(SettingsIndex.find(words).contains { $0.id == "pins.favorites" }, words)
@@ -311,22 +299,6 @@ final class FavoritesSharingTests: XCTestCase {
             settle()
             XCTAssertEqual(browser.squarePins.map(\.pinID), [mail.pinID, only.pinID])
             XCTAssertTrue(mail.everywhere)
-        }
-    }
-
-    func testTheSharedListGoesThroughICloudAndBack() throws {
-        try withSpaces(favorites: true) { browser, second in
-            let first = browser.spaceID
-            let mail = try open("mail", in: browser)
-            browser.addToFavorites(mail)
-            let shared = Pins.shared(browser.profileID)
-            let own = [first: Pins.defs(first), second.id: Pins.defs(second.id)]
-            let items = SyncItems.pins(bySpace: own, shared: shared, base: [:])
-            let back = SyncItems.applyPins(items, spaces: [first, second.id], local: [:], localShared: [])
-            XCTAssertEqual(back.shared.map(\.id), shared.map(\.id))
-            XCTAssertEqual(back.shared.first?.home, page("mail").absoluteString)
-            XCTAssertEqual(back.bySpace[first] ?? [], [])
-            XCTAssertEqual(back.bySpace[second.id] ?? [], [])
         }
     }
 }

@@ -111,13 +111,12 @@ final class SpaceMoveTests: XCTestCase {
 
     func testNoSpaceLeavesOrEntersAListThatSyncs() {
         let personal = Profile.personalID, other = UUID()
-        func refusal(_ from: UUID, _ to: UUID?, spaces: Int = 2, iCloud: Bool = false, folder: Bool = false,
+        func refusal(_ from: UUID, _ to: UUID?, spaces: Int = 2, iCloud: Bool = false,
                      synced: Bool = false) -> SpaceMove.Refusal? {
-            SpaceMove.refusal(from: from, to: to, spaces: spaces, iCloud: iCloud, folder: folder, synced: synced)
+            SpaceMove.refusal(from: from, to: to, spaces: spaces, iCloud: iCloud, synced: synced)
         }
         for (from, to) in [(personal, work.id), (work.id, personal), (work.id, other), (personal, nil), (work.id, nil)] as [(UUID, UUID?)] {
             XCTAssertNil(refusal(from, to))
-            XCTAssertEqual(refusal(from, to, folder: true), .folder, "the folder takes every profile")
             XCTAssertEqual(refusal(from, to, iCloud: true), from == personal || to == personal ? .iCloud : nil, "iCloud takes Personal alone")
             XCTAssertEqual(refusal(from, to, spaces: 1), .last)
             XCTAssertEqual(refusal(from, to, synced: true), .synced, "with no sync on")
@@ -126,12 +125,7 @@ final class SpaceMoveTests: XCTestCase {
 
     func testTheMenuSaysWhy() {
         let was = SpaceMove.Lists.now
-        let folder = Store.settings.string(forKey: Sync.folderKey)
-        defer {
-            Spaces.write(was.spaces)
-            Profiles.shared.adopt(was.profiles)
-            Store.settings.set(folder, forKey: Sync.folderKey)
-        }
+        defer { putBack(was) }
         let apart = space("Apart", shares: false), with = space("With", shares: true), home = space("Home", work.id, id: work.home)
         Profiles.shared.adopt([.personal, work])
         Spaces.write([Space.first(), apart, with, home])
@@ -140,9 +134,8 @@ final class SpaceMoveTests: XCTestCase {
         XCTAssertEqual(SpaceMove.choices(for: apart, in: browser), [.to(work), .new])
         XCTAssertNil(SpaceMove.choices(for: with, in: browser), "its sign-ins are the profile's")
         XCTAssertNil(SpaceMove.choices(for: Space.first(), in: browser))
-        // Set, though its disk isn't there: it is on again once that is.
-        Store.settings.set("/nowhere/at/all", forKey: Sync.folderKey)
-        XCTAssertEqual(SpaceMove.choices(for: apart, in: browser), [.no(SpaceMove.Refusal.folder.line)])
+        SpaceTrail.note([apart.id], in: Profile.personalID)
+        XCTAssertEqual(SpaceMove.choices(for: apart, in: browser), [.no(SpaceMove.Refusal.synced.line)])
         XCTAssertFalse(SpaceMove.move(apart.id, to: work, in: browser), "nor when asked before")
         XCTAssertEqual(Spaces.profile(of: apart.id), Profile.personalID)
     }
@@ -150,8 +143,8 @@ final class SpaceMoveTests: XCTestCase {
     // MARK: - what has synced, though no sync is on
 
     private func clearRecords() {
-        for name in [SpaceTrail.name, "icloud.json", Sync.stateFile(Sync.scope(work.id)).lastPathComponent,
-                     Sync.stateFile(Sync.scope(Profile.personalID)).lastPathComponent] {
+        for name in [SpaceTrail.name, "icloud.json", FolderSyncGone.record(of: work.id).lastPathComponent,
+                     FolderSyncGone.record(of: Profile.personalID).lastPathComponent] {
             try? FileManager.default.removeItem(at: Store.file(name))
         }
     }
@@ -221,8 +214,9 @@ final class SpaceMoveTests: XCTestCase {
         let personal = Profile.personalID
         var (apart, home) = two()
         func put(_ keys: [String], _ profile: UUID) throws {
-            let base = Dictionary(uniqueKeysWithValues: keys.map { ($0, SyncEntry(v: nil, t: 1, d: "a")) })
-            try JSONEncoder().encode(base).write(to: Sync.stateFile(Sync.scope(profile)))
+            // As the folder's sync wrote it: what, when and from which Mac.
+            let base = Dictionary(uniqueKeysWithValues: keys.map { ($0, ["t": 1, "d": "a"] as [String: Any]) })
+            try JSONSerialization.data(withJSONObject: base).write(to: FolderSyncGone.record(of: profile))
         }
         try put(["space:" + apart.id.uuidString], personal)
         XCTAssertTrue(SpaceTrail.knows(apart.id, in: [personal, work.id]))
@@ -232,7 +226,7 @@ final class SpaceMoveTests: XCTestCase {
         XCTAssertTrue(SpaceTrail.knows(apart.id, in: [personal, work.id]), "where it would go")
         XCTAssertFalse(SpaceTrail.knows(apart.id, in: [personal]))
         (apart, home) = two()
-        try Data("{half".utf8).write(to: Sync.stateFile(Sync.scope(personal)))
+        try Data("{half".utf8).write(to: FolderSyncGone.record(of: personal))
         XCTAssertTrue(SpaceTrail.knows(apart.id, in: [personal]))
     }
 
@@ -280,14 +274,9 @@ final class SpaceMoveTests: XCTestCase {
         XCTAssertTrue(Spaces.away(from: personal).contains(apart.id))
         XCTAssertFalse(Spaces.away(from: work.id).contains(apart.id))
 
-        // The base another Mac's copy put there, then deleted here.
-        let base = Sync.items(of: work.id, base: [:]).filter { $0.key.contains(apart.id.uuidString) }
-        XCTAssertNotNil(base["space:" + apart.id.uuidString])
+        // Another Mac's copy has it there still; deleted here.
         Spaces.write([Space.first(), home])
         XCTAssertTrue(Spaces.away(from: personal).contains(apart.id), "wherever it is by now")
-        let here = SyncMerge.pass(current: Sync.items(of: personal, base: base), base: base.mapValues { SyncEntry(v: $0, t: 1, d: "b") },
-                                  theirs: [], device: "a", now: 2)
-        XCTAssertNotNil(SyncMerge.live(here)["space:" + apart.id.uuidString], "the folder isn't told so")
         SpaceTrail.settle()
         XCTAssertTrue(Spaces.away(from: personal).contains(apart.id), "nor after a relaunch")
 
@@ -488,60 +477,6 @@ final class SpaceMoveTests: XCTestCase {
         XCTAssertEqual(names([c, a], [b, d], [b, a, d, c]), ["b", "c", a.name, "d"])
         XCTAssertEqual(names([a, c], [b], [a, c]), [a.name, "c"], "one iCloud never had isn't sent")
         XCTAssertEqual(names([a, c], [], [a, b, c]), [a.name, "c"], "and one deleted here is")
-    }
-
-    /// The same through a folder, over what `Sync` hands in and takes out.
-    func testTheFolderTurnedOnLaterDeletesNothingOnTheOtherMac() {
-        let was = SpaceMove.Lists.now
-        defer {
-            Spaces.write(was.spaces)
-            Profiles.shared.adopt(was.profiles)
-        }
-        let moved = space("Moved", shares: false), kept = space("Kept", shares: true)
-        let pin = PinDef(id: UUID(), letter: "M", home: "https://mail.example/", title: "Mail", titled: true)
-        let papers = PinFolder(id: UUID(), name: "Papers", collapsed: false, pinsAbove: nil)
-        Spaces.write([Space.first(), moved, kept])
-        Pins.adopt([moved.id: [pin]], in: [moved.id], shared: [], profile: Profile.personalID)
-        PinFolders.set(moved.id, [papers], from: nil)
-        defer {
-            Pins.adopt([:], in: [moved.id], shared: [], profile: Profile.personalID)
-            PinFolders.set(moved.id, [], from: nil)
-        }
-        // The other Mac has all three, and wrote them there.
-        let theirs = Sync.items(of: Profile.personalID, base: [:])
-        XCTAssertNotNil(theirs["space:" + moved.id.uuidString])
-        var there = SyncMerge.pass(current: theirs, base: nil, theirs: [], device: "there", now: 1_000)
-
-        // Here it lives in Work by now.
-        var gone = moved
-        gone.profile = work.id
-        Profiles.shared.adopt([.personal, Profile(id: work.id, name: "Work", home: moved.id)])
-        Spaces.write([Space.first(), kept, gone])
-        var here = SyncMerge.pass(current: Sync.items(of: Profile.personalID, base: [:]), base: nil, theirs: [there], device: "here", now: 2_000)
-        Sync.apply(SyncMerge.live(here), to: .personal)
-        XCTAssertEqual(Spaces.read(profile: Profile.personalID).map(\.id), [Space.firstID, kept.id], "not here a second time")
-        XCTAssertEqual(Spaces.read(profile: work.id).map(\.id), [moved.id])
-        XCTAssertEqual(Pins.defs(moved.id).map(\.id), [pin.id], "nor are its pins touched")
-
-        // Pass after pass, both ways, and one of ours renamed on the way.
-        for round in 1...4 {
-            if round == 2 { Spaces.write(Spaces.read().map { var s = $0; if s.id == kept.id { s.name = "Kept on" }; return s }) }
-            let mine = Sync.items(of: Profile.personalID, base: SyncMerge.live(here))
-            let settled = here
-            here = SyncMerge.pass(current: mine, base: here, theirs: [there], device: "here", now: 2_000 + Double(round) * 10)
-            if round != 2 { XCTAssertEqual(here, settled, "nothing written again, round \(round)") }
-            there = SyncMerge.pass(current: SyncMerge.live(there), base: there, theirs: [here], device: "there", now: 2_005 + Double(round) * 10)
-        }
-        let live = SyncMerge.live(there)
-        for key in theirs.keys where key.contains(moved.id.uuidString) || key.contains(pin.id.uuidString) || key.contains(papers.id.uuidString) {
-            XCTAssertNotNil(live[key], "\(key) is there still")
-        }
-        XCTAssertEqual(live[SyncItems.spacesOrder], theirs[SyncItems.spacesOrder])
-        XCTAssertTrue(live["space:" + kept.id.uuidString]?.contains("Kept on") == true)
-
-        // Without it, each would be deleted there.
-        let bare = Sync.items(of: Profile.personalID, base: [:])
-        XCTAssertNil(SyncMerge.live(SyncMerge.pass(current: bare, base: here, theirs: [], device: "here", now: 3_000))["space:" + moved.id.uuidString])
     }
 
     // MARK: - what stands around it

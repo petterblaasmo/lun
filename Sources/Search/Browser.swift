@@ -4485,11 +4485,9 @@ final class Browser: NSObject, ObservableObject {
             WhatsNew.openIfDue(in: self)
             // Once a day, quietly: is there a newer one?
             Updater.shared.checkIfDue { [weak self] line in self?.announce(line) }
-            // Before either sync: which spaces have been in one.
+            // Before sync: which spaces have been in one.
             SpaceTrail.settle()
-            // With your other Macs, if that is on (see Sync.swift).
-            Sync.shared.start()
-            // With iCloud, if that is on instead (see ICloudSync.swift).
+            // With iCloud, if that is on (see ICloudSync.swift).
             ICloudSync.shared.start()
             // An icon that arrives is looked for again by every tab showing
             // that site, in every window, not only the one that asked for it:

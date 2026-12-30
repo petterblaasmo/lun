@@ -489,8 +489,6 @@
  "SwipeToNewSpaceTests": 0.3,
  "SwipeWatchTests": 0.2,
  "SyncDefaultTests": 0.6,
- "SyncPassOffMainTests": 1.4,
- "SyncTests": 0.5,
  "TabCaptureTests": 19.6,
  "TabCloseTests": 2.3,
  "TabCrossTests": 15.2,

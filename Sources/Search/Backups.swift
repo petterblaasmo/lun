@@ -29,9 +29,8 @@ import Foundation
 /// with tabs in it but the latest, which holds what is open: a tab closed
 /// since would be in the day's. Those made before stay until history is
 /// cleared or their days are up, as Settings says of what is kept already.
-/// Neither sync ever reads the folder: Sync.swift writes files of its own in
-/// the folder chosen, ICloudSync sends records. Time Machine keeps it, as it
-/// keeps the files themselves.
+/// Sync with iCloud never reads the folder: it sends records. Time Machine
+/// keeps it, as it keeps the files themselves.
 ///
 /// A copy, not a hard link: a link is the same bytes, and spoilt with them.
 /// On APFS a copy is a clone, which writes no data of its own until one of

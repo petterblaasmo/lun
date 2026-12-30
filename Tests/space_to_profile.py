@@ -10,8 +10,8 @@ probe against a made-up server on 127.0.0.1:
           space's own does not; a space made there starts signed out; the
           home of a profile moved out, and the last one refused.
   one     with Profiles in one window.
-  refuse  Sync with iCloud or through a folder on, or off since it had the
-          space: nothing to choose, and why.
+  refuse  Sync with iCloud on, or off since it had the space, or a folder
+          synced once: nothing to choose, and why.
   later   a Mac copied to another before either synced: a space moved here,
           and sync turned on afterwards. The other Mac keeps its own, also
           once it is deleted here, and it isn't here twice.
@@ -316,17 +316,8 @@ def refuse(t):
          and said[-1]["title"] == "Not while Sync with iCloud is on", said)
     sv.quit()
     put("icloud.sync", "-bool", "false")
-    shared = tempfile.mkdtemp(prefix="lun-refuse-")
-    put("sync.folder", shared)
-    sv.launch(); go("Kitchen")
-    said = space()["moving"]
-    t.ok("a folder synced: the same", [m["enabled"] for m in said] == [False] and said[0]["title"] == "Not while syncing Macs through a folder", said)
-    sv.quit()
-    subprocess.run(["defaults", "delete", sv.SUITE, "sync.folder"])
-    shutil.rmtree(shared, ignore_errors=True)
     sv.launch(); go("Kitchen")
     no = [{"title": "Not once it has synced with your other devices", "enabled": False}]
-    t.ok("both off, but the folder had it: no", space()["moving"] == no, space()["moving"])
 
     # As one that never synced.
     trail, ledger = Path(sv.SUPPORT, "space-trail.json"), Path(sv.SUPPORT, "icloud.json")
@@ -403,32 +394,6 @@ def later(t):
         far.finish()
         shutil.rmtree(cloud, ignore_errors=True)
     sv.quit()
-
-    shared = tempfile.mkdtemp(prefix="lun-later-")
-    world()
-    far = copied("-b", sync_folder=shared)
-    try:
-        go("Kitchen")
-        choose("Work")
-        sv.quit(); put("sync.folder", shared); sv.launch()
-        space("new", personal(), name="Garden")
-        t.ok("later: a folder on, and it syncs", until(lambda: "Garden" in theirs(far), 60), (theirs(far), inside()))
-        t.ok("later: the other Mac keeps Kitchen, once", theirs(far).count("Kitchen") == 1, theirs(far))
-        ids = [s["id"] for s in disk("spaces.json")]
-        t.ok("later: and here it is where it went, once", "Kitchen" in inside()["Work"] and "Kitchen" not in inside()["Personal"] and len(ids) == len(set(ids)), (inside(), ids))
-        there = next(w["n"] for w in windows() if w["profile"] == "Work")
-        go("Kitchen", there); space("delete", there); time.sleep(1)
-        t.ok("later: deleted here", not any("Kitchen" in s for s in inside().values()), inside())
-        space("new", personal(), name="Shed")
-        t.ok("later: which syncs", until(lambda: "Shed" in theirs(far), 60), (theirs(far), inside()))
-        t.ok("later: and the other Mac keeps its own", theirs(far).count("Kitchen") == 1, theirs(far))
-        sv.quit(); sv.launch()
-        space("new", personal(), name="Porch")
-        t.ok("later: after a relaunch too", until(lambda: "Porch" in theirs(far), 60) and "Kitchen" in theirs(far), theirs(far))
-        t.ok("later: and it hasn't come back here", not any("Kitchen" in s for s in inside().values()), inside())
-    finally:
-        far.finish()
-        shutil.rmtree(shared, ignore_errors=True)
 
 
 def unsaved(t):

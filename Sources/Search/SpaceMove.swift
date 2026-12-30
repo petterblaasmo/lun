@@ -24,14 +24,13 @@ import AppKit
 //
 // SYNC. A space that leaves a profile's list looks deleted to the other Macs,
 // which would delete theirs, sign-ins and history with it. Only Personal goes
-// to iCloud; the folder sync takes every profile. So while either is on, no
-// space leaves or enters a list it syncs (`refusal`). Nor does one that has
-// ever synced, though it is off now: the others have it still, and an older
-// Lun on these files would send the deletion. What is left is a Mac copied to
-// another before either synced: there neither sync, turned on later, says a
-// space is deleted that has moved out of its profile, wherever it is by then,
-// nor takes it in a second time (SpaceTrail, ICloudMerge.carrying,
-// SyncItems.living).
+// to iCloud. So while that is on, no space leaves or enters it (`refusal`).
+// Nor does one that has ever synced, through iCloud or the folder of before
+// (FolderSyncGone), though it is off now: the others have it still, and an
+// older Lun on these files would send the deletion. What is left is a Mac
+// copied to another before either synced: there sync, turned on later, never
+// says a space is deleted that has moved out of its profile, wherever it is
+// by then, nor takes it in a second time (SpaceTrail, ICloudMerge.carrying).
 
 @MainActor
 enum SpaceMove {
@@ -41,7 +40,7 @@ enum SpaceMove {
     enum Refusal: Equatable {
         /// The profile's only one.
         case last
-        case iCloud, folder
+        case iCloud
         /// Another device may have it, though no sync is on now.
         case synced
 
@@ -49,16 +48,14 @@ enum SpaceMove {
             switch self {
             case .last: "A profile keeps at least one space"
             case .iCloud: "Not while Sync with iCloud is on"
-            case .folder: "Not while syncing Macs through a folder"
             case .synced: "Not once it has synced with your other devices"
             }
         }
     }
 
     /// `target` nil: a new profile, which no sync has. Pure, for the tests.
-    nonisolated static func refusal(from source: UUID, to target: UUID?, spaces: Int, iCloud: Bool, folder: Bool,
+    nonisolated static func refusal(from source: UUID, to target: UUID?, spaces: Int, iCloud: Bool,
                                     synced: @autoclosure () -> Bool) -> Refusal? {
-        if folder { return .folder }
         if iCloud, source == Profile.personalID || target == Profile.personalID { return .iCloud }
         if synced() { return .synced }
         return spaces > 1 ? nil : .last
@@ -66,10 +63,9 @@ enum SpaceMove {
 
     /// `leaving` a profile that goes with it (undo): then it may be the last.
     private static func refusal(of id: UUID, from source: UUID, to target: UUID?, leaving: Bool = false) -> Refusal? {
-        // On is on, though it waits, for a build that can or for a disk.
-        let folder = Sync.shared.on || Store.settings.string(forKey: Sync.folderKey)?.isEmpty == false
+        // On is on, though it waits for a build that can.
         return refusal(from: source, to: target, spaces: leaving ? 2 : Spaces.read(profile: source).count,
-                       iCloud: ICloudSync.shared.on, folder: folder,
+                       iCloud: ICloudSync.shared.on,
                        synced: SpaceTrail.knows(id, in: [source, target].compactMap { $0 }))
     }
 
