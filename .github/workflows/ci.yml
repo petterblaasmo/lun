@@ -50,10 +50,11 @@ on:
       jobs:
         description: Test classes at a time on each Mac
         default: "3"
-      intel:
-        description: On GitHub's Intel Macs, as before an Intel build goes out
-        type: boolean
-        default: false
+      mac:
+        description: Which of GitHub's Macs, as before a release for both chips
+        type: choice
+        options: [any, silicon, intel]
+        default: any
 
 concurrency:
   group: ci-${{ github.event_name }}-${{ github.ref }}
@@ -90,7 +91,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           DRAFT: ${{ github.event.pull_request.draft }}
           BASE: ${{ github.base_ref }}
-          WANTS_INTEL: ${{ inputs.intel }}
+          WANTS: ${{ inputs.mac }}
         run: python3 scripts/ci/plan.py
       - name: A note that Apple silicon is short
         # For the runs of the next hour (scripts/ci/plan.py).

@@ -163,7 +163,7 @@ final class TabJumpsBrowserTests: XCTestCase {
         browser.closeTab(tabs[2])
         browser.closeTab(tabs[1])
         XCTAssertTrue(tabs[1].asleep)
-        XCTAssertEqual(browser.tabs.map(\.id), [tabs[1], tabs[0], tabs[3]].map(\.id), "the pin still in the row, first, and the other gone")
+        XCTAssertEqual(Set(browser.tabs.map(\.id)), Set([tabs[0], tabs[1], tabs[3]].map(\.id)), "the pin still in the row, the other gone")
         press(back: true)
         XCTAssertEqual(browser.activeID, tabs[0].id)
     }

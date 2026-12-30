@@ -17,8 +17,8 @@ shards   The Macs a full run's tests are spread over, as a JSON list, or []
          is running, fewer the more runs are waiting. Five Macs are all
          GitHub gives this account, each job waits its turn for one, and a
          run in four parts waits four times.
-mac      Which of GitHub's Macs to ask for: Intel when a run by hand asks
-         for it ($WANTS_INTEL). Else Apple silicon, or Intel when jobs asking for Apple silicon are being kept waiting with Macs to
+mac      Which of GitHub's Macs to ask for: the kind a run by hand names
+         ($WANTS), however long it waits. Else Apple silicon, or Intel when jobs asking for Apple silicon are being kept waiting with Macs to
          spare (GitHub runs short of them for days at a time, and drops a
          job it has found none for in 15 minutes).
 short    `true` when Apple silicon was just seen to be short. The Plan job
@@ -170,8 +170,8 @@ def main() -> int:
     except (subprocess.CalledProcessError, KeyError, ValueError) as error:
         # GitHub not answering is no reason not to test.
         runs, which, why, short = [], SILICON, f"Apple silicon (couldn't see what else is running: {error})", False
-    if os.environ.get("WANTS_INTEL") == "true":
-        which, why, short = INTEL, "Intel, as asked", False
+    if asked := {"silicon": SILICON, "intel": INTEL}.get(os.environ.get("WANTS", "")):
+        which, why, short = asked, f"{asked}, as asked", False
     spread = shards(len(runs)) if mode == "full" else []
     said.append(f"{len(runs)} other runs waiting or running; Macs: {why}.")
     if mode == "full":
