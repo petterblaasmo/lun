@@ -277,9 +277,9 @@ final class SidebarPressTests: XCTestCase {
     /// The press that selects (TabPress) held the drag back until the
     /// release: nothing moved under the hand, the row jumped on letting go,
     /// and a pin held still a moment before letting go wasn't moved at all.
-    /// A pin still moves while the button is down; a row carried down the
-    /// column only makes room (Carried), and the tabs move once, when it is
-    /// let go (#1128).
+    /// While the button is down a pin is drawn where it would land and a row
+    /// makes room there (Carried); the tabs move once, when it is let go
+    /// (#1128, #1973).
     func testRowsAndPinsMoveWhileTheButtonIsDown() async throws {
         for kind in ["row", "pin"] {
             let browser = makeBrowser()
@@ -288,6 +288,8 @@ final class SidebarPressTests: XCTestCase {
             let window = makeWindow(browser)
             try await settle()
             let before = browser.tabs.map(\.id)
+            let swapped = [tabs[1].id, tabs[0].id]
+            if kind == "pin" { XCTAssertEqual(SideBar.drawnSquares[ObjectIdentifier(browser)], [tabs[0].id, tabs[1].id]) }
             let start = kind == "pin" ? NSPoint(x: 40, y: window.frame.height - Shared.prefs.defaultLayout.strip - 17) : rowPoint(0, in: window)
             try await send(.leftMouseDown, at: start, in: window)
             var last = start
@@ -296,17 +298,23 @@ final class SidebarPressTests: XCTestCase {
                 try await send(.leftMouseDragged, at: last, in: window)
             }
             try await Task.sleep(for: .milliseconds(100))
-            if kind == "pin" {
-                XCTAssertNotEqual(browser.tabs.map(\.id), before, "pin: moved while the button is still down")
-            } else {
-                XCTAssertEqual(browser.tabs.map(\.id), before, "row: room made under the hand, the tabs not moved yet")
-            }
+            if kind == "pin" { XCTAssertEqual(SideBar.drawnSquares[ObjectIdentifier(browser)], swapped, "pin: drawn where it would land, the button still down") }
+            XCTAssertEqual(browser.tabs.map(\.id), before, "\(kind): shown under the hand, the tabs not moved yet")
             // Held still a little, then let go (not long: a window off the
             // screen gets no real button, and a pin's tooltip ends the drag).
             try await Task.sleep(for: .milliseconds(150))
+            if kind == "pin" {
+                XCTAssertEqual(CarryGuard.count, 1, "pin: held still, still in the hand")
+                XCTAssertEqual(SideBar.drawnSquares[ObjectIdentifier(browser)], swapped, "pin: held still, still drawn there")
+            }
+            XCTAssertEqual(browser.tabs.map(\.id), before, "\(kind): held still, not moved yet")
             try await send(.leftMouseUp, at: last, in: window)
             try await settle()
-            XCTAssertNotEqual(browser.tabs.map(\.id), before, "\(kind): still moved once let go")
+            XCTAssertNotEqual(browser.tabs.map(\.id), before, "\(kind): moved once let go")
+            if kind == "pin" {
+                XCTAssertEqual(browser.tabs.prefix(2).map(\.id), swapped, "pin: where it was drawn")
+                XCTAssertEqual(SideBar.drawnSquares[ObjectIdentifier(browser)], swapped, "pin: drawn where it is")
+            }
             XCTAssertNil(browser.editingTab)
             XCTAssertNil(browser.editingPin)
             for tab in browser.tabs where tab.pin != nil { browser.unpin(tab) }

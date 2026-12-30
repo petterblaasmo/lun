@@ -642,7 +642,7 @@ final class LittleWindow: NSObject, NSWindowDelegate {
     /// The one of `commands` a key press is, if it is one's.
     private static func command(of event: NSEvent) -> String? {
         guard let combo = KeyCombo(event: event) else { return nil }
-        return commands.first { ShortcutStore.shared.key(for: $0) == combo }
+        return commands.first { ShortcutStore.shared.has($0, combo) }
     }
 
     /// One of `commands` on this window and its page. False for any other.

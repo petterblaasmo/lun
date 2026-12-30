@@ -3,7 +3,7 @@ import WebKit
 import XCTest
 @testable import Search
 
-/// ⌘D and a tab's Duplicate keep the page's Back and Forward (#2075), in a
+/// Duplicate Tab and a tab's Duplicate keep the page's Back and Forward (#2075), in a
 /// private tab within its own store, and from a sleeping tab's menu. No
 /// window is shown: the pages are drawn in one off screen, never ordered in.
 @MainActor

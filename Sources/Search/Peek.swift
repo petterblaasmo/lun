@@ -8,7 +8,8 @@ import WebKit
 //
 // The link's right-click menu says it too, Peek at Link. Shift-click is the
 // click, unless Preferences.peekClick says another; every text that names it
-// reads that.
+// reads that. A force click on a link is one too, on a trackpad that feels
+// it (see ForcePeek).
 //
 // The page is a tab of its own, only not in the row: keeping it is moving
 // it there, with nothing loaded twice.
@@ -50,6 +51,37 @@ struct PeekOrigin: Equatable {
         return UnitPoint(x: min(1, max(0, (press.x - panel.minX) / panel.width)),
                          y: min(1, max(0, (press.y - panel.minY) / panel.height)))
     }
+}
+
+/// A force click on a link, answered with a peek at it.
+///
+/// WebKit has the recognizer for it on every page (AppKit's
+/// NSImmediateActionGestureRecognizer), which follows the Mac's own settings
+/// for the trackpad: with force clicks off it says nothing, with Look Up on a
+/// three-finger tap it is that tap. As the finger goes down WebKit asks the
+/// page whether it takes the press itself, finds what is under it, and asks
+/// the view what to play while it is pressed harder
+/// (PageView.forcePress(on:type:userData:)). This is that for a link: nothing
+/// but the end of it, where macOS would have its link preview up, and the
+/// trackpad has clicked by itself. WebKit then lets the finger lift without
+/// following the link, as it does after a preview.
+///
+/// Outside the public frameworks, all of it, so by name: a macOS without
+/// one of the names has its own link preview, as before.
+final class ForcePeek: NSObject {
+    /// WebKit takes only what says it is one of these.
+    static let known: Bool = {
+        guard let animation = objc_getProtocol("NSImmediateActionAnimationController") else { return false }
+        return class_addProtocol(ForcePeek.self, animation) || class_conformsToProtocol(ForcePeek.self, animation)
+    }()
+
+    private let pressed: @MainActor (NSGestureRecognizer) -> Void
+
+    init(_ pressed: @escaping @MainActor (NSGestureRecognizer) -> Void) { self.pressed = pressed }
+
+    @MainActor
+    @objc(recognizerDidCompleteAnimation:)
+    func complete(_ recognizer: NSGestureRecognizer) { pressed(recognizer) }
 }
 
 /// A peek waiting on the tab it was opened from while another tab's is the
@@ -184,15 +216,15 @@ extension Browser {
         followFind(another: true)
     }
 
-    /// The tab a link on this page is peeked at from, by the click or by
-    /// Peek at Link in its menu. None within a peek, where a link just goes,
+    /// The tab a link on this page is peeked at from, by the click, a force
+    /// click or Peek at Link in its menu. None within a peek, where a link just goes,
     /// nor in a small window, whose page is no tab's.
     func peekOpener(for webView: WKWebView) -> Tab? {
         prefs.peeksLinks && !peekInFront ? tab(for: webView) : nil
     }
 
     /// A modified click on a link, from a tab in the row, or its menu's Peek
-    /// at Link, with where that menu was opened as `press`.
+    /// at Link or a force click, with where that was as `press`.
     func peek(_ url: URL, from tab: Tab, at press: CGPoint? = nil) {
         if tab.pin != nil, let host = url.host()?.lowercased() { tab.peeked = (Vault.registrable(host), Date()) }
         // On the window's space, as the other new tabs are, so a peek has the

@@ -80,6 +80,17 @@ struct Space: Codable, Identifiable, Equatable {
         if let own { let (r, g, b) = own.srgb; return Color(.sRGB, red: r, green: g, blue: b) }
         return colour > 0 && Spaces.colours.indices.contains(colour) ? Spaces.colours[colour] : nil
     }
+
+    /// Its colour as its icon wears it while another space is on screen
+    /// (SpaceMark), or nil for none.
+    var resting: Color? {
+        guard let tint, let c = NSColor(tint).usingColorSpace(.sRGB) else { return nil }
+        let lab = OKLab(r: c.redComponent, g: c.greenComponent, b: c.blueComponent)
+        let light = NSColor(Spaces.resting(lab, dark: false)), dark = NSColor(Spaces.resting(lab, dark: true))
+        return Color(nsColor: NSColor(name: nil) { appearance in
+            appearance.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua ? dark : light
+        })
+    }
 }
 
 enum Spaces {
@@ -136,6 +147,19 @@ enum Spaces {
         let (r, g, b) = (strength == .subtle ? lab : strength.tone(lab, dark: dark)).srgb
         return Color(.sRGB, red: r, green: g, blue: b)
     }
+
+    /// A space's colour on its icon while another is on screen: its hue, at
+    /// the same lightness for every space, about that of the grey icons
+    /// beside it. As the colour itself, an orange or a yellow would all but
+    /// vanish on the light ground, and the row would be loud in one place
+    /// and faint in the next. Let through, as the grey is, so it holds on
+    /// another space's Vivid column too (SpaceDotsDrawnTests).
+    static func resting(_ lab: OKLab, dark: Bool) -> Color {
+        let scale = min(1, restingChroma / max(lab.chroma, 1e-9))
+        let (r, g, b) = OKLab(L: dark ? 0.80 : 0.44, a: lab.a * scale, b: lab.b * scale).srgb
+        return Color(.sRGB, red: r, green: g, blue: b).opacity(dark ? 0.72 : 0.75)
+    }
+    private static let restingChroma = 0.14
 
     /// The one of `colours` nearest a colour of a space's own, in OKLab:
     /// never none, which washes nothing. What a Search from before own
@@ -473,6 +497,18 @@ struct Parked {
     /// or coming back to the space, doesn't read and decode the file again
     /// on the main thread. Nil when unknown, for the file to say.
     var groups: [TabGroup]? = nil
+    /// Read from a file written with a pin in front that had come along from
+    /// another space: the space's own tab (see Browser.carried).
+    var own: Tab.ID? = nil
+
+    /// The empty tab waiting in front, with nothing typed in it (see
+    /// Browser.blankAhead): it makes way for a tab that comes.
+    @MainActor var emptyInFront: Tab? {
+        tabs.first { $0.id == active }.flatMap { tab in
+            tab.isBlank && tab.draft.isEmpty && tab.pin == nil && !tab.bench && !tab.agent
+                && !splits.contains { $0.contains(tab.id) } ? tab : nil
+        }
+    }
 
     /// One tab of the row given another's place: in front if that one was,
     /// and in its pair (see Browser.bringPinPages).
@@ -622,7 +658,10 @@ extension Browser {
     /// ⌃1–⌃9, and the menu on the space's dot. With profiles in one window,
     /// a space of another profile brings that profile's window into this
     /// one's place (see OneWindow.swift).
-    func switchSpace(to id: UUID) {
+    /// `keepsPin`: the pin in front stays there if it comes along (see
+    /// staying). Not into a space just made or brought back, nor with a tab
+    /// moved to one: that is gone to for what is in it.
+    func switchSpace(to id: UUID, keepsPin: Bool = true) {
         // Here now, or somewhere else after all: the wash goes by spaceID again.
         if spaceHeading != nil { spaceHeading = nil }
         guard showsSpaces else { return }
@@ -630,10 +669,10 @@ extension Browser {
             Browsers.join(space: id, from: self)
             return
         }
-        enter(id)
+        enter(id, keepsPin: keepsPin)
     }
 
-    func enter(_ id: UUID) {
+    func enter(_ id: UUID, keepsPin: Bool = true) {
         guard let to = spaces.firstIndex(where: { $0.id == id }) else { return }
         // Which way the icon at the foot turns over: the way the spaces lie.
         // The card for a new space lies past the last one.
@@ -660,7 +699,8 @@ extension Browser {
             parked[id] = loadRow(id, entering: true)
         }
         let coming = pinPages(from: owner, to: id)
-        let returningVideo = parked[id].map { row in
+        let stays = keepsPin && parked[id].flatMap { staying(in: $0, coming: coming) } != nil
+        let returningVideo = stays || parked[id].map { row in
             guard let active = row.active else { return false }
             let visible = prefs.splitView ? row.splits.first { $0.contains(active) }?.tabs ?? [active] : [active]
             return visible.contains { member in
@@ -676,10 +716,11 @@ extension Browser {
         // Off the main thread: the row is parked in memory just below, and
         // quitting writes whatever is still waiting (Disk.drain). Written at
         // once, a long row held the switch until it was on disk.
-        writeSession()
+        writeSession(leaving: true)
         for tab in tabs where visibleTabIDs.contains(tab.id) { tab.touch() }
 
-        let front = leaveBlankForSpace()
+        // Its own tab, not a pin that only came along (see carried).
+        let front = active?.isBlank == true ? leaveBlankForSpace() : ownID
 
         // The row on screen is parked as it is, sound and all: music or a
         // stream keeps playing in the space you left, as it does in a tab
@@ -708,14 +749,29 @@ extension Browser {
             Store.settings.set(id.uuidString, forKey: "space.current")
         }
         Store.settings.set(id.uuidString, forKey: "space.current.\(profileID.uuidString)")
-        if let back = parked.removeValue(forKey: id), !back.tabs.isEmpty {
+        carried = nil
+        if var back = parked.removeValue(forKey: id), !back.tabs.isEmpty {
+            // The space's empty tab has nothing to wait for under a pin.
+            if stays, let empty = back.emptyInFront {
+                back.tabs.removeAll { $0 === empty }
+                back.active = nil
+                empty.close()
+            }
             // Nothing in front there (a fresh start, see Session.startFresh):
             // an empty tab beside its pins, as at launch, not the first pin.
             // One that has gone from the row falls to its first tab that isn't a pin.
-            let front = back.active.map { active in
+            let front = stays ? activeID : back.active.map { active in
                 back.tabs.contains { $0.id == active } ? active : (back.tabs.first { $0.pin == nil } ?? back.tabs[0]).id
             }
             showRow(back.tabs, active: front, splits: back.splits, blank: true)
+            if stays {
+                if !(back.active.map(visibleTabIDs.contains) ?? false) {
+                    carried = CarriedPins(pins: visiblePins, own: back.active)
+                }
+                // The tab in front is the one it was, so nothing else says
+                // it was visited here too.
+                if let here = activeSplit?.left ?? activeID { tabJumps[id, default: TabJumps()].visit(here) }
+            }
             // A page live in another window comes over, as a tab picked
             // does (PageHandover.swift).
             for tab in tabs where visibleTabIDs.contains(tab.id) { wakeOnScreen(tab) }
@@ -724,7 +780,7 @@ extension Browser {
             if activeSplit == nil, let active, let window { PaneStage.stages.object(forKey: window)?.show(now: active) }
         } else {
             showRow([], active: nil)
-            restoreSession()
+            restoreSession(entering: true)
         }
         handOverRowKeys(leaving)
         returnSpaceVideo()
@@ -890,7 +946,8 @@ extension Browser {
             if let window, let active { PaneStage.stages.object(forKey: window)?.show(now: active, fading: true) }
             return
         }
-        guard let row = parked[id] else { return }
+        guard parked[id] != nil else { return }
+        let row = arrivingRow(id)
         let own = row.active.flatMap { active in row.tabs.first { $0.id == active } } ?? row.tabs.first { $0.pin == nil }
         guard let own else { return }
         // A pin every space shows: the page that will come with you, not
@@ -958,6 +1015,50 @@ extension Browser {
             pages[pin] = tab
         }
         return pages
+    }
+
+    /// The tab to have in front in `row`, another space's, for the page on
+    /// screen to stay there as you go to it: a pin every space shows whose
+    /// page comes along (`coming`, see pinPages), by the row's own tab for
+    /// it. Only when the space would then show just what is on screen now:
+    /// the pin alone in both, or a pinned split every space shows, whole in
+    /// both. Nil, and the space opens on its own tab, for everything else.
+    private func staying(in row: Parked, coming: [UUID: Tab]) -> Tab.ID? {
+        guard let active, let pin = active.pinID, coming[pin] === active,
+              let own = row.tabs.first(where: { $0.everywhere && $0.pinID == pin }) else { return nil }
+        let here = activeSplit?.tabs ?? [active.id]
+        let pair = prefs.splitView ? row.splits.first { $0.contains(own.id) } : nil
+        let there = (pair?.tabs ?? [own.id]).map { id in
+            row.tabs.first { $0.id == id }?.pinID.flatMap { coming[$0]?.id }
+        }
+        return there == here ? own.id : nil
+    }
+
+    /// Space `id`'s row as it will be once gone to from here: the pin on
+    /// screen in front if it stays there (staying), by the row's own tab
+    /// for it. What the rows beside this one draw, and showAhead brings.
+    func arrivingRow(_ id: UUID) -> Parked {
+        var row = row(of: id)
+        guard id != spaceID, active?.everywhere == true,
+              let front = staying(in: row, coming: pinPages(from: spaceID, to: id)) else { return row }
+        if let empty = row.emptyInFront { row.tabs.removeAll { $0 === empty } }
+        row.active = front
+        return row
+    }
+
+    /// The pins on screen, both of a split.
+    var visiblePins: Set<UUID> {
+        let visible = visibleTabIDs
+        return Set(tabs.lazy.filter { visible.contains($0.id) }.compactMap(\.pinID))
+    }
+
+    /// The tab the space on screen comes back to: the one in front, or,
+    /// under a pin that came along, its own (see carried). That one closed
+    /// meanwhile, the pin is what is left.
+    var ownID: Tab.ID? {
+        guard let carried, carried.pins == visiblePins else { return activeID }
+        guard let own = carried.own else { return nil }
+        return tabs.contains { $0.id == own } ? own : activeID
     }
 
     /// Whether two tabs for a pin keep their cookies in the same place: the
@@ -1113,7 +1214,7 @@ extension Browser {
             self.afterSpaceCreated = nil
             afterSpaceCreated(made)
         } else {
-            switchSpace(to: made.id)
+            switchSpace(to: made.id, keepsPin: false)
         }
     }
 
@@ -2017,13 +2118,14 @@ struct SpaceCarry: Equatable {
 }
 
 /// A space's icon on its button: in its colour and on a wash of it where the
-/// space is the one on screen, the others all grey alike, coloured or not,
-/// so a coloured space's never reads as the one you're in. Under a swipe the
-/// colour goes from icon to icon with the rows: the
+/// space is the one on screen. The others have a quiet touch of theirs
+/// (Space.resting), to be found by, and a space without a colour is grey:
+/// the wash alone says which one you're in. Under a swipe the
+/// wash goes from icon to icon with the rows: the
 /// one of the space they leave fades as the one of the space they bring
 /// comes, where a mark slid along the row would stand in the gap between two
 /// icons halfway. With the Library in the column no space is on screen, and
-/// every icon is grey. On its own, as SwipeShift is: at each step only the
+/// every icon is at rest. On its own, as SwipeShift is: at each step only the
 /// icons are drawn again, the buttons left as they are.
 struct SpaceMark: View {
     @ObservedObject var toward: SwipeToward
@@ -2036,6 +2138,8 @@ struct SpaceMark: View {
     let symbol: String
     /// The space's colour, if it has one.
     let tint: Color?
+    /// The same while another space is on screen (Space.resting).
+    let resting: Color?
     let hovering: Bool
     @Environment(\.greys) private var greys
 
@@ -2069,9 +2173,9 @@ struct SpaceMark: View {
             RoundedRectangle(cornerRadius: 8, style: .continuous)
                 .fill(tint?.opacity(0.18) ?? greys.wash)
                 .opacity(share)
-            // From the grey to the colour, one over the other.
-            icon.foregroundStyle(hovering ? Palette.ink : greys.muted)
-                .opacity((hovering ? 1 : SpaceMark.dimmed) * (1 - share))
+            // From rest to the colour, one over the other.
+            icon.foregroundStyle(hovering ? Palette.ink : resting ?? greys.muted)
+                .opacity((hovering || resting != nil ? 1 : SpaceMark.dimmed) * (1 - share))
             icon.foregroundStyle(tint ?? Palette.ink).opacity(share)
         }
         // A switch the rows don't carry it through: over to the other
@@ -2181,10 +2285,11 @@ private struct SpaceButton: View {
             // With the Library in front of it, back to it.
             if current, !browser.libraryOpen { SpaceMenu.show(for: browser) } else { browser.goToSpace(space.id) }
         } label: {
-            // Its icon in its colour, the one on screen on a wash of it
-            // (SpaceMark). Its name is in the tooltip.
+            // Its icon in a touch of its colour, the one on screen on a
+            // wash of it (SpaceMark). Its name is in the tooltip.
             SpaceMark(toward: browser.swipeToward, slide: browser.librarySlide, space: space.id, ends: ends,
-                      chosen: current, symbol: space.symbol, tint: space.tint, hovering: hovering)
+                      chosen: current, symbol: space.symbol, tint: space.tint,
+                      resting: space.resting, hovering: hovering)
                 .frame(minWidth: squeezes ? 20 : 26, idealWidth: 26, maxWidth: 26, minHeight: 26, maxHeight: 26)
                 .background {
                     if let landed {
@@ -2489,7 +2594,8 @@ enum Ask {
 
     static func newSpace() -> Question {
         Question("New Space",
-                 detail: "Its own tabs. With a copy it starts signed in to most sites, and signing out there leaves your other spaces as they are.",
+                 detail: "Its own tabs and pins. With a copy it starts signed in to most sites, and signing out there leaves your other spaces as they are. "
+                    + SignInStart.stillShared,
                  confirm: "Create", fields: [.init(placeholder: "Work")],
                  choice: .init(label: "Sign-ins:", options: SignInStart.allCases.map(\.nameInMenu)))
     }
@@ -2557,6 +2663,14 @@ extension Browser {
         closeParkedSpace(id)
         record.rows[id.uuidString] = nil
     }
+}
+
+/// The pins in front in the space on screen that only came along from the
+/// last one (Browser.staying), and the tab the space had in front itself,
+/// nil for none.
+struct CarriedPins {
+    let pins: Set<UUID>
+    var own: Tab.ID?
 }
 
 /// One space-triggered lift can be in flight while WebKit answers.

@@ -221,7 +221,9 @@ struct TabBar: View {
                                 .onChange(of: row.overflowing, initial: true) { _, now in TabBar.scrolls = now }
                                 // Another space's run comes in on its tab,
                                 // not gliding there from where the last was.
-                                .onChange(of: browser.activeID) { _, _ in
+                                // The space too: a pin that stays in front into
+                                // the next one is the same tab.
+                                .onChange(of: [browser.spaceID, browser.activeID]) {
                                     let arrived = revealedSpace != browser.spaceID
                                     revealedSpace = browser.spaceID
                                     reveal(reader, in: geo.size.width, gliding: !arrived)
@@ -419,7 +421,7 @@ struct TabBar: View {
                 .fixedSize()
                 .allowsHitTesting(false)
         } else {
-            page(browser.row(of: browser.spaces[index].id), in: strip)
+            page(browser.arrivingRow(browser.spaces[index].id), in: strip)
         }
     }
 
@@ -541,6 +543,7 @@ struct TabBar: View {
                                   loose: group == nil ? looseFrames : nil,
                                   outside: { lifted in browser.dragOut(tab, at: TabDrag.shared.pointer(in: browser), tearing: lifted) },
                                   browser: browser, tab: tab,
+                                  limit: tab.pin == nil ? nil : { browser.pinPlace(tab, at: $0) },
                                   showPlace: places ? { showStripPlace(tab, run: run, from: index, to: $0, steps: steps) } : nil,
                                   holding: { now in
                                       carrying = now
@@ -555,7 +558,7 @@ struct TabBar: View {
                     if browser.prefs.usesTabGroups && tab.pin == nil {
                         browser.move(tab, within: group, to: $0)
                     } else {
-                        browser.moveDisplayedTab(tab, to: $0)
+                        browser.moveDisplayedTab(tab, to: $0, byHand: true)
                     }
                 })
                 // After Carried: its piece stays where the tab's place is while
@@ -1318,18 +1321,11 @@ private struct TabPill: View, Equatable {
         return said.warns || titleRoom - AtRestLine.besideName(said, size: 12.5) >= Metrics.tabTitleRoom ? said : nil
     }
     private var atRest: Bool { rest != nil }
-    /// A grouped tab's page let go (Browser.putAway), or asleep: its icon
-    /// dimmed whatever Dim sleeping tabs says, as its row's in the column
-    /// is, so a press on its minus is seen to have done something (idea 950).
+    /// A grouped tab asleep: its icon dimmed whatever Dim sleeping tabs says,
+    /// as its row's in the column is (idea 950).
     private var dim: Bool {
         (prefs.dimsSleepingTabs || browser.group(of: tab) != nil) && tab.asleep && !live && !hovering
     }
-    /// Its cross is a minus in a group, as in the column: closing it puts
-    /// its page away and leaves the tab (Browser.closeTab). Read here, not
-    /// when the row made the pill: the pill isn't made again when the tab
-    /// lets its page go, and the cross only shows under the pointer.
-    private var crossSymbol: String { browser.putsAway(tab) ? "minus" : "xmark" }
-    private var crossHelp: String { browser.putsAway(tab) ? "Put to Sleep" : "Close Tab" }
 
     /// The cross's key, as tall as the pill or the card's tab leaves room for.
     private var crossKey: CrossKey {
@@ -1478,10 +1474,10 @@ private struct TabPill: View, Equatable {
             // The cross alone; the rest of the tab still edits its address.
             .overlay {
                 if live {
-                    TabCross(shown: hovering, symbol: crossSymbol, key: CrossKey(side: 22, corner: 7), over: $overCross) { down in
+                    TabCross(shown: hovering, symbol: "xmark", key: CrossKey(side: 22, corner: 7), over: $overCross) { down in
                         CloseClick(armed: hovering, pressing: { down.wrappedValue = $0 }, act: close)
                             .frame(width: 22, height: 22)
-                            .help(crossHelp)
+                            .help("Close Tab")
                     }
                 }
             }
@@ -1573,11 +1569,11 @@ private struct TabPill: View, Equatable {
                     if !editing {
                         let key = crossKey
                         let reach = max(30, key.end + 1)
-                        TabCross(shown: hovering, symbol: crossSymbol, key: key, over: $overCross) { down in
+                        TabCross(shown: hovering, symbol: "xmark", key: key, over: $overCross) { down in
                             CloseClick(armed: hovering, pressing: { down.wrappedValue = $0 }, act: close)
                                 .frame(width: reach, height: max(28, key.side))
                                 .offset(x: (30 - reach) / 2)
-                                .help(hovering ? crossHelp : "")
+                                .help(hovering ? "Close Tab" : "")
                         }
                     }
                 }
@@ -1730,6 +1726,9 @@ struct Carried: ViewModifier {
     var land: ((CGPoint?) -> Bool)? = nil
     /// Over that block: faint, so the place it opened shows through.
     var faded = false
+    /// The place it would stay in for the one it is carried to: a pin isn't
+    /// shown where it won't hold (Browser.pinPlace).
+    var limit: ((Int) -> Int)? = nil
     /// Called with the place it would take among its own rows, instead of
     /// `move`: the rows are not moved for it, the place shown where it
     /// would land (SideBar.showPlace), and they move once when it is let go.
@@ -1857,7 +1856,8 @@ struct Carried: ViewModifier {
                             }
                             return
                         }
-                        let target = Carried.slot(at: start + travel, carrying: index, in: steps)
+                        let slot = Carried.slot(at: start + travel, carrying: index, in: steps)
+                        let target = limit?(slot) ?? slot
                         // Once for each place passed, whether the rows show
                         // it or move for it, not for each move of the hand.
                         // Off its row (lifted) it passes nobody.
@@ -2530,7 +2530,7 @@ struct TabMenu: View {
     private func spaceMenu(_ moving: [Tab], within: Bool) -> some View {
         let make: () -> Void = {
             browser.askForSpace { space in
-                send(moving, to: space.id) { browser.switchSpace(to: space.id) }
+                send(moving, to: space.id) { browser.switchSpace(to: space.id, keepsPin: false) }
             }
         }
         if browser.spaces.count < 2 {
@@ -2981,15 +2981,9 @@ struct TabMenu: View {
 
     @ViewBuilder
     private var closeLines: some View {
-        if browser.putsAway(tab) {
-            // Closed for real, out of its group (idea 1189), where ⌘W only
-            // lets its page go: no key beside it.
-            Button("Close Tab") { browser.close(tab) }
-        } else {
-            Button("Close Tab", action: close)
-                .shortcut(key("file.closeTab"))
-                .disabled(!browser.canClose(tab))
-        }
+        Button("Close Tab", action: close)
+            .shortcut(key("file.closeTab"))
+            .disabled(!browser.canClose(tab))
         Menu("Close More") {
             Button("Other Tabs") { browser.closeOthers(but: tab) }
                 .shortcut(key("tabs.closeOthers"))

@@ -190,7 +190,7 @@ extension RowEnd {
     /// already put down, nothing.
     @MainActor static func of(_ tab: Tab, in browser: Browser) -> RowEnd {
         guard tab.pin == nil else { return browser.canClose(tab) ? .putDown : .none }
-        return browser.putsAway(tab) ? .putDown : .close
+        return .close
     }
 }
 
@@ -282,21 +282,26 @@ struct SpokenTab: ViewModifier {
 }
 
 /// A group's heading, or a pin folder's, as VoiceOver meets it: its name,
-/// whether it is open, and the fold a click on it does.
+/// which of the two it is, whether it is open, and the fold a click on it
+/// does. The kind is after the name, not in it, so the name alone is still
+/// what Voice Control presses it by.
 struct SpokenHeading: ViewModifier {
+    enum Kind: String { case group = "Group", folder = "Folder" }
+
+    let kind: Kind
     let name: String
     let folded: Bool
     /// Its name is being typed in it.
     var editing = false
     let fold: () -> Void
 
-    static func words(folded: Bool) -> String { folded ? "Collapsed" : "Expanded" }
+    static func words(_ kind: Kind, folded: Bool) -> String { "\(kind.rawValue), \(folded ? "Collapsed" : "Expanded")" }
 
     func body(content: Content) -> some View {
         content
             .accessibilityElement(children: editing ? .contain : .ignore)
             .accessibilityLabel(name)
-            .accessibilityValue(Self.words(folded: folded))
+            .accessibilityValue(Self.words(kind, folded: folded))
             .accessibilityAddTraits(editing ? [] : .isButton)
             .accessibilityAction { if !editing { fold() } }
     }

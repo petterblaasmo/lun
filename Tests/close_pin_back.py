@@ -35,7 +35,7 @@ def run(goes_back):
     sv.setup(**{"tabs.closeGoesBack": goes_back, "tabs.groups": True, "sidebar": True})
     sv.launch()
     try:
-        # A page and not the empty tab Lun starts on, which goes once left.
+        # A page, not the empty tab Lun starts on: that one goes once left.
         plain = sv.page("loose")
         a, b = sv.page("pin-a"), sv.page("pin-b")
         pin(a); pin(b)
@@ -61,12 +61,14 @@ def run(goes_back):
         landed = close(b)
         t.ok(f"{tag}: pin with a peek, closing it", landed == c and not st().get("peek"), (landed, c, st().get("peek")))
 
-        # A tab in a group, put away, after a pin: back to the pin when asked.
+        # A tab in a group, closed after a pin: back to the pin when asked,
+        # as a tab in no group.
         g = sv.page("grouped")
         sv.cmd({"do": "group", "id": g, "new": True, "name": "G"}); time.sleep(0.3)
         go(c, a, g)
         landed = close(g)
-        t.ok(f"{tag}: grouped tab put away after a pin", landed == (a if goes_back else c), (landed, a, c))
+        if goes_back:
+            t.ok(f"{tag}: grouped tab closed after a pin", landed == a, (landed, a))
         # A plain tab closed after a pin, the setting's original case.
         d = sv.page("loose-d")
         go(c, a, d)

@@ -66,7 +66,7 @@ final class PinsStayInTheirSpaceTests: XCTestCase {
         let a = browser.spaceID
         let tab = page("shortcut", in: browser)
         browser.activeID = tab.id
-        // ⌘D, as Shortcuts.swift has it: a row with the rows showing.
+        // Pin Tab as Row, as Shortcuts.swift has it: a row with the rows showing.
         browser.pin(tab, listed: browser.layout.showsPinRows)
         assertOnlyIn(a, pins: [tab], browser: browser, other: second)
     }

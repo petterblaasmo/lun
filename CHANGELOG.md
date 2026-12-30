@@ -1,5 +1,43 @@
 # Changelog
 
+## 0.7.4
+
+- On an Intel Mac this brings everything since 0.7.0 at once. Importing from Arc finds your spaces again when it brought only an empty one, and Lun's little window keeps a video call with you.
+- A pin kept in every space stays in front when you change space, instead of jumping to the tab you last had there.
+- With Favorites on, a pinned square let go among your favourites becomes one, right where you let it go.
+- With the tabs across the top, a pin dragged out of its folder stays where you let it go, also after a restart.
+- Tab groups in the sidebar have a dot in their colour, so you can tell them from pin folders at a glance.
+- New spaces and profiles say what each keeps to itself, so it is easier to pick the right one.
+- ⌘W and the × close a tab in a group right away, like any other tab. ⇧⌘T brings it back into its group. To let the page go and keep the row, right-click the tab and choose Put to Sleep.
+- In a new Lun, ⌘D bookmarks the page, as in other browsers, and ⇧⌘B still does too. If you already use Lun, your keys stay as they are: reset Add This Page in Settings › Shortcuts to change over.
+- The ad blocking lists stay fresh: once a week Lun asks easylist.to for newer ones. Nothing about you is sent, but easylist.to sees your IP address, as any site does.
+- After an update, What's New opens as a tab behind the one you're on, and a line at the foot of the window names the version.
+- The icons of the spaces you aren't in keep a touch of their own colour.
+- The flight of a download is shorter once you've seen it five times.
+
+## 0.7.3
+
+- Importing from Arc brings your spaces, pins, folders and open tabs when Arc's file has an empty space left ahead of them. For some, one empty space was all that came. Choose File › Import from Another Browser… to bring them over now.
+- A very large Arc sidebar comes over too. One over 32 MB was passed by, as if Arc had no spaces.
+
+## 0.7.2
+
+- Leave the tab of a video call and the person you're talking to comes along in Lun's little window, with buttons for your microphone and camera. Closing the window doesn't hang up. Not in Zoom or Slack yet.
+- Click or drag the line in the floating video to go to another place in it. The picture follows as you drag, with the time above the line.
+- Force click a link to peek at it, just as Shift-click does. On text, a force click still looks the word up.
+- Drag the empty part of a site's own header, such as YouTube's, to move the window when Lun has no bar above the page.
+
+## 0.7.1
+
+- With Block ads and trackers on, a click on a video player from another site no longer opens ad tabs or sends the page somewhere else. What was stopped is shown beside the tab's title, with Open if you wanted it.
+- Vimium's find mode works: press / and type to find a word, Enter keeps it marked, and n and N go between the matches.
+- Extensions hear at once when their popup, side panel or tab closes, so one like Proton Pass no longer goes on working as if it were still open.
+- Copy buttons that answer a moment after the click, like the one in ChatGPT's link bubbles, work on macOS before 26.6.
+- Links from Teams and Outlook that Microsoft has wrapped in Safe Links go to the space you chose for the site inside them.
+- Pages and frames that send nothing back, as some of LinkedIn's do, no longer leave empty files in Downloads.
+- With a proxy extension on, a page no longer fails now and then with a 502 because a local port was taken.
+- In full screen, a click between the buttons in the address row no longer clicks the page beneath.
+
 ## 0.7.0
 
 ### New
@@ -535,7 +573,7 @@
 - A Settings tab you leave and come back to opens where you were reading, with Find a setting's results too, instead of back at the top (macOS 15 and later). Picking a section still opens it at its top.
 - File › Share… has QR Code: the page's address as a code a phone's camera opens, made on this Mac.
 - A markdown file in reading mode draws its Mermaid diagrams: a `mermaid` code block (a flowchart, a sequence diagram, a Gantt chart…) shows as the diagram, in Lun's own greys, in the reading page's light or dark. Mermaid comes with Lun, so nothing is fetched to draw one, and a block it can't read stays as code.
-- Sync with iCloud takes your history along: the address field offers places you visited on your other Macs, under your own, as "Visited on" that Mac. Each Mac sends its last 500 places, end-to-end encrypted, at most every five minutes and at once when you clear its history; turning sync off takes them away again. Only the Personal profile's history goes, never a private window's or a space signed out of the others.
+- Sync with iCloud takes your history along: the address field offers places you visited on your other Macs, under your own, as "Visited on" that Mac. Each Mac sends its last 500 places, encrypted, at most every five minutes and at once when you clear its history; turning sync off takes them away again. Only the Personal profile's history goes, never a private window's or a space signed out of the others.
 - A PDF has its pages and contents a click away: the button in its top corner opens a column of the pages, small, and the document's contents where it has them; choosing one goes there. Back still leaves the PDF, not each page you went to. Reading, finding, zooming and filling in forms stay WebKit's own.
 - In full screen, the menu bar coming down no longer pushes the page down with it: the tabs, the address and the bookmarks bar come down over the top of the page, as in Safari, and the page stays where it is, so it doesn't jump or load its layout again each time the pointer reaches the top of the screen. A video filling the screen stays put too.
 - While coding agents may use Lun, a tab of yours on a dev server on this Mac (localhost, 127.0.0.1, [::1], .localhost and .test) keeps its console, errors and requests from its first load, as an agent's own pages do, so they are there when an agent asks, even for what happened before it connected. No other site is recorded, nor any private tab, and a tab leaving for another site stops recording before its request goes. With Web Inspector already open on the tab, it is left as it is.

@@ -49,7 +49,8 @@ enum Web {
     @MainActor static func release(_ controller: WKUserContentController) {
         for name in [ScrollRelay.name, VeilRelay.name, FormRelay.name, ImageRelay.name, MediaKeys.name,
                      StoreRelay.name, PasskeyRelay.name, MiddleRelay.name, IconRelay.name, PopupGestureRelay.name, DuskRelay.name,
-                     TranslateRelay.name, PageDrafts.name, MeetPiPRelay.name, CardRelay.name, DataRelay.name, SelectionRelay.name, PlayerTrack.name] {
+                     TranslateRelay.name, PageDrafts.name, MeetPiPRelay.name, CardRelay.name, DataRelay.name, SelectionRelay.name, PlayerTrack.name,
+                     LateCopy.name] {
             controller.removeScriptMessageHandler(forName: name, contentWorld: world)
             controller.removeScriptMessageHandler(forName: name, contentWorld: .page)
         }
@@ -1249,6 +1250,9 @@ final class Tab: ObservableObject, Identifiable, HandsKeysBack {
     var meetPiPAsk: (at: TimeInterval, width: Double, height: Double)?
     var meetPiPAuto: TimeInterval?
     var popupGesture = PopupGesture()
+    /// Where this page may go on to, just after a press on a framed player
+    /// brought it here (PopUnders.swift).
+    var playerTrip: PlayerTrip?
     /// Windows this page asked for and was refused, newest last, a few at
     /// most: the quiet sign beside its title offers them (BlockedPopups.swift).
     /// Gone with the page.
@@ -1314,6 +1318,32 @@ final class Tab: ObservableObject, Identifiable, HandsKeysBack {
         microphonePaused = paused
         if built.microphoneCaptureState != .none { built.setMicrophoneCaptureState(paused ? .muted : .active) {} }
         if !paused { resumed() }
+    }
+
+    /// The marks, with what WebKit has rather than what it was just asked
+    /// for: `capture` calls a device paused a moment before it is.
+    var devices: Capture {
+        guard let built else { return Capture() }
+        return Capture(camera: built.cameraCaptureState == .none ? capture.camera : built.cameraCaptureState,
+                       microphone: built.microphoneCaptureState == .none ? capture.microphone : built.microphoneCaptureState)
+    }
+
+    /// Paused from its floating window, or asked for by the page while paused,
+    /// and not come back to since.
+    var pausedAway = false
+
+    /// What to say as it is come back to with something still paused. The
+    /// call's own buttons know nothing of it, and a pinned square has no
+    /// room for the marks.
+    func pausedLine() -> String? {
+        guard pausedAway else { return nil }
+        pausedAway = false
+        switch (capture.microphone == .muted, capture.camera == .muted) {
+        case (true, true): return "Microphone and camera are paused. Right-click the tab to resume them"
+        case (true, false): return "Microphone is paused. Right-click the tab to resume it"
+        case (false, true): return "Camera is paused. Right-click the tab to resume it"
+        case (false, false): return nil
+        }
     }
 
     /// Paused from the tab, and not resumed there yet.
@@ -1794,6 +1824,7 @@ final class Tab: ObservableObject, Identifiable, HandsKeysBack {
         controller.add(cardRelay, contentWorld: Web.world, name: CardRelay.name)
         controller.add(PageDrafts.shared, contentWorld: Web.world, name: PageDrafts.name)
         controller.addScriptMessageHandler(passkeyRelay, contentWorld: Web.world, name: PasskeyRelay.name)
+        if LateCopy.helps { controller.addScriptMessageHandler(LateCopy.shared, contentWorld: Web.world, name: LateCopy.name) }
         hovered.tab = self
         controller.add(hovered, contentWorld: .defaultClient, name: HoveredLink.name)
         controller.add(middles, contentWorld: Web.world, name: MiddleRelay.name)
@@ -2077,6 +2108,13 @@ final class Tab: ObservableObject, Identifiable, HandsKeysBack {
         // The Return that picks a word in an input method isn't a page's
         // "send" (see CompositionReturn.swift).
         add(CompositionReturn.script, .atDocumentStart, mainFrameOnly: false, in: .page)
+        // Every frame, only where this Mac's WebKit turns down a page that
+        // copies a moment after the click (see LateCopy.swift).
+        if LateCopy.old { add(LateCopy.asOld, .atDocumentStart, mainFrameOnly: false, in: .page) }
+        if LateCopy.helps {
+            add(LateCopy.page, .atDocumentStart, mainFrameOnly: false, in: .page)
+            add(LateCopy.bridge, .atDocumentStart, mainFrameOnly: false, in: Web.world)
+        }
         // Only on Meet, with Settings › Videos › Google Meet's own mini
         // window on: Chrome's little window for a call (see MeetPiP.swift).
         if MeetPiP.applies(url ?? pageAddress) {
@@ -2683,6 +2721,7 @@ final class Tab: ObservableObject, Identifiable, HandsKeysBack {
         // may be asked for again (ClientCertificates.swift). Not the page
         // going somewhere by itself, which could ask on and on.
         (delegate as? Browser)?.certificateDeclined.remove(id)
+        playerTrip = nil
         if let own = InternalPage(url: url) {
             show(own)
             return
@@ -2791,10 +2830,6 @@ final class Tab: ObservableObject, Identifiable, HandsKeysBack {
     /// True for a tab that has a place and an address but is holding no page —
     /// brought back from the last session, or put down with ⌘W while pinned.
     var asleep: Bool { pending != nil }
-
-    /// Where a grouped tab was when its page was put away (Browser.putAway):
-    /// gone back to and still there, Close Tab closes it for real.
-    var putAwayAt: URL?
 
     /// ⌘W on a pinned tab. The letter keeps its place in the row and the
     /// address is remembered; everything the page was holding is let go, so a
@@ -4309,10 +4344,54 @@ final class PageView: WKWebView, DraftHolder {
     /// that no longer has the names.
     static func link(of element: NSObject) -> URL? {
         guard element.responds(to: NSSelectorFromString("hitTestResult")),
-              let hit = element.value(forKey: "hitTestResult") as? NSObject,
-              hit.responds(to: NSSelectorFromString("absoluteLinkURL")) else { return nil }
+              let hit = element.value(forKey: "hitTestResult") as? NSObject else { return nil }
+        return link(hit: hit)
+    }
+
+    /// The same, from the hit itself (its _WKHitTestResult).
+    static func link(hit: NSObject) -> URL? {
+        guard hit.responds(to: NSSelectorFromString("absoluteLinkURL")) else { return nil }
         return hit.value(forKey: "absoluteLinkURL") as? URL
     }
+
+    /// What WebKit plays while the page is pressed with force there (see
+    /// ForcePeek): the peek for a link, where a Shift-click would open one.
+    /// Nil is WebKit's own: Look Up on text, and macOS's link preview where
+    /// there is no peek to open, as within one. Not asked at all where the
+    /// page takes the press itself (webkitmouseforcewillbegin). NSNull is
+    /// nothing at all: a press beside a peek puts that away, or one under the
+    /// column, whatever lies there on the page (see mouseDown).
+    @objc(_immediateActionAnimationControllerForHitTestResult:withType:userData:)
+    func forcePress(on hit: NSObject, type: Int, userData: Any?) -> Any? {
+        if covered { return NSNull() }
+        guard ForcePeek.known, let link = PageView.link(hit: hit), Browser.peekable(link),
+              browser?.peekOpener(for: self) != nil else { return nil }
+        return ForcePeek { [weak self] finger in
+            guard let self else { return }
+            forcePeek(link, at: convert(finger.location(in: self), to: nil))
+        }
+    }
+
+    private func forcePeek(_ link: URL, at spot: NSPoint) {
+        forced = true
+        let press = window?.contentView.map { CGPoint(x: spot.x, y: $0.bounds.height - spot.y) }
+        // Once WebKit has heard that the press went all the way.
+        DispatchQueue.main.async { [weak self] in
+            guard let self else { return }
+            // It lifted the link off the page while it was pressed, for the
+            // preview, and would leave it so.
+            let settle = NSSelectorFromString("_dismissContentRelativeChildWindows")
+            if responds(to: settle) { perform(settle) }
+            guard let browser, let from = browser.peekOpener(for: self) else { return }
+            browser.peek(link, from: from, at: press)
+            FirstWeek.shared.used(.peek)
+        }
+    }
+
+    /// The press in hand has opened a peek: what the finger does until it
+    /// lifts drags no link and selects no text on the page underneath (see
+    /// mouseDragged).
+    private var forced = false
 
     /// Where the menu with Peek at Link in it was opened, from the window's
     /// top left: the peek comes out of the link, not of the menu's item.
@@ -4517,6 +4596,7 @@ final class PageView: WKWebView, DraftHolder {
     }
 
     override func mouseDown(with event: NSEvent) {
+        forced = false
         // A press that reaches the page under a peek is a press beside the
         // panel, which puts the peek away (see Peek.swift); under the column
         // it is nobody's.
@@ -4526,7 +4606,80 @@ final class PageView: WKWebView, DraftHolder {
         }
         onTouch?()
         notePress()
+        watchHeader(event)
         super.mouseDown(with: event)
+    }
+
+    // MARK: - the window moved by a site's header
+
+    /// The press in hand, while it may yet move the window (see HeaderDrag).
+    private var headerDrag: HeaderDrag?
+
+    /// Asks the page about a press before it is sent on: the page's process
+    /// takes the two in order, so nothing waits for the answer.
+    private func watchHeader(_ event: NSEvent) {
+        // The last drag's release, if it never came.
+        if headerDrag?.taken == true { letGoOfHeader() }
+        headerDrag = nil
+        guard event.type == .leftMouseDown, HeaderDrag.plain(clicks: event.clickCount, flags: event.modifierFlags),
+              let window, !window.styleMask.contains(.fullScreen), fullscreenState == .notInFullscreen, magnification < 1.01,
+              HeaderDrag.atTop(gap: window.frame.height - convert(bounds, to: nil).maxY),
+              let spot = HeaderDrag.spot(self, event.locationInWindow),
+              // A hand's: an agent's press is made up, and moves no window.
+              Store.testing || NSEvent.pressedMouseButtons & 1 != 0,
+              // The page in front alone: not a small window's, a peek's or a pane's.
+              let browser, browser.active?.built === self, !browser.peekInFront, browser.visibleTabIDs.count == 1
+        else { return }
+        let drag = HeaderDrag(press: event)
+        headerDrag = drag
+        evaluateJavaScript(HeaderDrag.watch(x: spot.x, y: spot.y), in: nil, in: Web.world) { result in
+            MainActor.assumeIsolated { drag.landed(onGround: (try? result.get()) as? Bool == true) }
+        }
+    }
+
+    override func mouseDragged(with event: NSEvent) {
+        if forced { return }
+        let now = ProcessInfo.processInfo.systemUptime
+        switch headerDrag?.dragged(to: event.locationInWindow, at: now) ?? .page {
+        case .page: super.mouseDragged(with: event)
+        case .ask:
+            super.mouseDragged(with: event)
+            guard let drag = headerDrag else { return }
+            callAsyncJavaScript(HeaderDrag.verdict, arguments: [:], in: nil, in: Web.world) { result in
+                MainActor.assumeIsolated {
+                    drag.settled(unused: (try? result.get()) as? Bool == true, at: ProcessInfo.processInfo.systemUptime)
+                }
+            }
+        case .window:
+            guard let drag = headerDrag, let window else { return }
+            drag.carry(window, to: event.locationInWindow)
+            awaitRelease(drag)
+        case .taken: break
+        }
+    }
+
+    override func mouseUp(with event: NSEvent) {
+        let taken = headerDrag?.taken == true
+        if taken { letGoOfHeader() }
+        headerDrag = nil
+        if !taken { super.mouseUp(with: event) }
+    }
+
+    /// The system's drag keeps the release to itself, and the page is still
+    /// to have one. Not before the button is up: WebKit reads the buttons off
+    /// the mouse, and with one down the page's pointerup came as a move.
+    private func awaitRelease(_ drag: HeaderDrag) {
+        guard headerDrag === drag else { return }
+        guard NSEvent.pressedMouseButtons & 1 == 0 else {
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.05) { [weak self] in self?.awaitRelease(drag) }
+            return
+        }
+        letGoOfHeader()
+    }
+
+    private func letGoOfHeader() {
+        guard let up = headerDrag?.release() else { return }
+        super.mouseUp(with: up)
     }
 
     // MARK: - a paused video filling the screen

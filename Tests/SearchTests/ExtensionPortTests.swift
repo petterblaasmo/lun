@@ -15,6 +15,8 @@ final class ExtensionPortTests: XCTestCase {
             const inContent = \#(content), own = "webkit-extension://test/";
             const put = (target, key, value) => { target[key] = value; };
             const untabbed = (sender) => sender;
+            // Keyed before this part; ExtensionWorkerPortTests covers it.
+            const keyMark = "\u2060search-port:", keyed = (port) => port;
             const makeEvent = () => {
               const listeners = new Set();
               return { addListener: f => listeners.add(f), removeListener: f => listeners.delete(f),

@@ -65,7 +65,8 @@ extension Browser {
     static var lastMove: MoveUndo?
     private static var moving = false
 
-    /// The row as compared for ⌘Z: order, groups, folders and splits; for
+    /// The row as compared for ⌘Z: order, groups, folders, the pins' kinds
+    /// and whether every space shows them, and splits; for
     /// anything but a move the tab in front too, as for a close
     /// (closeScene), whichever page of a split has the keys.
     /// A folder counts with the last pin above it: a pin moved past an
@@ -78,7 +79,7 @@ extension Browser {
             let above = (folder.pinsAbove ?? []).compactMap { place[$0] }.max() ?? -1
             return "\(folder.id)/\(folder.parent?.uuidString ?? "")/\(above)"
         }
-        return [spaceID.uuidString] + tabs.map { "\($0.id)/\($0.groupID?.uuidString ?? "")/\($0.pinFolder?.uuidString ?? "")" }
+        return [spaceID.uuidString] + tabs.map { "\($0.id)/\($0.groupID?.uuidString ?? "")/\($0.pinFolder?.uuidString ?? "")/\($0.listed)/\($0.everywhere)" }
             + tabGroups.map { "\($0.id)/\($0.collapsed)" } + folders
             + splits.map { "\($0.id)/\($0.tabs.map(\.uuidString))/\($0.sizes)/\($0.axis)" }
             + (kind == .move ? [] : [(activeSplit?.id ?? activeID)?.uuidString ?? ""])
@@ -126,6 +127,11 @@ extension Browser {
         guard canUndoMove, let last = Browser.lastMove else { return }
         Browser.lastMove = nil
         objectWillChange.send()
+        // A pin let go among the favourites had become one: this space's own
+        // again first, and out of the other spaces, then back in its place.
+        if last.kind == .move {
+            for tab in tabs where tab.everywhere && last.pins[tab.id]?.everywhere == false { keepHere(tab) }
+        }
         // A private window's move saw no folders: none to put back.
         if !isPrivate { PinFolders.set(spaceID, last.folders, from: self) }
         tabGroups = last.groups
@@ -133,7 +139,7 @@ extension Browser {
             if let group = last.groupOf[tab.id] { tab.groupID = group }
             if let folder = last.folderOf[tab.id] { tab.pinFolder = folder }
             // With the rows drawn as squares, a pin moved across the line
-            // between the two had become the other kind (see joins).
+            // between the two had become the other kind (see pinSpot).
             if last.kind == .move, tab.pin != nil, let marks = last.pins[tab.id], tab.listed != marks.listed {
                 tab.listed = marks.listed
             }

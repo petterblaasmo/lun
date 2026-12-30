@@ -30,6 +30,7 @@ final class NetworkSessionsTests: XCTestCase {
         "DevToolsPackages.swift": .init(1, "a package's download, from Lun's own feed"),
         "Crx.swift": .init(1, "an extension from the Web Store, which every space shares"),
         "Extensions.swift": .init(1, "the Web Store's list of updates"),
+        "FilterListNews.swift": .init(1, "newer ad lists, which every space shares"),
         "Updater.swift": .init(2, "Lun's own updates"),
     ]
 

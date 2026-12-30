@@ -113,6 +113,9 @@ final class Browser: NSObject, ObservableObject {
                 DispatchQueue.main.async { held.forEach { $0.present() } }
             }
             guard oldValue != activeID else { return }
+            // Another tab picked is the space's own from here on, and so is
+            // the pin once it is gone back to.
+            if let carried, carried.pins != visiblePins { self.carried = nil }
             if foldedAway(oldValue) || foldedAway(activeID) { rowsTurned += 1 }
             // Last, once the tab just left has its words (see below).
             defer { leavePrivateWords() }
@@ -133,6 +136,7 @@ final class Browser: NSObject, ObservableObject {
             // the one come back to loses it (see MeetPiP.swift).
             MeetPiP.switched(from: oldValue.flatMap { id in tabs.first { $0.id == id } },
                              to: activeID.flatMap { id in tabs.first { $0.id == id } })
+            if let line = activeID.flatMap({ id in tabs.first { $0.id == id } })?.pausedLine() { announce(line, stay: 4) }
             // A tab with a peek waiting on it comes back with it.
             if let activeID { switchPeeks(to: activeID) }
             followPeek()
@@ -393,7 +397,7 @@ final class Browser: NSObject, ObservableObject {
         active?.address.map(bookmarks.contains) ?? false
     }
 
-    /// ⇧⌘B. The page you are on, at the end of the list, and the card off
+    /// ⌘D, or ⇧⌘B. The page you are on, at the end of the list, and the card off
     /// the button to name it and file it — or the card for it, if it was
     /// kept already. Without the button on screen (the tabs folded away,
     /// or the button taken out in Settings › Buttons under the column)
@@ -3128,7 +3132,7 @@ final class Browser: NSObject, ObservableObject {
     /// favourites. Written as the space's own first, so the other windows
     /// never find it in neither list and close their tab for it (see
     /// shareEverywhere).
-    private func favour(_ tab: Tab) {
+    func favour(_ tab: Tab) {
         guard prefs.sharesSquares, tab.pin != nil, !tab.listed else { return }
         shareEverywhere(tab)
     }
@@ -3448,12 +3452,14 @@ final class Browser: NSObject, ObservableObject {
     /// The place a tab let go at `proposed` among the squares (or, with
     /// `listed`, the pinned rows) would really take: past the pins every
     /// space shows, which keep the head of the block (see keepBlocks) — and
-    /// a shared pin among them — and never past the end.
+    /// a shared pin among them — and never past the end. With Favorites on,
+    /// one from outside the squares is among the shared ones (pinDropped).
     func pinSlot(_ tab: Tab, listed: Bool, proposed: Int) -> Int {
         let tier = tabs.filter { $0.pin != nil && $0.listed == listed && $0.id != tab.id }
         let shared = prefs.showsSharedPins ? tier.prefix(while: \.everywhere).count : 0
-        let low = tab.everywhere ? 0 : shared
-        let high = tab.everywhere ? shared : tier.count
+        let joins = tab.everywhere || (!listed && prefs.sharesSquares && (tab.pin == nil || tab.listed))
+        let low = joins ? 0 : shared
+        let high = joins ? shared : tier.count
         return min(max(proposed, low), high)
     }
 
@@ -3464,9 +3470,17 @@ final class Browser: NSObject, ObservableObject {
     /// as Show as Row does. The pin is this space's own, as Pin Tab makes
     /// it; with pins in every space on, it lands after the shared ones.
     /// With Favorites on, one carried into the squares from outside them is
-    /// a favourite, as in Arc: in every space, where it was let go.
+    /// a favourite, as in Arc: in every space, where it was let go. A row
+    /// of this space's made one that way is its own row again with ⌘Z.
     @discardableResult
     func pinDropped(_ tab: Tab, listed: Bool, at slot: Int) -> Bool {
+        guard tab.pin != nil, tab.listed, !listed, prefs.sharesSquares else { return dropped(tab, listed: listed, at: slot) }
+        var taken = false
+        undoableMove { taken = dropped(tab, listed: listed, at: slot) }
+        return taken
+    }
+
+    private func dropped(_ tab: Tab, listed: Bool, at slot: Int) -> Bool {
         // A split goes among the rows, whole, never into the squares.
         if !listed, split(for: tab) != nil { return false }
         var arrived = false
@@ -3907,7 +3921,8 @@ final class Browser: NSObject, ObservableObject {
     /// `undo`: something ⌘Z brings back whole, said with its key while the
     /// key does that. `stay`: longer than it would be, for a line to be read
     /// rather than glanced at.
-    func announce(_ text: String, file: URL? = nil, tab: Tab.ID? = nil,
+    /// `going`: what the words that go to `tab` say.
+    func announce(_ text: String, file: URL? = nil, tab: Tab.ID? = nil, going: String = "Go to tab",
                   popup: (tab: Tab.ID, popup: BlockedPopup)? = nil, plan: UUID? = nil,
                   about: String? = nil, undo: Bool = false, stay: TimeInterval? = nil) {
         let undo = undo && prefs.undoReopensTab && canUndoClose
@@ -3918,7 +3933,7 @@ final class Browser: NSObject, ObservableObject {
         let stay = stay ?? (plan != nil ? 8 : file != nil ? 4 : tab != nil || popup != nil || undo ? 3 : 1.7)
         let line = SaidLines.Line(text: undo ? SaidLines.naming(Browser.undoKey, after: text) : text,
                                   about: undo ? Browser.undoing : about,
-                                  file: file, tab: tab, popup: popup, plan: plan, stay: stay)
+                                  file: file, tab: tab, going: going, popup: popup, plan: plan, stay: stay)
         tell { $0.say(line, at: $1) }
     }
 
@@ -4043,10 +4058,9 @@ final class Browser: NSObject, ObservableObject {
         reopen()
     }
 
-    /// Groups closed with Close Group, or with every tab they held in some
-    /// other bulk close, kept while a tab they held can still come back
-    /// with ⌘⇧T: the first one back brings its group back too,
-    /// named as it was and where it was among the others.
+    /// Groups gone with their last tab, or with Close Group, kept while a
+    /// tab they held can still come back with ⌘⇧T: the first one back brings
+    /// its group back too, named as it was and where it was among the others.
     private var closedGroups: [UUID: (group: TabGroup, at: Int)] = [:]
 
     enum CloseKind {
@@ -4206,6 +4220,9 @@ final class Browser: NSObject, ObservableObject {
     /// sign-ins, the last that wasn't. In memory only: a launch starts from
     /// what each space's row had.
     var sharedPinOwner: UUID?
+    /// The pin in front here only because it was in the space you came from:
+    /// the space keeps its own tab beside it, and is left on that one.
+    var carried: CarriedPins?
     /// How far the column's rows have followed two fingers sideways, and
     /// whether the card for a new space stands in for them (see SpaceSwipe).
     /// The distance changes with every event of the swipe, so it is kept
@@ -4678,17 +4695,27 @@ final class Browser: NSObject, ObservableObject {
             tab.web.evaluateInSearch(Isolate.skip(seconds))
             Store.interacted(with: tab.web)
         }
+        floater.onSeek = { [weak self] seconds, held, heard in
+            guard let self, let id = self.floating,
+                  let tab = (self.tabs + self.parkedTabs).first(where: { $0.id == id })
+            else { return heard() }
+            tab.web.evaluateInSearch(Isolate.seek(to: seconds, held: held)) { _ in
+                MainActor.assumeIsolated { heard() }
+            }
+            if !held { Store.interacted(with: tab.web) }
+        }
         floater.onProgress = { [weak self] answer in
             guard let self, let id = self.floating,
                   let tab = (self.tabs + self.parkedTabs).first(where: { $0.id == id })
             else { return }
             tab.web.evaluateInSearch(Isolate.where_) { found in
                 MainActor.assumeIsolated {
-                    guard let pair = found as? [Any], pair.count == 2,
-                          let through = pair[0] as? Double,
-                          let playing = pair[1] as? Bool
+                    guard let state = found as? [Any], state.count == 3,
+                          let through = state[0] as? Double,
+                          let playing = state[1] as? Bool,
+                          let length = state[2] as? Double
                     else { return }
-                    answer(through, playing)
+                    answer(through, playing, length)
                 }
             }
         }
@@ -4705,9 +4732,20 @@ final class Browser: NSObject, ObservableObject {
             guard let self, let id = self.floating,
                   let tab = (self.tabs + self.parkedTabs).first(where: { $0.id == id })
             else { return }
+            let over = self.callOver(tab)
             tab.web.evaluateInSearch(Isolate.gone) { gone in
-                MainActor.assumeIsolated { answer((gone as? Bool) == true) }
+                MainActor.assumeIsolated { answer(over || (gone as? Bool) == true) }
             }
+        }
+        floater.onDevice = { [weak self] device in
+            guard let self, let id = self.floating,
+                  let tab = (self.tabs + self.parkedTabs).first(where: { $0.id == id })
+            else { return }
+            switch device {
+            case .microphone: tab.pauseMicrophone(tab.devices.microphone == .active)
+            case .camera: tab.pauseCamera(tab.devices.camera == .active)
+            }
+            tab.pausedAway = true
         }
         floater.onClose = { [weak self] in self?.land() }
     }
@@ -4715,7 +4753,8 @@ final class Browser: NSObject, ObservableObject {
     /// The row of tabs the space on screen had last time, or one empty tab.
     /// The pins are every window's (see Pins.swift): a window new to this
     /// space has them too, before an empty tab.
-    func restoreSession() {
+    /// `entering`: as the space is gone to, not as the window opens.
+    func restoreSession(entering: Bool = false) {
         PerfLog.mark("restoreStart")
         defer { PerfLog.mark("restored") }
         let saved = twinned(readRow(spaceID), space: spaceID)
@@ -4728,7 +4767,7 @@ final class Browser: NSObject, ObservableObject {
         // No tab in front (a fresh start, see Session.startFresh): an empty
         // one beside the pins.
         let front = saved.tabs.isEmpty || saved.active < 0 ? nil
-            : restored.active.flatMap { id in tabs.first { $0.id == id } } ?? tabs.first { $0.pin == nil } ?? tabs.first
+            : (entering ? restored.own ?? restored.active : restored.active).flatMap { id in tabs.first { $0.id == id } } ?? tabs.first { $0.pin == nil } ?? tabs.first
         guard let first = front else {
             frontBlank()
             return
@@ -4742,6 +4781,8 @@ final class Browser: NSObject, ObservableObject {
             return
         }
         activeID = first.id
+        // Quit on a pin that had come along: the space's own tab with it.
+        if let own = restored.own, own != first.id, first.everywhere { carried = CarriedPins(pins: visiblePins, own: own) }
         // Its page loads at once: WebKit's network process is started now,
         // as early as it always was, rather than with the page (Store.network).
         if first.isWeb { Store.network() }
@@ -4780,9 +4821,10 @@ final class Browser: NSObject, ObservableObject {
     /// (#1245); with no pins either, no page came ahead, and the old one
     /// stayed up until the space landed (#1394). Taken, the space finds it
     /// in front and makes no other; a swipe brought back short leaves it
-    /// there for next time.
+    /// there for next time. Not under a pin that stays in front (arrivingRow).
     func blankAhead(_ id: UUID) {
-        guard id != spaceID, !isPrivate, var row = parked[id], row.active == nil else { return }
+        guard id != spaceID, !isPrivate, var row = parked[id], row.active == nil,
+              arrivingRow(id).active == nil else { return }
         let tab = Tab(configuration: Web.configuration(space: id))
         prepare(tab)
         row.tabs.append(tab)
@@ -5157,7 +5199,8 @@ final class Browser: NSObject, ObservableObject {
     }
 
     /// `held`: on the calling thread, for the way out (see writeRow).
-    func writeSession(now: Bool = false, held: Bool = false) {
+    /// `leaving`: for another space, with this one's own tab in front.
+    func writeSession(now: Bool = false, held: Bool = false, leaving: Bool = false) {
         guard !isPopup, !isPrivate, !retired else { return }
         // The pins as they are here, for the other windows (see Pins.swift):
         // the space's own, and the ones every space shows (only from a row
@@ -5171,7 +5214,7 @@ final class Browser: NSObject, ObservableObject {
            Pins.setShared(shared, from: self) {
             for space in Array(parked.keys) { pinsChanged(in: space) }
         }
-        writeRow(spaceID, session(tabs, active: activeID, groups: tabGroups, splits: splits,
+        writeRow(spaceID, session(tabs, active: leaving ? ownID : activeID, own: ownID, groups: tabGroups, splits: splits,
                                   aside: lifted(from: spaceID, besides: tabs)), now: now, held: held)
         twinsSoon()
     }
@@ -5334,7 +5377,7 @@ final class Browser: NSObject, ObservableObject {
             let shaped = splits.map { Browser.shaped($0, in: tabs, by: defs) }
             if shaped != splits { splits = shaped }
             splits += pinnedPairs(in: tabs, space: space, besides: splits)
-            writeRow(spaceID, session(tabs, active: activeID, groups: tabGroups, splits: splits), now: false)
+            writeRow(spaceID, session(tabs, active: activeID, own: ownID, groups: tabGroups, splits: splits), now: false)
         } else if var row = parked[space] {
             row.tabs = reconcilePins(row.tabs, space: space)
             row.splits.removeAll { pair in
@@ -5919,8 +5962,8 @@ final class Browser: NSObject, ObservableObject {
         // Not for a window going away (`keeping`): ⇧⌘T bringing it back
         // would bring them twice.
         func aside(_ space: UUID, _ row: [Tab]) -> [Tab] { keeping ? [] : lifted(from: space, besides: row) }
-        rows[spaceID.uuidString] = session(tabs, active: activeID, groups: tabGroups, splits: splits, keeping: keeping,
-                                           aside: aside(spaceID, tabs))
+        rows[spaceID.uuidString] = session(tabs, active: activeID, own: ownID, groups: tabGroups, splits: splits,
+                                           keeping: keeping, aside: aside(spaceID, tabs))
         for (space, row) in parked {
             rows[space.uuidString] = session(row.tabs, active: row.active, groups: row.groups ?? readRow(space).groups,
                                              splits: row.splits, keeping: keeping, aside: aside(space, row.tabs))
@@ -5987,8 +6030,9 @@ final class Browser: NSObject, ObservableObject {
     }
 
     /// `aside`: tabs lifted into small windows, written after the row and
-    /// marked as theirs (see dropLifted).
-    func session(_ tabs: [Tab], active id: Tab.ID?, groups: [TabGroup]? = nil, splits: [TabSplit] = [],
+    /// marked as theirs (see dropLifted). `own`: the tab the space comes
+    /// back to when it isn't the one in front (see carried), marked too.
+    func session(_ tabs: [Tab], active id: Tab.ID?, own: Tab.ID? = nil, groups: [TabGroup]? = nil, splits: [TabSplit] = [],
                          keeping: Bool = false, aside: [Tab] = []) -> Session.Shape {
         var entries: [Session.Entry] = []
         // A row with nothing in front — a space not yet gone to since a fresh
@@ -6023,7 +6067,8 @@ final class Browser: NSObject, ObservableObject {
                 twinID: mirrors && twinnable(tab) ? tab.twinID : nil,
                 lifted: liftedIDs.contains(tab.id) ? tab.id : nil,
                 unseen: tab.pin != nil && !tab.looked && !visible.contains(tab.id) ? true : nil,
-                left: LeftoverTabs.holds(tab) ? true : nil
+                left: LeftoverTabs.holds(tab) ? true : nil,
+                own: own != id && tab.id == own ? true : nil
             ))
         }
         // The tab you were on isn't kept — a private one: the one kept just
@@ -6318,7 +6363,7 @@ final class Browser: NSObject, ObservableObject {
     /// pair, the same as taking it apart.
     ///
     /// `inRow`: the page stays in the row, where it stood (Remove from Split
-    /// View, ⌥-click, Put Away). One from between the others then goes after
+    /// View, ⌥-click). One from between the others then goes after
     /// the last of them: a split is written only while its pages stand next
     /// to each other (see holds), and with this one left between them it
     /// was on screen and gone after a relaunch, from pins.json too. The
@@ -6673,7 +6718,10 @@ final class Browser: NSObject, ObservableObject {
         focusPane(other)
     }
 
-    func moveDisplayedTab(_ tab: Tab, to index: Int) {
+    /// `byHand`: a drag let go there, for a pin one step for ⌘Z.
+    func moveDisplayedTab(_ tab: Tab, to index: Int, byHand: Bool = false) {
+        // A pin goes only where it stays (PinCarry.swift).
+        if tab.pin != nil { return movePin(tab, along: index, byHand: byHand) }
         let shown = displayedTabs
         guard shown.indices.contains(index),
               let representative = split(for: tab)?.left ?? (tabs.contains(where: { $0.id == tab.id }) ? tab.id : nil),
@@ -6683,15 +6731,15 @@ final class Browser: NSObject, ObservableObject {
         // The block lands beside the tab nearest the drop that stays put:
         // with several picked, the place dropped on may be one of their own.
         let passed = from < index ? Array(shown[(from + 1)...index].reversed()) : Array(shown[index..<from])
-        guard let anchor = passed.first(where: { !ids.contains($0.id) }),
-              moving.allSatisfy({ ($0.pin == nil) == (anchor.pin == nil) }), joins(tab, kindOf: anchor) else { return }
+        guard let anchor = passed.first(where: { !ids.contains($0.id) }), anchor.pin == nil,
+              moving.allSatisfy({ $0.pin == nil }) else { return }
         var row = tabs.filter { !ids.contains($0.id) }
         guard let target = row.firstIndex(where: { $0.id == anchor.id }) else { return }
         let targetSize = split(for: anchor)?.tabs.count ?? 1
         row.insert(contentsOf: moving, at: from < index ? target + targetSize : target)
         // Picked tabs from other groups join the carried tab's, or setting
         // the row would put each back in its own (see arrangeGroupedTabs).
-        let regrouped = prefs.usesTabGroups && tab.pin == nil
+        let regrouped = prefs.usesTabGroups
         let previous = regrouped ? Set(moving.compactMap(\.groupID)) : []
         if regrouped { for member in moving { member.groupID = tab.groupID } }
         tabs = row
@@ -6699,25 +6747,14 @@ final class Browser: NSObject, ObservableObject {
         rememberSession()
     }
 
-    /// Whether a pin carried onto another may land there. With the rows
-    /// shown, a square goes among squares and a row among rows; the menu
-    /// moves one between them. With them off every pin is drawn a square,
-    /// so one carried across the hidden line becomes the kind it landed
-    /// among, which keeps the squares ahead of the rows (see settlePin).
-    private func joins(_ tab: Tab, kindOf anchor: Tab) -> Bool {
-        guard tab.pin != nil, anchor.pin != nil, tab.listed != anchor.listed else { return true }
-        if layout.showsPinRows { return false }
-        tab.listed = anchor.listed
-        return true
-    }
-
     func dropTabIntoStrip(_ tab: Tab, before target: Tab?) {
+        if tab.pin != nil { return dropPinIntoStrip(tab, before: target) }
         guard let sourceIndex = tabs.firstIndex(where: { $0.id == tab.id }) else { return }
         if let target {
             guard target.id != tab.id,
                   let targetIndex = tabs.firstIndex(where: { $0.id == target.id }),
                   split(for: tab)?.contains(target.id) != true,
-                  (tab.pin == nil) == (target.pin == nil), joins(tab, kindOf: target) else { return }
+                  target.pin == nil else { return }
             let targetStart = split(for: target).flatMap { pair in tabs.firstIndex { $0.id == pair.left } } ?? targetIndex
             leaveSplit(tab)
             let previousGroup = tab.groupID
@@ -6730,10 +6767,24 @@ final class Browser: NSObject, ObservableObject {
             leaveSplit(tab)
             var row = tabs
             row.remove(at: sourceIndex)
-            row.insert(tab, at: tab.pin == nil ? row.count : row.filter { $0.pin != nil && (tab.listed || !$0.listed) }.count)
+            row.append(tab)
             tabs = row
         }
         rememberSession()
+    }
+
+    /// A page of a split pinned whole, carried out of it onto another pin or
+    /// past the last: out of the split, and where it stays there.
+    private func dropPinIntoStrip(_ tab: Tab, before target: Tab?) {
+        guard target?.id != tab.id, target.map({ $0.pin != nil && split(for: tab)?.contains($0.id) != true }) ?? true else { return }
+        undoableMove {
+            leaveSplit(tab)
+            let shown = displayedTabs
+            guard let from = shown.firstIndex(where: { $0.id == tab.id }) else { return }
+            let end = shown.filter { $0.pin != nil }.count
+            let before = target.map { split(for: $0)?.left ?? $0.id }.flatMap { id in shown.firstIndex { $0.id == id } } ?? end
+            moveDisplayedTab(tab, to: before > from ? before - 1 : before)
+        }
     }
 
     /// ⌘T, the + button and the menu. With the floating field turned on and
@@ -7170,17 +7221,12 @@ final class Browser: NSObject, ObservableObject {
     }
 
     /// Close Tab as a hand asks for it: ⌘W, the cross or a middle click on
-    /// the row, the tab's menu. A tab in a group is put away rather than
-    /// closed, as Arc keeps a folder's tabs (idea 398): its page is let go,
-    /// its row stays in the group, and a click opens it again at the page it
-    /// was on. Asked again of a row already put away, it goes for good,
-    /// remembered for ⇧⌘T, as Arc's cross on a folder tab that isn't open
-    /// deletes it. Everything that closes many at once (Close Other Tabs,
-    /// Close Tabs Below, Clear, Close Group) and every close the browser
-    /// makes on its own still closes with close(_:).
-    func closeTab(_ tab: Tab) {
-        if putsAway(tab) { putAway(tab) } else { close(tab) }
-    }
+    /// the row, the tab's menu. A tab in a group closes as any other does,
+    /// and ⇧⌘T brings it back into its group: a group is for now, a pin or
+    /// a pin folder for keeping. It was only put away at first, its row left
+    /// dimmed, and closed when asked again (idea 398, #1360), which read as
+    /// a close that failed.
+    func closeTab(_ tab: Tab) { close(tab) }
 
     /// ⌘T or ⇧⌘N with every window closed. The menus then act on the window
     /// closed last, which is kept while the app runs, and the new tab was
@@ -7194,17 +7240,6 @@ final class Browser: NSObject, ObservableObject {
         } else if let window, window.isMiniaturized {
             window.deminiaturize(nil)
         }
-    }
-
-    /// Whether Close Tab puts this tab away rather than closing it: a page
-    /// open in a group, with groups on. Not an empty tab, which has nothing
-    /// to come back to, nor one already put away or asleep: that one goes.
-    /// Nor one put away, gone back to, and still at that page: ⌘W reaches
-    /// only the tab on screen, so it put that tab away again each time, and
-    /// a grouped tab could be closed only out of its group (idea 1189).
-    func putsAway(_ tab: Tab) -> Bool {
-        prefs.usesTabGroups && group(of: tab) != nil && !tab.asleep && !tab.isBlank && !tab.bench
-            && tab.address != nil && !(tab.putAwayAt.map { Browser.samePage($0, tab.address) } ?? false)
     }
 
     /// Whether Close Tab from a tab's menu would do anything. A loose or
@@ -7223,29 +7258,7 @@ final class Browser: NSObject, ObservableObject {
         }
     }
 
-    /// A grouped tab's page let go where it stands, as a pin is put down:
-    /// out of its pair, if it was in one, the row left in the group, and you
-    /// on whatever you were looking at before. It comes back at the address
-    /// it had: a tab in a group keeps no page of its own to go home to, as a
-    /// pin does, so this is where it was, not where it was when grouped.
-    func putAway(_ tab: Tab) {
-        guard tabs.contains(where: { $0.id == tab.id }) else { return }
-        // Its page goes, and its peek, hidden or not, with it.
-        closePeek(of: tab)
-        leaveSplit(tab, inRow: true)
-        heldDialogs.removeValue(forKey: tab.id)?.forEach { $0.dismiss() }
-        dropQuestions(for: tab.id)
-        dropCertificateAsks(for: tab.id)
-        forgetCertificates(for: tab.id)
-        if floating == tab.id { land(covering: false) }
-        if pictured == tab.id { pictured = nil }
-        tab.putAwayAt = tab.address
-        tab.rest()
-        if activeID == tab.id { leave(tab) }
-        writeSession(now: true)
-    }
-
-    /// Off a pin or a grouped tab just put away, onto the tab looked at last.
+    /// Off a pin just put down, onto the tab looked at last.
     /// Ordinary tabs first. Falling back to the most recent tab of any kind
     /// meant closing one pin landed you on another pin, and ⌘W bounced
     /// between the two instead of getting you out of them. With Settings ›
@@ -7488,7 +7501,13 @@ final class Browser: NSObject, ObservableObject {
             let openPin = backToPin
                 ? (back.flatMap { $0.pin != nil && !$0.asleep ? $0 : nil } ?? tabs.first { $0.pin != nil && !$0.asleep })
                 : nil
-            select(partner ?? itsPin ?? openPin ?? before ?? tabs[min(index, tabs.count - 1)])
+            // The last of a group goes to the one before it there rather than
+            // out of the group, or into the next one, unfolded for it.
+            let right = tabs[min(index, tabs.count - 1)]
+            let left = index > 0 ? tabs[index - 1] : right
+            let its = group(of: tab)
+            let neighbour = its != nil && group(of: right) != its && group(of: left) == its ? left : right
+            select(partner ?? itsPin ?? openPin ?? before ?? neighbour)
         }
         rememberSession()
     }
@@ -7620,10 +7639,9 @@ final class Browser: NSObject, ObservableObject {
     }
 
     /// ⌘W, or the tab menu's Close Tabs, with tabs picked in the column (⌘-
-    /// or ⇧-click): each one closed as ⌘W closes it — a pin put down, a tab
-    /// in a group put away — and all remembered as one, so one ⇧⌘T brings
-    /// them back. The pages on screen go last: closed first, a neighbour
-    /// would wake only to be closed.
+    /// or ⇧-click): each one closed as ⌘W closes it, a pin put down, and all
+    /// remembered as one, so one ⇧⌘T brings them back. The pages on screen
+    /// go last: closed first, a neighbour would wake only to be closed.
     func closePickedTabs() {
         let going = pickedTabs, onScreen = visibleTabIDs
         guard !going.isEmpty else { return }
@@ -7900,7 +7918,7 @@ final class Browser: NSObject, ObservableObject {
     }
 
     /// The group a tab coming back goes into: its own, while groups are on
-    /// and it is there to go into. A group Close Group took comes back first
+    /// and it is there to go into. A group closed since comes back first
     /// (closedGroups), named as it was and where it was, opened; `back` says
     /// so, for the row to be arranged around it.
     private func regroup(_ ghost: Ghost) -> (id: UUID?, back: Bool) {
@@ -7938,7 +7956,11 @@ final class Browser: NSObject, ObservableObject {
         // Search's own pages have no address, only their search:// one: kept
         // by that, so ⇧⌘T after closing History brings History back rather
         // than the tab closed before it.
-        guard !tab.shy, let url = tab.address ?? tab.page?.url else { return }
+        guard !tab.shy else { return }
+        // Before what has no address is left out: an empty tab can be the
+        // last of a group whose pages were closed before it.
+        rememberGroupsEmptied(by: tab)
+        guard let url = tab.address ?? tab.page?.url else { return }
         if let closer { archive(tab, by: closer) }
         ghosts.append(Ghost(url: url, title: tab.title, index: index, groupID: tab.groupID,
                             space: Spaces.owner(of: tab.store), partner: partner, edge: edge ?? .right, was: tab.id, batch: batching?.id,
@@ -8313,8 +8335,7 @@ final class Browser: NSObject, ObservableObject {
         }
         // An empty tab waiting in front there (blankAhead) makes way, as it
         // would for a tab picked: the space opens on the one moved to it.
-        if let waiting = row.tabs.first(where: { $0.id == row.active }), waiting.isBlank, waiting.draft.isEmpty,
-           waiting.pin == nil, !waiting.bench, !waiting.agent, !row.splits.contains(where: { $0.contains(waiting.id) }) {
+        if let waiting = row.emptyInFront {
             row.tabs.removeAll { $0 === waiting }
             row.active = nil
             waiting.close()
@@ -8706,6 +8727,9 @@ final class Browser: NSObject, ObservableObject {
             for tab in going where visibleTabIDs.contains(tab.id) { close(tab, by: nil) }
         }
         if let batch { ghosts.removeAll { $0.batch == batch } }
+        // Nor its groups, which a tab closed out of one earlier would make
+        // again beside the ones the list holds.
+        for member in inside { closedGroups[member] = nil }
         if let last = Browser.lastClose, !ghosts.contains(where: { $0.id == last.ghost }) { Browser.lastClose = nil }
         for member in inside.reversed() where tabGroups.contains(where: { $0.id == member }) { removeTabGroup(member) }
         removeEmptyGroup(group.parent)
@@ -9303,9 +9327,8 @@ final class Browser: NSObject, ObservableObject {
         switch action {
         case .close:
             // A pin not on screen is put down where it is and keeps its
-            // card, as ⌘W puts one down, without taking you anywhere; a tab
-            // in a group is put away the same way (closeTab).
-            if tab.pin != nil || putsAway(tab), id != activeID, partner == nil {
+            // card, as ⌘W puts one down, without taking you anywhere.
+            if tab.pin != nil, id != activeID, partner == nil {
                 tab.rest()
                 writeSession(now: true)
                 return switcher.redraw()
@@ -9832,7 +9855,7 @@ final class Browser: NSObject, ObservableObject {
         announce("A tab that keeps nothing")
     }
 
-    /// ⌘D or Duplicate in a tab's menu. The same page and its Back and Forward.
+    /// Duplicate Tab, or Duplicate in a tab's menu. The same page and its Back and Forward.
     func duplicate(_ original: Tab? = nil) {
         guard let source = original ?? active, let url = source.address else { return }
         let store = source.store
@@ -10188,9 +10211,12 @@ final class Browser: NSObject, ObservableObject {
         // tab whose place no longer reads falls to the first that isn't a pin.
         if saved.active < 0 || (entering && saved.tabs.isEmpty) {
             restored.active = nil
+        } else if let own = restored.own {
+            restored.active = own
         } else if restored.active == nil {
             restored.active = restored.tabs.first { $0.pin == nil }?.id ?? restored.tabs.first?.id
         }
+        restored.own = nil
         restored.groups = saved.groups
         twinsSoon()
         return restored
@@ -10231,6 +10257,7 @@ final class Browser: NSObject, ObservableObject {
             bySavedIndex[savedIndex] = tab
         }
         let said = bySavedIndex[saved.active]?.id
+        let own = saved.tabs.firstIndex { $0.own == true }.flatMap { bySavedIndex[$0]?.id }
         row = reconcilePins(row, space: space)
         // Pairs, whether Split View is on or not: off, they wait, as groups
         // do. Each tab in one pair at most, and only a pair that still holds.
@@ -10251,7 +10278,8 @@ final class Browser: NSObject, ObservableObject {
         restoredSplits = restoredSplits.map { Browser.shaped($0, in: row, by: defs) }
         restoredSplits += pinnedPairs(in: row, space: space, besides: restoredSplits)
         let active = said.flatMap { id in row.contains { $0.id == id } ? id : nil }
-        return Parked(tabs: row, active: active, splits: restoredSplits)
+        return Parked(tabs: row, active: active, splits: restoredSplits,
+                      own: own.flatMap { id in row.contains { $0.id == id } ? id : nil })
     }
 
     /// Another space's row put on screen in place of this one (see
@@ -10272,6 +10300,7 @@ final class Browser: NSObject, ObservableObject {
         tabs[index] = new
         replaceSplitMember(old.id, with: new.id)
         tabJumps[spaceID]?.replace(old.id, with: new.id)
+        if carried?.own == old.id { carried?.own = new.id }
     }
 
     private func replaceSplitMember(_ old: Tab.ID, with new: Tab.ID) {
@@ -10560,7 +10589,7 @@ final class Browser: NSObject, ObservableObject {
             liftedAway = true
             liftedOffscreen = offscreen
         }
-        lift(active, quietly: true, otherwise: otherPane)
+        lift(active, quietly: true, otherwise: otherPane, away: true)
     }
 
     private func stopAwayWatch() {
@@ -10699,7 +10728,7 @@ final class Browser: NSObject, ObservableObject {
             return
         }
         if borrowed { NativePiP.allow(tab.web.configuration.preferences, on: true) }
-        let script = NativePiP.script(toggle: toggle, playingOnly: borrowed)
+        let script = NativePiP.script(toggle: toggle, playingOnly: borrowed, onCall: tab.capture.any)
         let held = quietly ? holdPlayers([tab, otherwise]) : nil
         askPicture(tab, script: script) { [weak self, weak tab] answer in
             guard let self else { return }
@@ -10816,7 +10845,8 @@ final class Browser: NSObject, ObservableObject {
     /// nothing playing.
     /// `own`: Lun's window whatever the choice, for a video picture in
     /// picture was refused (picture).
-    private func lift(_ tab: Tab?, quietly: Bool, otherwise: Tab? = nil, spaceRequest: UUID? = nil, own: Bool = false) {
+    /// `away`: another app or window in front, not another tab.
+    private func lift(_ tab: Tab?, quietly: Bool, otherwise: Tab? = nil, spaceRequest: UUID? = nil, own: Bool = false, away: Bool = false) {
         // One scrolled past is out already, and stays the one.
         if quietly, scrolledOut {
             if let spaceRequest { _ = spaceFloat.finish(spaceRequest) }
@@ -10831,7 +10861,7 @@ final class Browser: NSObject, ObservableObject {
         // A tab just put down with ⌘W has no page to lift a video out of, and
         // asking it would only build an empty view to ask.
         guard let tab, tab.isWeb, !tab.asleep, !floater.showing else {
-            if let otherwise { lift(otherwise, quietly: quietly, spaceRequest: spaceRequest) }
+            if let otherwise { lift(otherwise, quietly: quietly, spaceRequest: spaceRequest, away: away) }
             else if let spaceRequest { _ = spaceFloat.finish(spaceRequest) }
             return
         }
@@ -10854,7 +10884,7 @@ final class Browser: NSObject, ObservableObject {
         // of the page and a look through it, 20 to 30 ms, for nothing.
         if quietly, tab.pageAddress?.host().map(Grounded.holds) == true
             || !(tab.playingVideo || tab.noisy) {
-            if let otherwise { lift(otherwise, quietly: quietly, spaceRequest: spaceRequest) }
+            if let otherwise { lift(otherwise, quietly: quietly, spaceRequest: spaceRequest, away: away) }
             else if let spaceRequest { _ = spaceFloat.finish(spaceRequest) }
             return
         }
@@ -10897,7 +10927,8 @@ final class Browser: NSObject, ObservableObject {
             went = true
             // After it floats, or what is asked next has a hold of its own.
             defer { releasePlayers(held) }
-            lifted(tab, shot: shot, alone: alone ?? nil, picture: picture, found: found, quietly: quietly, otherwise: otherwise, spaceRequest: spaceRequest, own: own)
+            lifted(tab, shot: shot, alone: alone ?? nil, picture: picture, found: found, quietly: quietly, otherwise: otherwise, spaceRequest: spaceRequest, own: own, away: away)
+            if floating == tab.id { leftStage = stage }
             stage?.letGo(tab.web)
         }
         tab.web.takeSnapshot(with: picture) { image, _ in
@@ -10906,7 +10937,10 @@ final class Browser: NSObject, ObservableObject {
                 all()
             }
         }
-        tab.web.evaluateInSearch(quietly ? Isolate.quietly : Isolate.on) { answer in
+        // Google Meet has a window of its own for its calls (MeetPiP).
+        let meet = tab.web.url?.host().map { MeetPiP.hosts.contains($0.lowercased()) } == true
+        let call: Isolate.Call? = !tab.capture.any ? nil : quietly && !away && !meet ? .leaving : .other
+        tab.web.evaluateInSearch(Isolate.asking(call) + (quietly ? Isolate.quietly : Isolate.on)) { answer in
             MainActor.assumeIsolated {
                 found = .some(answer)
                 all()
@@ -10929,9 +10963,9 @@ final class Browser: NSObject, ObservableObject {
 
     /// The page isolated, or not, and pictured as it was before: into the
     /// little window, or on to the other page of a pair.
-    private func lifted(_ tab: Tab, shot: NSImage?, alone: NSImage?, picture: NSRect?, found answer: Any?, quietly: Bool, otherwise: Tab?, spaceRequest: UUID? = nil, own: Bool = false) {
+    private func lifted(_ tab: Tab, shot: NSImage?, alone: NSImage?, picture: NSRect?, found answer: Any?, quietly: Bool, otherwise: Tab?, spaceRequest: UUID? = nil, own: Bool = false, away: Bool = false) {
         guard let found = answer as? [String: Any], found["floating"] as? Bool == true else {
-            if let otherwise { return lift(otherwise, quietly: quietly, spaceRequest: spaceRequest) }
+            if let otherwise { return lift(otherwise, quietly: quietly, spaceRequest: spaceRequest, away: away) }
             // None in the page itself that Lun's window can take: one in
             // another site's frame, or in a shadow root, goes into macOS's
             // picture in picture instead (#1193). Lun's window shows the
@@ -10963,7 +10997,33 @@ final class Browser: NSObject, ObservableObject {
                 page: (found["page"] as? [NSNumber] ?? []).map(\.doubleValue)
             )
         }
-        floater.lift(tab.web, still: still, picture: picture)
+        let call = found["call"] as? Bool == true && tab.capture.any
+        floater.lift(tab.web, still: still, picture: picture, devices: call ? tab.devices : nil)
+        guard call else { return }
+        // Its buttons change as WebKit says a device has.
+        devicesWatch = CallWatch(tab.web) { [weak self, weak tab] in
+            guard let self, let tab, self.floating == tab.id, self.devicesWatch != nil else { return }
+            self.floater.devices = tab.devices
+        }
+    }
+
+    /// The devices of the call floating now, and since when it has had none.
+    private var devicesWatch: CallWatch?
+    private var devicesGone: Date?
+    /// Where the page floating now was shown, for a call to go back to.
+    private weak var leftStage: StageView?
+
+    /// Whether the call floating from `tab` is over: neither camera nor
+    /// microphone in use, for longer than it takes a page to change from one
+    /// microphone to another.
+    private func callOver(_ tab: Tab) -> Bool {
+        guard devicesWatch != nil, !tab.capture.any else {
+            devicesGone = nil
+            return false
+        }
+        let since = devicesGone ?? Date()
+        devicesGone = since
+        return Date().timeIntervalSince(since) >= 2
     }
 
     /// The page as it was when its video went out, for covering the tab with
@@ -11000,6 +11060,11 @@ final class Browser: NSObject, ObservableObject {
             landed = left
         }
         tab.floating = false
+        devicesWatch?.stop()
+        devicesWatch = nil
+        devicesGone = nil
+        if covering { leftStage?.takeBack(tab.web) }
+        leftStage = nil
         tab.web.evaluateInSearch(Isolate.off)
         guard landed != nil else { return }
         landing.watch(tab.web, within: 1.5) { [weak self, weak tab] in
@@ -12495,6 +12560,12 @@ extension Browser: WKNavigationDelegate, WKUIDelegate {
             return
         }
 
+        // A framed player sending the page away for a press on it.
+        if stopsPlayer(webView, action, to: url) {
+            decisionHandler(.cancel)
+            return
+        }
+
         // A form leaving an agent's page, on a site you chose to be asked
         // about: nothing of it is sent until you say so (AgentAsk). Decided
         // afresh then, as the page may have changed meanwhile.
@@ -12918,21 +12989,19 @@ extension Browser: WKNavigationDelegate, WKUIDelegate {
         // says so as for any refused pop-up (see PopUnders.swift). Not the
         // link menu's own items, which are yours.
         let page = opener.committed ?? webView.url
-        if clicked, !fromMenu, !beside, Shield.shared.enabled, !Shield.shared.isPaused(on: curtain.host(of: page)),
-           PopUnders.refuses(action.request.url, page: page,
-                             frame: BlockedPopups.site(scheme: action.sourceFrame.securityOrigin.protocol,
-                                                       host: action.sourceFrame.securityOrigin.host),
-                             press: opener.popupGesture.press, sized: popup) {
-            opener.noteBlocked(action.request.url)
-            // Said at the window's foot as well: this one follows your own
-            // press, once for it, and the row's sign may not be on screen
-            // at all (PopUnders.swift). A small window has the sign beside
-            // its address, where you are looking.
-            if LittleWindow.holding(opener.id) == nil,
-               let refused = opener.blockedPopups.last(where: { $0.url == action.request.url }) {
-                announce("Pop-up blocked", popup: (opener.id, refused))
+        var trip: PlayerTrip?
+        if clicked, !fromMenu, !beside, stopsPopUnders(on: page) {
+            let frame = BlockedPopups.site(scheme: action.sourceFrame.securityOrigin.protocol,
+                                           host: action.sourceFrame.securityOrigin.host)
+            let press = opener.popupGesture.press
+            if PopUnders.refuses(action.request.url, page: page, frame: frame, press: press, sized: popup) {
+                refusePopUnder(action.request.url, from: opener)
+                return nil
             }
-            return nil
+            if case .watch(var on) = PopUnders.player(action.request.url, page: page, frame: frame, press: press, sized: popup) {
+                on.opener = opener
+                trip = on
+            }
         }
         // A link clicked open in a new tab, to a site Settings sends to
         // another space: there instead, without its opener, which is in
@@ -12994,6 +13063,7 @@ extension Browser: WKNavigationDelegate, WKUIDelegate {
            !opener.popupGesture.held, // a ⌘ or ⇧ press, whose flags WebKit drops (#392)
            let url = action.request.url, Browser.peekable(url) {
             let page = peekWindow(configuration, from: opener, going: url)
+            page.playerTrip = trip
             opener.popupGesture.opened(page.id)
             return page.web
         }
@@ -13020,6 +13090,7 @@ extension Browser: WKNavigationDelegate, WKUIDelegate {
         tab.popup = popup
         tab.opener = from
         tab.openerSite = MutedSites.site(of: page)
+        tab.playerTrip = trip
         if clicked { opener.popupGesture.opened(tab.id) }
         // A small window's page opening another (X's links out, by way of
         // t.co): a small window of its own, a step down from this one, not a
@@ -13102,6 +13173,69 @@ extension Browser: WKNavigationDelegate, WKUIDelegate {
         return tab.web
     }
 
+    /// Whether pop-unders are refused on this page: where the blocker works.
+    private func stopsPopUnders(on page: URL?) -> Bool {
+        Shield.shared.enabled && !Shield.shared.isPaused(on: curtain.host(of: page))
+    }
+
+    /// The tab says what it was refused, and so does the window's foot: this
+    /// one follows your own press, once for it, and the row's sign may not be
+    /// on screen at all (PopUnders.swift). A small window has the sign beside
+    /// its address, where you are looking.
+    private func refusePopUnder(_ url: URL?, from tab: Tab) {
+        tab.noteBlocked(url)
+        if LittleWindow.holding(tab.id) == nil, let refused = tab.blockedPopups.last(where: { $0.url == url }) {
+            announce("Pop-up blocked", popup: (tab.id, refused))
+        }
+    }
+
+    /// Whether a page is kept from going to `url` because a press on a framed
+    /// player sends it there: the frame sending the page around it away, or a
+    /// page let through for the press going on to a third site.
+    private func stopsPlayer(_ webView: WKWebView, _ action: WKNavigationAction, to url: URL) -> Bool {
+        guard action.targetFrame?.isMainFrame == true, action.navigationType != .backForward, action.navigationType != .reload,
+              let tab = popupTab(for: webView) else { return false }
+        if let trip = tab.playerTrip {
+            // A press or a key of yours on the page since: it goes where you say.
+            if tab.popupGesture.recent() || ProcessInfo.processInfo.systemUptime > trip.until {
+                tab.playerTrip = nil
+            } else if trip.refuses(url) {
+                tab.playerTrip = nil
+                // Said in the opener's window: this one may be a sized one, closing.
+                let from = trip.opener ?? tab
+                (Browsers.all.first { $0.tabs.contains { $0 === from } } ?? self).refusePopUnder(url, from: from)
+                // Its tab was only for this: gone, and back to the player.
+                if trip.opener != nil {
+                    DispatchQueue.main.async { [weak self, weak webView] in
+                        guard let self, let webView else { return }
+                        if self.peekTab === tab { self.closePeek() } else { self.webViewDidClose(webView) }
+                    }
+                }
+                return true
+            } else if trip.once, BlockedPopups.site(of: url) != nil {
+                tab.playerTrip = nil
+            }
+        }
+        let page = tab.committed ?? webView.url
+        let source: WKFrameInfo? = action.sourceFrame
+        guard tab.popupGesture.press?.player != nil, let source, !source.isMainFrame, stopsPopUnders(on: page),
+              ["http", "https"].contains(url.scheme?.lowercased() ?? "") else { return false }
+        // A form posted from something on the player: maybe a payment, and
+        // Open would load the address without what it held.
+        if action.navigationType == .formSubmitted, action.request.httpMethod?.uppercased() == "POST",
+           tab.popupGesture.press?.player == .shown { return false }
+        let origin = source.securityOrigin
+        switch PopUnders.player(url, page: page, frame: BlockedPopups.site(scheme: origin.protocol, host: origin.host),
+                                press: tab.popupGesture.press, sized: false) {
+        case .refuse:
+            refusePopUnder(url, from: tab)
+            return true
+        case .watch(let trip): tab.playerTrip = trip
+        case .open, nil: break
+        }
+        return false
+    }
+
     /// A link clicked open in a tab by Search itself (⌘-click, the middle
     /// button): one click, one tab. When the page's own script already
     /// opened a window for that click, it is the tab — put where the click
@@ -13152,20 +13286,29 @@ extension Browser: WKNavigationDelegate, WKUIDelegate {
         decisionHandler: @escaping (WKNavigationResponsePolicy) -> Void
     ) {
         if response.isForMainFrame { DevToolsPackages.heard(response.response, for: webView) }
-        // An answer with nothing in it, no address and no type: WebKit hands
-        // one over when a page that came past the site's service worker is
-        // moved to a new process as it arrives. youtube.com does it on
-        // macOS 27.0.1 when its worker has gone to sleep. Nothing WebKit can
-        // show, so it was kept as a file, and the page landed in Downloads
-        // as www.youtube.com.html instead of in the tab. Asked for again, the
-        // page comes through; only once, so one that keeps answering like
-        // this is stopped rather than loaded for ever.
-        if response.isForMainFrame, response.response.url == nil {
+        // An answer with nothing in it and no type, which nobody asked to
+        // keep, is no file (EmptyAnswer). The tab's own page is asked for
+        // again, which brings it when WebKit was the one that lost it; only
+        // once, so one that keeps answering like this is stopped, and says
+        // so, rather than loaded for ever.
+        switch EmptyAnswer.verdict(response.response, mainFrame: response.isForMainFrame, showable: response.canShowMIMEType) {
+        case .keep:
+            break
+        case .ignore:
+            decisionHandler(.cancel)
+            return
+        case .askAgain:
             decisionHandler(.cancel)
             let id = ObjectIdentifier(webView)
-            if let url = webView.url, emptyAnswerRetried[id] != url {
+            guard let url = response.response.url ?? webView.url else { return }
+            let tab = popupTab(for: webView)
+            // What a form sent is never sent again, nor asked for without it.
+            if emptyAnswerRetried[id] != url, tab?.dnsRetry.askedByForm(url) != true {
                 emptyAnswerRetried[id] = url
                 webView.load(URLRequest(url: url))
+            } else {
+                tab?.failed(at: url)
+                tab?.failure = EmptyAnswer.nothing
             }
             return
         }
@@ -13492,7 +13635,13 @@ extension Browser: WKNavigationDelegate, WKUIDelegate {
         if let tab = tab(for: webView), tab.holdWhilePaused(again: { [weak self, weak webView] in
             guard let self, let webView else { return decisionHandler(.deny) }
             self.askedForCapture(webView, origin: origin, frame: frame, type: type, decisionHandler: decisionHandler)
-        }, drop: { decisionHandler(.deny) }) { return }
+        }, drop: { decisionHandler(.deny) }) {
+            // Or a call begun again on that page would wait for no reason
+            // anybody can see: the call it was paused on may be long over.
+            tab.pausedAway = true
+            if tab.id == activeID, let line = tab.pausedLine() { announce(line, stay: 4) }
+            return
+        }
         // An extension capturing, however it went about it: the pill says so.
         if #available(macOS 15.4, *) { ExtensionCapture.shared.watchCapture(webView, frame: frame) }
         let asker = frame.securityOrigin
@@ -13874,6 +14023,8 @@ extension Browser: WKNavigationDelegate, WKUIDelegate {
             dropCertificateAsks(for: tab.id)
             tab.signInSent = nil
         }
+        // One came: the next empty answer is worth asking again for too.
+        emptyAnswerRetried[ObjectIdentifier(webView)] = nil
         // A page arrived: the typed guess is spent (HTTPSGuess).
         anyTab(for: webView)?.httpsGuess = nil
         anyTab(for: webView)?.typedVisit?.came(navigation)

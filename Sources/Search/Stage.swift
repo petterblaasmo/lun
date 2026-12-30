@@ -1036,6 +1036,17 @@ final class StageView: NSView {
         calls[ObjectIdentifier(view)]?.web === view
     }
 
+    /// A call's page back here unseen, its little window closed while another
+    /// tab is in front: in no window, it would stall as one taken out does
+    /// (`calls`), and closing the window is no hanging up.
+    func takeBack(_ page: WKWebView) {
+        guard window != nil, page !== wanted, page.superview == nil, Self.onCall(page) else { return }
+        page.alphaValue = 0
+        addSubview(page, positioned: .below, relativeTo: nil)
+        page.frame = bounds
+        hold(page)
+    }
+
     func keep(_ page: NSView) {
         guard page.superview === self else { return }
         parting = page

@@ -1851,9 +1851,9 @@ struct ContentView: View {
                 // that lands beside the words.
                 if let file = browser.announcedFile {
                     TextLink("Show in Finder", size: 13) { NSWorkspace.shared.activateFileViewerSelecting([file]) }
-                } else if browser.announcedTab != nil {
-                    // A link just opened behind: the line goes to its tab.
-                    TextLink("Go to tab", size: 13) { browser.goToAnnounced() }
+                } else if browser.announcedTab != nil, let going = browser.said?.going {
+                    // A page just opened behind: the line goes to its tab.
+                    TextLink(going, size: 13) { browser.goToAnnounced() }
                 } else if browser.announcedPopup != nil {
                     // A tab refused as a pop-under: the line opens it.
                     TextLink("Open", size: 13) { browser.openAnnouncedPopup() }
@@ -2933,7 +2933,13 @@ struct ContentView: View {
         case "c" where shifted:
             browser.copyAddressOrPicked()
         case "d" where !shifted:
-            browser.duplicate()
+            // Duplicate Tab's still on a Lun from before it was the
+            // bookmark's (ShortcutStore.settle), or once you give it back.
+            if ShortcutStore.shared.key(for: "tabs.duplicate") == KeyCombo("d") {
+                browser.duplicate()
+            } else {
+                browser.bookmarkCurrent()
+            }
         // Dark pages, the site you're on (see Dusk.swift). Off, the key is
         // the page's.
         case "d" where shifted:
@@ -2991,6 +2997,7 @@ struct ContentView: View {
         case "s" where !shifted:
             // The column or the strip, folded away (see Fold.swift).
             browser.toggleFold()
+        // Add This Page's second key, or its own on a Lun from before.
         case "b" where shifted:
             browser.bookmarkCurrent()
         case "," where !shifted:
