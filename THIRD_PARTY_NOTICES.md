@@ -135,6 +135,8 @@ In the public domain (the painters died long ago), from Wikimedia Commons,
 as lunbrowser.com shows them: 900 px wide, as WebP (JPEG where noted), kept in WhatsNew/ for
 lunbrowser.com/changelog. The app doesn't carry them.
 
+- `hertervig-coast-900.webp`: Coastal Landscape, by Lars Hertervig, 1855, cropped.
+  https://commons.wikimedia.org/wiki/File:Lars_Hertervig_-_Coastal_Landscape_-_NG.M.02008_-_National_Museum_of_Art,_Architecture_and_Design.jpg
 - `dahl-birch-900.webp`: Birch Tree in a Storm, by Johan Christian Dahl, 1849, cropped.
   https://commons.wikimedia.org/wiki/File:Johan_Christian_Dahl_-_Birch_Tree_in_a_Storm_-_MET_2009.400.32.jpg
 - `baade-clouds-900.webp`: Cloud Study, by Knud Baade (1808–1879), cropped.

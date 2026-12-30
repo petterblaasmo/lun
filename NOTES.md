@@ -1,1 +1,1 @@
-Lun 0.7.4: a pin stays where you let it go, one kept in every space stays in front as you change space, and tab groups have a dot in their colour.
+Lun 0.7.5: tabs, pins, spaces and bookmarks follow you between your Macs through your own iCloud, a space can be moved to another profile, and on macOS 27 you can pull a page down to reload it.

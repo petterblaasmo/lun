@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.7.5
+
+- Sync with iCloud keeps your open tabs, pins, spaces, bookmarks and recent history the same on all your Macs, through your own iCloud. In a new Lun its switch is on in the welcome, where you can turn it off before anything is sent. If you had Lun already, nothing changes until you turn it on in Settings › General.
+- Move a space with its own sign-ins to another profile, or make it a new one: right-click the space and choose Move to Profile. Its tabs, pins, sign-ins and history come along, and Undo puts it back. A space that has synced with your other devices stays where it is.
+- On macOS 27, pull a page down past its top to reload it.
+- On macOS 27, find in page, saved passwords, Translate and dark pages reach parts of a page they couldn't see before, and Lun's own scripts no longer show in the Web Inspector.
+- The old way to sync, through a folder in Dropbox or iCloud Drive, is gone for good. It has been off since 0.1.7. If you used it, your files are still there, and Settings › General says where.
+
 ## 0.7.4
 
 - On an Intel Mac this brings everything since 0.7.0 at once. Importing from Arc finds your spaces again when it brought only an empty one, and Lun's little window keeps a video call with you.
