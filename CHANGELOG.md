@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.7.3
+
+- Importing from Arc brings your spaces, pins, folders and open tabs when Arc's file has an empty space left ahead of them. For some, one empty space was all that came. Choose File › Import from Another Browser… to bring them over now.
+- A very large Arc sidebar comes over too. One over 32 MB was passed by, as if Arc had no spaces.
+
 ## 0.7.2
 
 - Leave the tab of a video call and the person you're talking to comes along in Lun's little window, with buttons for your microphone and camera. Closing the window doesn't hang up. Not in Zoom or Slack yet.

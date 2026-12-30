@@ -88,6 +88,19 @@ enum WhatsNew {
     /// Newest first: the card opens on the first and ‹ goes down the list.
     static let releases: [Release] = [
         Release(
+            version: "0.7.3",
+            date: "30 December",
+            headline: "Arc's spaces, found again.",
+            lead: "For some, importing from Arc brought one empty space. Now the real ones come, with their pins, folders and tabs.",
+            painting: "baade-clouds-900.webp",
+            features: [
+                Feature(symbol: "square.stack", title: "Import from Arc", line: "Finds your spaces past an empty one Arc left behind"),
+                Feature(symbol: "arrow.clockwise", title: "Only an empty space came?", line: "Choose File › Import from Another Browser… again"),
+                Feature(symbol: "doc", title: "Very large sidebars", line: "Come over whole"),
+            ],
+            more: ["What came over before isn't added twice"]
+        ),
+        Release(
             version: "0.7.2",
             date: "30 December",
             headline: "Calls that come with you.",

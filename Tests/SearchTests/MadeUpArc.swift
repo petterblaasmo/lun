@@ -32,8 +32,20 @@ enum MadeUpArc {
         URL(string: "https://\(title.lowercased().replacingOccurrences(of: " ", with: "-")).example.com/")!
     }
 
-    /// `favourites`: by profile folder, their titles.
-    static func sidebar(_ spaces: [Space], favourites: [(profile: String, titles: [String])] = []) throws -> Data {
+    /// What Arc can leave beside the container with the spaces in it: one
+    /// space nobody named, with nothing in it.
+    static var stub: [String: Any] {
+        let box: [String: Any] = ["id": "stub-today", "childrenIds": [String](), "data": ["itemContainer": [String: Any]()]]
+        let space: [String: Any] = ["id": "stub-space", "profile": ["default": true], "customInfo": [String: Any](),
+                                    "containerIDs": ["unpinned", "stub-today"],
+                                    "newContainerIDs": [["unpinned": ["_0": ["shared": [String: Any]()]]], "stub-today"] as [Any]]
+        return ["spaces": ["stub-space", space] as [Any], "items": ["stub-today", box] as [Any], "topAppsContainerIDs": [Any]()]
+    }
+
+    /// `favourites`: by profile folder, their titles. `before`, `after`: the
+    /// containers around the one these spaces are in.
+    static func sidebar(_ spaces: [Space], favourites: [(profile: String, titles: [String])] = [],
+                        before: [[String: Any]] = [], after: [[String: Any]] = []) throws -> Data {
         var items: [[String: Any]] = []
         var made = 0
         func id(_ kind: String) -> String { made += 1; return "\(kind)-\(made)" }
@@ -91,7 +103,7 @@ enum MadeUpArc {
         var tops: [Any] = []
         for (folder, titles) in favourites { tops += [profile(folder), container(titles.map { .tab($0) })] as [Any] }
         let main: [String: Any] = ["items": items.flatMap { [$0["id"] as Any, $0] }, "spaces": listed, "topAppsContainerIDs": tops]
-        return try JSONSerialization.data(withJSONObject: ["sidebar": ["containers": [["global": [String: Any]()], main]]])
+        return try JSONSerialization.data(withJSONObject: ["sidebar": ["containers": before + [["global": [String: Any]()], main] + after]])
     }
 
     /// The browser itself, with its profiles by folder and name, the most

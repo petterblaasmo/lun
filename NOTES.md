@@ -1,1 +1,1 @@
-Lun 0.7.2: leave the tab of a video call and the person you're talking to comes along in Lun's little window, drag the floating video's line to go anywhere in it, and force click a link to peek at it.
+Lun 0.7.3: importing from Arc finds your spaces again when it brought only an empty one.
