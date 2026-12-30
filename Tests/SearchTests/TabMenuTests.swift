@@ -188,6 +188,17 @@ final class TabMenuTests: XCTestCase {
         XCTAssertEqual(keys(menu(tabs[1]))["Reload 2 Tabs"], ShortcutStore.shared.key(for: "view.reload")?.display)
     }
 
+    /// ⌘W closes a tab in a group as it does any other: the key is Close
+    /// Tab's alone, not Put to Sleep's, which lets the page go and keeps the row.
+    func testAGroupedTabsCloseKeyIsCloseTabs() throws {
+        guard #available(macOS 14.4, *) else { throw XCTSkip("NSHostingMenu needs macOS 14.4") }
+        let tabs = row("a", "b")
+        browser.addTabGroup(containing: [tabs[0]])
+        _ = tabs[0].wake()
+        let close = try XCTUnwrap(ShortcutStore.shared.key(for: "file.closeTab")?.display)
+        XCTAssertEqual(keys(menu(tabs[0])).filter { $0.value == close }.map(\.key), ["Close Tab"])
+    }
+
     // MARK: - set up
 
     private func url(_ name: String) -> URL { URL(string: "https://\(name).example/")! }

@@ -9,6 +9,10 @@
 // on it, swelling to half again its size at the top and landing at half. Then
 // the button's own pulse, and once the file is in, a check for a moment.
 //
+// That is a pleasure the first time and long the hundredth. The first few
+// downloads are thrown in full; after them the file goes straighter, without
+// the swell, in 380 ms: still seen to land, and out of the way.
+//
 // With the column folded away there is no button to land on: a small tab
 // comes in at the window's edge, beside where the column would be, takes the
 // file and its ring, and once the download is in goes back out the way it
@@ -26,6 +30,23 @@ enum DownloadFlight {
     /// Never closer than this to the window's top: in the strip across the
     /// top the button is only 26 pt down, and a full rise left the window.
     static let roof: CGFloat = 6
+    /// How many are thrown in full before the short one, and where the count
+    /// is kept: on this Mac, for every window and profile together.
+    static let full = 5
+    static let countKey = "motion.downloads.thrown"
+    /// The short one's rise.
+    static let shortLift: CGFloat = lift / 2
+
+    static func isShort(in store: UserDefaults = Store.settings) -> Bool {
+        store.integer(forKey: countKey) >= full
+    }
+
+    /// One more thrown. Counted no further than it is asked about.
+    static func threw(in store: UserDefaults = Store.settings) {
+        let count = store.integer(forKey: countKey)
+        if count < full { store.set(count + 1, forKey: countKey) }
+    }
+
     /// The parts of the flight it takes to appear, and to go into the button.
     static let fadeIn: CGFloat = 0.2
     static let fadeOut: CGFloat = 0.12
@@ -63,10 +84,11 @@ enum DownloadFlight {
         t < 0.5 ? 4 * t * t * t : 1 - pow(-2 * t + 2, 3) / 2
     }
 
-    /// Its size at `t`: from its own toward `landing`, swollen at the top.
-    static func scale(at t: CGFloat) -> CGFloat {
+    /// Its size at `t`: from its own toward `landing`, swollen at the top
+    /// unless it is the short one.
+    static func scale(at t: CGFloat, short: Bool = false) -> CGFloat {
         let base = 1 + (landing - 1) * t
-        return base * (1 + (swell - 1) * sin(.pi * min(1, t * 1.15)))
+        return short ? base : base * (1 + (swell - 1) * sin(.pi * min(1, t * 1.15)))
     }
 
     /// Fading in as it lifts off, out as it goes into the button.
@@ -87,6 +109,8 @@ struct DownloadTrip: Equatable {
     let duration: Double
     /// To the tab at the window's edge, the column folded away.
     let edge: Bool
+    /// Seen a few times by now (DownloadFlight.isShort).
+    let short: Bool
 
     static func == (a: DownloadTrip, b: DownloadTrip) -> Bool { a.id == b.id }
 }
@@ -121,8 +145,10 @@ extension Browser {
         let type = ext.isEmpty ? UTType.data : (UTType(filenameExtension: ext) ?? .data)
         // The row above the page keeps the button, the column folded or not.
         let edge = folded && !peeking && !layout.toolbar
+        let short = DownloadFlight.isShort()
         let trip = DownloadTrip(from: press.at, icon: NSWorkspace.shared.icon(for: type),
-                                duration: Motion.flight(), edge: edge)
+                                duration: Motion.flight(short: short), edge: edge, short: short)
+        DownloadFlight.threw()
         if edge { withAnimation(Motion.edgeIn) { downloadsEdge = true } }
         flight = trip
         DispatchQueue.main.asyncAfter(deadline: .now() + trip.duration) { [weak self] in
@@ -159,9 +185,10 @@ struct DownloadFlightLayer: View {
                             .resizable()
                             .frame(width: DownloadFlight.iconSize, height: DownloadFlight.iconSize)
                             .carriedShadow()
-                            .scaleEffect(DownloadFlight.scale(at: DownloadFlight.glide(t)))
+                            .scaleEffect(DownloadFlight.scale(at: DownloadFlight.glide(t), short: trip.short))
                             .opacity(DownloadFlight.opacity(at: t))
-                            .position(DownloadFlight.point(from: from, to: to, at: t))
+                            .position(DownloadFlight.point(from: from, to: to, at: t,
+                                                          lift: trip.short ? DownloadFlight.shortLift : DownloadFlight.lift))
                     }
                 }
             }

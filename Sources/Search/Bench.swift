@@ -585,15 +585,23 @@ final class Bench {
             // EasyList and EasyPrivacy (FilterLists.swift): how many lists
             // Shield has at work, and whether these are compiled. "now": them
             // compiled at once, not when the Mac is quiet, which a probe
-            // never waits for. Only on a SEARCH_PROBE run.
+            // never waits for. "ask": newer ones asked for first, of the
+            // stand-in in `test.filterLists`. Only on a SEARCH_PROBE run.
             guard Store.testing else { answer(["error": "filterlists only works on a --test run"]); return }
             let filters = FilterLists.shared
             func state() -> [String: Any] {
                 ["lists": Shield.shared.lists.map(\.identifier), "compiled": filters.key != nil && filters.state.key == filters.key,
-                 "wanted": filters.isWanted, "working": filters.working, "footprint": Trim.footprint()]
+                 "wanted": filters.isWanted, "working": filters.working, "footprint": Trim.footprint(),
+                 "versions": filters.news?.files.compactMap(FilterLists.version) ?? [],
+                 "looks": filters.news?.looks?.timeIntervalSinceNow ?? -1, "asking": filters.news?.asking ?? false]
             }
-            guard request["now"] as? Bool == true else { answer(state()); return }
-            Task { await filters.compile(); answer(state()) }
+            let ask = request["ask"] as? Bool == true, now = request["now"] as? Bool == true
+            guard ask || now else { answer(state()); return }
+            Task {
+                if ask { await filters.news?.ask() }
+                if now { await filters.compile() }
+                answer(state())
+            }
 
         case "mute":
             // The tab's speaker turned off, as its button would: for probes,
@@ -1540,6 +1548,16 @@ final class Bench {
                             "menu": app.items.filter { !$0.isSeparatorItem && !$0.isHidden }.map(\.title)])
                 }
                 return
+            }
+            // "arrive": the version as it comes after an update, which a test
+            // run is never due.
+            if let version = request["arrive"] as? String {
+                let before = browser.activeID
+                WhatsNew.arrive(in: browser, version: version)
+                let tab = browser.tabs.first { $0.id == browser.announcedTab }
+                return answer(["said": browser.said?.text ?? "", "going": browser.said?.going ?? "",
+                               "opened": (tab?.pending ?? tab?.address)?.absoluteString ?? "",
+                               "stayed": browser.activeID == before])
             }
             guard let path = request["path"] as? String else { answer(["error": "news needs a path"]); return }
             let root = AboutView(whatsNew: {})
@@ -9117,8 +9135,8 @@ final class Bench {
             reply()
 
         case "closeTab":
-            // Close Tab as a hand asks for it — ⌘W, the row's cross, its
-            // menu — where a tab in a group is put away (Browser.closeTab).
+            // Close Tab as a hand asks for it: ⌘W, the row's cross, its
+            // menu (Browser.closeTab).
             guard let page = tab() else { answer(["error": "split closeTab needs id"]); return }
             browser.closeTab(page)
             reply()
@@ -9129,7 +9147,7 @@ final class Bench {
             // window's rows take no pointer.
             guard let page = tab() else { answer(["error": "split rowEnd needs id"]); return }
             let end = RowEnd.of(pinned: page.pin != nil, asleep: page.asleep,
-                                paired: browser.pinnedPair(of: page) != nil, putsAway: browser.putsAway(page))
+                                paired: browser.pinnedPair(of: page) != nil)
             let names: [RowEnd: String] = [.none: "none", .close: "close", .putDown: "putDown", .removePin: "removePin"]
             if request["press"] as? Bool == true {
                 switch end {

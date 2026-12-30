@@ -15,4 +15,7 @@ them and changes nothing in them: it reads them on your Mac and hands WebKit
 what it understood (Sources/Search/FilterRules.swift). They come without any
 warranty, and The EasyList authors have nothing to do with Lun.
 
-A new version is fetched by hand with `scripts/filter-lists.sh`.
+These two are replaced by hand, with `scripts/filter-lists.sh`, before a
+release. In between, while ads are blocked, Lun on your Mac asks easylist.to
+once a week for a newer one and keeps it as it came, in Lun's folder in
+Application Support (Sources/Search/FilterListNews.swift).

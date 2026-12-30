@@ -123,6 +123,15 @@ final class PressAgainTests: XCTestCase {
         try await pressedTwice("k", code: 40, line: "uses ⌘K. Press again for Search Tabs") { $0.summoning }
     }
 
+    /// ⌘D where it is Duplicate Tab's still (ShortcutStore.settle), kept
+    /// among the keys you changed: an editor's own ⌘D comes first there all
+    /// the same, as it always did.
+    func testAPageWithItsOwnCommandDGetsItFirstOnALunFromBefore() async throws {
+        ShortcutStore.shared.assign(KeyCombo("d"), to: "tabs.duplicate")
+        defer { ShortcutStore.shared.resetAll() }
+        try await pressedTwice("d", code: 2, line: "uses ⌘D. Press again for Duplicate Tab") { $0.tabs.count > 1 }
+    }
+
     /// Presses ⌘ and `chars` twice on a page that takes it. `state` is what
     /// Lun's command changes: not by the first press, by the second.
     private func pressedTwice(_ chars: String, code: UInt16, line: String,

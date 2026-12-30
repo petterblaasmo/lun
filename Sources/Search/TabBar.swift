@@ -1321,18 +1321,11 @@ private struct TabPill: View, Equatable {
         return said.warns || titleRoom - AtRestLine.besideName(said, size: 12.5) >= Metrics.tabTitleRoom ? said : nil
     }
     private var atRest: Bool { rest != nil }
-    /// A grouped tab's page let go (Browser.putAway), or asleep: its icon
-    /// dimmed whatever Dim sleeping tabs says, as its row's in the column
-    /// is, so a press on its minus is seen to have done something (idea 950).
+    /// A grouped tab asleep: its icon dimmed whatever Dim sleeping tabs says,
+    /// as its row's in the column is (idea 950).
     private var dim: Bool {
         (prefs.dimsSleepingTabs || browser.group(of: tab) != nil) && tab.asleep && !live && !hovering
     }
-    /// Its cross is a minus in a group, as in the column: closing it puts
-    /// its page away and leaves the tab (Browser.closeTab). Read here, not
-    /// when the row made the pill: the pill isn't made again when the tab
-    /// lets its page go, and the cross only shows under the pointer.
-    private var crossSymbol: String { browser.putsAway(tab) ? "minus" : "xmark" }
-    private var crossHelp: String { browser.putsAway(tab) ? "Put to Sleep" : "Close Tab" }
 
     /// The cross's key, as tall as the pill or the card's tab leaves room for.
     private var crossKey: CrossKey {
@@ -1481,10 +1474,10 @@ private struct TabPill: View, Equatable {
             // The cross alone; the rest of the tab still edits its address.
             .overlay {
                 if live {
-                    TabCross(shown: hovering, symbol: crossSymbol, key: CrossKey(side: 22, corner: 7), over: $overCross) { down in
+                    TabCross(shown: hovering, symbol: "xmark", key: CrossKey(side: 22, corner: 7), over: $overCross) { down in
                         CloseClick(armed: hovering, pressing: { down.wrappedValue = $0 }, act: close)
                             .frame(width: 22, height: 22)
-                            .help(crossHelp)
+                            .help("Close Tab")
                     }
                 }
             }
@@ -1576,11 +1569,11 @@ private struct TabPill: View, Equatable {
                     if !editing {
                         let key = crossKey
                         let reach = max(30, key.end + 1)
-                        TabCross(shown: hovering, symbol: crossSymbol, key: key, over: $overCross) { down in
+                        TabCross(shown: hovering, symbol: "xmark", key: key, over: $overCross) { down in
                             CloseClick(armed: hovering, pressing: { down.wrappedValue = $0 }, act: close)
                                 .frame(width: reach, height: max(28, key.side))
                                 .offset(x: (30 - reach) / 2)
-                                .help(hovering ? crossHelp : "")
+                                .help(hovering ? "Close Tab" : "")
                         }
                     }
                 }
@@ -2988,15 +2981,9 @@ struct TabMenu: View {
 
     @ViewBuilder
     private var closeLines: some View {
-        if browser.putsAway(tab) {
-            // Closed for real, out of its group (idea 1189), where ⌘W only
-            // lets its page go: no key beside it.
-            Button("Close Tab") { browser.close(tab) }
-        } else {
-            Button("Close Tab", action: close)
-                .shortcut(key("file.closeTab"))
-                .disabled(!browser.canClose(tab))
-        }
+        Button("Close Tab", action: close)
+            .shortcut(key("file.closeTab"))
+            .disabled(!browser.canClose(tab))
         Menu("Close More") {
             Button("Other Tabs") { browser.closeOthers(but: tab) }
                 .shortcut(key("tabs.closeOthers"))
