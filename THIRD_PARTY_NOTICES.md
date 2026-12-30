@@ -134,6 +134,8 @@ In the public domain (the painters died long ago), from Wikimedia Commons,
 as lunbrowser.com shows them: 900 px wide, as WebP (JPEG where noted), kept in WhatsNew/ for
 lunbrowser.com/changelog. The app doesn't carry them.
 
+- `baade-clouds-900.webp`: Cloud Study, by Knud Baade (1808–1879), cropped.
+  https://commons.wikimedia.org/wiki/File:Knud_Baade_-_Cloud_Study_-_NG.M.02680_-_National_Museum_of_Art,_Architecture_and_Design.jpg
 - `eckersberg-sunset-900.webp`: Sunset in the Mountains (Solnedgang på fjellet), by Johan Fredrik Eckersberg, 1865, cropped.
   https://commons.wikimedia.org/wiki/File:Johan_Fredrik_Eckersberg_-_Sunset_in_the_Mountains_-_NG.M.00478_-_National_Museum_of_Art,_Architecture_and_Design.jpg
 - `kielland-peat-900.webp`: Peat Bog at Jæren (Torvmyr på Jæren), by Kitty Kielland, 1901, cropped.
