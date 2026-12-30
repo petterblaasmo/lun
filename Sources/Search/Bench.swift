@@ -5351,7 +5351,11 @@ final class Bench {
             }
             DispatchQueue.main.asyncAfter(deadline: .now() + ms / 1000 + 0.016 * Double(glide) + 0.5) {
                 web.onPull = told
-                answer(["ok": true, "disc": seen.disc, "armed": seen.armed])
+                // Pulled past the top (PullToRefresh.swift): whether the page
+                // has the Mac's control, and whether its spinner turns.
+                let control = web.pullToRefresh.control
+                answer(["ok": true, "disc": seen.disc, "armed": seen.armed, "refresh": control != nil,
+                        "refreshing": control?.value(forKey: "isRefreshing") as? Bool ?? false])
             }
 
         case "columnscroll":

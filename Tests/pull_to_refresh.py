@@ -1,0 +1,122 @@
+#!/usr/bin/env python3
+"""A page pulled down past its top is loaded again (PullToRefresh.swift), on
+macOS 27, whose own control does the pulling. On an older Mac there is none,
+and this only checks that a pull there does nothing.
+
+    long     pulled far: loaded again, once, and the spinner stops with it
+    slow     while the page is still on its way the spinner turns
+    short    pulled a little: nothing
+    down     from the middle of the page, up to the top and no further: nothing
+    sideways nothing
+    own      a page that keeps its overscroll, and one whose list under the
+             pointer scrolls: theirs, so nothing
+
+Build first (`./build.sh debug`), then `python3 Tests/pull_to_refresh.py`. Same
+harness as Tests/split_view.py: started hidden, in a world of its own, driven
+through the bench's socket, everything removed afterwards.
+
+This Mac has macOS 27 only if you do: GitHub has some
+(`gh workflow run probes.yml --ref <branch> -f mac=xcode-27 -f probes=pull_to_refresh`).
+"""
+import platform
+import sys
+import threading
+import time
+from http.server import ThreadingHTTPServer, BaseHTTPRequestHandler
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import split_view as sv  # noqa: E402
+
+sv.use("pull-to-refresh")
+NEW = int(platform.mac_ver()[0].split(".")[0]) >= 27
+TALL = "<div style='height:5000px;background:linear-gradient(#fff,#88a)'>tall</div>"
+PAGES = {
+    "/plain": TALL,
+    "/slow": TALL,
+    "/kept": "<style>html{overscroll-behavior-y:contain}</style>" + TALL,
+    "/list": "<style>body{margin:0}#l{height:100vh;overflow-y:auto}</style><div id=l>" + TALL + "</div>",
+}
+asked = []
+
+
+class Server(BaseHTTPRequestHandler):
+    def do_GET(self):
+        if self.path not in PAGES: self.send_response(404); self.end_headers(); return
+        asked.append(self.path)
+        # Slow only the second time, as it is loaded again.
+        if self.path == "/slow" and asked.count("/slow") > 1: time.sleep(3)
+        body = ("<!doctype html><meta charset=utf-8><title>page</title>" + PAGES[self.path]).encode()
+        self.send_response(200)
+        self.send_header("Content-Type", "text/html")
+        self.send_header("Content-Length", str(len(body)))
+        self.end_headers()
+        self.wfile.write(body)
+
+    def log_message(self, *_): pass
+
+
+def pull(id, dy=0, dx=0, steps=24, ms=500): return sv.cmd({"do": "wheel", "id": id, "dy": dy, "dx": dx, "steps": steps, "ms": ms})
+def still(id): return pull(id, 0, 0, 2, 1)
+def until(check, within=8):
+    end = time.time() + within
+    while time.time() < end:
+        if check(): return True
+        time.sleep(0.05)
+    return check()
+
+
+def main():
+    server = ThreadingHTTPServer(("127.0.0.1", 0), Server)
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    base = f"http://127.0.0.1:{server.server_address[1]}"
+    def page(path):
+        id = sv.sp("open", url=base + path)["resultID"]
+        sv.loaded(id); time.sleep(1)
+        return id
+    t = sv.T()
+    try:
+        sv.setup(); sv.launch()
+        id = page("/plain")
+        said = still(id)
+        t.ok("the page has the Mac's control" if NEW else "before macOS 27 there is none", said["refresh"] == NEW, said)
+
+        was = asked.count("/plain")
+        said = pull(id, 600)
+        if NEW:
+            t.ok("pulled far, it is loaded again", until(lambda: asked.count("/plain") == was + 1), (asked, said))
+            t.ok("and its spinner stops", until(lambda: not still(id)["refreshing"]), still(id))
+            time.sleep(1.5)
+            t.ok("once", asked.count("/plain") == was + 1, asked)
+        else:
+            time.sleep(1.5)
+            t.ok("and a pull does nothing", asked.count("/plain") == was, asked)
+
+        was = asked.count("/plain")
+        pull(id, 24); time.sleep(1.5)
+        t.ok("pulled a little: nothing", asked.count("/plain") == was, asked)
+        sv.ev(id, "scrollTo(0, 2000)"); time.sleep(0.3)
+        pull(id, 400); time.sleep(1.5)
+        t.ok("scrolled up, not to the top: nothing", asked.count("/plain") == was and sv.ev(id, "scrollY") > 0, (asked, sv.ev(id, "scrollY")))
+        sv.ev(id, "scrollTo(0, 0)"); time.sleep(0.3)
+        pull(id, 0, 300); time.sleep(1.5)
+        t.ok("sideways: nothing", asked.count("/plain") == was, asked)
+
+        id = page("/slow")
+        pull(id, 600)
+        if NEW:
+            t.ok("while the page is on its way the spinner turns", still(id)["refreshing"], asked)
+            t.ok("and stops when it is there", until(lambda: not still(id)["refreshing"]), asked)
+
+        for path, why in (("/kept", "a page that keeps its overscroll"), ("/list", "a list under the pointer")):
+            id = page(path); was = asked.count(path)
+            pull(id, 600); time.sleep(1.5)
+            t.ok(f"{why}: nothing, and no spinner left turning", asked.count(path) == was and not still(id)["refreshing"], (asked, still(id)))
+    finally:
+        sv.finish()
+        server.shutdown()
+    t.done()
+    return 1 if t.failed else 0
+
+
+if __name__ == "__main__": sys.exit(main())
