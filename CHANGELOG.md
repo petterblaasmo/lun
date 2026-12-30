@@ -2,6 +2,7 @@
 
 ## 0.7.4
 
+- On an Intel Mac this brings everything since 0.7.0 at once. Importing from Arc finds your spaces again when it brought only an empty one, and Lun's little window keeps a video call with you.
 - A pin kept in every space stays in front when you change space, instead of jumping to the tab you last had there.
 - With Favorites on, a pinned square let go among your favourites becomes one, right where you let it go.
 - With the tabs across the top, a pin dragged out of its folder stays where you let it go, also after a restart.

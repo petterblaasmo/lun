@@ -92,7 +92,7 @@ enum WhatsNew {
             date: "30 December",
             headline: "Pins and spaces stay put.",
             lead: "A pin stays where you let it go, and one you keep in every space stays in front as you change space.",
-            painting: "NEW-900.webp",
+            painting: "dahl-birch-900.webp",
             features: [
                 Feature(symbol: "pin", title: "Pinned tabs", line: "Out of a folder or in among your favourites, where you drop them"),
                 Feature(symbol: "square.stack.3d.up", title: "A pin in every space", line: "Stays in front when you change space"),
