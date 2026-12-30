@@ -90,7 +90,7 @@ final class PullToRefresh: NSObject {
         guard let tab else { return end() }
         var began = false
         tab.reload()
-        load = tab.$loading.sink { [weak self] loading in
+        load = tab.nav.$loading.sink { [weak self] loading in
             if loading { began = true } else if began { self?.end() }
         }
         // One that never began: the page asked whether to leave, say.
