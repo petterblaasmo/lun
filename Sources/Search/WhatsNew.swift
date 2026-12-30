@@ -88,8 +88,8 @@ enum WhatsNew {
     /// Newest first: the card opens on the first and ‹ goes down the list.
     static let releases: [Release] = [
         Release(
-            version: "0.8.0",
-            date: "29 December",
+            version: "0.7.2",
+            date: "30 December",
             headline: "Calls that come with you.",
             lead: "Leave the tab of a video call, and the person you're talking to comes along in Lun's little window.",
             painting: "eckersberg-sunset-900.webp",

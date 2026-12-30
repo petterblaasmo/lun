@@ -1,6 +1,6 @@
 # Changelog
 
-## 0.8.0
+## 0.7.2
 
 - Leave the tab of a video call and the person you're talking to comes along in Lun's little window, with buttons for your microphone and camera. Closing the window doesn't hang up. Not in Zoom or Slack yet.
 - Click or drag the line in the floating video to go to another place in it. The picture follows as you drag, with the time above the line.
