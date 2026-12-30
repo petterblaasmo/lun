@@ -15,28 +15,21 @@ final class SyncDefaultTests: XCTestCase {
     private var suite = ""
     private var store: UserDefaults!
 
-    private var asksFirst = SyncDefault.asksFirst
-
     override func setUp() {
         super.setUp()
         suite = TestWorld.home.appendingPathComponent("sync-default").path // in the run's folder, and gone with it
         store = UserDefaults(suiteName: suite)
-        // As it is meant to be in the end, on for a new install; what holds
-        // while sync starts only from its own switch is under "asks first".
-        asksFirst = SyncDefault.asksFirst
-        SyncDefault.asksFirst = false
     }
 
     override func tearDown() {
-        SyncDefault.asksFirst = asksFirst
         store.removePersistentDomain(forName: suite)
         store = nil
         super.tearDown()
     }
 
-    private func sync(available: Bool = true, engine given: ICloudSyncTests.FakeEngine? = nil) -> ICloudSync {
+    private func sync(available: Bool = true, engine given: ICloudSyncTests.FakeEngine? = nil, file: URL? = nil) -> ICloudSync {
         let engine = given ?? ICloudSyncTests.FakeEngine()
-        let sync = ICloudSync(local: ICloudSyncTests.FakeMac(), defaults: store, file: nil, available: available) { owner, _ in
+        let sync = ICloudSync(local: ICloudSyncTests.FakeMac(), defaults: store, file: file, available: available) { owner, _ in
             engine.sync = owner
             return engine
         }
@@ -198,57 +191,117 @@ final class SyncDefaultTests: XCTestCase {
         XCTAssertEqual(icloud.summary(folderSyncOn: false, otherwise: "off"), "Sign in to iCloud in System Settings")
     }
 
-    // MARK: - asks first (SyncDefault.asksFirst, 29 Nov 2026)
+    // MARK: - an update turns sync on for nobody
 
-    func testItAsksFirstForNow() {
-        XCTAssertTrue(asksFirst, "Sync with iCloud starts only from its own switch until two Macs have been tried against iCloud")
+    /// The launch after an update, in a build that can sync.
+    private func updated(file: URL? = nil) -> (sync: ICloudSync, engine: ICloudSyncTests.FakeEngine) {
+        SyncDefault.settle(store, ranBefore: true)
+        let engine = ICloudSyncTests.FakeEngine()
+        let icloud = sync(engine: engine, file: file)
+        icloud.start()
+        return (icloud, engine)
     }
 
-    func testAskingFirstAFreshInstallStartsWithSyncOffAndHandoffOn() {
-        SyncDefault.asksFirst = true
-        XCTAssertTrue(starts() == (false, true))
+    private func staysOff(_ launch: (sync: ICloudSync, engine: ICloudSyncTests.FakeEngine), file: StaticString = #filePath, line: UInt = #line) {
+        XCTAssertFalse(launch.sync.on, file: file, line: line)
+        XCTAssertFalse(launch.sync.isScheduled, file: file, line: line)
+        XCTAssertNil(launch.sync.engine, file: file, line: line)
+        XCTAssertNil(store.object(forKey: ICloudSync.onKey), file: file, line: line)
+        XCTAssertTrue(launch.engine.saved.isEmpty && launch.engine.fetches == 0, file: file, line: line)
     }
 
-    /// Everyone who left the welcome's switch on in a build that couldn't
-    /// sync: the first build that can doesn't start it for them.
-    func testAskingFirstAChoiceThatWaitedIsNotTakenUp() {
+    func testAnUpdateStartsNothingWhereSyncWasNeverChosen() {
+        store.set(true, forKey: "welcomed")
+        store.set(true, forKey: "passkeys.for")
+        staysOff(updated())
+        XCTAssertTrue(starts(ranBefore: true) == (false, false))
+    }
+
+    /// Everyone who installed Lun while the welcome's switch started off
+    /// (from 29 Nov 2026 until it was offered) and left it so. They are new as
+    /// SyncDefault counts it, and past the welcome.
+    func testAnUpdateStartsNothingForANewInstallThatLeftTheSwitchOff() {
+        _ = starts()
+        let prefs = Shared.prefs
+        let handoff = prefs.handoff
+        defer { prefs.handoff = handoff }
+        SyncDefault.welcomeLeft(sync: false, handoff: false, prefs: prefs, icloud: sync())
+        store.set(true, forKey: "welcomed")
+        XCTAssertTrue(SyncDefault.isNew(store))
+        staysOff(updated())
+        // Nor does the welcome opened again from the menu offer to.
+        XCTAssertFalse(starts(ranBefore: true).sync)
+    }
+
+    /// Left on in the welcome by a build that couldn't sync: the first
+    /// build that can, maybe months later, doesn't start it for them.
+    func testAChoiceThatWaitedIsNotTakenUp() {
         let waited = sync(available: false)
         waited.turnOnOrWait()
         XCTAssertEqual(store.object(forKey: ICloudSync.onKey) as? Bool, true)
 
-        SyncDefault.asksFirst = true
-        let engine = ICloudSyncTests.FakeEngine()
-        let icloud = sync(engine: engine)
-        XCTAssertTrue(icloud.on, "as the older build left it")
-        icloud.start()
-        XCTAssertFalse(icloud.on)
-        XCTAssertFalse(icloud.isScheduled)
-        XCTAssertNil(icloud.engine)
-        XCTAssertNil(store.object(forKey: ICloudSync.onKey))
-        XCTAssertTrue(engine.saved.isEmpty && engine.fetches == 0)
+        let next = updated()
+        staysOff(next)
         // And the switch in Settings turns it on.
-        icloud.turnOn()
-        defer { icloud.turnOff() }
-        XCTAssertTrue(icloud.on)
-        XCTAssertTrue(icloud.isScheduled)
+        next.sync.turnOn()
+        defer { next.sync.turnOff() }
+        XCTAssertTrue(next.sync.on)
+        XCTAssertTrue(next.sync.isScheduled)
     }
 
-    /// Turned on in Settings, in a build that can sync: it carries on at the
-    /// next launch, joined yet or not.
-    func testAskingFirstASwitchTurnedOnCarriesOnAtTheNextLaunch() {
-        SyncDefault.asksFirst = true
-        let first = sync()
-        first.turnOn()
-        defer { first.turnOff() }
+    func testTurnedOffStaysOffAfterAnUpdate() {
+        let before = sync()
+        before.turnOn()
         XCTAssertEqual(store.object(forKey: ICloudSync.askedKey) as? Bool, true)
-
-        let next = sync()
-        defer { next.turnOff() }
-        next.start()
-        XCTAssertTrue(next.on)
-        XCTAssertTrue(next.isScheduled)
-        // Turned off, a later choice that waits is a choice that waited.
-        next.turnOff()
+        before.turnOff()
+        // A later choice that waits is a choice that waited.
         XCTAssertNil(store.object(forKey: ICloudSync.askedKey))
+        staysOff(updated())
+    }
+
+    /// Turned on in Settings or the welcome, in a build that can sync: it
+    /// carries on at the next launch, joined yet or not.
+    func testSyncThatIsOnCarriesOnAfterAnUpdate() {
+        let before = sync()
+        before.turnOn()
+        defer { before.turnOff() }
+
+        let next = updated()
+        defer { next.sync.turnOff() }
+        XCTAssertTrue(next.sync.on)
+        XCTAssertTrue(next.sync.isScheduled)
+    }
+
+    /// On since before the switch was noted (ICloudSync.askedKey): told by
+    /// its ledger, which says this Mac has synced.
+    func testAMacThatHasSyncedCarriesOnWithoutTheNote() throws {
+        let file = FileManager.default.temporaryDirectory.appendingPathComponent("sync-default-\(UUID().uuidString).json")
+        defer { try? FileManager.default.removeItem(at: file) }
+        var ledger = ICloudLedger()
+        ledger.joined = true
+        ledger.folders = true
+        ledger.mac = ThisMac.fingerprint
+        try JSONEncoder().encode(ledger).write(to: file)
+        store.set(true, forKey: ICloudSync.onKey)
+
+        let next = updated(file: file)
+        defer { next.sync.turnOff() }
+        XCTAssertTrue(next.sync.on)
+        XCTAssertTrue(next.sync.isScheduled)
+        XCTAssertTrue(next.sync.joined)
+    }
+
+    // MARK: - what Settings says of it
+
+    /// The row says who has it on, and promises no more than Apple does:
+    /// without Advanced Data Protection, Apple holds the keys.
+    func testSettingsSaysWhoHasItOnAndWhoCanReadIt() throws {
+        let row = try XCTUnwrap(SettingsIndex.items.first { $0.id == "icloud" })
+        let more = try XCTUnwrap(row.more)
+        XCTAssertTrue(more.contains("In a new Lun its switch is on in the welcome"), more)
+        XCTAssertTrue(more.contains("in a Lun you had before it is off until you turn it on"), more)
+        XCTAssertFalse(more.contains("here or in the welcome"), more)
+        XCTAssertTrue(more.contains("with Advanced Data Protection on for your Apple Account, neither can Apple"), more)
+        XCTAssertFalse(more.lowercased().contains("end to end") || more.lowercased().contains("end-to-end"), more)
     }
 }

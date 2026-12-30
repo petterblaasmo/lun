@@ -9,8 +9,9 @@ driven through ./bench's socket, everything removed afterwards.
 
 CloudKit is never reached: a test run can't (ICloudSync.available is false
 in every SEARCH_PROBE run), so "on" here is the choice kept, waiting, with
-nothing running. What syncs once it runs is ICloudSyncTests and
-icloud_two_macs.py.
+nothing running. That a later build which can sync doesn't take such a
+choice up by itself is SyncDefaultTests; what syncs once it runs is
+ICloudSyncTests and icloud_two_macs.py.
 """
 import subprocess
 import sys
@@ -84,8 +85,17 @@ try:
     s = state()
     t.ok("next launch: still off", nothing_runs(s) and s["handoff"] is False, s)
 
-    # An install from before, sync on: stays on.
-    sv.setup(**{"passkeys.for": True, "icloud.sync": True, "handoff": True})
+    # New once, and past the welcome while its switch started off (29 Nov
+    # 2026 until sync was offered): the update turns nothing on.
+    sv.setup(**{"passkeys.for": True})
+    subprocess.run(["defaults", "write", sv.SUITE, "icloud.default", "-string", "new"])
+    sv.launch()
+    s = state()
+    t.ok("new once and past the welcome: still off", s["new"] and not s["welcoming"] and nothing_runs(s), s)
+    t.ok("and the welcome opened again starts with it off", s["starts"]["sync"] is False, s)
+
+    # An install from before, sync turned on in it: stays on.
+    sv.setup(**{"passkeys.for": True, "icloud.sync": True, "icloud.sync.asked": True, "handoff": True})
     sv.launch()
     s = state()
     t.ok("existing with sync on stays on", (s["new"], s["on"], s["stored"], s["handoff"]) == (False, True, True, True), s)
