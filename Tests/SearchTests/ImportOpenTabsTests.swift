@@ -122,6 +122,23 @@ final class ImportOpenTabsTests: XCTestCase {
         XCTAssertEqual(SidebarCount(try XCTUnwrap(Arc.parse(reading(), profile: "Profile 1"))).said, "1 space, 1 pin, and 2 open tabs")
     }
 
+    /// Arc can leave a container with one empty space beside the real one.
+    /// Ahead of it, that was all that came.
+    func testTheSpacesAreReadPastAContainerLeftEmpty() throws {
+        let spaces: [MadeUpArc.Space] = [.init(name: "Home", pinned: [.tab("Docs")], today: [.tab("News")]), .init(name: "Errands")]
+        let alone = try XCTUnwrap(Arc.parse(MadeUpArc.sidebar(spaces), profile: nil))
+        XCTAssertEqual(alone.spaces.map(\.name), ["Home", "Errands"])
+        let small: [String: Any] = ["littleBrowser": [String: Any]()]
+        for (before, after) in [([small, MadeUpArc.stub], []), ([], [MadeUpArc.stub]), ([MadeUpArc.stub, small], [MadeUpArc.stub])] {
+            XCTAssertEqual(try Arc.parse(MadeUpArc.sidebar(spaces, before: before, after: after), profile: nil), alone)
+        }
+        // No page in any of them: the one with your spaces, all the same.
+        let bare: [MadeUpArc.Space] = [.init(name: "Home"), .init(name: "Errands")]
+        XCTAssertEqual(try Arc.parse(MadeUpArc.sidebar(bare, before: [MadeUpArc.stub]), profile: nil)?.spaces.map(\.name), ["Home", "Errands"])
+        // Nothing but the empty one: read as it stands.
+        XCTAssertEqual(try Arc.parse(MadeUpArc.sidebar([], before: [MadeUpArc.stub]), profile: nil)?.spaces.map(\.name), ["Space"])
+    }
+
     func testPastFiftyTheOnesUsedLastStayInTheirOrder() throws {
         let sidebar = try XCTUnwrap(Arc.parse(MadeUpArc.sidebar([.init(name: "Home", today: sixty)]), profile: nil))
         let home = sidebar.spaces[0]
