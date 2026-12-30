@@ -102,7 +102,7 @@ enum WhatsNew {
         ),
         Release(
             version: "0.7.1",
-            date: "29 December",
+            date: "30 December",
             headline: "Sites and extensions, fixed.",
             lead: "A click on a video player no longer opens ads, Vimium finds what you type, and ChatGPT's copy buttons copy.",
             painting: "kielland-peat-900.webp",
