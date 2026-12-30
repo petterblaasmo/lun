@@ -1,7 +1,6 @@
 #!/usr/bin/env python3
-"""Handoff on for a new install, after the welcome, Sync with iCloud on only
-if you turn it on there, and both left alone for an install from before
-(SyncDefault.swift), in hidden probes.
+"""Sync with iCloud and Handoff on for a new install, after the welcome, and
+left alone for one from before (SyncDefault.swift), in hidden probes.
 
 Build first (`./build.sh debug`), then `python3 Tests/sync_default.py`.
 It uses split_view.py's harness: started hidden in a world of its own,
@@ -33,7 +32,7 @@ try:
     sv.launch()
     s = state()
     t.ok("a fresh world is a new install", s["new"] is True, s)
-    t.ok("the welcome is up, Handoff on and sync off to choose", s["welcoming"] and s["starts"] == {"sync": False, "handoff": True}, s)
+    t.ok("the welcome is up, both switches on", s["welcoming"] and s["starts"] == {"sync": True, "handoff": True}, s)
     t.ok("nothing syncs while the welcome is up", nothing_runs(s), s)
     t.ok("nothing handed off while the welcome is up", (s["handoff"], s["handoffStored"], s["offered"]) == (False, False, False), s)
 
@@ -46,18 +45,7 @@ try:
 
     # The welcome left as it started.
     s = state(leave=True)
-    t.ok("past the welcome, sync is still off", nothing_runs(s) and not s["welcoming"], s)
-    t.ok("and Handoff on", s["handoff"] is True, s)
-    sv.quit(); sv.launch()
-    s = state()
-    t.ok("next launch: no welcome, the same", (s["welcoming"], s["on"], s["handoff"], s["new"]) == (False, False, True, True), s)
-
-    # Sync turned on in the welcome.
-    sv.setup()
-    subprocess.run(["defaults", "delete", sv.SUITE, "welcomed"], capture_output=True)
-    sv.launch()
-    s = state(leave=True, sync=True)
-    t.ok("turned on in the welcome, sync is on", (s["on"], s["stored"], s["welcoming"]) == (True, True, False), s)
+    t.ok("past the welcome, sync is on", (s["on"], s["stored"], s["welcoming"]) == (True, True, False), s)
     t.ok("and Handoff", s["handoff"] is True, s)
     t.ok("without iCloud it waits: no engine, no timer", (s["scheduled"], s["engine"]) == (False, False), s)
     t.ok("Settings says why", s["summary"] in WAITS, s["summary"])
