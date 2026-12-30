@@ -57,7 +57,8 @@ on:
         default: any
 
 concurrency:
-  group: ci-${{ github.event_name }}-${{ github.ref }}
+  # Runs by hand on different Macs don't wait for each other.
+  group: ci-${{ github.event_name }}-${{ github.ref }}-${{ inputs.mac }}
   # A newer push replaces the run on the older one, on a pull request and on
   # main alike: only the newest main needs to build. Marking a draft ready
   # replaces its quick run with the full one the same way.
