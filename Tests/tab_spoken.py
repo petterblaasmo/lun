@@ -162,10 +162,10 @@ def group(where):
     press(name)
     t.ok(f"{where}: pressed again, it opens and its tab is back",
          comes(lambda: one(name)["value"] == "Group, Expanded") and comes(lambda: one(inside) is not NOTHING), (named(name), named(inside)))
-    press(inside, "Put Away")
-    t.ok(f"{where}: a tab in it is put away rather than closed", comes(lambda: says(one(inside)) == ["Asleep"]), one(inside))
-    t.ok(f"{where}: …and then closes", has(one(inside), "Close Tab") and lacks(one(inside), "Put Away"), one(inside)["actions"])
-    close(lime, front)
+    t.ok(f"{where}: a tab in it closes, as any other does", has(one(inside), "Close Tab") and lacks(one(inside), "Put Away"), one(inside)["actions"])
+    press(inside, "Close Tab")
+    t.ok(f"{where}: …at once, and its row goes", comes(lambda: one(inside) is NOTHING), named(inside))
+    close(front)
 
 
 def split(where):
