@@ -51,9 +51,9 @@ on:
         description: Test classes at a time on each Mac
         default: "3"
       mac:
-        description: Which of GitHub's Macs, as before a release for both chips
+        description: Which of GitHub's Macs, as before a release for both chips. macos27 has the newest macOS, the others 26
         type: choice
-        options: [any, silicon, intel]
+        options: [any, silicon, intel, macos27]
         default: any
 
 concurrency:
