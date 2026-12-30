@@ -15,7 +15,7 @@ Build first (`./build.sh debug`), then `python3 Tests/pull_to_refresh.py`. Same
 harness as Tests/split_view.py: started hidden, in a world of its own, driven
 through the bench's socket, everything removed afterwards.
 
-This Mac has macOS 27 only if you do: GitHub has some
+On an older Mac, GitHub's have macOS 27
 (`gh workflow run probes.yml --ref <branch> -f mac=xcode-27 -f probes=pull_to_refresh`).
 """
 import platform
