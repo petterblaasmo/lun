@@ -666,8 +666,8 @@ struct ProxySettings: View {
     private var note: String {
         """
         What Lun fetches goes through it: pages, favicons, search \
-        suggestions, copied pictures, extensions and the Web Store, \
-        developer tools and Lun's own updates. A video call is the exception: \
+        suggestions, copied pictures, extensions and the Web Store, ad \
+        lists, developer tools and Lun's own updates. A video call is the exception: \
         WebRTC sends its own traffic over UDP, which a proxy tunnel doesn't \
         carry, so a call can still show a site your address. This Mac and \
         .local names stay direct, so a local server still opens; a router \

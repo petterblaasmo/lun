@@ -152,9 +152,9 @@ final class TabJumpsBrowserTests: XCTestCase {
         XCTAssertFalse(tabs[1].asleep, "awake, as after a click on it")
     }
 
-    /// ⌘W on a pin or a grouped tab puts it down where it is, and it is
-    /// closed as far as you can tell.
-    func testAPinOrAGroupedTabPutDownIsSkipped() {
+    /// ⌘W puts a pin down where it is, closed as far as you can tell, and
+    /// closes a grouped tab as it does any other.
+    func testAPinPutDownAndAGroupedTabClosedAreSkipped() {
         browser.prefs.usesTabGroups = true
         let tabs = row(4, visited: [0, 1, 2, 3])
         browser.pin(tabs[1])
@@ -162,8 +162,8 @@ final class TabJumpsBrowserTests: XCTestCase {
         XCTAssertTrue(browser.canJumpTab(back: true))
         browser.closeTab(tabs[2])
         browser.closeTab(tabs[1])
-        XCTAssertTrue(tabs[1].asleep && tabs[2].asleep)
-        XCTAssertEqual(browser.tabs.count, 4, "both still in the row")
+        XCTAssertTrue(tabs[1].asleep)
+        XCTAssertEqual(browser.tabs.map(\.id), [tabs[1], tabs[0], tabs[3]].map(\.id), "the pin still in the row, first, and the other gone")
         press(back: true)
         XCTAssertEqual(browser.activeID, tabs[0].id)
     }
