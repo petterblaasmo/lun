@@ -111,7 +111,7 @@ def case_pair_and_pin(t):
 
 
 def case_group(t):
-    """picked tabs in a group are put away, as ⌘W puts one away"""
+    """picked tabs in a group close with the rest, and come back in it"""
     sv.setup(sidebar=True, **{"tabs.groups": True}); sv.launch()
     loose = sv.page("loose"); a = sv.page("a"); b = sv.page("b")
     for x in (a, b):
@@ -122,8 +122,11 @@ def case_group(t):
     st = cmd_w()
     rows = {x["id"]: x for x in st["tabs"]}
     t.ok("⌘W: the loose tab is closed", loose not in rows, urls(st))
-    t.ok("⌘W: a and b stay in the row, asleep", all(x in rows and rows[x]["asleep"] for x in (a, b)), [rows.get(x) for x in (a, b)])
-    t.ok("⌘W: off them", st["activeID"] not in (a, b, loose), st["activeID"])
+    t.ok("⌘W: a and b too, and Work with them", a not in rows and b not in rows and not st["groups"], (urls(st), st["groups"]))
+    st = sv.sp("reopen"); time.sleep(0.5)
+    work = [g for g in sv.cmd({"do": "group"})["groups"] if g["name"] == "Work"]
+    t.ok("one ⇧⌘T: Work is back with both, and the loose tab", len(work) == 1 and len(work[0]["tabs"]) == 2
+         and any(x["url"].endswith("/loose") for x in st["tabs"]), (work, urls(st)))
 
 
 def main():

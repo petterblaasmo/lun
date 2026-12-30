@@ -22,7 +22,7 @@
   <a href="https://github.com/petterblaasmo/lun/issues/new/choose">Say what you find</a>
 </p>
 
-<p align="center"><sub>Apple silicon and Intel · macOS 14 or later · version 0.7.3 · MIT</sub></p>
+<p align="center"><sub>Apple silicon and Intel · macOS 14 or later · version 0.7.4 · MIT</sub></p>
 
 <p align="center">
   <img src="docs/images/tour.webp" alt="Lun's window at work: a new tab opened by typing in its one card, two pages side by side in Split View, the tabs hidden with ⌘S, and a second space with tabs of its own" width="100%">
@@ -111,7 +111,7 @@ brew install petterblaasmo/tap/lun
 
 **Used Arc?** It closed on 22 December 2026, but its files are still on your Mac, and Lun reads them there without Arc having to open. The first launch offers Arc's spaces, with their pins and folders in Arc's order and their open tabs, its Boosts without their scripts, and its passwords, bookmarks and history. Past that already? File › Import from Another Browser… has the same, and takes the file Arc's own export made. Set Up Like Arc, in both places, lays Lun out the way Arc was. [What comes over, and what does not yet](https://lunbrowser.com/arc).
 
-What to know about version 0.7.3: passkeys and Apple Passwords wait on Apple, Sync with iCloud is new and still unproven between two Macs, and the Intel build has only been run translated. [What 1.0 waits for](https://lunbrowser.com/about#one) is a short list. If you find something else, [say so](https://github.com/petterblaasmo/lun/issues/new/choose).
+What to know about version 0.7.4: passkeys and Apple Passwords wait on Apple, Sync with iCloud is new and still unproven between two Macs, and the Intel build has only been run translated. [What 1.0 waits for](https://lunbrowser.com/about#one) is a short list. If you find something else, [say so](https://github.com/petterblaasmo/lun/issues/new/choose).
 
 ## A few keys
 
@@ -182,6 +182,7 @@ The main things Lun asks for by itself:
 | A newer Lun | GitHub, this repository's releases | When Lun opens, every 15 minutes while it is open, and when you come back to it or the Mac wakes, if it has been a few minutes |
 | The changelog | lunbrowser.com | When Lun opens after an update, until the changelog has your version. Then it opens once, in a tab |
 | Newer versions of your extensions | The Chrome Web Store | About once a day, once you have one from there |
+| Newer lists of ads and trackers | easylist.to | Once a week, while Block ads and trackers is on |
 
 There is a little more, such as sites' icons, Handoff and live folders. The [privacy page](https://lunbrowser.com/privacy) has the whole list, which of them you can turn off, and what WebKit and macOS do underneath, such as the check for fraudulent sites.
 

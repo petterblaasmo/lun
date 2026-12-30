@@ -585,15 +585,23 @@ final class Bench {
             // EasyList and EasyPrivacy (FilterLists.swift): how many lists
             // Shield has at work, and whether these are compiled. "now": them
             // compiled at once, not when the Mac is quiet, which a probe
-            // never waits for. Only on a SEARCH_PROBE run.
+            // never waits for. "ask": newer ones asked for first, of the
+            // stand-in in `test.filterLists`. Only on a SEARCH_PROBE run.
             guard Store.testing else { answer(["error": "filterlists only works on a --test run"]); return }
             let filters = FilterLists.shared
             func state() -> [String: Any] {
                 ["lists": Shield.shared.lists.map(\.identifier), "compiled": filters.key != nil && filters.state.key == filters.key,
-                 "wanted": filters.isWanted, "working": filters.working, "footprint": Trim.footprint()]
+                 "wanted": filters.isWanted, "working": filters.working, "footprint": Trim.footprint(),
+                 "versions": filters.news?.files.compactMap(FilterLists.version) ?? [],
+                 "looks": filters.news?.looks?.timeIntervalSinceNow ?? -1, "asking": filters.news?.asking ?? false]
             }
-            guard request["now"] as? Bool == true else { answer(state()); return }
-            Task { await filters.compile(); answer(state()) }
+            let ask = request["ask"] as? Bool == true, now = request["now"] as? Bool == true
+            guard ask || now else { answer(state()); return }
+            Task {
+                if ask { await filters.news?.ask() }
+                if now { await filters.compile() }
+                answer(state())
+            }
 
         case "mute":
             // The tab's speaker turned off, as its button would: for probes,
@@ -1540,6 +1548,16 @@ final class Bench {
                             "menu": app.items.filter { !$0.isSeparatorItem && !$0.isHidden }.map(\.title)])
                 }
                 return
+            }
+            // "arrive": the version as it comes after an update, which a test
+            // run is never due.
+            if let version = request["arrive"] as? String {
+                let before = browser.activeID
+                WhatsNew.arrive(in: browser, version: version)
+                let tab = browser.tabs.first { $0.id == browser.announcedTab }
+                return answer(["said": browser.said?.text ?? "", "going": browser.said?.going ?? "",
+                               "opened": (tab?.pending ?? tab?.address)?.absoluteString ?? "",
+                               "stayed": browser.activeID == before])
             }
             guard let path = request["path"] as? String else { answer(["error": "news needs a path"]); return }
             let root = AboutView(whatsNew: {})
@@ -5448,6 +5466,14 @@ final class Bench {
             } else if request["fold"] as? Bool == true {
                 guard let group else { answer(["error": "no group “\(named)”"]); return }
                 browser.toggleTabGroup(group.id)
+            } else if let into = request["into"] as? String {
+                // Move Group Into, from its heading's menu.
+                guard let group, let other = browser.tabGroups.first(where: { $0.name == into }) else { answer(["error": "no group “\(named)” or “\(into)”"]); return }
+                browser.nestTabGroup(group.id, into: other.id)
+            } else if let on = request["rename"] as? Bool {
+                // Rename Group, from its heading's menu: the field, up or not.
+                guard let group else { answer(["error": "no group “\(named)”"]); return }
+                browser.editingGroupID = on ? group.id : nil
             } else if request["keep"] as? Bool == true {
                 // Keep as Folder, from its heading's menu.
                 guard let group, browser.canKeepAsFolder(group.id) else { answer(["error": "no group “\(named)” to keep"]); return }
@@ -6883,8 +6909,10 @@ final class Bench {
                         }
                         // "option": ⌥ held from the press to the letting go.
                         // "escape": Escape pressed at the last, before it is let go.
+                        // "calledOff": the drag taken away there (CarryGuard).
                         self.handCarry(points, in: held, holding: request["option"] as? Bool == true ? .option : [],
-                                       escaping: request["escape"] as? Bool == true) { sent in hands.append([(CACurrentMediaTime() - started) * 1000] + sent) }
+                                       escaping: request["escape"] as? Bool == true,
+                                       calledOff: request["calledOff"] as? Bool == true) { sent in hands.append([(CACurrentMediaTime() - started) * 1000] + sent) }
                     case "hold": self.holdDrag(request, in: held, of: browser)
                     case "swipe":
                         let dx = request["dx"] as? Double ?? -160
@@ -8252,7 +8280,8 @@ final class Bench {
                 "swipe": Double(browser.spaceSwipe),
                 // Each space off screen as a swipe draws it passing by
                 // (Parked.drawn): its groups, folded or not, and their tabs.
-                "drawn": Dictionary(uniqueKeysWithValues: browser.parked.map { id, row in
+                "drawn": Dictionary(uniqueKeysWithValues: browser.parked.keys.map { id in
+                    let row = browser.arrivingRow(id)
                     let (groups, loose) = row.drawn(groupsOn: browser.prefs.usesTabGroups, splitView: browser.prefs.splitView)
                     return (browser.spaces.first { $0.id == id }?.name ?? id.uuidString, [
                         "groups": groups.map { ["name": $0.group.name, "collapsed": $0.group.collapsed,
@@ -8840,7 +8869,7 @@ final class Bench {
     /// "column"), which never becomes key, so the press is not taken as
     /// the one that would make it so. Told each point as it is sent.
     private func handCarry(_ points: [[Double]], in window: NSWindow, holding keys: NSEvent.ModifierFlags = [], escaping: Bool = false,
-                           told: @escaping ([Double]) -> Void) {
+                           calledOff: Bool = false, told: @escaping ([Double]) -> Void) {
         for (step, at) in points.enumerated() {
             DispatchQueue.main.asyncAfter(deadline: .now() + Double(step) / 60) {
                 let kind: NSEvent.EventType = step == 0 ? .leftMouseDown
@@ -8853,6 +8882,7 @@ final class Bench {
                     pressure: kind == .leftMouseUp ? 0 : 1) else { return }
                 told(at)
                 if escaping, kind == .leftMouseUp { TabDrag.shared.cancel() }
+                if calledOff, kind == .leftMouseUp { CarryGuard.endAll() }
                 TabClick.note(event)
                 window.sendEvent(event)
                 if kind == .leftMouseUp { TabDrag.testPointer = nil }
@@ -9105,8 +9135,8 @@ final class Bench {
             reply()
 
         case "closeTab":
-            // Close Tab as a hand asks for it — ⌘W, the row's cross, its
-            // menu — where a tab in a group is put away (Browser.closeTab).
+            // Close Tab as a hand asks for it: ⌘W, the row's cross, its
+            // menu (Browser.closeTab).
             guard let page = tab() else { answer(["error": "split closeTab needs id"]); return }
             browser.closeTab(page)
             reply()
@@ -9117,7 +9147,7 @@ final class Bench {
             // window's rows take no pointer.
             guard let page = tab() else { answer(["error": "split rowEnd needs id"]); return }
             let end = RowEnd.of(pinned: page.pin != nil, asleep: page.asleep,
-                                paired: browser.pinnedPair(of: page) != nil, putsAway: browser.putsAway(page))
+                                paired: browser.pinnedPair(of: page) != nil)
             let names: [RowEnd: String] = [.none: "none", .close: "close", .putDown: "putDown", .removePin: "removePin"]
             if request["press"] as? Bool == true {
                 switch end {

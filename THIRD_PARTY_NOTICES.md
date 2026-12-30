@@ -40,8 +40,9 @@ unchanged as published at https://easylist.to/easylist/easylist.txt and
 https://easylist.to/easylist/easyprivacy.txt, kept in FilterLists/ and in
 the app at Contents/Resources/FilterLists/, beside the license's text. The
 license covers those two files, not the rest of the app: Lun reads them on
-your Mac and hands WebKit the rules it understood. They come without
-warranty, and their authors have nothing to do with Lun.
+your Mac and hands WebKit the rules it understood. Once a week it asks the
+same two addresses for a newer version, which it keeps as it came. They come
+without warranty, and their authors have nothing to do with Lun.
 
 ### Mermaid
 
@@ -134,6 +135,8 @@ In the public domain (the painters died long ago), from Wikimedia Commons,
 as lunbrowser.com shows them: 900 px wide, as WebP (JPEG where noted), kept in WhatsNew/ for
 lunbrowser.com/changelog. The app doesn't carry them.
 
+- `dahl-birch-900.webp`: Birch Tree in a Storm, by Johan Christian Dahl, 1849, cropped.
+  https://commons.wikimedia.org/wiki/File:Johan_Christian_Dahl_-_Birch_Tree_in_a_Storm_-_MET_2009.400.32.jpg
 - `baade-clouds-900.webp`: Cloud Study, by Knud Baade (1808–1879), cropped.
   https://commons.wikimedia.org/wiki/File:Knud_Baade_-_Cloud_Study_-_NG.M.02680_-_National_Museum_of_Art,_Architecture_and_Design.jpg
 - `eckersberg-sunset-900.webp`: Sunset in the Mountains (Solnedgang på fjellet), by Johan Fredrik Eckersberg, 1865, cropped.

@@ -124,7 +124,9 @@ final class SharedPinPageTests: XCTestCase {
 
     // MARK: - what each space has in front
 
-    func testEachSpaceKeepsWhatItHadInFront() throws {
+    /// #1959: the pin in front whose page comes along stays in front, a
+    /// space never gone to included, and the swipe shows it ahead.
+    func testThePinInFrontStaysInFront() throws {
         try withSharedPin { browser, pin in
             let first = browser.spaceID
             let second = addSpace("Second", to: browser)
@@ -132,34 +134,179 @@ final class SharedPinPageTests: XCTestCase {
             let web = pin.web
             XCTAssertTrue(browser.active === pin)
 
-            // A space never gone to, with nothing of its own: an empty tab
-            // in front, as before, and the page beside it.
             browser.switchSpace(to: second.id)
-            XCTAssertEqual(browser.active?.isBlank, true)
-            XCTAssertTrue(try tab(for: pin, in: browser) === pin)
+            XCTAssertTrue(browser.active === pin, "Nothing of its own there: the pin, not an empty tab")
+            XCTAssertFalse(browser.tabs.contains(where: \.isBlank), "…and none made beside it")
             XCTAssertEqual(browser.parked[first]?.active, browser.parked[first]?.tabs.first { $0.pinID == pin.pinID }?.id,
                            "The first space still has the pin in front, under its own tab for it")
 
-            // One read ahead of the visit opens on its first pin, as before:
-            // that is the page now.
             browser.parked[third.id] = browser.loadRow(third.id)
             browser.showAhead(third.id)
             XCTAssertTrue(browser.pageAhead === pin, "The page that comes along is the one shown ahead")
             browser.pageAhead = nil
             browser.switchSpace(to: third.id)
             XCTAssertTrue(browser.active === pin)
-            XCTAssertTrue(pin.built === web)
-
-            // Its empty tab, left with nothing typed in it, went as the
-            // space was left (BlankLeftTests): back on the pin's page.
-            browser.switchSpace(to: second.id)
-            XCTAssertFalse(browser.tabs.contains(where: \.isBlank), "The second space's empty tab went when it was left")
-            XCTAssertTrue(try tab(for: pin, in: browser) === pin)
-            XCTAssertTrue(browser.active === pin, "The second space is back on the pin's page")
             browser.switchSpace(to: first)
             XCTAssertTrue(browser.active === pin, "The first space is back on the pin")
             XCTAssertTrue(pin.built === web)
             assertOneRowEach(browser)
+        }
+    }
+
+    /// The space the pin came along to keeps its own tab: the pin going on
+    /// from there, or back, doesn't take its place.
+    func testASpaceKeepsItsOwnTabUnderAPinThatCameAlong() throws {
+        try withSharedPin { browser, pin in
+            let first = browser.spaceID
+            let second = addSpace("Second", to: browser)
+            _ = pin.web
+            let loose = try open("loose", in: browser)
+            browser.switchSpace(to: second.id)
+            let own = try open("own", in: browser)
+
+            browser.switchSpace(to: first)
+            XCTAssertTrue(browser.active === loose)
+            XCTAssertEqual(browser.arrivingRow(second.id).active, own.id, "From a loose tab a swipe draws its own tab")
+
+            browser.select(pin)
+            let ahead = browser.arrivingRow(second.id)
+            XCTAssertEqual(ahead.tabs.first { $0.id == ahead.active }?.pinID, pin.pinID, "…and from the pin, the pin")
+            browser.showAhead(second.id)
+            XCTAssertTrue(browser.pageAhead === pin)
+            browser.pageAhead = nil
+            browser.switchSpace(to: second.id)
+            XCTAssertTrue(browser.active === pin)
+            XCTAssertEqual(browser.ownID, own.id)
+
+            browser.switchSpace(to: first)
+            XCTAssertTrue(browser.active === pin)
+            XCTAssertEqual(browser.parked[second.id]?.active, own.id)
+            browser.select(loose)
+            browser.switchSpace(to: second.id)
+            XCTAssertTrue(browser.active === own, "From a loose tab, on its own")
+
+            // The first left on its loose tab; the pin picked here is this
+            // space's own, and goes along to the first.
+            browser.select(pin)
+            XCTAssertEqual(browser.ownID, pin.id)
+            browser.switchSpace(to: first)
+            XCTAssertTrue(browser.active === pin)
+            XCTAssertEqual(browser.ownID, loose.id)
+
+            // Another tab picked, and the pin again: the space's own now.
+            browser.select(loose)
+            browser.select(pin)
+            XCTAssertEqual(browser.ownID, pin.id)
+
+            // Its own tab closed under the pin: the pin is what is left.
+            browser.select(loose)
+            browser.switchSpace(to: second.id)
+            browser.select(own)
+            browser.switchSpace(to: first)
+            browser.select(pin)
+            browser.switchSpace(to: second.id)
+            browser.close(own)
+            XCTAssertEqual(browser.ownID, pin.id)
+            assertOneRowEach(browser)
+        }
+    }
+
+    /// An empty tab waiting in the space (blankAhead) goes: under the pin
+    /// it would be a New Tab row nobody asked for.
+    func testAnEmptyTabWaitingMakesWay() throws {
+        try withSharedPin { browser, pin in
+            let first = browser.spaceID
+            let second = addSpace("Second", to: browser)
+            _ = pin.web
+            let loose = try open("loose", in: browser)
+            browser.parked[second.id] = browser.loadRow(second.id)
+            browser.parked[second.id]?.active = nil
+            browser.blankAhead(second.id)
+            XCTAssertEqual(browser.parked[second.id]?.tabs.filter(\.isBlank).count, 1)
+
+            browser.select(pin)
+            XCTAssertFalse(browser.arrivingRow(second.id).tabs.contains(where: \.isBlank))
+            browser.switchSpace(to: second.id)
+            XCTAssertTrue(browser.active === pin)
+            XCTAssertFalse(browser.tabs.contains(where: \.isBlank))
+
+            browser.switchSpace(to: first)
+            browser.blankAhead(second.id)
+            XCTAssertEqual(browser.parked[second.id]?.tabs.contains(where: \.isBlank), false, "None made while the pin stays")
+            browser.select(loose)
+            browser.switchSpace(to: second.id)
+            XCTAssertEqual(browser.active?.isBlank, true, "From a loose tab, on an empty one")
+        }
+    }
+
+    /// Into a space just made or brought back: what is in it.
+    func testASpaceGoneToForItselfOpensOnItsOwn() throws {
+        try withSharedPin { browser, pin in
+            let second = addSpace("Second", to: browser)
+            _ = pin.web
+            browser.switchSpace(to: second.id, keepsPin: false)
+            XCTAssertEqual(browser.active?.isBlank, true)
+            XCTAssertTrue(try tab(for: pin, in: browser) === pin, "…the page beside it")
+        }
+    }
+
+    /// Quit on a pin that came along: the pin in front again, and the
+    /// space's own tab marked. A build from before skips the mark and has
+    /// the pin; one written there has none, and is read as it always was.
+    func testTheSpacesOwnTabIsKeptInItsFile() throws {
+        let page = URL(string: "https://shared-pin-page.invalid/")!
+        try withSharedPin(at: page) { browser, pin in
+            let first = browser.spaceID
+            let second = addSpace("Second", to: browser)
+            _ = pin.web
+            browser.switchSpace(to: second.id)
+            let own = try open("own", in: browser, at: URL(string: "https://own.invalid/")!)
+            browser.switchSpace(to: first)
+            browser.select(pin)
+            browser.switchSpace(to: second.id)
+
+            let row = try XCTUnwrap(browser.allRows()[second.id.uuidString])
+            XCTAssertEqual(row.tabs[row.active].url, page.absoluteString)
+            XCTAssertEqual(row.tabs.filter { $0.own == true }.map(\.url), ["https://own.invalid/"])
+            let read = try JSONDecoder().decode(Session.Shape.self, from: JSONEncoder().encode(row))
+            XCTAssertEqual(read.tabs.map(\.own), row.tabs.map(\.own))
+
+            browser.switchSpace(to: first)
+            let left = try XCTUnwrap(browser.allRows()[second.id.uuidString])
+            XCTAssertEqual(left.tabs[left.active].url, "https://own.invalid/", "Left, the row has its own tab in front")
+            XCTAssertFalse(left.tabs.contains { $0.own != nil }, "…and nothing marked")
+            XCTAssertEqual(browser.parked[second.id]?.active, own.id)
+        }
+    }
+
+    /// A pinned split every space shows stays in front whole.
+    func testAPinnedPairInFrontStaysInFront() throws {
+        try withSharedPin { browser, _ in
+            let prefs = browser.prefs
+            let saved = (prefs.splitView, prefs.favorites)
+            defer { (prefs.splitView, prefs.favorites) = saved }
+            prefs.splitView = true
+            prefs.favorites = false
+            let first = browser.spaceID
+            let second = addSpace("Second", to: browser)
+            let one = try open("one", in: browser)
+            let two = try open("two", in: browser)
+            browser.pair(two, with: one, onLeft: false)
+            browser.pin(one)
+            browser.shareEverywhere(two)
+            _ = (one.web, two.web)
+            browser.select(two)
+
+            browser.switchSpace(to: second.id)
+            XCTAssertTrue(browser.active === two, "The page focused stays focused")
+            XCTAssertEqual(browser.activeSplit?.tabs, [one.id, two.id])
+            let own = try open("own", in: browser)
+            browser.switchSpace(to: first)
+            XCTAssertEqual(browser.activeSplit?.tabs, [one.id, two.id])
+            browser.switchSpace(to: second.id)
+            XCTAssertEqual(browser.ownID, own.id)
+            browser.select(one)
+            XCTAssertEqual(browser.ownID, own.id, "The other page of the split is no other tab")
         }
     }
 
@@ -256,9 +403,9 @@ final class SharedPinPageTests: XCTestCase {
         }
     }
 
-    /// Float a video when you leave its tab: the page in front here and in
-    /// front there too never leaves the screen, so nothing is asked of it;
-    /// with another tab in front there, its video is asked for as before.
+    /// Float a video when you leave its tab: the page that stays in front
+    /// never leaves the screen, so nothing is asked of it; with another tab
+    /// in front there, its video is asked for as before.
     func testAVideoStaysInAPageThatStaysInFront() throws {
         try withSharedPin { browser, pin in
             let second = addSpace("Second", to: browser)
@@ -272,13 +419,11 @@ final class SharedPinPageTests: XCTestCase {
             _ = pin.web
             pin.playingVideo = true
 
-            // Read ahead of the visit, it opens on its first pin.
-            browser.parked[second.id] = browser.loadRow(second.id)
             browser.switchSpace(to: second.id)
             XCTAssertTrue(browser.active === pin)
             XCTAssertNil(browser.spaceFloat.pending, "In front in both: its video isn't asked to float")
 
-            browser.switchSpace(to: third.id)
+            browser.switchSpace(to: third.id, keepsPin: false)
             XCTAssertEqual(browser.active?.isBlank, true)
             XCTAssertNotNil(browser.spaceFloat.pending, "Behind another tab there: asked, as on leaving any space")
         }
@@ -546,6 +691,14 @@ final class SharedPinPageTests: XCTestCase {
         Spaces.known[space.id] = space
         browser.spaces.append(space)
         return space
+    }
+
+    /// A loose tab in the space on screen, in front.
+    private func open(_ word: String, in browser: Browser, at address: URL? = nil) throws -> Tab {
+        browser.newTab()
+        let tab = try XCTUnwrap(browser.active)
+        tab.setAddressOptimistically(address ?? URL(string: "about:blank#\(word)")!)
+        return tab
     }
 
     /// A tab for `pin` as another row would have it, made with `configuration`.

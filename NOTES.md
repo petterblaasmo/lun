@@ -1,1 +1,1 @@
-Lun 0.7.3: importing from Arc finds your spaces again when it brought only an empty one.
+Lun 0.7.4: a pin stays where you let it go, one kept in every space stays in front as you change space, and tab groups have a dot in their colour.

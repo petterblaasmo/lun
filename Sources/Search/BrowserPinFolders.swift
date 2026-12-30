@@ -53,10 +53,14 @@ extension Browser {
         }
     }
 
+    /// The pins kept as rows, drawn so or not: where they are drawn as
+    /// squares the folders still hold their order.
+    private var rowPins: [Tab] { tabs.filter { $0.pin != nil && $0.listed } }
+
     /// The same for the pinned rows here, by tab, for a change that is
     /// written down: a pin made just now is given its id first.
     var pinRowKeys: [Tab.ID: UUID] {
-        let rows = listedPins
+        let rows = rowPins
         for tab in rows where tab.pinID == nil { tab.pinID = UUID() }
         return Dictionary(zip(rows.map(\.id), Browser.pinKeys(rows)), uniquingKeysWith: { a, _ in a })
     }
@@ -64,7 +68,7 @@ extension Browser {
     /// The pinned rows as the folders count them, by those ids: each with
     /// the folder it is in, a pin every space shows at the top.
     func pinRowPlaces(_ keys: [Tab.ID: UUID]) -> [(id: UUID, folder: UUID?)] {
-        listedPins.map { (keys[$0.id] ?? $0.id, $0.everywhere ? nil : $0.pinFolder) }
+        rowPins.map { (keys[$0.id] ?? $0.id, $0.everywhere ? nil : $0.pinFolder) }
     }
 
     /// A folded folder's pages as its peek lists them (PinTree.peek), none
@@ -344,6 +348,8 @@ extension Browser {
     /// Carried with the other rows picked with it (see carried), they all
     /// go, in their order (idea 1092).
     func movePin(_ tab: Tab, to place: PinTree.Place) {
+        // One every space shows is in no folder: beside another of those.
+        if tab.everywhere { return settlePins([tab], into: nil, anchor: place.anchor, after: place.after) }
         movePins(carried(with: tab), into: place.folder, anchor: place.anchor, after: place.after)
     }
 

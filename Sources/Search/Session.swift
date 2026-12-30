@@ -49,8 +49,12 @@ enum Session {
         /// was brought back: it isn't to hand the link over again as it
         /// loads (LeftoverTabs.holds). Nil, and so not written, otherwise.
         var left: Bool? = nil
+        /// The tab its space comes back to, while a pin that came along from
+        /// another space is in front of it (Browser.carried). Nil, and so not
+        /// written, otherwise.
+        var own: Bool? = nil
 
-        enum CodingKeys: String, CodingKey { case url, title, pin, name, home, groupID, pinID, touched, letGo, listed, muted, twinID, lifted, unseen, left }
+        enum CodingKeys: String, CodingKey { case url, title, pin, name, home, groupID, pinID, touched, letGo, listed, muted, twinID, lifted, unseen, left, own }
     }
 
     struct Shape: Codable {
@@ -167,7 +171,7 @@ enum Session {
 // key it isn't asked for. In extensions, so the memberwise initialisers stay.
 
 extension Session.Entry {
-    private enum Keys: String, CodingKey { case url, title, pin, name, home, groupID, pinID, touched, letGo, listed, muted, twinID, lifted, unseen, left }
+    private enum Keys: String, CodingKey { case url, title, pin, name, home, groupID, pinID, touched, letGo, listed, muted, twinID, lifted, unseen, left, own }
 
     init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: Keys.self)
@@ -186,6 +190,7 @@ extension Session.Entry {
         lifted = try? c.decodeIfPresent(UUID.self, forKey: .lifted)
         unseen = try? c.decodeIfPresent(Bool.self, forKey: .unseen)
         left = try? c.decodeIfPresent(Bool.self, forKey: .left)
+        own = try? c.decodeIfPresent(Bool.self, forKey: .own)
     }
 }
 

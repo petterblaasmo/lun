@@ -237,17 +237,18 @@ final class LeaveSplitTests: XCTestCase {
 
     // MARK: - in a group
 
-    /// Put Away on the middle page of a grouped split: the page stays in
-    /// the group, after the others, and they stay one split after a relaunch.
-    func testPutAwayOnTheMiddlePageKeepsItInTheGroupAndTheOthersASplit() {
+    /// Remove from Split View on the middle page of a grouped split: the page
+    /// stays in the group, after the others, and they stay one split after a
+    /// relaunch.
+    func testLeavingFromTheMiddleKeepsThePageInTheGroupAndTheOthersASplit() {
         let browser = makeBrowser("grouped")
         let t = made
         let group = grouped(t[1], t[2], t[3], in: browser)
         split(t[1], t[2], t[3], in: browser)
         XCTAssertEqual(order(browser.tabs), [1, 2, 3, 0, 4, 5], "the group's pages first")
 
-        browser.putAway(t[2])
-        XCTAssertEqual(t[2].groupID, group, "the page put away stays in the group")
+        browser.leaveSplit(t[2], inRow: true)
+        XCTAssertEqual(t[2].groupID, group, "the page taken out stays in the group")
         XCTAssertEqual(order(browser.tabs), [1, 3, 2, 0, 4, 5], "after the others, still among the group's pages")
         XCTAssertEqual(browser.split(for: t[1])?.tabs, [t[1].id, t[3].id], "the other two one split")
         let back = relaunch(browser)
@@ -255,36 +256,34 @@ final class LeaveSplitTests: XCTestCase {
         XCTAssertEqual(back.tabs.filter { $0.groupID == group }.compactMap { number($0) }, [1, 3, 2], "and all three in the group")
     }
 
-    /// ⌘W on the middle page of a grouped split puts it away the same way.
-    func testCloseTabOnAGroupedMiddlePagePutsItAwayAfterTheOthers() {
+    /// ⌘W on the middle page of a grouped split closes it, and the others
+    /// stay one split in their group.
+    func testCloseTabOnAGroupedMiddlePageKeepsTheOthersASplit() {
         let browser = makeBrowser("closing")
         let t = made
         let group = grouped(t[1], t[2], t[3], in: browser)
         split(t[1], t[2], t[3], in: browser)
         browser.focusPane(t[2])
-        // Woken for the split, or ⌘W would close a tab that was asleep.
-        XCTAssertTrue(browser.putsAway(t[2]), "a grouped page with a page of its own, which ⌘W puts away")
 
         browser.closeTab(t[2])
-        XCTAssertTrue(browser.tabs.contains { $0 === t[2] }, "put away, not closed")
-        XCTAssertEqual(t[2].groupID, group, "still in the group")
-        XCTAssertEqual(order(browser.tabs), [1, 3, 2, 0, 4, 5], "after the others")
+        XCTAssertFalse(browser.tabs.contains { $0 === t[2] }, "closed at once")
+        XCTAssertEqual([t[1], t[3]].map(\.groupID), [group, group], "the others still in the group")
+        XCTAssertEqual(order(browser.tabs), [1, 3, 0, 4, 5], "side by side")
         let back = relaunch(browser)
         XCTAssertEqual(ours(back.splits, in: back.tabs), [[1, 3]], "the other two one split after a relaunch")
     }
 
     /// With Split View off the splits only wait, and the column shows
-    /// every page as a row of its own: Put Away (⌘W) on one of them moves
-    /// nothing else, as no split is on screen to keep together.
-    func testPutAwayWithSplitViewOffLeavesTheRowAsItWas() {
+    /// every page as a row of its own: taking one of them out moves nothing,
+    /// as no split is on screen to keep together.
+    func testLeavingWithSplitViewOffLeavesTheRowAsItWas() {
         let browser = makeBrowser("off")
         let t = made
         let group = grouped(t[1], t[2], t[3], in: browser)
         split(t[1], t[2], t[3], in: browser)
         browser.prefs.splitView = false
 
-        browser.putAway(t[2])
-        XCTAssertTrue(browser.tabs.contains { $0 === t[2] }, "put away, not closed")
+        browser.leaveSplit(t[2], inRow: true)
         XCTAssertEqual(t[2].groupID, group, "still in the group")
         XCTAssertEqual(order(browser.tabs), [1, 2, 3, 0, 4, 5], "the row as it was, nothing moved")
     }

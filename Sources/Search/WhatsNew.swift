@@ -3,7 +3,8 @@ import SwiftUI
 // What's new, once, after an update.
 //
 // The first time a newer version opens, lunbrowser.com/changelog opens by
-// itself in a new tab, at that version, and doesn't come back for it. Not
+// itself in a tab behind the one you are on, at that version, with a line at
+// the foot of the page naming it once, and doesn't come back for it. Not
 // after a fresh install: the welcome is for that. The page is asked for
 // first: offline, or before the site has the version (it is written after
 // the release is out), nothing opens and the next launch asks again.
@@ -87,6 +88,20 @@ enum WhatsNew {
 
     /// Newest first: the card opens on the first and ‹ goes down the list.
     static let releases: [Release] = [
+        Release(
+            version: "0.7.4",
+            date: "30 December",
+            headline: "Pins and spaces stay put.",
+            lead: "A pin stays where you let it go, and one you keep in every space stays in front as you change space.",
+            painting: "dahl-birch-900.webp",
+            features: [
+                Feature(symbol: "pin", title: "Pinned tabs", line: "Out of a folder or in among your favourites, where you drop them"),
+                Feature(symbol: "square.stack.3d.up", title: "A pin in every space", line: "Stays in front when you change space"),
+                Feature(symbol: "circle.fill", title: "Tab groups", line: "A dot in their colour, where a folder has its icon"),
+            ],
+            more: ["⌘W closes a tab in a group at once", "Ad lists kept fresh every week", "What's New opens behind your tab",
+                   "New spaces and profiles say what each keeps to itself"]
+        ),
         Release(
             version: "0.7.3",
             date: "30 December",
@@ -1037,13 +1052,16 @@ enum WhatsNew {
         }
     }
 
-    /// The changelog in a new tab, and this version noted as seen. In front,
-    /// unless something is being typed in the address field, which it would
-    /// take away.
+    /// The changelog in a tab behind the one you are on, and this version
+    /// noted as seen. It came in front, which someone who restarts daily got
+    /// almost daily, over whatever they had opened Lun to do. The line says
+    /// what the new tab is, and goes to it; up longer than most, as the
+    /// window has only just come.
     @MainActor static func arrive(in browser: Browser, version: String = Updater.version,
                                   store: UserDefaults = Store.settings) {
         store.set(version, forKey: seenKey)
-        _ = browser.open(page(for: version), foreground: browser.typed.isEmpty)
+        let tab = browser.open(page(for: version), foreground: false)
+        browser.announce("Updated to Lun \(version)", tab: tab.id, going: "What's new", stay: 8)
     }
 
     /// No cookies, no cache, no credentials kept: nothing of the request

@@ -1,5 +1,20 @@
 # Changelog
 
+## 0.7.4
+
+- On an Intel Mac this brings everything since 0.7.0 at once. Importing from Arc finds your spaces again when it brought only an empty one, and Lun's little window keeps a video call with you.
+- A pin kept in every space stays in front when you change space, instead of jumping to the tab you last had there.
+- With Favorites on, a pinned square let go among your favourites becomes one, right where you let it go.
+- With the tabs across the top, a pin dragged out of its folder stays where you let it go, also after a restart.
+- Tab groups in the sidebar have a dot in their colour, so you can tell them from pin folders at a glance.
+- New spaces and profiles say what each keeps to itself, so it is easier to pick the right one.
+- ⌘W and the × close a tab in a group right away, like any other tab. ⇧⌘T brings it back into its group. To let the page go and keep the row, right-click the tab and choose Put to Sleep.
+- In a new Lun, ⌘D bookmarks the page, as in other browsers, and ⇧⌘B still does too. If you already use Lun, your keys stay as they are: reset Add This Page in Settings › Shortcuts to change over.
+- The ad blocking lists stay fresh: once a week Lun asks easylist.to for newer ones. Nothing about you is sent, but easylist.to sees your IP address, as any site does.
+- After an update, What's New opens as a tab behind the one you're on, and a line at the foot of the window names the version.
+- The icons of the spaces you aren't in keep a touch of their own colour.
+- The flight of a download is shorter once you've seen it five times.
+
 ## 0.7.3
 
 - Importing from Arc brings your spaces, pins, folders and open tabs when Arc's file has an empty space left ahead of them. For some, one empty space was all that came. Choose File › Import from Another Browser… to bring them over now.

@@ -249,7 +249,6 @@ final class CloseTabsBelowTests: XCTestCase {
             browser.select(tabs[3])
             browser.clearTabSelection()
             for tab in tabs.prefix(2) { browser.extendTabSelection(to: tab, modifiers: .command) }
-            XCTAssertFalse(tabs.prefix(2).contains { browser.putsAway($0) }, "asleep, so closed rather than put away")
 
             browser.closePickedTabs()
             XCTAssertTrue(browser.tabGroups.isEmpty)
