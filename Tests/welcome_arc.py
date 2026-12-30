@@ -7,9 +7,10 @@ Build first (`./build.sh`), then `python3 Tests/welcome_arc.py [PICTURES_DIR]`.
 A made-up Arc is written into this world's own Import/ folder (see
 Chromium.base), never a real one's files: two profiles, favourites, folders in
 folders, a split view, a tab group, both ways Arc has written which container
-is which, and sixty tabs of today in one space. The welcome's own buttons are
-pressed as VoiceOver presses them, and what came is read back from the files
-the world keeps, as the next launch would find it.
+is which, an empty container left ahead of the real one, and sixty tabs of
+today in one space. The welcome's own buttons are pressed as VoiceOver
+presses them, and what came is read back from the files the world keeps, as
+the next launch would find it.
 
 With PICTURES_DIR, the page and the window left behind it are pictured, light
 and dark. No window is shown.
@@ -69,8 +70,19 @@ class Sidebar:
     def favourites(self, profile, *names):
         self.tops += [self.whose(profile), self.item("container", data={"itemContainer": {}}, childrenIds=[self.tab(n) for n in names])["id"]]
 
+    @staticmethod
+    def stub():
+        """What Arc can leave ahead of the real one: a space nobody named,
+        with nothing in it, from an older sync."""
+        box = {"id": "stub-today", "title": None, "parentID": None, "childrenIds": [],
+               "data": {"itemContainer": {"containerType": {"spaceItems": {"_0": "stub-space"}}}}}
+        space = {"id": "stub-space", "profile": {"default": True}, "customInfo": {}, "containerIDs": ["unpinned", box["id"]],
+                 "newContainerIDs": [{"unpinned": {"_0": {"shared": {}}}}, box["id"]]}
+        return {"spaces": [space["id"], space], "items": [box["id"], box], "topAppsContainerIDs": []}
+
     def written(self):
-        return json.dumps({"sidebar": {"containers": [{"global": {}}, {"items": self.items, "spaces": self.spaces, "topAppsContainerIDs": self.tops}]}})
+        real = {"items": self.items, "spaces": self.spaces, "topAppsContainerIDs": self.tops}
+        return json.dumps({"sidebar": {"containers": [{"littleBrowser": {}}, self.stub(), {"global": {}}, real]}})
 
 
 def sidebar(today=TODAY):

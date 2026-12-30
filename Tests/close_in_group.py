@@ -1,15 +1,15 @@
 #!/usr/bin/env python3
-"""Close Tab on a tab in a group puts it away (idea 398), in a hidden probe.
+"""Close Tab on a tab in a group closes it, in a hidden probe.
 
 Build first (`./build.sh`), then `python3 Tests/close_in_group.py`. It uses the
 split suite's harness: started hidden in a world of its own, no window shown
-or brought forward, everything removed afterwards. As Arc keeps a folder's
-tabs: ⌘W (the bench's `closeTab`, the user's Close Tab) on a tab in a group
-lets its page go and leaves its row in the group, asleep, at the page it was
-on; going to it opens that page again. Asked of a row already put away, it
-goes for good and ⇧⌘T brings it back into its group. A tab in no group and
-Close Other Tabs still close for real (Close Group: close_group.py). A page
-of a pair in a group is put away out of its pair.
+or brought forward, everything removed afterwards. ⌘W and the row's cross on
+a tab in a group close it as they close any other tab, whether its page is
+open, asleep or gone back to, and ⇧⌘T brings it back into the group, at its
+place; the group's last tab takes the group with it and brings it back, by
+name and colour. (It was put away first, its row left dimmed, and closed only
+when asked again.) Put to Sleep still keeps the row. A page of a pair closes
+out of its pair, the other in front.
 """
 import sys
 import time
@@ -23,73 +23,79 @@ sv.use("close-in-group")
 t = sv.T()
 def st(): return sv.sp("state")
 def by(s, id): return next((x for x in s["tabs"] if x["id"] == id), None)
-def gid(s, id):
-    ids = [x["id"] for x in s["tabs"]]
-    return s["groupIDs"][ids.index(id)] if id in ids else None
 def group(name): return next((g for g in sv.cmd({"do": "group"})["groups"] if g["name"] == name), None)
-def name(s, id): return (by(s, id) or {}).get("url", "").rsplit("/", 1)[-1]
-def put(id): sv.sp("closeTab", id=id); time.sleep(0.4); return st()
+def name(x): return x.get("url", "").rsplit("/", 1)[-1]
+def inside(s, of="Work"):
+    """The pages in the group, in the row's order."""
+    held = (group(of) or {}).get("tabs", [])
+    return [name(x) for x in s["tabs"] if x["id"] in held]
+def front(s): return name(by(s, s["activeID"]) or {})
+def cross(id): sv.sp("rowEnd", id=id, press=True); time.sleep(0.4); return st()
+def cmd_w(): sv.cmd({"do": "press", "code": 13, "chars": "w", "mods": ["cmd"]}); time.sleep(0.6); return st()
+def back(): sv.sp("reopen"); time.sleep(0.8); return st()
+def go(id): sv.sp("select", id=id); time.sleep(0.8)
 
 
 def main():
     try:
-        sv.setup(**{"tabs.groups": True, "sidebar": True, "splitView": True}); sv.launch()
+        # Back to the tab looked at before, as everyone's Lun does (RetiredSettings).
+        sv.setup(**{"tabs.groups": True, "sidebar": True, "splitView": True, "tabs.closeGoesBack": True}); sv.launch()
         c = sv.page("c")
         a, b, d = (sv.page(n) for n in ("a", "b", "d"))
-        sv.sp("select", id=c)
+        go(c)
         for x in (a, b, d):
             sv.cmd({"do": "group", "id": x, **({"new": True} if x == a else {}), "name": "Work"})
-        work = group("Work")["tabs"]
-        t.ok("a, b and d in Work", sorted(work) == sorted([a, b, d]), work)
+        sv.cmd({"do": "group", "name": "Work", "colour": 3})
+        t.ok("a, b and d in Work", inside(st()) == ["a", "b", "d"], inside(st()))
 
-        # ⌘W on the tab on screen, in the group: put away, not closed.
-        sv.sp("select", id=a); s0 = st(); ghosts = s0["ghosts"]
-        s = put(a)
-        t.ok("⌘W: a is still in the row", by(s, a) is not None, [x["id"] for x in s["tabs"]])
-        t.ok("…still in Work", gid(s, a) == gid(s0, a) != "", (gid(s0, a), gid(s, a)))
-        t.ok("…its page let go (asleep)", (by(s, a) or {}).get("asleep") is True, by(s, a))
-        t.ok("…at the page it was on", name(s, a) == "a", name(s, a))
-        t.ok("…and you are off it", s["activeID"] != a, s["activeID"])
-        t.ok("…nothing to reopen: it never closed", s["ghosts"] == ghosts, (ghosts, s["ghosts"]))
+        # ⌘W on the tab on screen, in the group: it goes, and comes back.
+        go(b); s = st(); ghosts = s["ghosts"]
+        t.ok("b's cross is a cross", sv.sp("rowEnd", id=b)["symbol"] == "xmark", sv.sp("rowEnd", id=b)["symbol"])
+        s = cmd_w()
+        t.ok("⌘W: b is gone from the row", by(s, b) is None and inside(s) == ["a", "d"], inside(s))
+        t.ok("…on the tab looked at before it", s["activeID"] == c, front(s))
+        t.ok("…remembered for ⇧⌘T", s["ghosts"] == ghosts + 1, (ghosts, s["ghosts"]))
+        s = back()
+        t.ok("⇧⌘T: b back in Work, at its place, in front", inside(s) == ["a", "b", "d"] and front(s) == "b", (inside(s), front(s)))
 
-        # A click on it opens it again where it was.
-        sv.sp("select", id=a); time.sleep(0.8); s = st()
-        t.ok("going to it: awake again, on its page", by(s, a)["asleep"] is False and name(s, a) == "a" and s["activeID"] == a, by(s, a))
+        # The row's cross on a tab not on screen, awake and then asleep: one
+        # press each, and you stay where you are.
+        go(c)
+        s = cross(a)
+        t.ok("the cross on a, behind: closed", inside(s) == ["b", "d"] and s["activeID"] == c, (inside(s), front(s)))
+        said = sv.cmd({"do": "sleep", "id": d, "hand": True})
+        t.ok("Put to Sleep keeps d's row", said["asleep"] and inside(st()) == ["b", "d"], (said, inside(st())))
+        s = cross(d)
+        t.ok("the cross on d, asleep: closed", inside(s) == ["b"], inside(s))
+        s = back()
+        d = s["activeID"]
+        t.ok("⇧⌘T: d back", inside(s) == ["b", "d"], inside(s))
 
-        # The row's cross on a tab not on screen: put away where it stands.
-        s = put(b)
-        t.ok("the cross on b, not on screen: b asleep, in Work", (by(s, b) or {}).get("asleep") is True and gid(s, b) != "", by(s, b))
-        t.ok("…and you stay where you were", s["activeID"] == a, s["activeID"])
+        # Slept, gone back to, on the same page: ⌘W closes it (idea 1189).
+        go(c); sv.cmd({"do": "sleep", "id": d, "hand": True}); go(d)
+        s = cmd_w()
+        t.ok("slept, gone back to, ⌘W: closed", inside(s) == ["b"], inside(s))
 
-        # Again, on the row already put away: it goes, and ⇧⌘T brings it back.
-        s = put(b)
-        t.ok("again on b, put away: closed for real", by(s, b) is None, [x["id"] for x in s["tabs"]])
-        t.ok("…remembered for ⇧⌘T", s["ghosts"] == ghosts + 1, s["ghosts"])
-        sv.sp("reopen"); time.sleep(0.6); s = st()
-        back = next((x["id"] for x in s["tabs"] if name(s, x["id"]) == "b"), None)
-        t.ok("⇧⌘T: b back in Work", back is not None and back in group("Work")["tabs"], (back, group("Work")))
+        # The last one takes the group with it, and brings it back.
+        s = cross(next(x["id"] for x in s["tabs"] if name(x) == "b"))
+        t.ok("Work's last tab closed: Work goes", group("Work") is None and not s["groups"], s["groups"])
+        s = back(); work = group("Work")
+        t.ok("⇧⌘T: Work is back with it, its colour too", inside(s) == ["b"] and work["colour"] == 3, work)
+        back(); s = back()
+        t.ok("⇧⌘T twice more: all three, in their order", inside(s) == ["a", "b", "d"], inside(s))
 
-        # A tab in no group closes as it always did.
-        s = put(c)
-        t.ok("⌘W on c, in no group: closed", by(s, c) is None, [x["id"] for x in s["tabs"]])
-
-        # A pair in the group: the page closed is put away out of the pair,
-        # the other stays open, both still in Work.
+        # A pair in the group: the page closed leaves the other in front.
+        a, d = (next(x["id"] for x in s["tabs"] if name(x) == n) for n in ("a", "d"))
         sv.sp("pair", id=d, **{"with": a}, side="right"); time.sleep(0.6); s = st()
         t.ok("a and d side by side", len(s["splits"]) == 1, s["splits"])
-        sv.sp("select", id=d)
-        s = put(d)
-        t.ok("⌘W on d in its pair: the pair is undone", len(s["splits"]) == 0, s["splits"])
-        t.ok("…d put away in Work", (by(s, d) or {}).get("asleep") is True and gid(s, d) != "", by(s, d))
-        t.ok("…a still open, in Work", (by(s, a) or {}).get("asleep") is False and gid(s, a) != "", by(s, a))
+        go(d); s = cmd_w()
+        t.ok("⌘W on d in its pair: closed, a in front", not s["splits"] and by(s, d) is None and s["activeID"] == a, (s["splits"], front(s)))
+        s = back()
+        t.ok("⇧⌘T: a pair again, in Work", len(s["splits"]) == 1 and sorted(inside(s)) == ["a", "b", "d"], (s["splits"], inside(s)))
 
-        # Close Other Tabs keeps its meaning: the others close, grouped too.
-        e = sv.page("e")
-        s = st(); others = [x["id"] for x in s["tabs"] if x["id"] != e]
-        sv.sp("closeOthers", id=e); time.sleep(0.6); s = st()
-        t.ok("Close Other Tabs: the group's other tabs close for real", [x["id"] for x in s["tabs"]] == [e],
-             ([x["id"] for x in s["tabs"]], others))
-
+        # A pin is as it was: put down, its place kept.
+        p = sv.page("p"); sv.cmd({"do": "pin", "id": p}); go(p); s = cmd_w()
+        t.ok("⌘W on a pin: put down, not closed", (by(s, p) or {}).get("asleep") is True, by(s, p))
     finally:
         t.done(); sv.finish()
     sys.exit(1 if t.failed else 0)

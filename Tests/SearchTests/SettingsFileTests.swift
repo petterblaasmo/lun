@@ -17,7 +17,7 @@ final class SettingsFileTests: XCTestCase {
     }
 
     private func file(_ settings: [String: Any], shortcuts: Any? = nil) throws -> Data {
-        var top: [String: Any] = ["format": SettingsFile.format, "version": 1, "settings": settings]
+        var top: [String: Any] = ["format": SettingsFile.format, "version": SettingsFile.version, "settings": settings]
         if let shortcuts { top["shortcuts"] = shortcuts }
         return try PropertyListSerialization.data(fromPropertyList: top, format: .xml, options: 0)
     }

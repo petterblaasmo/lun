@@ -77,6 +77,31 @@ final class SignInCopyTests: XCTestCase {
         }
     }
 
+    /// What a space has of its own and what stays its profile's, said where
+    /// one is made (#1958), and true: the two go by the same question.
+    func testWhatIsSaidOfASpaceAndAProfileIsSo() {
+        for start in [SignInStart.copied, .fresh] {
+            let words = start.saying()
+            XCTAssertTrue(words.contains("Its own sign-ins and history"), words)
+            XCTAssertTrue(words.contains("Bookmarks and extensions stay shared"), words)
+        }
+        XCTAssertFalse(SignInStart.shared.saying().contains("history"))
+        XCTAssertTrue(Ask.newSpace().detail?.contains(SignInStart.stillShared) == true)
+        XCTAssertTrue(ProfileMenu.about(ownWindow: true).contains("in a window of its own"))
+        XCTAssertFalse(ProfileMenu.about(ownWindow: false).contains("window"))
+
+        let was = Spaces.read()
+        defer { Spaces.write(was) }
+        let apart = Space(id: UUID(), name: "Apart", colour: 0, sharesSignIns: false)
+        let with = Space(id: UUID(), name: "With", colour: 0, sharesSignIns: true)
+        Spaces.write(was + [apart, with])
+        XCTAssertFalse(Spaces.history(for: apart.id) === Profiles.history(Profile.personalID))
+        XCTAssertTrue(Spaces.history(for: with.id) === Profiles.history(Profile.personalID))
+        let browser = Browser(record: WindowRecord(space: apart.id))
+        defer { browser.closeAll() }
+        XCTAssertTrue(browser.bookmarks === Profiles.bookmarks(Profile.personalID))
+    }
+
     /// Asked while the tabs are out of sight: one menu, the sharing one first.
     func testTheSheetOffersTheSameThree() {
         let question = Ask.newSpace()

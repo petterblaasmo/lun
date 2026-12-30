@@ -281,14 +281,7 @@ struct AgentArrangeCard: View {
     }
 
     private func dot(_ colour: Int) -> some View {
-        ZStack {
-            if colour > 0, Spaces.colours.indices.contains(colour) {
-                Circle().fill(Spaces.colours[colour])
-            } else {
-                Circle().strokeBorder(Palette.muted, lineWidth: 1.25)
-            }
-        }
-        .frame(width: 8, height: 8)
+        GroupMark(colour: colour, size: 8, quiet: Palette.muted)
         .frame(width: 14)
     }
 

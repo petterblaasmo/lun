@@ -17,7 +17,7 @@ final class ShortcutHuntTests: XCTestCase {
     func testNameAndKeyStillFind() throws {
         let add = try command("bookmarks.add")
         XCTAssertTrue(add.found(by: "add this", key: add.defaultKey))
-        XCTAssertTrue(add.found(by: "⇧⌘B", key: add.defaultKey))
+        XCTAssertTrue(add.found(by: "⌘D", key: add.defaultKey))
         XCTAssertTrue(add.found(by: "", key: nil))
         XCTAssertFalse(add.found(by: "reload", key: add.defaultKey))
     }

@@ -71,10 +71,12 @@ enum NativePiP {
     /// (Browser.picture): an embedded player from another site.
     /// `playingOnly`: ⇧⌘P with Lun's window chosen, which floats only a
     /// video playing, finding none Lun's window can take (Browser.lifted).
-    static func script(toggle: Bool, playingOnly: Bool = false) -> String {
+    /// `onCall`: the page is on a call, and never shows your own picture
+    /// unless asked by hand.
+    static func script(toggle: Bool, playingOnly: Bool = false, onCall: Bool = false) -> String {
         // Leaving a tab or the app, only a video somebody watches (see
         // Isolate.real). ⇧⌘P takes any.
-        (toggle ? "" : Isolate.real) + """
+        (toggle ? "" : Isolate.asking(onCall ? .other : nil) + Isolate.real) + """
         (function () {
           \(videosIn)
           var toggle = \(toggle ? "true" : "false");

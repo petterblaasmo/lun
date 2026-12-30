@@ -19,7 +19,7 @@ struct ShortcutsPage: View {
         // Darken This Site stays with them off: Boost's Dark is on its key.
         if Command.dusk.contains(command.id), command.id != Command.darken, !browser.prefs.darkensPages { return false }
         if Command.capture.contains(command.id), !prefs.capturesPages { return false }
-        return command.found(by: hunt, key: store.key(for: command.id))
+        return [store.key(for: command.id), store.secondKey(for: command.id)].contains { command.found(by: hunt, key: $0) }
     }
 
     /// The keys that pick a tab by its place: not a menu command, and not
@@ -58,7 +58,9 @@ struct ShortcutsPage: View {
                     Card {
                         ForEach(Array(commands.enumerated()), id: \.element.id) { index, command in
                             if index > 0 { Rule() }
-                            Line(command.title) {
+                            Line(command.title, store.secondKey(for: command.id).map {
+                                "\($0.display) works too, unless you use it for something else"
+                            }) {
                                 KeyBox(browser: browser, store: store, id: command.id)
                             }
                             .contextMenu {

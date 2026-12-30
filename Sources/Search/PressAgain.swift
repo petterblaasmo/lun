@@ -83,7 +83,7 @@ final class PressAgain {
     /// The command of Lun's a second press of `combo` runs, if it may.
     static func command(for combo: KeyCombo) -> Command? {
         guard combo.command, !combo.control, !combo.movesCaret, !repeated.contains(combo.key) else { return nil }
-        return Command.all.first { ShortcutStore.shared.key(for: $0.id) == combo }
+        return Command.all.first { ShortcutStore.shared.has($0.id, combo) }
     }
 
     /// "Google uses ⌘S. Press again for Hide Sidebar or Tab Bar"

@@ -585,15 +585,23 @@ final class Bench {
             // EasyList and EasyPrivacy (FilterLists.swift): how many lists
             // Shield has at work, and whether these are compiled. "now": them
             // compiled at once, not when the Mac is quiet, which a probe
-            // never waits for. Only on a SEARCH_PROBE run.
+            // never waits for. "ask": newer ones asked for first, of the
+            // stand-in in `test.filterLists`. Only on a SEARCH_PROBE run.
             guard Store.testing else { answer(["error": "filterlists only works on a --test run"]); return }
             let filters = FilterLists.shared
             func state() -> [String: Any] {
                 ["lists": Shield.shared.lists.map(\.identifier), "compiled": filters.key != nil && filters.state.key == filters.key,
-                 "wanted": filters.isWanted, "working": filters.working, "footprint": Trim.footprint()]
+                 "wanted": filters.isWanted, "working": filters.working, "footprint": Trim.footprint(),
+                 "versions": filters.news?.files.compactMap(FilterLists.version) ?? [],
+                 "looks": filters.news?.looks?.timeIntervalSinceNow ?? -1, "asking": filters.news?.asking ?? false]
             }
-            guard request["now"] as? Bool == true else { answer(state()); return }
-            Task { await filters.compile(); answer(state()) }
+            let ask = request["ask"] as? Bool == true, now = request["now"] as? Bool == true
+            guard ask || now else { answer(state()); return }
+            Task {
+                if ask { await filters.news?.ask() }
+                if now { await filters.compile() }
+                answer(state())
+            }
 
         case "mute":
             // The tab's speaker turned off, as its button would: for probes,
@@ -1540,6 +1548,16 @@ final class Bench {
                             "menu": app.items.filter { !$0.isSeparatorItem && !$0.isHidden }.map(\.title)])
                 }
                 return
+            }
+            // "arrive": the version as it comes after an update, which a test
+            // run is never due.
+            if let version = request["arrive"] as? String {
+                let before = browser.activeID
+                WhatsNew.arrive(in: browser, version: version)
+                let tab = browser.tabs.first { $0.id == browser.announcedTab }
+                return answer(["said": browser.said?.text ?? "", "going": browser.said?.going ?? "",
+                               "opened": (tab?.pending ?? tab?.address)?.absoluteString ?? "",
+                               "stayed": browser.activeID == before])
             }
             guard let path = request["path"] as? String else { answer(["error": "news needs a path"]); return }
             let root = AboutView(whatsNew: {})
@@ -5057,6 +5075,24 @@ final class Bench {
                 answer(["peek": ""])
                 return
             }
+            // "force": a force click on the element a selector names, in the
+            // tab in front or, with "inside", in the peek, as far as a hidden
+            // run goes (BenchSeams.force).
+            if let selector = request["force"] as? String {
+                let tab = request["inside"] as? Bool == true ? browser.peekTab : browser.active
+                guard let page = tab?.built else { answer(["error": "no page in front"]); return }
+                page.evaluateJavaScript(Bench.locate(selector)) { value, _ in
+                    MainActor.assumeIsolated {
+                        guard let at = value as? [Double], at.count == 2 else { answer(["error": "nothing matches \(selector)"]); return }
+                        BenchSeams.force(page, at: at) { did in
+                            // And where the peek came out of, from the window's top left.
+                            let press = browser.peekOrigin.press.map { [$0.x, $0.y] } ?? []
+                            answer(did.merging(["origin": press]) { $1 })
+                        }
+                    }
+                }
+                return
+            }
             // "pinch": two fingers spreading on the peek, a list of steps
             // ending as the fingers lift (see PageView.peekPinch).
             if let steps = request["pinch"] as? [Double] {
@@ -5446,6 +5482,14 @@ final class Bench {
             } else if request["fold"] as? Bool == true {
                 guard let group else { answer(["error": "no group “\(named)”"]); return }
                 browser.toggleTabGroup(group.id)
+            } else if let into = request["into"] as? String {
+                // Move Group Into, from its heading's menu.
+                guard let group, let other = browser.tabGroups.first(where: { $0.name == into }) else { answer(["error": "no group “\(named)” or “\(into)”"]); return }
+                browser.nestTabGroup(group.id, into: other.id)
+            } else if let on = request["rename"] as? Bool {
+                // Rename Group, from its heading's menu: the field, up or not.
+                guard let group else { answer(["error": "no group “\(named)”"]); return }
+                browser.editingGroupID = on ? group.id : nil
             } else if request["keep"] as? Bool == true {
                 // Keep as Folder, from its heading's menu.
                 guard let group, browser.canKeepAsFolder(group.id) else { answer(["error": "no group “\(named)” to keep"]); return }
@@ -6056,6 +6100,23 @@ final class Bench {
             }
             let args = request["args"] as? [Double] ?? []
             switch request["action"] as? String {
+            case "buttons":
+                // The buttons there are, by what VoiceOver says of them, one
+                // of them pressed first ("press"), or the pointer over the
+                // window or not ("near").
+                let named = { controls.subviews.compactMap { $0 as? NSButton }.filter { !$0.isHidden } }
+                if let press = request["press"] as? String {
+                    guard let button = named().first(where: { $0.accessibilityLabel() == press }) else { answer(["error": "no button \(press)"]); return }
+                    button.performClick(nil)
+                }
+                if let near = request["near"] as? Bool,
+                   let e = NSEvent.enterExitEvent(with: near ? .mouseEntered : .mouseExited, location: .zero, modifierFlags: [], timestamp: 0,
+                                                  windowNumber: panel.windowNumber, context: nil, eventNumber: 0, trackingNumber: 0, userData: nil) {
+                    if near { controls.mouseEntered(with: e) } else { controls.mouseExited(with: e) }
+                }
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) {
+                    answer(["buttons": named().map { $0.accessibilityLabel() ?? "" }, "showing": browser.floater.showing])
+                }
             case "shows":
                 // What of the page the window shows: whether the page kept
                 // its tab's size (Float.kept), that size, and where the whole
@@ -6089,8 +6150,10 @@ final class Bench {
                     answer(["error": "this macOS has no way to read a window back"]); return
                 }
                 let create = unsafeBitCast(symbol, to: Create.self)
-                // This window alone (1 << 3), its own bounds (1 << 0), a pixel a point (1 << 4).
-                guard let image = create(.null, 1 << 3, UInt32(panel.windowNumber), 1 | (1 << 4))?.takeRetainedValue(),
+                // This window alone (1 << 3), its own bounds (1 << 0), a pixel a point
+                // (1 << 4), or with "fine" as sharp as it is drawn (1 << 3).
+                let sharp: UInt32 = request["fine"] as? Bool == true ? 1 << 3 : 1 << 4
+                guard let image = create(.null, 1 << 3, UInt32(panel.windowNumber), 1 | sharp)?.takeRetainedValue(),
                       let data = NSBitmapImageRep(cgImage: image).representation(using: .png, properties: [:]),
                       (try? data.write(to: URL(fileURLWithPath: path))) != nil
                 else { answer(["error": "nothing read back"]); return }
@@ -6170,6 +6233,54 @@ final class Bench {
                     DispatchQueue.main.asyncAfter(deadline: .now() + gap) { move(n + 1) }
                 }
                 move(1)
+            case "line":
+                // The line along the foot (#1801): what it says. With "at",
+                // the pointer comes over the window and, once the page has
+                // said how long the video is, presses X, Y from its bottom
+                // left; "by" takes it DX, DY in STEPS moves MS apart; let go
+                // unless "hold", and one held is let go by "release".
+                guard let hold = controls as? Float.Controls,
+                      let line = controls.subviews.compactMap({ $0 as? Float.Controls.Line }).first
+                else { answer(["error": "no line"]); return }
+                func said() -> [String: Any] {
+                    let time = controls.subviews.compactMap { $0 as? NSTextField }.first { !$0.isHidden }
+                    func four(_ r: NSRect) -> [Double] { [r.minX, r.minY, r.width, r.height].map(Double.init) }
+                    return state().merging(["line": !line.isHidden, "through": line.through, "length": line.length, "lit": line.lit,
+                                            "says": line.accessibilityValueDescription() ?? "", "strip": four(line.frame),
+                                            "time": time?.stringValue ?? "", "timeAt": four(time?.frame ?? .zero)]) { $1 }
+                }
+                if request["release"] as? Bool == true { hold.release() }
+                if let step = request["step"] as? String { _ = step == "up" ? line.accessibilityPerformIncrement() : line.accessibilityPerformDecrement() }
+                if let near = request["near"] as? Bool,
+                   let e = NSEvent.enterExitEvent(with: near ? .mouseEntered : .mouseExited, location: .zero, modifierFlags: [], timestamp: 0,
+                                                  windowNumber: panel.windowNumber, context: nil, eventNumber: 0, trackingNumber: 0, userData: nil) {
+                    if near { controls.mouseEntered(with: e) } else { controls.mouseExited(with: e) }
+                }
+                guard let at = request["at"] as? [Double], at.count == 2 else {
+                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) { answer(said()) }
+                    return
+                }
+                let by = request["by"] as? [Double] ?? [0, 0]
+                let steps = max(1, request["steps"] as? Int ?? 10), gap = (request["ms"] as? Double ?? 8) / 1000
+                if !hold.isNear, let e = NSEvent.enterExitEvent(with: .mouseEntered, location: .zero, modifierFlags: [], timestamp: 0,
+                                                                windowNumber: panel.windowNumber, context: nil, eventNumber: 0,
+                                                                trackingNumber: 0, userData: nil) { controls.mouseEntered(with: e) }
+                let hand = NSPoint(x: panel.frame.minX + at[0], y: panel.frame.minY + at[1])
+                func go(_ n: Int) {
+                    guard by != [0, 0], n <= steps else {
+                        var out = said()
+                        if request["hold"] as? Bool != true { hold.release() }
+                        out["after"] = said()
+                        answer(out)
+                        return
+                    }
+                    hold.drag(to: NSPoint(x: hand.x + by[0] * Double(n) / Double(steps), y: hand.y + by[1] * Double(n) / Double(steps)))
+                    DispatchQueue.main.asyncAfter(deadline: .now() + gap) { go(n + 1) }
+                }
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) {
+                    hold.press(at: NSPoint(x: at[0], y: at[1]), pointer: hand)
+                    go(1)
+                }
             case "click":
                 let middle = NSPoint(x: panel.frame.width / 2, y: panel.frame.height / 2)
                 for type in [NSEvent.EventType.leftMouseDown, .leftMouseUp] {
@@ -6814,8 +6925,10 @@ final class Bench {
                         }
                         // "option": ⌥ held from the press to the letting go.
                         // "escape": Escape pressed at the last, before it is let go.
+                        // "calledOff": the drag taken away there (CarryGuard).
                         self.handCarry(points, in: held, holding: request["option"] as? Bool == true ? .option : [],
-                                       escaping: request["escape"] as? Bool == true) { sent in hands.append([(CACurrentMediaTime() - started) * 1000] + sent) }
+                                       escaping: request["escape"] as? Bool == true,
+                                       calledOff: request["calledOff"] as? Bool == true) { sent in hands.append([(CACurrentMediaTime() - started) * 1000] + sent) }
                     case "hold": self.holdDrag(request, in: held, of: browser)
                     case "swipe":
                         let dx = request["dx"] as? Double ?? -160
@@ -8183,7 +8296,8 @@ final class Bench {
                 "swipe": Double(browser.spaceSwipe),
                 // Each space off screen as a swipe draws it passing by
                 // (Parked.drawn): its groups, folded or not, and their tabs.
-                "drawn": Dictionary(uniqueKeysWithValues: browser.parked.map { id, row in
+                "drawn": Dictionary(uniqueKeysWithValues: browser.parked.keys.map { id in
+                    let row = browser.arrivingRow(id)
                     let (groups, loose) = row.drawn(groupsOn: browser.prefs.usesTabGroups, splitView: browser.prefs.splitView)
                     return (browser.spaces.first { $0.id == id }?.name ?? id.uuidString, [
                         "groups": groups.map { ["name": $0.group.name, "collapsed": $0.group.collapsed,
@@ -8771,7 +8885,7 @@ final class Bench {
     /// "column"), which never becomes key, so the press is not taken as
     /// the one that would make it so. Told each point as it is sent.
     private func handCarry(_ points: [[Double]], in window: NSWindow, holding keys: NSEvent.ModifierFlags = [], escaping: Bool = false,
-                           told: @escaping ([Double]) -> Void) {
+                           calledOff: Bool = false, told: @escaping ([Double]) -> Void) {
         for (step, at) in points.enumerated() {
             DispatchQueue.main.asyncAfter(deadline: .now() + Double(step) / 60) {
                 let kind: NSEvent.EventType = step == 0 ? .leftMouseDown
@@ -8784,6 +8898,7 @@ final class Bench {
                     pressure: kind == .leftMouseUp ? 0 : 1) else { return }
                 told(at)
                 if escaping, kind == .leftMouseUp { TabDrag.shared.cancel() }
+                if calledOff, kind == .leftMouseUp { CarryGuard.endAll() }
                 TabClick.note(event)
                 window.sendEvent(event)
                 if kind == .leftMouseUp { TabDrag.testPointer = nil }
@@ -9039,8 +9154,8 @@ final class Bench {
             reply()
 
         case "closeTab":
-            // Close Tab as a hand asks for it — ⌘W, the row's cross, its
-            // menu — where a tab in a group is put away (Browser.closeTab).
+            // Close Tab as a hand asks for it: ⌘W, the row's cross, its
+            // menu (Browser.closeTab).
             guard let page = tab() else { answer(["error": "split closeTab needs id"]); return }
             browser.closeTab(page)
             reply()
@@ -9051,7 +9166,7 @@ final class Bench {
             // window's rows take no pointer.
             guard let page = tab() else { answer(["error": "split rowEnd needs id"]); return }
             let end = RowEnd.of(pinned: page.pin != nil, asleep: page.asleep,
-                                paired: browser.pinnedPair(of: page) != nil, putsAway: browser.putsAway(page))
+                                paired: browser.pinnedPair(of: page) != nil)
             let names: [RowEnd: String] = [.none: "none", .close: "close", .putDown: "putDown", .removePin: "removePin"]
             if request["press"] as? Bool == true {
                 switch end {

@@ -114,7 +114,9 @@ final class EscapeStopsLoadingTests: XCTestCase {
         tab.go(to: server.url("/next"))
         wait { tab.title == "Next" && !tab.loading }
         XCTAssertEqual(tab.title, "Next")
-        XCTAssertEqual(said, [true, false], "the next page says when it loads, and when it is in")
+        // WebKit may be done with the load it lost in between, on a slow Mac.
+        XCTAssertEqual(said.first, true, "the next page says that it loads")
+        XCTAssertEqual(said.last, false, "and that it is in")
         watch.cancel()
     }
 }

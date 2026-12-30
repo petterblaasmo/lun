@@ -183,7 +183,7 @@ enum Arc {
     /// one when nil. Nil when there is no file or it doesn't read.
     static func sidebar(profile: String?) -> ArcSidebar? {
         guard let size = (try? FileManager.default.attributesOfItem(atPath: file.path))?[.size] as? NSNumber,
-              size.intValue <= 32 << 20,
+              size.intValue <= 128 << 20,
               let data = try? Data(contentsOf: file)
         else { return nil }
         return parse(data, profile: profile)
@@ -198,7 +198,7 @@ enum Arc {
     static func parse(_ data: Data, profile wanted: String?) -> ArcSidebar? {
         guard let top = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
               let containers = (top["sidebar"] as? [String: Any])?["containers"] as? [Any],
-              let main = containers.compactMap({ $0 as? [String: Any] }).first(where: { $0["spaces"] != nil })
+              let main = holding(containers)
         else { return nil }
 
         var items: [String: [String: Any]] = [:]
@@ -303,6 +303,22 @@ enum Arc {
         var sidebar = ArcSidebar(favorites: favorites, favoritesByProfile: byProfile, spaces: spaces)
         sidebar.settleOpen()
         return sidebar
+    }
+
+    /// The container the spaces are in. Arc can leave another ahead of it,
+    /// with one space nobody named and nothing in that: taken for the real
+    /// one, a single empty space was all that came, and nothing said so. The
+    /// one with the most pages, then with the most spaces, then the first.
+    private static func holding(_ containers: [Any]) -> [String: Any]? {
+        func objects(_ list: Any?) -> [[String: Any]] { (list as? [Any] ?? []).compactMap { $0 as? [String: Any] } }
+        var best: (container: [String: Any], pages: Int, spaces: Int)?
+        for case let container as [String: Any] in containers where container["spaces"] != nil {
+            let pages = objects(container["items"]).filter { ($0["data"] as? [String: Any])?["tab"] != nil }.count
+            let spaces = objects(container["spaces"]).count
+            if let best, (pages, spaces) <= (best.pages, best.spaces) { continue }
+            best = (container, pages, spaces)
+        }
+        return best?.container
     }
 
     /// The id after `label` in a space's list of containers. Arc has written

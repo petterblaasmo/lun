@@ -28,6 +28,8 @@ struct SaidLines {
         /// What a click on it goes to: a file, a tab, a refused pop-up.
         var file: URL? = nil
         var tab: Tab.ID? = nil
+        /// What the words that go to that tab say.
+        var going = "Go to tab"
         var popup: (tab: Tab.ID, popup: BlockedPopup)? = nil
         /// An agent's plan its Undo takes back.
         var plan: UUID? = nil
