@@ -46,7 +46,7 @@ if "--bars" in sys.argv:
     # Scroll bars that take room, as with a mouse: for this copy alone.
     _run = sv.subprocess.run
     sv.subprocess.run = lambda args, *a, **k: _run(
-        [*args, "--args", "-AppleShowScrollBars", "Always"] if args[0] == "open" else args, *a, **k)
+        [*args, "-AppleShowScrollBars", "Always"] if args[0] == "open" else args, *a, **k)
 t = sv.T()
 ONLY_JSON = "--json" in sys.argv
 # The switch off: the column out over the page as a card, for comparison.

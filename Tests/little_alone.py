@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""A link's small window comes alone, and is off unless asked for
+"""A link's small window comes alone, and is on unless turned off
 (Little.swift), in a hidden probe.
 
 Build first (`./build.sh`), then `python3 Tests/little_alone.py`. It uses the
@@ -14,7 +14,8 @@ pasteboard.
 - A link while the app is hidden, as ⌘H leaves it (a probe always starts
   hidden): its small window, and the browser's window kept away rather than
   shown again with it.
-- Off unless asked for: a new install's link from another app is a tab.
+- On unless turned off: a new install's link from another app gets one, with
+  nothing written down for it. Turned off, it is a tab.
 """
 import os
 import subprocess
@@ -79,17 +80,22 @@ try:
          and any(f"{sv.BASE}/hidden" in w["tabs"] for w in st["windows"]), st)
     sv.quit()
 
-    # The default: off, for a new install as for one from before, and
+    # The default: on, for a new install as for one from before, and
     # nothing written down for it.
     sv.setup()
     subprocess.run(["defaults", "delete", sv.SUITE, "welcomed"], capture_output=True)
     sv.launch()
     windows(action="link", url=f"{sv.BASE}/new"); time.sleep(1)
     st = windows()
-    t.ok("a new install: the link gets a tab, not a small window",
-         st["littles"] == [] and any(f"{sv.BASE}/new" in w["tabs"] for w in st["windows"]), st)
+    t.ok("a new install: the link gets a small window, not a tab", alone(st, f"{sv.BASE}/new"), st)
     sv.quit()
     t.ok("nothing written down", setting("links.little") is None, setting("links.little"))
+
+    sv.setup(**{"links.little": False}); sv.launch()
+    windows(action="link", url=f"{sv.BASE}/tab"); time.sleep(1)
+    st = windows()
+    t.ok("turned off: the link gets a tab, not a small window",
+         st["littles"] == [] and any(f"{sv.BASE}/tab" in w["tabs"] for w in st["windows"]), st)
 finally:
     t.done(); sv.finish()
 sys.exit(1 if t.failed else 0)

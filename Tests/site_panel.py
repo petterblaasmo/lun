@@ -193,9 +193,11 @@ def main():
         # Into a tab of its own.
         panel("site", url=f"{sv.BASE}/kept")
         wait(lambda: panel()["page"].endswith("/kept"))
-        before = len(urls())
+        # Pages only: an empty tab in front goes as another comes (Browser.dropLeftBlank).
+        pages = lambda: [u for u in urls() if u.startswith("http")]
+        before = len(pages())
         panel("totab"); time.sleep(0.8)
-        t.ok("into a tab: the panel closes and the page is a tab", not panel()["shown"] and len(urls()) == before + 1
+        t.ok("into a tab: the panel closes and the page is a tab", not panel()["shown"] and len(pages()) == before + 1
              and any(u.endswith("/kept") for u in urls()), (panel(), urls()))
         panel("site", url=f"{sv.BASE}/panel")
         wait(lambda: panel()["title"] == "panel")

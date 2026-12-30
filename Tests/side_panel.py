@@ -9,9 +9,9 @@ one with a popup alone.
 
 Where the panel sits: with the page as a card, a card of its own on the side
 away from the column, after the same gap; edge to edge (the switch off, the
-window in full screen as the chrome sees it, the tabs across the top) at the
-window's edge with a hairline before it; in Split View the pair shares what
-is left. What the panel may do (Security's checks): no window without a
+window in full screen as the chrome sees it) at the window's edge with a
+hairline before it; with the tabs across the top a card under them; in Split
+View the pair shares what is left. What the panel may do (Security's checks): no window without a
 gesture, window.open only to what a tab may open, its top frame kept to the
 extension's own pages, a site it goes to opening in a tab only after a real
 click or key, one click one tab. A panel that can't load opens as a tab, as
@@ -34,6 +34,9 @@ GAP = 8
 WIDTH = 380
 # The panel's own line above its page: the extension's name and a close button.
 HEAD = 43
+# The tabs across the top, and the address's row under them.
+STRIP = 44
+ROW = 44
 PICTURES = sys.argv[1] if len(sys.argv) > 1 else None
 work = Path(tempfile.mkdtemp(prefix="search-sidepanel-"))
 
@@ -254,13 +257,17 @@ def main():
             ui(fullscreen=False)
             t.ok(f"{kind}: out of full screen, a card again", box() == (w - GAP - WIDTH, GAP, w - GAP, h - GAP), box())
 
-            # The tabs across the top: at the right edge, under the strip.
+            # The tabs across the top stand on the page's card
+            # (Browser.standsOnCard): the panel is a card beside it, from just
+            # under the strip, with the address in a row of the page's own.
             ui(sidebar=False)
             r = box()
-            top = min(x[1] for x in pages())
-            t.ok(f"{kind}: tabs across the top, at the right edge under the strip",
-                 r == (w - WIDTH, top, w, h) and top > 0, (r, top))
-            t.ok(f"{kind}: tabs across the top, the page up to its hairline", max(x[2] for x in pages()) == w - WIDTH - 1, pages())
+            t.ok(f"{kind}: tabs across the top, a card on the right just under the strip",
+                 r == (w - GAP - WIDTH, STRIP, w - GAP, h - GAP), (r, w, h))
+            t.ok(f"{kind}: tabs across the top, the page's card a gap before it",
+                 GAP <= r[0] - max(x[2] for x in pages()) <= GAP + 1 and min(x[0] for x in pages()) == GAP, (r, pages()))
+            t.ok(f"{kind}: tabs across the top, the page under its address row, as far down as the panel",
+                 all((x[1], x[3]) == (STRIP + ROW, r[3]) for x in pages()), (r, pages()))
             picture(f"{tag}across")
             ui(sidebar=True)
 

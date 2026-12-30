@@ -25,6 +25,7 @@ across four launches of a world of its own (SEARCH_PROBE=session-kept):
 
 Nothing leaves this Mac: the page and the "ad" are both served here.
 """
+import hashlib
 import json
 import os
 import shutil
@@ -39,7 +40,8 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import blocker_bench as b  # noqa: E402
 
-b.W = "session-kept"
+# This checkout's own, as split_view.use has it.
+b.W = "session-kept-" + hashlib.sha1(str(b.ROOT).encode()).hexdigest()[:8]
 b.SUPPORT = f"{b.HOME}/Library/Application Support/Lun ({b.W})"
 b.SUITE = f"com.lunbrowser.lun.test.{b.W}"
 b.SOCK = f"{b.SUPPORT}/bench.sock"

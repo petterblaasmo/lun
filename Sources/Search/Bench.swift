@@ -1852,8 +1852,13 @@ final class Bench {
                 ) else { continue }
                 if type == .rightMouseDown { web.rightMouseDown(with: event) } else { web.rightMouseUp(with: event) }
             }
-            DispatchQueue.main.asyncAfter(deadline: .now() + 1.2) {
-                PageView.picking = nil
+            // The page's own process says what was clicked before the menu
+            // comes up, which takes it a second or more on a busy Mac. One
+            // later than ten closes unpicked: it would stay on the screen.
+            Task { @MainActor in
+                for _ in 0..<100 where PageView.picking != nil { try? await Task.sleep(for: .milliseconds(100)) }
+                if PageView.picking != nil { PageView.picking = "" }
+                try? await Task.sleep(for: .seconds(1))
                 answer([
                     "tabs": browser.tabs.map { Bench.short($0) },
                     "urls": browser.tabs.map { $0.address?.absoluteString ?? "" },
@@ -1925,7 +1930,10 @@ final class Bench {
                 // A question hanging from the window (Ask), still unanswered.
                 "sheet": browser.window?.attachedSheet != nil,
                 // The button of that question that Return presses.
-                "sheetReturn": browser.window?.attachedSheet?.defaultButtonCell?.title ?? "",
+                "sheetReturn": (browser.window?.attachedSheet as? QuestionSheet).map { sheet in
+                    let asked = sheet.question
+                    return asked.returnCancels ? asked.cancel ?? asked.confirm : asked.confirm
+                } ?? browser.window?.attachedSheet?.defaultButtonCell?.title ?? "",
                 "history": browser.recalling,
                 "downloads": browser.hoarding,
                 // History › Archive…: up or not, and the tabs it holds for
@@ -2188,6 +2196,14 @@ final class Bench {
                     isARepeat: repeats && type == .keyDown, keyCode: UInt16(code)
                 ) else { return }
                 NSApp.postEvent(event, atStart: false)
+                // Hidden, no window has the keys, and AppKit drops a key the
+                // app's own listening (App.take) let through. A question still
+                // up after it is handed what it would have had.
+                if request["sheet"] as? Bool == true, NSApp.keyWindow == nil, let sheet = browser.window?.attachedSheet {
+                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.2) {
+                        if sheet.sheetParent != nil { sheet.sendEvent(event) }
+                    }
+                }
             }
             let held = request["held"] as? Double
             if held != nil { post(.flagsChanged, flags) }
@@ -4421,8 +4437,8 @@ final class Bench {
                     "settingsPage": browser.settingsPage.rawValue])
 
         case "greyed":
-            // One item of the menu bar ("in" its menu, "title" how it
-            // starts), as it stands: read, with nothing opened or updated,
+            // One item of the menu bar ("in" its menu, or a submenu there,
+            // "title" how it starts), as it stands: read, with nothing opened or updated,
             // which would put right what a key would have met. "opened": the
             // menu bar told it is being used, as a click on it does, and
             // read once a turn of that has passed. "key": the item's own key
@@ -4430,8 +4446,8 @@ final class Bench {
             // Lun nor the page took: "fired", whether an item answered it.
             guard Store.testing else { answer(["error": "greyed only works on a --test run"]); return }
             guard let main = NSApp.mainMenu, let title = request["title"] as? String,
-                  let item = main.items.first(where: { $0.title == request["in"] as? String })?.submenu?
-                      .items.first(where: { $0.title.hasPrefix(title) })
+                  let menu = main.items.first(where: { $0.title == request["in"] as? String })?.submenu,
+                  let item = (menu.items + menu.items.flatMap { $0.submenu?.items ?? [] }).first(where: { $0.title.hasPrefix(title) })
             else { answer(["error": "no such item"]); return }
             var out: [String: Any] = ["item": item.title, "greyed": !item.isEnabled]
             if request["opened"] as? Bool == true {
@@ -9112,8 +9128,11 @@ final class Bench {
             // Rename Split…: the field in its row, or with "name" the name
             // itself, as Return keeps it.
             guard let page = tab() else { answer(["error": "split name needs id"]); return }
-            if let name = request["name"] as? String { browser.split(for: page).map { browser.rename(split: $0.id, to: name) } }
-            else { browser.beginSplitRename(page) }
+            // A tab in none is named itself, or its name taken away with none.
+            let name = request["name"] as? String
+            if let split = browser.split(for: page) {
+                if let name { browser.rename(split: split.id, to: name) } else { browser.beginSplitRename(page) }
+            } else { page.name = name }
             reply()
 
         case "detach":
@@ -9223,12 +9242,6 @@ final class Bench {
             }
             page.touch(at: Date().addingTimeInterval(-seconds))
             page.letGo = nil
-            reply()
-
-        case "name":
-            // Named, or its name taken away with none.
-            guard let page = tab() else { answer(["error": "split name needs id"]); return }
-            page.name = request["name"] as? String
             reply()
 
         case "tidy":

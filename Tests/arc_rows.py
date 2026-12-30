@@ -1,11 +1,10 @@
-"""Arc's pinned list: what it keeps loose becomes a row, what it filed stays
-a tab in a group (#478).
+"""Arc's pinned list: what it keeps loose becomes a row, what it filed a row in
+a pin folder of that name (#478).
 
 Build first (`./build.sh`), then `python3 Tests/arc_rows.py`. A made-up Arc
 profile holds a favourite, a page loose in its pinned list, and two filed in a
 folder. With pinned rows on, the loose page has to come in as a row under the
-squares and the filed ones as tabs in a group named after the folder, since a
-pin is never in a group and the folder would be the thing lost. With rows off,
+squares and the filed ones as rows in a folder named as Arc's. With rows off,
 nothing is split.
 """
 import json
@@ -61,26 +60,26 @@ def session():
 def main():
     t = sv.T()
     try:
-        # Rows on, and tab groups off, to show the folder is kept either way.
+        # Rows on, and tab groups off, to show the folder needs none.
         sv.setup(**{"pins.list": True})
         arc()
         sv.launch()
         sv.cmd({"do": "import", "from": "Arc", "what": ["spaces"]})
         for _ in range(25):
-            if len(pins()) >= 2: break
+            if len(pins()) >= 4: break
             time.sleep(0.2)
 
-        rows = [p for p in pins() if p.get("listed")]
+        rows = [p for p in pins() if p.get("listed") and not p.get("folder")]
         squares = [p for p in pins() if not p.get("listed")]
         t.ok("the favourite is a square", [p["home"] for p in squares] == ["https://example.com/"], squares)
         t.ok("the page Arc kept loose is a row",
              [p["home"] for p in rows] == ["https://www.iana.org/"], rows)
 
+        folders = {f["id"]: f["name"] for f in sv.cmd({"do": "pinfolder"})["folders"]}
+        filed = [p["home"] for p in pins() if folders.get(p.get("folder")) == "SRE"]
+        t.ok("the two it filed are rows in a folder of that name",
+             sorted(filed) == ["https://www.ietf.org/", "https://www.rfc-editor.org/"], (filed, folders))
         shape = session()
-        groups = {g["id"]: g["name"] for g in (shape.get("groups") or [])}
-        filed = [t_["url"] for t_ in shape["tabs"] if groups.get(t_.get("groupID")) == "SRE"]
-        t.ok("the two it filed are tabs in a group of that name",
-             sorted(filed) == ["https://www.ietf.org/", "https://www.rfc-editor.org/"], filed)
         t.ok("and the row is not a tab of its own",
              all("iana.org" not in t_["url"] or t_.get("pin") for t_ in shape["tabs"]),
              [t_["url"] for t_ in shape["tabs"]])

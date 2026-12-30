@@ -19,11 +19,14 @@ Boost and a hidden element, and each file cut off three quarters through:
   space, tabs, history and WebKit store are there;
 - with the files put back, the profile is back with its window, its tab and
   its cookie, and so are the Boost and the hidden element;
-- a file that can't be set aside isn't written over, and is set aside at the
-  next launch that can.
+- a file that can't be set aside at launch isn't written over: the first
+  save that can sets it aside, as it was;
+- with a copy to go back to, the list of profiles and the windows are back
+  as it has them, and the damaged files are set aside all the same.
 """
 import json
 import os
+import shutil
 import subprocess
 import sys
 import threading
@@ -78,8 +81,10 @@ def open_tab(where, window):
     time.sleep(1.2)
 
 
-def damage(whole):
-    """Each file cut off, as a write that stopped halfway leaves it."""
+def damage(whole, copies=False):
+    """Each file cut off, as a write that stopped halfway leaves it, and
+    with no copy of it (Backups.swift) to go back to unless `copies`."""
+    if not copies: shutil.rmtree(FOLDER / "Backups", ignore_errors=True)
     bad = {name: whole[name][:len(whole[name]) * 3 // 4] for name in NAMES}
     for name in NAMES: path(name).write_bytes(bad[name])
     return bad
@@ -161,15 +166,30 @@ def main():
         add("New")
         profiles("delete", name="New")
         sv.quit()
-        for name in NAMES: t.ok(f"{name}.json isn't written over", content(name) == bad[name], (content(name) or b"gone")[:80])
+        for name in NAMES:
+            t.ok(f"{name}.json isn't written over: a save that can sets it aside as it was", aside(name) == [bad[name]], [len(b) for b in aside(name)])
+        # The copies of a locked file are locked too, and would stay so.
+        subprocess.run(["chflags", "-R", "nouchg", str(FOLDER)], check=True)
+        t.ok("and what was added is saved", parsed("boosts") and list(parsed("boosts")) == ["given.example"]
+             and len(parsed("windows") or []) == 2, [content(n) for n in NAMES])
+
+        print("with a copy")
+        for p in FOLDER.glob("*.unreadable-*.json"): p.unlink()
+        for name in NAMES: path(name).write_bytes(whole[name])
+        sv.launch(); time.sleep(1.5)
+        # Saved again, so that a copy is made: another profile come and gone.
+        profiles("new", name="Third"); profiles("delete", name="Third"); time.sleep(1.5)
+        sv.quit()
+        bad = damage({name: content(name) for name in NAMES}, copies=True)
         sv.launch()
-        for name in NAMES: t.ok(f"{name}.json is set aside at the next launch that can", aside(name) == [bad[name]], [len(b) for b in aside(name)])
+        time.sleep(1.5)
+        t.ok("the profiles are back, with the window", names() == ["Personal", "Work"] and any(w["profile"] == "Work" for w in windows()), (names(), windows()))
+        for name in NAMES: t.ok(f"the damaged {name}.json is set aside", aside(name) == [bad[name]], [len(b) for b in aside(name)])
         sv.quit()
         # For the wipe, which finds the profile's store by this list.
         path("profiles").write_bytes(whole["profiles"])
     finally:
-        for name in NAMES:
-            if path(name).exists(): subprocess.run(["chflags", "nouchg", str(path(name))])
+        if FOLDER.exists(): subprocess.run(["chflags", "-R", "nouchg", str(FOLDER)])
         sv.finish()
         (FOLDER.parent / f"{sv.W}.lunboost").unlink(missing_ok=True)
     return t

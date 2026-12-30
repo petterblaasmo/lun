@@ -8,7 +8,8 @@ window shown or brought forward, everything removed afterwards.
 ⌘T takes an empty tab it finds rather than make a second one. An empty tab
 left in a group was taken too, so the page typed next opened in that group,
 from a tab in no group. Now ⌘T's tab is in no group, and an empty tab in no
-group is still reused.
+group is still reused. An empty tab left goes away (Browser.dropLeftBlank), so
+the one in the group is the one in front as ⌘T is pressed.
 """
 import sys
 import time
@@ -34,7 +35,7 @@ def main():
         sv.setup(**{"tabs.groups": True, "sidebar": True})
         sv.launch()
         a = sv.page("a")
-        b = sv.page("b")
+        sv.page("b")
         sv.cmd({"do": "group", "id": a, "new": True, "name": "Basics"})
         # An empty tab, put in the group.
         blank = sv.sp("newTab")["activeID"]
@@ -42,16 +43,15 @@ def main():
         s = st()
         t.ok("an empty tab sits in the group", gid(s, blank) == gid(s, a) != "", s["groupIDs"])
 
-        # ⌘T from b, in no group.
-        sv.sp("select", id=b); time.sleep(0.4)
+        # ⌘T with it in front.
         made = sv.sp("newTab")["activeID"]; time.sleep(0.4)
         s = st()
         t.ok("⌘T doesn't take the grouped empty tab", made != blank, (made, blank))
         t.ok("…its tab is in no group", gid(s, made) == "", s["groupIDs"])
-        t.ok("…the grouped empty tab stays where it was", gid(s, blank) == gid(s, a), s["groupIDs"])
+        t.ok("…the grouped empty tab, left, is gone, and the group stays",
+             blank not in [x["id"] for x in s["tabs"]] and gid(s, a), s["groupIDs"])
 
         # And an empty tab in no group is still reused.
-        sv.sp("select", id=b); time.sleep(0.4)
         again = sv.sp("newTab")["activeID"]
         t.ok("a second ⌘T reuses the empty tab in no group", again == made, (again, made))
     finally:

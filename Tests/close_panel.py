@@ -12,6 +12,8 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import split_view as sv  # noqa: E402
 
+sv.use("close-panel")
+
 t = sv.T()
 def ids(): return [x["id"] for x in sv.sp("state")["tabs"]]
 def cmd_w(): sv.cmd({"do": "press", "code": 13, "chars": "w", "mods": ["cmd"]}); time.sleep(0.6)

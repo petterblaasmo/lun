@@ -23,9 +23,24 @@ def la(action="state", **fields):
     return sv.cmd({"do": "launcher", "action": action, **fields})
 
 
+def window(n):
+    """What the Nth window holds. A private page has a window of its own, the
+    second here, and a hidden probe's windows never come to the front on their
+    own: which one is there is said."""
+    sv.cmd({"do": "windows", "action": "front", "n": n})
+    return la()
+
+
+def submit():
+    """Return, and what the ordinary window has after it."""
+    la("submit")
+    return window(1)
+
+
 try:
-    # Address-bar commands on, for the command on top at the end.
-    sv.setup(commandbar=True)
+    # Address-bar commands on, for the command on top at the end. Small
+    # windows for links are off: on, as Lun ships, they take what is typed here.
+    sv.setup(commandbar=True, **{"links.little": False})
     sv.launch()
 
     s = la()
@@ -39,13 +54,18 @@ try:
     t.ok("⇧⌘Space chosen: the key is wanted while Search is behind", s["key"] == "⇧⌘Space" and s["wants"] is True, s)
     t.ok("a run the bench drives never asks macOS for it", s["registered"] is False, s)
 
-    # An ordinary page, then a private one in front.
+    # An ordinary page, then a private one in front. The bench's empty private
+    # tab stands in the ordinary window, and a page opened from it gets a
+    # private window: the empty one then goes, as nobody can make one there.
     plain = sv.page("launcher-plain")
+    count = len(la()["tabs"])
     sv.sp("private")
     time.sleep(0.3)
     sv.sp("open", url=f"{sv.BASE}/launcher-secret")
     time.sleep(0.7)
-    s = la()
+    sv.sp("select", id=plain)
+    t.ok("(the ordinary window holds no private tab)", not any(x["private"] for x in window(1)["tabs"]))
+    s = window(2)
     secret = [x for x in s["tabs"] if x["address"].endswith("/launcher-secret")]
     t.ok("(the private page is in front)", secret and secret[0]["private"] and s["active"] == secret[0]["id"], s["tabs"])
 
@@ -53,8 +73,7 @@ try:
     t.ok("the key raises the field, empty", s["up"] is True and s["typed"] == "" and s["offers"] == [], s)
     s = la("type", text=f"{sv.BASE}/launcher-new")
     t.ok("the window's own field stays down", s["editing"] is False, s)
-    count = len(s["tabs"])
-    s = la("submit")
+    s = submit()
     new = [x for x in s["tabs"] if x["address"].endswith("/launcher-new")]
     t.ok("Return opens what was typed in a new tab, in front", s["up"] is False and len(new) == 1
          and s["active"] == new[0]["id"] and len(s["tabs"]) == count + 1, s)
@@ -69,22 +88,25 @@ try:
     if pick is not None:
         la("pick", index=pick)
     count = len(s["tabs"])
-    s = la("submit")
+    s = submit()
     t.ok("Return on it goes to that tab", s["up"] is False and s["active"] == plain, s)
     t.ok("…with no tab opened for it", len(s["tabs"]) == count, (count, len(s["tabs"])))
 
     # Typed out, nothing picked: the tab that has it, never a private one.
     la("fire")
     la("type", text=f"{sv.BASE}/launcher-secret")
-    s = la("submit")
-    again = [x for x in s["tabs"] if x["address"].endswith("/launcher-secret")]
-    front = next((x for x in again if x["id"] == s["active"]), {})
-    t.ok("an address open only in a private tab gets an ordinary tab of its own",
-         len(s["tabs"]) == count + 1 and len(again) == 2 and front.get("private") is False, s["tabs"])
+    s = submit()
+    front = next((x for x in s["tabs"] if x["id"] == s["active"]), {})
+    t.ok("an address open only in a private tab gets an ordinary tab of its own", len(s["tabs"]) == count + 1
+         and front.get("address", "").endswith("/launcher-secret") and front["private"] is False, s["tabs"])
+    s = window(2)
+    t.ok("…and the private one is where it was", [x["id"] for x in s["tabs"]] == [secret[0]["id"]]
+         and s["tabs"][0]["private"], s["tabs"])
+    s = window(1)
     count = len(s["tabs"])
     la("fire")
     la("type", text=f"{sv.BASE}/launcher-plain")
-    s = la("submit")
+    s = submit()
     t.ok("an address already open, typed out, goes to its tab",
          s["up"] is False and s["active"] == plain and len(s["tabs"]) == count, s)
 

@@ -16,6 +16,7 @@ back whole; a crash (kill -9) right after a close loses nothing; the last
 window closed before a quit comes back open and is not listed; and Clear
 History empties the file at once.
 """
+import ctypes
 import json
 import os
 import shutil
@@ -39,6 +40,11 @@ sv.wipe = trash
 def windows(action, **f): return sv.cmd({"do": "windows", "action": action, **f})["windows"]
 def alive(): return len(sv.cmd({"do": "probe"})["windows"])
 def lights(n): return sv.cmd({"do": "probe", "window": n}).get("lights")
+def asleep():
+    """Whether the Mac's display sleeps. While it does, no window opened and
+    closed is let go of: 0.6.14 and 0.7.0 alike (29 Dec 2026)."""
+    screen = ctypes.CDLL("/System/Library/Frameworks/CoreGraphics.framework/CoreGraphics")
+    return bool(screen.CGDisplayIsAsleep(screen.CGMainDisplayID()))
 def listed(): return sv.cmd({"do": "windows"})["closed"]
 def names(w): return [u.rsplit("/", 1)[-1] for u in w["tabs"] if u]
 def rows(): return sorted(names(w) for w in windows(None))
@@ -59,14 +65,15 @@ t = sv.T()
 try:
     sv.setup(); sv.launch()
     first = lights(1)
-    counts, misplaced = [], []
+    counts, misplaced, dark = [], [], asleep()
     for i in range(20):
         n = len(windows("new")); time.sleep(0.4)
         if lights(n) != first: misplaced.append((i + 1, lights(n)))
         windows("close", n=n); time.sleep(0.3)
         counts.append(alive())
     # A window goes a moment after it closes, so any one count can be a little high.
-    t.ok("closed windows are freed: NSApp.windows stays flat", max(counts[-5:]) <= max(counts[:5]), counts)
+    if dark or asleep(): print("  skip  closed windows are freed: the display is asleep, and frees none")
+    else: t.ok("closed windows are freed: NSApp.windows stays flat", max(counts[-5:]) <= max(counts[:5]), counts)
     t.ok("every new window's lights where the first's are", first and not misplaced, (first, misplaced))
     # The closed windows' key monitors are gone; a window's own still answers.
     windows("new"); windows("front", n=1)

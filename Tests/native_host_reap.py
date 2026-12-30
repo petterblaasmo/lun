@@ -276,6 +276,8 @@ def main():
         first = stored(page)
         say("go stubborn quiet")
         t.ok("a quiet port's host starts", wait_for(lambda: len(alive("stubborn")) == 1, 10), notes())
+        # With no page of the extension's open: one keeps its worker awake.
+        sv.cmd({"do": "close", "id": page})
         time.sleep(IDLE)
         page = opened(ext["id"])
         say = lambda m: sv.ev(page, f"chrome.runtime.sendMessage({json.dumps(m)}).catch(() => {{}});1")

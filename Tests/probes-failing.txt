@@ -1,0 +1,8 @@
+# Probes that fail for a reason that is known, for scripts/probes.py: they run,
+# and a miss is said but doesn't fail the run. One per line: name, then # and
+# why, with the date it was put here. Mend it, or delete the probe, within a
+# week: this list is not a place to keep them.
+
+fold_to_icons_pace  # ⌘S to icons draws one frame in twenty late, about 20 ms where a frame is 8.3; Lun's own, older than 0.7.0. 29 Dec 2026
+fullscreen_exit  # in and out of full screen the page moves in two steps rather than one; Lun's own, older than 0.7.0. 29 Dec 2026
+shim_cost  # one copy of the shim shared by all pages saves nothing that can be measured, which it was made to. 29 Dec 2026

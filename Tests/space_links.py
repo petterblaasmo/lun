@@ -3,8 +3,8 @@
 
 Build first (`./build.sh`), then `python3 Tests/space_links.py`. The app
 starts hidden in a world of its own (see split_view.use) with spaces and
-Send links to a space on, a second space "Two", and one rule: localhost to
-Two. Pages are served from 127.0.0.1, which no rule names, and link to
+Send links to a space on, small windows for links off, a second space "Two",
+and one rule: localhost to Two. Pages are served from 127.0.0.1, which no rule names, and link to
 localhost on the same port. Checked:
 
 - a link from another app to localhost opens in Two, and Search switches to it;

@@ -124,11 +124,10 @@ try:
     t.ok("and that page in the browser's window", a["inBrowserWindow"], a)
     sv.quit()
 
-    sv.setup(); sv.launch()
+    sv.setup(**{"links.little": False}); sv.launch()
 
-    # Small windows for links off, as Lun fixes them (RetiredSettings):
-    # Open in Small Window is in the Tabs menu all the same (and in a
-    # tab's menu, SmallWindowMenuTests).
+    # Small windows for links turned off: Open in Small Window is in the
+    # Tabs menu all the same (and in a tab's menu, SmallWindowMenuTests).
     def tabs_menu(): return sv.cmd({"do": "menus"})["menus"].get("Tabs", [])
     t.ok("small windows off: Open in Small Window in the Tabs menu",
          "Open in Small Window" in tabs_menu() and "Duplicate Tab" in tabs_menu(), tabs_menu())
@@ -322,13 +321,14 @@ try:
     # rather than a second tab, and one open nowhere still gets a new tab.
     sv.setup(**{"links.little": False, "links.little.tabs": True}); sv.launch()
     sv.cmd({"do": "open", "url": opened}); time.sleep(1.5)
-    before = len(tabs())
+    def pages(): return [x["url"] for x in tabs() if x["url"]]  # the empty tab goes when left
+    before = pages()
     t.ok("tabs: the page opens behind", active() != opened, tabs())
     windows(action="link", url=opened); time.sleep(0.5)
     t.ok("tabs: a link to an open page goes to its tab", active() == opened, tabs())
-    t.ok("tabs: with no second tab", len(tabs()) == before, tabs())
+    t.ok("tabs: with no second tab", pages() == before, (before, pages()))
     windows(action="link", url=elsewhere); time.sleep(1.5)
-    t.ok("tabs: a page open nowhere gets a new tab", active() == elsewhere and len(tabs()) == before + 1, tabs())
+    t.ok("tabs: a page open nowhere gets a new tab", active() == elsewhere and len(pages()) == len(before) + 1, tabs())
     t.ok("tabs: and no small window", little("look")["littles"] == [], little("look"))
 
     # A tab lifted from a space that is then only on disk: closing its small
@@ -424,7 +424,7 @@ try:
     # first keeps its rows in windows.json (Windows.save), and the page is
     # written there too. Small windows off here, so the link is a tab in
     # the window in front; the bench lifts it all the same.
-    sv.setup(); sv.launch()
+    sv.setup(**{"links.little": False}); sv.launch()
     windows(action="new"); windows(action="front", n=2); time.sleep(0.5)
     other = f"{sv.BASE}/second-window"
     windows(action="link", url=other)

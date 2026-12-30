@@ -52,9 +52,10 @@ def main():
     if args.app:
         sv.APP = str(Path(args.app).resolve())
     OUT = Path(args.out) if args.out else OUT
-    OUT.mkdir(parents=True, exist_ok=True)
     try:
+        # Its world's folder is made afresh here, and the pictures go in it.
         sv.setup(sidebar=True, **{"tabs.groups": True})
+        OUT.mkdir(parents=True, exist_ok=True)
         sv.launch()
         made = [sv.page(n) for n in ["Notes", "Paper", "Review", "Inbox", "Calendar", "Weather", "News"]]
         for x in sv.sp("state")["tabs"]:

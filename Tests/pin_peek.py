@@ -33,12 +33,13 @@ def follow(id, href, blank=False):
     sv.ev(id, f"var a = document.createElement('a'); a.href = '{href}'; {target} document.body.appendChild(a); a.click(); true")
     time.sleep(1.2)
 def tap(id, href="#", blank=False, onclick=""):
-    """A link as a hand clicks it: a new window from a pin's page goes to
-    the peek only for a real click (see createWebViewWith), and element
-    .click() in `ev` is not one."""
+    """A link as a hand clicks it, or with `onclick` a button: a new window
+    from a pin's page goes to the peek only for a real click (see
+    createWebViewWith), and element .click() in `ev` is not one. A link that
+    opens another site than its own is a pop-under, and refused (PopUnders)."""
     target = "a.target = '_blank';" if blank else ""
     script = f"a.onclick = function (e) {{ {onclick} }};" if onclick else ""
-    sv.ev(id, f"document.getElementById('go')?.remove(); var a = document.createElement('a'); a.id = 'go'; a.href = '{href}'; {target} {script} a.textContent = 'go'; a.style = 'position:fixed;left:0;top:0;width:200px;height:120px;display:block;font-size:40px'; document.body.appendChild(a); true")
+    sv.ev(id, f"document.getElementById('go')?.remove(); var a = document.createElement('{'button' if onclick else 'a'}'); a.id = 'go'; a.href = '{href}'; {target} {script} a.textContent = 'go'; a.style = 'position:fixed;left:0;top:0;width:200px;height:120px;display:block;font-size:40px'; document.body.appendChild(a); true")
     sv.cmd({"do": "tap", "id": id, "selector": "#go"})
     time.sleep(1.2)
 def peek(): return sv.cmd({"do": "probe"})["peek"]

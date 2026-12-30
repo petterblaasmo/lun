@@ -22,8 +22,10 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import split_view as sv  # noqa: E402
+import agent_control as ac  # noqa: E402  (its Client and helpers; its world name is put back below)
 
 sv.use("agent-files")
+ac.AGENT_SOCK = f"{sv.SUPPORT}/Agent/agent.sock"
 from agent_control import Client, agents, code, node, until  # noqa: E402
 
 t = sv.T()

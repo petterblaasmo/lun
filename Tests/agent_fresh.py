@@ -94,16 +94,22 @@ def done(p):
     p.wait(10)
 
 
+def of_this_world():
+    """The Luns this build runs for this world: scripts/probes.py can have
+    another probe's open beside it."""
+    said = subprocess.run(["ps", "-xEww", "-o", "pid=,command="], capture_output=True, text=True, errors="replace").stdout
+    return {line.split()[0] for line in said.splitlines() if f" SEARCH_PROBE={sv.W} " in f"{line} "} & sv.running()
+
+
 def allowed():
     """Two agents at once, one Lun between them; Allow turns the setting on."""
     sv.setup()
     t.ok("nothing running, the setting never touched", not sv.pids() and not os.path.exists(sv.SOCK))
-    before = sv.running()
     first, second = mcp(("list_tabs", {})), mcp(("list_tabs", {}))
     t.ok("the helper opened Lun", until(lambda: os.path.exists(sv.SOCK)), sv.pids())
     sv.started.update(sv.holding())
     time.sleep(3)
-    opened = sv.running() - before
+    opened = of_this_world()
     t.ok("two agents at once: one Lun between them", len(opened) == 1, opened)
     t.ok("off, it listens to ask", until(lambda: agents().get("state") == "asking"), agents())
     state = agents()

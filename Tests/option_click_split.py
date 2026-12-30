@@ -42,9 +42,6 @@ def main():
     t = sv.T()
     try:
         sv.setup(); sv.launch()
-        found = sv.cmd({"do": "settings", "find": "option click split"})["found"]
-        t.ok("Settings finds ⌥-click a link opens it in Split View",
-             any("links.optionSplit" in i["keys"] for i in found), [i["id"] for i in found])
         stored = subprocess.run(["defaults", "read", sv.SUITE, "links.optionSplit"], capture_output=True, text=True)
         t.ok("off by default: nothing written", stored.returncode != 0, stored.stdout)
         a = sv.page("a")

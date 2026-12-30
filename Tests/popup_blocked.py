@@ -65,7 +65,13 @@ sv.srv.RequestHandlerClass = H
 
 
 def tabs():
-    return sv.cmd({"do": "tabs"})["tabs"]
+    """Every window's: a private page has a window of its own."""
+    return [{**t, "window": n + 1} for n in range(len(sv.cmd({"do": "windows"})["windows"]))
+            for t in sv.cmd({"do": "tabs", "window": n + 1})["tabs"]]
+
+
+def there(tab):
+    return next((t["window"] for t in tabs() if t["id"] == tab), 1)
 
 
 def opened(name):
@@ -73,7 +79,7 @@ def opened(name):
 
 
 def state(tab):
-    return sv.cmd({"do": "popups", "id": tab})
+    return sv.cmd({"do": "popups", "id": tab, "window": there(tab)})
 
 
 # The first page's tab: a normal one, the source of every other normal
@@ -85,13 +91,16 @@ def visit(path, source=None):
     req = {"do": "split", "action": "open", "url": f"{SITE}{path}"}
     if source or anchor:
         req["from"] = source or anchor
+        req["window"] = there(source or anchor)
     tab = sv.cmd(req)["resultID"]
+    sv.loaded(tab)
     time.sleep(1.5)
     return tab
 
 
 def go(tab, path):
-    sv.cmd({"do": "go", "id": tab, "url": f"{SITE}{path}"})
+    sv.cmd({"do": "go", "id": tab, "url": f"{SITE}{path}", "window": there(tab)})
+    sv.loaded(tab)
     time.sleep(1.5)
 
 
@@ -109,7 +118,7 @@ def main():
         t.ok("the refused address is kept", st["blocked"] == [f"{SITE}/opened-auto"], st)
         t.ok("the site is the page's", st["site"] == "localhost", st)
         before = len(tabs())
-        st = sv.cmd({"do": "popups", "id": page, "action": "open", "index": 0})
+        st = sv.cmd({"do": "popups", "id": page, "action": "open", "index": 0, "window": there(page)})
         time.sleep(1.5)
         made = opened("auto")
         t.ok("Open makes exactly one tab", len(tabs()) == before + 1 and len(made) == 1, (before, len(tabs())))
@@ -126,7 +135,7 @@ def main():
         t.ok("but none can be opened", not any(st["openable"]), st)
         before = len(tabs())
         for _ in st["blocked"]:
-            sv.cmd({"do": "popups", "id": page, "action": "open", "index": 0})
+            sv.cmd({"do": "popups", "id": page, "action": "open", "index": 0, "window": there(page)})
         time.sleep(1)
         t.ok("Open on them makes no tab", len(tabs()) == before, (before, len(tabs())))
 
@@ -146,7 +155,7 @@ def main():
 
         # E: Always Allow.
         page = visit("/auto")
-        st = sv.cmd({"do": "popups", "id": page, "action": "allow"})
+        st = sv.cmd({"do": "popups", "id": page, "action": "allow", "window": there(page)})
         t.ok("Always Allow saves the site", st["allowed"] == ["localhost"] and st["sign"] is False, st)
         count = len(opened("auto"))
         go(page, "/auto")
@@ -165,6 +174,7 @@ def main():
         count = len(opened("auto"))
         page = visit("/auto", source=shy)
         t.ok("the page is private", next(x for x in tabs() if x["id"] == page)["shy"] is True)
+        shy = page  # the empty private tab went when it was left
         t.ok("the saved list applies there", len(opened("auto")) == count + 1)
 
         # G: removed in Settings, refused again.
@@ -179,11 +189,11 @@ def main():
         page = visit("/auto", source=shy)
         st = state(page)
         t.ok("refused in a private tab, with the sign", len(opened("auto")) == count and st["sign"] is True, st)
-        st = sv.cmd({"do": "popups", "id": page, "action": "open", "index": 0})
+        st = sv.cmd({"do": "popups", "id": page, "action": "open", "index": 0, "window": there(page)})
         time.sleep(1.5)
         t.ok("Open from a private tab is private", st.get("opened", {}).get("shy") is True, st)
         page = visit("/auto", source=shy)
-        st = sv.cmd({"do": "popups", "id": page, "action": "allow"})
+        st = sv.cmd({"do": "popups", "id": page, "action": "allow", "window": there(page)})
         t.ok("Allow in a private tab saves nothing", st["allowed"] == [] and st["tabAllowed"] == ["localhost"], st)
         t.ok("nothing written to the settings", sv.cmd({"do": "popups", "action": "sites"})["allowed"] == [])
         count = len(opened("auto"))

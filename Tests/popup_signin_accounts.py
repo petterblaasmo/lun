@@ -146,6 +146,7 @@ def find(path_query, window):
 def keep_login(t):
     tab = sv.sp("open", url=f"{sv.BASE}/signin?from=save")["resultID"]
     sv.sp("select", id=tab)
+    sv.loaded(tab)
     time.sleep(1.2)
     ev(tab, "var set = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set;"
             "[['u', %s], ['p', %s]].forEach(function (f) { var b = document.getElementById(f[0]); b.focus(); set.call(b, f[1]);"
@@ -163,7 +164,7 @@ def rows(r):
 
 def check(t, popups):
     label = f"small windows {'on' if popups else 'off'}"
-    sv.setup(**{"tabs.popupWindows": popups})
+    sv.setup(passkeys=True, **{"passkeys.for": False, "tabs.popupWindows": popups})  # a build without Apple's leave
     sv.launch()
     try:
         keep_login(t)

@@ -14,6 +14,7 @@ getProfileUserInfo({ accountStatus: AccountStatus.ANY }), which Fathom asks
 before every request it makes. Nothing here makes, shows or brings forward
 a window; the world's files and settings are removed afterwards.
 """
+import hashlib
 import json
 import os
 import shutil
@@ -32,7 +33,8 @@ import copy_apart  # noqa: E402
 import probe_settings  # noqa: E402
 # Never a copy of the real Lun: it would take the links meant for it.
 copy_apart.check(APP)
-W = "ext-copies"
+# This checkout's own, as split_view.use has it.
+W = "ext-copies-" + hashlib.sha1(str(ROOT).encode()).hexdigest()[:8]
 SUPPORT = os.path.expanduser(f"~/Library/Application Support/Lun ({W})")
 SUITE = f"com.lunbrowser.lun.test.{W}"
 

@@ -170,8 +170,9 @@ def main_checkout():
     git = lambda *a: subprocess.run(["git", "-C", str(ROOT), "rev-parse", *a], capture_output=True, text=True).stdout.strip()
     return git("--git-dir") != "" and Path(git("--absolute-git-dir")) == Path(ROOT, git("--git-common-dir")).resolve()
 # Someone's own Search running from this build: no probe starts beside it
-# from here. Run the tests from a worktree of your own instead.
-if main_checkout() and any(not probe(p) for p in running()):
+# from here. Run the tests from a worktree of your own instead. On GitHub's Macs
+# there is nobody's, only that of the probe beside this one, still starting.
+if not os.environ.get("GITHUB_ACTIONS") and main_checkout() and any(not probe(p) for p in running()):
     sys.exit(f"{APP} is in use by a Search that isn't a probe. Run the tests from a worktree (git worktree add).")
 def setup(**prefs):
     for p in pids(): subprocess.run(["kill", p])
@@ -181,6 +182,8 @@ def setup(**prefs):
     # ever, would come up in the first fold of every probe.
     for k in ["bench", "welcomed", "fold.told"]: subprocess.run(["defaults", "write", SUITE, k, "-bool", "true"])
     for k, v in prefs.items(): subprocess.run(["defaults", "write", SUITE, k, "-bool", "true" if v else "false"])
+# macOS words its menus, dates and numbers in the Mac's language: here always English.
+LANGUAGE = ["--args", "-AppleLanguages", "(en)", "-AppleLocale", "en_US"]
 def launch(link=None, measure=False):
     """Started hidden; with `link`, handed it to launch with, where the
     Apple Event would be (SEARCH_LINK, see Links.swift). With `measure`,
@@ -190,7 +193,7 @@ def launch(link=None, measure=False):
     before = running()
     handed = ["--env", f"SEARCH_LINK={link}"] if link else []
     if measure: handed += ["--env", "SEARCH_MEASURE=1"]
-    subprocess.run(["open", "-n", "-g", "-j", "--env", f"SEARCH_PROBE={W}", *handed, APP])
+    subprocess.run(["open", "-n", "-g", "-j", "--env", f"SEARCH_PROBE={W}", *handed, APP, *LANGUAGE])
     for _ in range(150):
         if os.path.exists(SOCK): break
         time.sleep(0.1)
@@ -218,8 +221,16 @@ def cmd(req):
     if "error" in a: raise RuntimeError(f"{req}: {a['error']}")
     return a
 def sp(action, **f): return cmd({"do": "split", "action": action, **f})
+def loaded(id, within=10):
+    until = time.time() + within
+    while time.time() < until:
+        try:
+            if ev(id, "document.readyState == 'complete' && location.href != 'about:blank'"): return
+        except RuntimeError as e:
+            if "no tab" in str(e): return  # in another window than the one in front
+        time.sleep(0.1)
 def page(name):
-    r = sp("open", url=f"{BASE}/{name}")["resultID"]; time.sleep(0.7); return r
+    r = sp("open", url=f"{BASE}/{name}")["resultID"]; loaded(r); time.sleep(0.7); return r
 def session(space=None):
     f = f"{SUPPORT}/session.json" if not space else f"{SUPPORT}/session-{space}.json"
     return json.load(open(f))

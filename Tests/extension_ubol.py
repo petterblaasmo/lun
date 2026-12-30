@@ -316,7 +316,9 @@ def main():
     t = sv.T()
     sv.APP = probe_copy()
     try:
-        sv.setup()
+        # Lun's own blocker off: it blocks amazon-adsystem.com too, and a block
+        # beats another list's stand-in.
+        sv.setup(shield=False)
         sv.launch()
         if os.environ.get("SEARCH_UBOL_ONLY") != "1":
             local_part(t)

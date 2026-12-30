@@ -36,14 +36,14 @@ def run(goes_back):
     sv.launch()
     try:
         # A page, not the empty tab Lun starts on: that one goes once left.
-        blank = sv.page("first")
+        plain = sv.page("loose")
         a, b = sv.page("pin-a"), sv.page("pin-b")
         pin(a); pin(b)
         # Two pins: A then B, B closed.
-        go(blank, a, b)
+        go(plain, a, b)
         landed = close(b)
         t.ok(f"{tag}: two pins, closing B lands on A" if goes_back else f"{tag}: closing a pin prefers a tab",
-             landed == (a if goes_back else blank), (landed, a, b, blank))
+             landed == (a if goes_back else plain), (landed, a, b, plain))
         t.ok(f"{tag}: B put down", asleep(b), st()["tabs"])
 
         # Mixed: a tab, a pin, a pin. Closing the last pin goes to the pin

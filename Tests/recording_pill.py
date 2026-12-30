@@ -12,6 +12,8 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import split_view as sv  # noqa: E402
 
+sv.use("recording-pill")
+
 
 def pill(action="state", **fields):
     return sv.cmd({"do": "recording", "action": action, **fields})

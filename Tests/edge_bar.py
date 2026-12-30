@@ -83,7 +83,8 @@ try:
     s = bar(x=mid, y=2, pressed=True, wait=0.5)
     t.ok("nor one with a button down", not s["shown"], s)
 
-    s = bar(x=mid, y=2, wait=0.05)
+    # Asked in the same turn: it comes after 0.05 s (Fold.dwell).
+    s = bar(x=mid, y=2)
     t.ok("at rest on the edge: not at once", not s["shown"], s)
     s = bar(wait=0.4)
     t.ok("at rest on the edge: down after the wait", s["shown"], s)

@@ -53,31 +53,28 @@ def run(t, place, sidebar=True):
         t.ok(f"{place}: fresh blank has the chosen position", fresh != blank and now[target] == fresh, now)
 
         if place != "top":
-            # Reuse from either side of the current tab, not only the initial slot.
+            # From either side of the row: an empty tab left goes away
+            # (Browser.dropLeftBlank), and the new one is at the end.
             for anchor in [a, c]:
-                sv.sp("select", id=anchor)
-                reused = sv.sp("newTab")["activeID"]
+                sv.sp("select", id=anchor); time.sleep(0.3)
+                t.ok(f"{place}: the blank left is gone", fresh not in order(), order())
+                fresh = sv.sp("newTab")["activeID"]
                 now = order()
-                target = len(now) - 1
-                t.ok(f"{place}: reused blank goes to the end", reused == fresh and now[target] == fresh, now)
+                t.ok(f"{place}: the next blank goes to the end", now[-1] == fresh and now[-2] != fresh, now)
             sv.sp("select", id=a)
             private = sv.sp("private")["activeID"]
             now = order()
             target = len(now) - 1
             t.ok(f"{place}: fresh private tab goes to the end", now[target] == private, now)
-            sv.sp("select", id=c)
-            reused = sv.sp("private")["activeID"]
+            sv.sp("select", id=c); time.sleep(0.3)
+            again = sv.sp("private")["activeID"]
             now = order()
-            target = len(now) - 1
-            t.ok(f"{place}: reused private tab goes to the end", reused == private and now[target] == private, now)
+            t.ok(f"{place}: the next private tab goes to the end, the one left gone", private not in now and now[-1] == again, now)
             if place == "next":
                 sv.sp("pair", id=b, **{"with": a, "side": "right"})
-                for slot in [0, len(order()) - 1]:
-                    sv.sp("move", id=fresh, to=slot)
-                    sv.sp("select", id=a)
-                    reused = sv.sp("newTab")["activeID"]
-                    now = order()
-                    t.ok("next: reused blank goes to the end, a split on screen or not", reused == fresh and now[-1] == fresh, now)
+                sv.sp("select", id=a); time.sleep(0.3)
+                fresh = sv.sp("newTab")["activeID"]
+                t.ok("next: a blank goes to the end from a split too", order()[-1] == fresh, order())
             sv.sp("select", id=d)
             sv.ev(d, "document.body.innerHTML = `<button id='go' onclick=\"window.open('/popup')\">Open</button>`")
             sv.cmd({"do": "tap", "id": d, "selector": "#go"})
@@ -85,8 +82,9 @@ def run(t, place, sidebar=True):
             state = sv.sp("state")
             popup = next(tab["id"] for tab in state["tabs"] if tab["url"] == f"{sv.BASE}/popup")
             now = order(state)
-            target = len(now) - 1
-            t.ok(f"{place}: foreground popup goes to the end", now[target] == popup, now)
+            # A page opened from another is a link: beside it, After current.
+            target = now.index(d) + 1 if place == "next" else len(now) - 1
+            t.ok(f"{place}: foreground popup has the chosen position", now[target] == popup, (popup, d, now))
             return
 
         sv.cmd({"do": "pin", "id": a})
@@ -94,8 +92,8 @@ def run(t, place, sidebar=True):
         sv.sp("select", id=a)
         e = sv.page("after-pins")
         t.ok("top: square and row pins stay before a new page", order()[:3] == [a, b, e], order())
-        sv.sp("newTab")
-        t.ok("top: reused blank stays after pins", order()[:3] == [a, b, fresh], order())
+        fresh = sv.sp("newTab")["activeID"]
+        t.ok("top: a blank comes after pins", order()[:3] == [a, b, fresh], order())
 
         # Explicit ordering is used by batches and extension API openings.
         first = sv.sp("open", url=f"{sv.BASE}/batch-1", atEnd=True)["resultID"]
@@ -130,7 +128,6 @@ def run(t, place, sidebar=True):
         t.ok("top: new private blank is first below pins and groups",
              loose(state, [a, b])[0]["id"] == private and loose(state, [a, b])[0]["shy"])
         sv.sp("move", id=private, to=len(order()) - 1)
-        sv.sp("select", id=c)
         state = sv.sp("private")
         t.ok("top: private blank is reused and moved back", state["activeID"] == private and loose(state, [a, b])[0]["id"] == private)
         t.ok("top: Cmd-T on private blank stays private", sv.sp("newTab")["activeID"] == private)

@@ -16,6 +16,8 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import split_view as sv  # noqa: E402
 
+sv.use("cross-site-cookies")
+
 # A Kaltura video in a Brightspace course: a page on 127.0.0.1 holds a frame
 # from localhost, another site, which sets its cookie and then looks for it.
 class H(BaseHTTPRequestHandler):

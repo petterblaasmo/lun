@@ -191,7 +191,7 @@ try:
     t.ok("its row lit", st["lit"] == [True], st)
     t.ok("Downloads open on it", st["hanging"], st)
     t.ok("one row", len(rows()["rows"]) == 1, rows())
-    t.ok("said in a line", st["line"] == "Already downloading Fjord fra lufta.mov", st)
+    t.ok("said in a line, after the one that is up", until(lambda: again()["line"] == "Already downloading Fjord fra lufta.mov", 6), again())
     t.ok("the page still in front", sv.sp("state")["activeID"] == tab, sv.sp("state").get("activeID"))
     time.sleep(0.6)
     pictured("coming-in", {"do": "downloads-hover"}, light=0)

@@ -35,7 +35,9 @@ A build of your own is signed ad hoc: passkeys and iCloud sync need Apple's prov
 ## Tests
 
 - Unit tests are in `Tests/SearchTests`. The whole suite takes about fifteen minutes; run the classes near what you changed, and say which in the pull request.
-- Scripts in `Tests/*.py` drive a hidden copy of the app through `./bench`: nothing appears on screen and your own data is not touched. Build first, then `python3 Tests/<name>.py`.
+- Scripts in `Tests/*.py` (probes) drive a hidden copy of the app through `./bench`: nothing appears on screen and your own data is not touched. Build first (`./build.sh debug`), then `python3 Tests/<name>.py`, or `scripts/probes.py <name> …` for several: one line each, what failed first, and a second try for one that did. `--all` runs every one, which takes hours; `--part 1/8` an eighth of them.
+- The ones in `Tests/probes-nightly.txt` cover what a release must not break, and run on GitHub every night (`probes.yml`). `scripts/probes.py --night` runs them here, in about ten minutes.
+- A new probe is one that runner can run: it needs no arguments, prints `ok` or `FAIL` for each check, ends with 1 if any failed, and has a world of its own (`split_view.use`). One that needs the internet, or measures time, goes in `Tests/probes-apart.txt`. One that fails and isn't fixed goes in `Tests/probes-failing.txt` with why and the date, and is deleted a week later if nobody has.
 - A few tests are known to fail or to depend on the order they run in; they are listed in [issue 98](https://github.com/petterblaasmo/lun/issues/98). A pull request need not fix them, and should not add to them.
 - `./bench` is in dev builds only. The app people download has none of it: what the app itself calls of it is in `Sources/Search/BenchShared.swift`, and `Tests/ship_smoke.py` tries a build made as a release is.
 

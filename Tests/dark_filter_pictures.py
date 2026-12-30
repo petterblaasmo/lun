@@ -88,8 +88,10 @@ try:
     t.ok("no filter wanted: the page is left as the site made it", s.get("shown") is False and turns(id, "body") == 0, (s, turns(id, "body")))
     shot(id, "no-filter")
     # A page the colours can do: darkened by them, filter or no filter.
+    sv.quit(); time.sleep(1)
     subprocess.run(["defaults", "delete", sv.SUITE, "dusk.mode"])
-    time.sleep(0.5)
+    sv.launch()
+    sv.cmd({"do": "ui", "dusk": True}); time.sleep(0.8)
     two = sv.cmd({"do": "open", "url": URL})["id"]
     sv.cmd({"do": "wait", "id": two}); time.sleep(3)
     ev(two, f"window.__officeDusk.update({told % 'colours'}); 1"); time.sleep(2)

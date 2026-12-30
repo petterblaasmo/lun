@@ -74,7 +74,7 @@ try:
     sv.setup(); sv.launch()
     tall = sv.page("tall")
     state = sv.cmd({"do": "snap", "id": tall, "mode": "state"})
-    t.ok("off by default", state.get("on") is False, state)
+    t.ok("on by default", state.get("on") is True, state)
     sv.cmd({"do": "ui", "captures": True})
     st = sv.cmd({"do": "snap", "id": tall, "mode": "start"})
     t.ok("start: the bar is on the page", st.get("live") is True, st)

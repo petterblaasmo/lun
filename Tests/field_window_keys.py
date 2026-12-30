@@ -26,7 +26,7 @@ t = sv.T()
 def typing():
     try:
         sv.cmd({"do": "caret"})
-        return sv.cmd({"do": "probe"}).get("responder") == "NSTextView"
+        return sv.cmd({"do": "probe"}).get("responder") == "AddressEditor"
     except RuntimeError:
         return False
 

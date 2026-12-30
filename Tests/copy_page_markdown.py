@@ -150,6 +150,13 @@ def open_(path):
 
 
 def pick(tab, words, to=None, nth=0): return sv.ev(tab, PICK % (words, nth, to or words, 0 if to else nth))
+def quiet():
+    """Until no line is up: one said over another waits its turn."""
+    end = time.time() + 8
+    while sv.sp("state")["announced"] and time.time() < end: time.sleep(0.05)
+
+
+def alone(**f): quiet(); return copy(**f)
 def copy(by="front", **f): return sv.cmd({"do": "pagemarkdown", "by": by, **f})
 def tail(got): return got["copied"].split("\n\n", 1)[-1].rstrip("\n")
 
@@ -194,14 +201,14 @@ def markdown():
     t.ok("a page can't change what it is read with", tail(got) == "Real words.", got["copied"])
     t.ok("…and sees nothing of it", sv.ev(trap, "Object.keys(window).length - names") == 0)
 
-    open_("/fees.pdf"); time.sleep(1); got = copy()
+    open_("/fees.pdf"); time.sleep(1); got = alone()
     t.ok("a PDF gives its words", "Harbour fees\n\\# 7 m boats: 100 kr" in got["copied"] and got["said"] == "Page copied as Markdown", got)
-    open_("/empty"); got = copy()
+    open_("/empty"); got = alone()
     t.ok("a page with no words: its title and link, and that is said", got["copied"] == f"# Nothing here\n{here}/empty\n" and got["said"] == "Title and link copied: no text to read here", got)
-    sv.sp("open", url="http://127.0.0.1:9/gone"); time.sleep(3); got = copy()
+    sv.sp("open", url="http://127.0.0.1:9/gone"); time.sleep(3); got = alone()
     t.ok("a page that didn't load: the same", "http://127.0.0.1:9/gone" in got["copied"] and got["said"].startswith("Title and link copied"), got)
 
-    huge = open_("/huge"); time.sleep(2); sv.ev(huge, WATCH); time.sleep(0.3); sv.ev(huge, "gaps = []; 1"); got = copy()
+    huge = open_("/huge"); time.sleep(2); quiet(); sv.ev(huge, WATCH); time.sleep(0.3); sv.ev(huge, "gaps = []; 1"); got = copy()
     time.sleep(0.2); longest = sv.ev(huge, "Math.max.apply(null, gaps)")
     print(f"        90 000 elements: {got['ms']:.0f} ms, {len(got['copied'])} letters, the page held {longest:.0f} ms at most")
     t.ok("a page without end stops, and says so", len(got["copied"]) < 700_000 and got["copied"].endswith("\n\n…\n") and got["said"] == "Start of the page copied as Markdown", (len(got["copied"]), got["said"]))
@@ -211,11 +218,11 @@ def markdown():
 
 
 def picked(article, app, docs, rtl):
-    sv.sp("select", id=article); pick(article, "town", "Anna"); got = copy()
+    sv.sp("select", id=article); pick(article, "town", "Anna"); got = alone()
     t.ok("words picked: those, and that is said", tail(got) == f"town, says [Anna]({BASE}/people/anna_%28b%29?x=1)" and got["said"] == "Selection copied as Markdown", got)
     pick(article, "Boats", "oar"); t.ok("…over several blocks, each as it was", tail(copy()) == "## Boats\n\n- Rowing\n  - With one oar", copy())
     pick(article, "def tide", "return h"); t.ok("…code", tail(copy()) == "```python\ndef tide(h):\n    return h\n```", copy())
-    sv.sp("select", id=app); got = copy("tab", id=article)
+    sv.sp("select", id=app); got = alone(by="tab", id=article)
     t.ok("a tab behind: all of it, whatever is picked there", "## Boats" in got["copied"] and "### Hours" in got["copied"] and got["said"] == "Page copied as Markdown", got["said"])
 
     asleep = open_("/twice"); sv.sp("select", id=app)
@@ -225,7 +232,7 @@ def picked(article, app, docs, rtl):
     # front first, as a second ⌘-click would take it out again.
     names = {app: "Board", rtl: "المد والجزر", asleep: "Twice", docs: "Array.map()"}
     column = [names[id] for id in sv.order(sv.sp("pick", ids=[app, rtl, asleep, docs])) if id in names]
-    got = copy("picked"); titles = [line[2:] for line in got["copied"].split("\n") if line.startswith("# ")]
+    got = alone(by="picked"); titles = [line[2:] for line in got["copied"].split("\n") if line.startswith("# ")]
     t.ok("four tabs, in the column's order", len(titles) == 4 and titles == column != list(names.values()), (titles, column))
     t.ok("…the one asleep gives its title and link", f"\n\n---\n\n# Twice\n{BASE}/twice\n\n---\n\n# " in got["copied"], got["copied"])
     t.ok("…and sleeps on", next(x for x in sv.cmd({"do": "tabs"})["tabs"] if asleep.lower().startswith(x["id"].lower()))["asleep"] is True)
@@ -262,7 +269,7 @@ def highlight():
 
     def link(words, to=None, nth=0):
         # In front, as a page that is right-clicked is: its window says it.
-        sv.sp("select", id=page); time.sleep(0.2); pick(page, words, to, nth)
+        sv.sp("select", id=page); time.sleep(0.2); pick(page, words, to, nth); quiet()
         return sv.cmd({"do": "highlightlink", "id": page})
 
     def opened(address):

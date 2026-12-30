@@ -44,19 +44,20 @@ def main():
         blank = next(x["id"] for x in sv.cmd({"do": "tabs"})["tabs"] if not x.get("url"))
         sv.sp("select", id=blank); time.sleep(0.6)
         s = look()
-        t.ok("a blank tab: Enter a web address", s["placeholder"] == "Enter a web address" and s["name"] == "Address", s)
+        t.ok("a blank tab: Search or enter address", s["placeholder"] == "Search or enter address" and s["name"] == "Address", s)
 
         b = sv.page("bravo")
         sv.sp("select", id=b); time.sleep(0.5)
         press("t")
         s = look()
-        t.ok("⌘T: New tab", s["placeholder"] == "New tab: enter a web address" and s["name"] == "Address, new tab", s)
+        t.ok("⌘T: New tab", s["placeholder"] == "New tab: search or enter address" and s["name"] == "Address, new tab", s)
         bare(53, "\x1b")
 
         press("l")
         bare(51, "\x7f")
         s = look()
-        t.ok("⌘L, emptied: This tab", s["placeholder"] == "This tab: enter a web address" and s["name"] == "Address, this tab", s)
+        # In the address itself, where there is no doubt about which tab.
+        t.ok("⌘L, emptied: This tab", s["placeholder"] == "Search or enter address" and s["name"] == "Address, this tab", s)
         bare(53, "\x1b")
 
         press("k")
@@ -64,7 +65,7 @@ def main():
         t.ok("⌘K: Switch to an open tab", s["placeholder"] == "Switch to an open tab", s)
         press("t")
         s = look()
-        t.ok("⌘K, then ⌘T: New tab again", s["placeholder"] == "New tab: enter a web address", s)
+        t.ok("⌘K, then ⌘T: New tab again", s["placeholder"] == "New tab: search or enter address", s)
     finally:
         t.done()
         sv.finish()

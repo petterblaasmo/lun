@@ -35,6 +35,8 @@ def run(t, changed, enabled=True):
         second = sv.sp("space", spaceAction="new", name="Two")["spaceID"]
         third = sv.sp("space", spaceAction="new", name="Three")["spaceID"]
         sv.sp("space", spaceAction="go", spaceID=first)
+        # Off again, as only Settings has it: a space made turns them on.
+        if not enabled: sv.cmd({"do": "ui", "spaces": False})
         sv.page("shortcut-page")
         expected = second if enabled and not changed else first
         t.ok("Control+2 respects the saved binding", press(19, "2", ["ctrl"]) == expected)
@@ -45,8 +47,7 @@ def run(t, changed, enabled=True):
         expected = third if enabled and not changed else first
         t.ok("a cleared Space key stops switching", press(20, "3", ["ctrl"]) == expected)
         sv.sp("space", spaceAction="go", spaceID=second)
-        expected = first if enabled else second
-        t.ok("Control+1 reads the physical digit on another layout", press(18, "&", ["ctrl"]) == expected)
+        t.ok("Control+1 reads the physical digit on another layout", press(18, "&", ["ctrl"]) == first)
         if changed and enabled:
             sv.sp("space", spaceAction="go", spaceID=first)
             sv.quit()

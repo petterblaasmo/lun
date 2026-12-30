@@ -52,8 +52,6 @@ def main():
     try:
         sv.setup(**{"newtab.floating": True})
         sv.launch()
-        a, b = sv.page("alpha"), sv.page("bravo")
-
         # On a blank tab there is nothing to keep: the blank takes the address.
         blank = next(x["id"] for x in sv.cmd({"do": "tabs"})["tabs"] if not x.get("url"))
         sv.sp("select", id=blank); time.sleep(0.5)
@@ -63,6 +61,7 @@ def main():
         enter()
         t.ok("⌘K on a blank tab: the address goes into that tab, no new one",
              front().endswith("/foxtrot") and len(urls()) == count, urls())
+        a, b = sv.page("alpha"), sv.page("bravo")
 
         sv.sp("select", id=b); time.sleep(0.5)
         press("k")
