@@ -9647,6 +9647,7 @@ final class Browser: NSObject, ObservableObject {
     /// yet unless `load`: its inspector can go in first (AgentInspector).
     func openAgentPage(_ url: URL, store: WKWebsiteDataStore, load: Bool = true, extensions: Bool = false) -> Tab {
         let configuration = Web.configuration(store: store, extensions: extensions)
+        ApplePay.withhold(from: configuration)
         configuration.preferences.inactiveSchedulingPolicy = .none
         // With them it is a live tab's, signed in as you.
         if !extensions { AgentHardening.begin(configuration, at: url) }
