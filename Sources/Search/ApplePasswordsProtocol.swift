@@ -459,13 +459,16 @@ enum AppleMessages {
     }
 
     /// A write needs an affirmative lookup before it can assume a name is
-    /// free. A malformed list or Apple's "never save" marker stops it.
+    /// free. A malformed list or Apple's "never save" marker stops it. An
+    /// entry with no name isn't malformed: Passwords keeps those too, a
+    /// Wi-Fi router's or one made by hand, and it can't be the account asked
+    /// about, which always has one (#1945).
     static func readSaveLogins(_ answer: [String: Any], explicitSites: Bool = false) throws -> [AppleLogin] {
         switch try saveStatus(answer) {
         case 3: return []
         case 0:
             let list = entries(answer)
-            guard list.allSatisfy({ $0["USR"] is String }),
+            guard list.allSatisfy({ $0["USR"] == nil || $0["USR"] is NSNull || $0["USR"] is String }),
                   answer["Entries"] is [[String: Any]] || !list.isEmpty
             else { throw ApplePasswordsError.malformed("invalid list of saved accounts") }
             if list.contains(where: {

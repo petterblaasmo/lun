@@ -10318,6 +10318,8 @@ final class StandInLink: AppleLink {
     /// Names it has, all for `site`.
     var users: [String] = []
     var site = "example.com"
+    /// Entries it has beside them, as they are.
+    var others: [[String: Any]] = []
     /// What a save is answered with; nil: no answer.
     var saveStatus: Int? = 0
     /// The saves asked for: the query's name and what was sealed in it.
@@ -10337,8 +10339,8 @@ final class StandInLink: AppleLink {
               sealed.count > 32 else { return }
         // To the helper the IV comes last, from it first.
         let plain = try SecretChannel.open(Array(sealed.suffix(16)) + sealed.dropLast(16), key: key)
-        var reply: [String: Any] = users.isEmpty ? ["STATUS": 3]
-            : ["STATUS": 0, "Entries": users.map { ["USR": $0, "sites": [site]] as [String: Any] }]
+        let entries = users.map { ["USR": $0, "sites": [site]] as [String: Any] } + others
+        var reply: [String: Any] = entries.isEmpty ? ["STATUS": 3] : ["STATUS": 0, "Entries": entries]
         if command == 6 {
             saves.append((payload["QID"] as? String ?? "", object(String(decoding: plain, as: UTF8.self))))
             guard let saveStatus else { return }

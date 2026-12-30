@@ -126,6 +126,31 @@ final class StrongPasswordTests: XCTestCase {
         XCTAssertEqual(link.saves.count, 1)
     }
 
+    /// Passwords keeps some with no name. One in the list stopped every save
+    /// for its site (#1945); one that can't be read still does.
+    func testAnEntryWithNoNameStopsNoSave() async throws {
+        for nameless in [["sites": ["example.com"]], ["USR": NSNull(), "sites": ["example.com"]], ["USR": "", "sites": ["example.com"]]] as [[String: Any]] {
+            let (apple, link) = paired(users: ["ada"])
+            link.others = [nameless]
+            let new = await apple.place(for: "eve", origin: "https://example.com", tab: UUID())
+            XCTAssertEqual(new, .new)
+            let kept = try await apple.saveLogin(user: "eve", password: "pw", origin: "https://example.com", tab: UUID())
+            XCTAssertEqual(kept, .saved)
+            let changed = try await apple.saveLogin(user: "ada", password: "pw", origin: "https://example.com", tab: UUID(), updating: true)
+            XCTAssertEqual(changed, .saved)
+            XCTAssertEqual(link.saves.map(\.query), ["CmdNewAccount4URL", "CmdChangePasswordForLoginName_URL"])
+        }
+        let (apple, link) = paired()
+        link.others = [["USR": 7, "sites": ["example.com"]]]
+        let unread = await apple.place(for: "eve", origin: "https://example.com", tab: UUID())
+        XCTAssertNil(unread)
+        do {
+            _ = try await apple.saveLogin(user: "eve", password: "pw", origin: "https://example.com", tab: UUID())
+            XCTFail("a list it can't read says nothing of who is in it")
+        } catch {}
+        XCTAssertTrue(link.saves.isEmpty)
+    }
+
     func testNothingGoesOutOverPlainHTTPOrWithoutAName() async {
         let (apple, link) = paired()
         for (user, origin) in [("ada", "http://example.com"), ("", "https://example.com")] {
