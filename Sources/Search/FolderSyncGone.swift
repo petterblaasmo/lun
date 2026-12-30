@@ -35,8 +35,8 @@ enum FolderSyncGone {
     /// read as one.
     static func spaces(in record: Data) -> Set<UUID>? {
         struct Kept: Decodable { var t: Double }
-        guard let names = try? JSONDecoder().decode([String: Kept].self, from: record)?.keys else { return nil }
-        return Set(names.compactMap { name in
+        guard let kept = try? JSONDecoder().decode([String: Kept].self, from: record) else { return nil }
+        return Set(kept.keys.compactMap { name in
             let parts = name.split(separator: ":").map(String.init)
             switch parts.first {
             case "space", "pin", "pinfolder", "pinfolders": return parts.count > 1 ? UUID(uuidString: parts[1]) : nil
