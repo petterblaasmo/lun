@@ -80,6 +80,10 @@ final class FormsFrameCostTests: XCTestCase {
         let controller = configuration.userContentController
         controller.addUserScript(WKUserScript(source: Self.counter, injectionTime: .atDocumentStart,
                                               forMainFrameOnly: false, in: Web.world))
+        // First of all in a tab, where Lun sees closed shadow roots: without
+        // it every plain box would have a root to look into (OwnWorlds).
+        controller.addUserScript(WKUserScript(source: OwnWorlds.guarded, injectionTime: .atDocumentStart,
+                                              forMainFrameOnly: false, in: Web.world))
         controller.addUserScript(WKUserScript(source: source, injectionTime: .atDocumentEnd,
                                               forMainFrameOnly: false, in: Web.world))
         let web = WKWebView(frame: NSRect(x: 0, y: 0, width: 800, height: 600), configuration: configuration)
