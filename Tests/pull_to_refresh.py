@@ -30,7 +30,7 @@ import split_view as sv  # noqa: E402
 
 sv.use("pull-to-refresh")
 NEW = int(platform.mac_ver()[0].split(".")[0]) >= 27
-TALL = "<div style='height:5000px;background:linear-gradient(#fff,#88a)'>tall</div>"
+TALL = "<script>low = 0; addEventListener('scroll', function () { low = Math.min(low, scrollY) })</script><div style='height:5000px;background:linear-gradient(#fff,#88a)'>tall</div>"
 PAGES = {
     "/plain": TALL,
     "/slow": TALL,
@@ -80,7 +80,9 @@ def main():
         return id
     t = sv.T()
     try:
-        sv.setup(); sv.launch()
+        # Pages stretch past their top for everyone, but in a test run only
+        # when asked to (RetiredSettings.applies).
+        sv.setup(**{"pages.bounce": True}); sv.launch()
         id = page("/plain")
         said = still(id)
         t.ok("the page has the Mac's control" if NEW else "before macOS 27 there is none", said["refresh"] == NEW, said)
@@ -94,11 +96,16 @@ def main():
             t.ok("once", asked.count("/plain") == was + 1, asked)
         else:
             time.sleep(1.5)
-            t.ok("and a pull does nothing", asked.count("/plain") == was, asked)
+            down = -(sv.ev(id, "low") or 0)
+            t.ok("pulled far, it comes down", down > 100, down)
+            t.ok("and nothing is loaded", asked.count("/plain") == was, asked)
 
         was = asked.count("/plain")
+        until(lambda: sv.ev(id, "scrollY") == 0); sv.ev(id, "low = 0; 1")
         pull(id, SHORT); time.sleep(1.5)
-        t.ok("pulled a little: nothing", asked.count("/plain") == was, asked)
+        down = -(sv.ev(id, "low") or 0)
+        t.ok("pulled a little, it comes down a little", 10 < down < 90, down)
+        t.ok("and nothing", asked.count("/plain") == was, asked)
         sv.ev(id, "scrollTo(0, 2000)"); time.sleep(0.3)
         pull(id, 1500); time.sleep(1.5)
         t.ok("scrolled up, not to the top: nothing", asked.count("/plain") == was and sv.ev(id, "scrollY") > 0, (asked, sv.ev(id, "scrollY")))

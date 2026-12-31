@@ -5329,7 +5329,10 @@ final class Bench {
                 told?(pull)
             }
             send(128, 0, 0, 0)
-            send(1, 0, 0, 0)
+            // Begun with a point of its own, up or down, as a trackpad does:
+            // WebKit skips an empty one, and a second pull past the top then
+            // starts as far down as the first one ended.
+            send(1, 0, 0, dy == 0 ? 0 : dy > 0 ? 1 : -1)
             let each = ms / 1000 / Double(steps)
             // "lead": up or down this far in three events first, the same
             // gesture setting off a little up or down before going sideways.
