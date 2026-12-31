@@ -100,7 +100,7 @@ def main():
         ], wrapped_with="a-key-from-before")
         sv.launch()
 
-        tab = sv.sp("open", url=page)["resultID"]; time.sleep(1.2)
+        tab = sv.sp("open", url=page)["resultID"]; sv.loaded(tab)
         t.ok("nothing is sent before", sv.ev(tab, "document.getElementById('sent').textContent") == "")
         t.ok("counting asked for no key", sv.cmd({"do": "import-preview"}).get("keyAskedEver") == 0)
 
@@ -111,7 +111,11 @@ def main():
         t.ok("Chrome's came: three, one session cookie left, one not its host's", out == {"cookies": 3, "session": 1, "partitioned": 0, "unread": 1}, out)
         t.ok("each key asked for once", sv.cmd({"do": "import-preview"}).get("keyAskedEver") == 2)
 
-        sv.cmd({"do": "go", "id": tab, "url": page}); time.sleep(1.2)
+        # The page as it was first, marked: another one is there once the mark is gone.
+        sv.ev(tab, "window.before = true")
+        sv.cmd({"do": "go", "id": tab, "url": page})
+        until = time.time() + 10
+        while time.time() < until and sv.ev(tab, "window.before === true || document.readyState != 'complete'"): time.sleep(0.1)
         sent = sv.ev(tab, "document.getElementById('sent').textContent") or ""
         names = sorted(pair.split("=")[0] for pair in sent.split("; ") if pair)
         t.ok("the page's request carries them, the http-only one too", names == ["kept", "seen"], names)
