@@ -55,6 +55,9 @@ on:
         type: choice
         options: [any, silicon, intel, macos27]
         default: any
+      classes:
+        description: Only these test classes, with spaces between, to try a fix. A quick run then, not the whole suite
+        default: ""
 
 concurrency:
   # Runs by hand on different Macs don't wait for each other.
@@ -93,6 +96,7 @@ jobs:
           DRAFT: ${{ github.event.pull_request.draft }}
           BASE: ${{ github.base_ref }}
           WANTS: ${{ inputs.mac }}
+          ONLY: ${{ inputs.classes }}
         run: python3 scripts/ci/plan.py
       - name: A note that Apple silicon is short
         # For the runs of the next hour (scripts/ci/plan.py).

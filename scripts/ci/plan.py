@@ -9,7 +9,8 @@ Writes to $GITHUB_OUTPUT:
 mode     `quick`, `full` or `build`. A draft pull request, and one stacked
          on another branch, gets a quick run: one Mac builds it and runs the
          classes scripts/ci/affected.py picks for the change. A pull request
-         marked ready, the nightly run and a run by hand get every class. A
+         marked ready, the nightly run and a run by hand get every class,
+         unless the one by hand names its own ($ONLY): a quick run too. A
          push to main only builds.
 classes  A quick run's classes, with spaces between.
 shards   The Macs a full run's tests are spread over, as a JSON list, or []
@@ -157,6 +158,9 @@ def main() -> int:
     if event == "push":
         mode = "build"
         said.append("A push to main: built, and the build kept for the pull requests after it.")
+    elif event == "workflow_dispatch" and (only := os.environ.get("ONLY", "").split()):
+        mode, classes = "quick", " ".join(only)
+        said.append(f"Quick run: the {len(only)} classes asked for, not the whole suite.")
     elif event == "pull_request" and (draft or base != "main"):
         # The merge commit's first parent is what the pull request merges into.
         times = json.loads((ROOT / "Tests/ci-times.json").read_text())
