@@ -567,6 +567,8 @@ def case_slice5b(t):
 def case_slice6(t):
     """moving"""
     setup(splitView=True); launch()
+    # Whatever the Mac running this has chosen: GitHub's on macOS 27 stand still.
+    cmd({"do": "ui", "reduceMotion": False})
     a = page("a"); b = page("b"); sp("select", id=a); time.sleep(0.6)
     full = [f for f in sp("state")["paneFrames"] if f["id"] == a][0]["width"]
     sp("pair", id=b, **{"with": a}, side="right")
