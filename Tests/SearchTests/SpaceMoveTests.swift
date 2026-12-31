@@ -311,6 +311,8 @@ final class SpaceMoveTests: XCTestCase {
             window?.close()
         }
         windows = []
+        if let usedSpaces { Shared.prefs.usesSpaces = usedSpaces }
+        usedSpaces = nil
     }
 
     /// Nothing can be put in its place while it is: a write of it fails, as
@@ -319,11 +321,17 @@ final class SpaceMoveTests: XCTestCase {
         try FileManager.default.setAttributes([.immutable: on], ofItemAtPath: Store.file(name).path)
     }
 
+    /// Spaces as they were set before a window of these went to one.
+    private var usedSpaces: Bool?
+
     private func inWork(_ apart: Space) -> Browser {
+        usedSpaces = usedSpaces ?? Shared.prefs.usesSpaces
+        Shared.prefs.usesSpaces = true
         let entries = ["one", "two"].map { Session.Entry(url: "https://\($0).example/", title: $0) }
         Session.write(now: true, space: apart.id, Session.Shape(tabs: entries, active: 0))
         let browser = open(Browser(record: nil))
         browser.switchSpace(to: apart.id)
+        XCTAssertEqual(browser.spaceID, apart.id, "the window is in the space")
         return browser
     }
 
