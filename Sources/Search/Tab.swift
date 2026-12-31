@@ -5377,6 +5377,7 @@ final class PageView: WKWebView, DraftHolder {
 
     override func scrollWheel(with event: NSEvent) {
         onTouch?()
+        pullToRefresh.felt(event.phase)
         // Not the fingers that tapped twice, still resting there or lifting.
         if event.scrollingDeltaX != 0 || event.scrollingDeltaY != 0 { smartZoom.stop() }
         if wheelZoom.take(event) { return }

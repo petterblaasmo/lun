@@ -57,10 +57,10 @@ class Server(BaseHTTPRequestHandler):
 
 
 def pull(id, dy=0, dx=0, steps=24, ms=500): return sv.cmd({"do": "wheel", "id": id, "dy": dy, "dx": dx, "steps": steps, "ms": ms})
-# A page follows the fingers at about a twentieth, and the Mac asks for a reload
-# once it is some 100 points down (measured on macOS 27.0.1): 600 points of
-# fingers take it 45 down, 5000 take it 215.
-FAR, SHORT = 5000, 600
+# The Mac asks for a reload once the page is some 110 points down (measured on
+# macOS 27.0.1). 5000 points of fingers take it 215 down; 600 take it 45 the
+# first time and 113 from the second on, in a page view without Lun too.
+FAR, SHORT = 5000, 150
 def still(id): return pull(id, 0, 0, 2, 1)
 def until(check, within=8):
     end = time.time() + within
@@ -87,6 +87,13 @@ def main():
         said = still(id)
         t.ok("the page has the Mac's control" if NEW else "before macOS 27 there is none", said["refresh"] == NEW, said)
 
+        def little(when):
+            was = asked.count("/plain"); sv.ev(id, "low = 0; 1")
+            pull(id, SHORT); time.sleep(1.5)
+            down = -(sv.ev(id, "low") or 0)
+            t.ok(f"{when}, pulled a little: it comes down a little", 1 < down < 100, down)
+            t.ok("and is not loaded again", asked.count("/plain") == was, asked)
+        little("before")
         was = asked.count("/plain")
         said = pull(id, FAR)
         if NEW:
@@ -100,12 +107,14 @@ def main():
             t.ok("pulled far, it comes down", down > 100, down)
             t.ok("and nothing is loaded", asked.count("/plain") == was, asked)
 
+        until(lambda: sv.ev(id, "scrollY") == 0)
+        little("after")
+        if NEW:
+            was = asked.count("/plain")
+            pull(id, FAR, ms=2500); time.sleep(1.5)
+            t.ok("fingers that go on pulling once it is there: loaded once", asked.count("/plain") == was + 1, asked)
+            t.ok("and its spinner stops as they let go", not still(id)["refreshing"], asked)
         was = asked.count("/plain")
-        until(lambda: sv.ev(id, "scrollY") == 0); sv.ev(id, "low = 0; 1")
-        pull(id, SHORT); time.sleep(1.5)
-        down = -(sv.ev(id, "low") or 0)
-        t.ok("pulled a little, it comes down a little", 10 < down < 90, down)
-        t.ok("and nothing", asked.count("/plain") == was, asked)
         sv.ev(id, "scrollTo(0, 2000)"); time.sleep(0.3)
         pull(id, 1500); time.sleep(1.5)
         t.ok("scrolled up, not to the top: nothing", asked.count("/plain") == was and sv.ev(id, "scrollY") > 0, (asked, sv.ev(id, "scrollY")))

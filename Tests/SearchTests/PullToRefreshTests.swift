@@ -75,6 +75,28 @@ final class PullToRefreshTests: XCTestCase {
         }
     }
 
+    /// Fingers that still pull as the page comes: stopped under them, the
+    /// spinner would have the Mac ask for the page again.
+    func testTheSpinnerWaitsForTheFingers() async throws {
+        try await withPage("<p>page</p>") { tab, _, server in
+            let stand = try XCTUnwrap(given[0] as? Stand), pull = tab.web.pullToRefresh
+            let asked = server.requests.count
+            pull.felt(.began)
+            pull.felt(.changed)
+            stand.pull()
+            try await until("asked for again") { server.requests.dropFirst(asked).contains("/page") }
+            try await until("the page came") { !tab.loading && !tab.web.isLoading }
+            try await Task.sleep(for: .milliseconds(200))
+            XCTAssertEqual(stand.ended, 0)
+            pull.felt(.ended)
+            try await until("the spinner stopped") { stand.ended == 1 }
+            pull.felt(.began)
+            pull.felt(.ended)
+            try await Task.sleep(for: .milliseconds(50))
+            XCTAssertEqual(stand.ended, 1, "and only then")
+        }
+    }
+
     func testAPageThatKeepsItsPullIsLeftAlone() async throws {
         try await withPage("<style>html { overscroll-behavior-y: contain }</style><p>page</p>") { _, _, server in
             let stand = try XCTUnwrap(given[0] as? Stand)

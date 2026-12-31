@@ -21,6 +21,10 @@ final class PullToRefresh: NSObject {
     /// The Mac's controller, while the page is on show.
     private(set) var control: NSObject?
     private var load: AnyCancellable?
+    /// Fingers are on the trackpad, over the page.
+    private var held = false
+    /// The spinner has nothing more to wait for but them.
+    private var over = false
 
     /// A test puts its own two in place of the Mac's.
     static var kind = NSClassFromString("NSRefreshController") as? NSObject.Type
@@ -28,6 +32,8 @@ final class PullToRefresh: NSObject {
         guard page.responds(to: NSSelectorFromString("setRefreshController:")) else { return }
         page.setValue(control, forKey: "refreshController")
     }
+    /// Where the pointer is in the window. A pull made by a test has none.
+    static var pointer: (PageView) -> NSPoint = { $0.window?.mouseLocationOutsideOfEventStream ?? .zero }
 
     init(_ page: PageView) {
         self.page = page
@@ -67,14 +73,14 @@ final class PullToRefresh: NSObject {
     @objc private func pulled() {
         // Fingers on their way back a page, or to another space, that pulled
         // the page along; or a PDF in a peek, come since this was given.
-        guard let page, let tab, !page.showsPDF, tab.pull == nil, (Browsers.browser(for: page.window)?.spaceSwipe ?? 0) == 0 else { return end() }
-        let at = page.convert(page.window?.mouseLocationOutsideOfEventStream ?? .zero, from: nil)
+        guard let page, let tab, !page.showsPDF, tab.pull == nil, (Browsers.browser(for: page.window)?.spaceSwipe ?? 0) == 0 else { return finish() }
+        let at = page.convert(Self.pointer(page), from: nil)
         let scale = page.pageZoom * page.magnification
         var said = false
         let answer = { [weak self] (keeps: Bool) in
             guard let self, !said else { return }
             said = true
-            guard !keeps, control != nil else { return end() }
+            guard !keeps, control != nil else { return finish() }
             reload()
         }
         page.evaluateJavaScript(Self.keeps(x: at.x / scale, y: at.y / scale), in: nil, in: Web.world) { result in
@@ -87,20 +93,39 @@ final class PullToRefresh: NSObject {
     /// As ⌘R does it, with the spinner until the load is over: there, failed
     /// or stopped.
     private func reload() {
-        guard let tab else { return end() }
+        guard let tab else { return finish() }
         var began = false
         tab.reload()
         load = tab.nav.$loading.sink { [weak self] loading in
-            if loading { began = true } else if began { self?.end() }
+            if loading { began = true } else if began { self?.finish() }
         }
         // One that never began: the page asked whether to leave, say.
         DispatchQueue.main.asyncAfter(deadline: .now() + 1) { [weak self] in
-            if !began { self?.end() }
+            if !began { self?.finish() }
         }
+    }
+
+    /// What the trackpad says over the page (PageView.scrollWheel).
+    func felt(_ phase: NSEvent.Phase) {
+        guard control != nil else { return }
+        if phase == .began || phase == .changed { held = true }
+        guard phase == .ended || phase == .cancelled else { return }
+        held = false
+        // Once WebKit has heard of it too.
+        if over { DispatchQueue.main.async { [weak self] in if self?.over == true { self?.end() } } }
+    }
+
+    /// The spinner stops, once the fingers have let go: stopped under fingers
+    /// that still pull, the Mac asks again, and a page that came at once was
+    /// loaded twice (macOS 27.0.1).
+    private func finish() {
+        load = nil
+        if held { over = true } else { end() }
     }
 
     private func end() {
         load = nil
+        over = false
         let stop = NSSelectorFromString("endRefreshing")
         if let control, control.responds(to: stop) { control.perform(stop) }
     }

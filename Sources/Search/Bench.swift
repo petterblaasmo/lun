@@ -5321,6 +5321,7 @@ final class Bench {
                 cg.setDoubleValueField(.scrollWheelEventPointDeltaAxis2, value: x)
                 if let event = NSEvent(cgEvent: cg) { web.scrollWheel(with: event) }
             }
+            PullToRefresh.pointer = { _ in middle }
             // Whether the swipe's disc came out during the gesture, and armed.
             final class Seen { var disc = false; var armed = false }
             let seen = Seen(), told = web.onPull
