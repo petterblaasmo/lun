@@ -6,8 +6,8 @@ page's own right-click menu over a picture keeps the picture's menu away
 Build first (`./build.sh`), then `python3 Tests/picture_link_menu.py`.
 The page script's view of a right-click on a picture is read from
 `__officeImagesDecide`, in Search's world, on synthetic events: a link in a
-closed shadow root is out of its sight, which is why WebKit's own hit test
-decides. Then the menu itself, as PageView makes it from WebKit's
+closed shadow root is out of its sight before macOS 27, which is why WebKit's
+own hit test decides. Then the menu itself, as PageView makes it from WebKit's
 (PictureMenu.shape, the bench's `picturemenu`), from WebKit's items given as
 identifiers rather than from a menu WebKit put up.
 """
@@ -97,7 +97,7 @@ def main():
         said = json.loads(sv.cmd({"do": "eval", "id": a, "js": DECIDE, "world": "search"})["value"])
         t.ok("the script sees a link around a picture", said["plain"]["linked"] and said["deep"]["linked"], said)
         t.ok("and none around a loose one", said["loose"]["linked"] is False and said["loose"]["src"].endswith("/p.png"), said)
-        t.ok("a link in a closed shadow root is out of its sight", said["slotted"]["linked"] is False, said)
+        t.ok("a link in a closed shadow root is out of its sight, before macOS 27", said["slotted"]["linked"] is sv.closed_roots(), said)
         t.ok("the page can't read the script's verdict",
              sv.ev(a, "typeof window.__officeImagesDecide") == "undefined")
 

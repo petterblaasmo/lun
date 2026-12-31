@@ -337,12 +337,13 @@ final class AgentPicks {
       // How a test would find it, as AgentRecorder writes it.
       var at = { role: role(el), name: name(el) };
       if (el.tagName === 'INPUT' && /^password$/i.test(el.type || '')) at.role = 'password';
+      if (closedIn(el)) at.closed = true;
       var tid = el.getAttribute('data-testid');
       if (tid && document.querySelectorAll('[data-testid="' + CSS.escape(tid) + '"]').length === 1) at.testId = tid;
       var same = candidates().filter(function (c) { return c === el || (visible(c) && role(c) === at.role && name(c) === at.name); });
       at.count = same.length; at.nth = same.indexOf(el);
       if (/^(INPUT|TEXTAREA|SELECT)$/.test(el.tagName)) {
-        var label = el.labels && el.labels.length ? squash(el.labels[0].innerText) : '';
+        var label = el.labels && el.labels.length ? squash(labelled(el.labels[0])) : '';
         if (label) at.label = label;
         var placeholder = squash(el.getAttribute('placeholder'));
         if (placeholder) at.placeholder = placeholder;

@@ -445,7 +445,7 @@ final class ExtensionPopup: NSObject, WKUIDelegate, WKNavigationDelegate, NSPopo
 
     /// Where the popup is watched and measured: a world of Search's own,
     /// so nothing of it is the page's to see or to touch.
-    static let world = WKContentWorld.world(name: "search-popup-size")
+    static let world = OwnWorlds.make("search-popup-size")
 
     /// Counts the page's changes, from the first call: its boxes' sizes
     /// (ResizeObserver on the root and the body), its nodes and attributes,

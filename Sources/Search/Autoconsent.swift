@@ -44,7 +44,7 @@ import WebKit
 final class Autoconsent: NSObject, WKScriptMessageHandlerWithReply {
     static let shared = Autoconsent()
     static let name = "consent"
-    @MainActor static let world = WKContentWorld.world(name: "Lun Consent")
+    @MainActor static let world = OwnWorlds.make("Lun Consent", closedRoots: true)
 
     /// Settings' switch. Off unless turned on.
     @MainActor static var on = false
@@ -137,7 +137,7 @@ final class Autoconsent: NSObject, WKScriptMessageHandlerWithReply {
     /// few dozen messages a page, which nothing here reads. In a view with
     /// no one to ask (an extension's page, once a tab beside it closed)
     /// nothing is said, and the script waits for good.
-    static let glue = """
+    static let glue = OwnWorlds.guarded + """
     window.autoconsentSendMessage = function (message) {
       if (message.type !== "init" && message.type !== "eval") return;
       var lun = window.webkit && window.webkit.messageHandlers.\(name);

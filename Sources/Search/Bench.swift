@@ -2,6 +2,7 @@
 import AppKit
 import AuthenticationServices
 import Combine
+import CryptoKit
 import LocalAuthentication
 import LunIcon
 import SwiftUI
@@ -4313,10 +4314,10 @@ final class Bench {
             answer(["published": published,
                     "on": icloud.on, "available": icloud.available, "entitled": ICloudSync.entitled,
                     "scheduled": icloud.isScheduled,
-                    "engine": icloud.engine != nil, "joined": icloud.joined, "folderSync": Sync.shared.on,
+                    "engine": icloud.engine != nil, "joined": icloud.joined,
                     "stored": Store.settings.object(forKey: ICloudSync.onKey) != nil,
                     "file": FileManager.default.fileExists(atPath: Store.file("icloud.json").path),
-                    "summary": icloud.summary(folderSyncOn: Sync.shared.on, otherwise: "off"),
+                    "summary": icloud.summary(otherwise: "off"),
                     "new": SyncDefault.isNew(Store.settings), "welcoming": browser.welcoming,
                     "starts": { let now = SyncDefault.startsNow(); return ["sync": now.sync, "handoff": now.handoff] }(),
                     "handoff": browser.prefs.handoff,
@@ -4969,6 +4970,18 @@ final class Bench {
                     browser.applePasswords.standIn = link
                 }
             }
+            // "generate": [x, y, w, h], "Use Strong Password" under a box there
+            // on the tab in front. "made": [site, name], the question after it.
+            if let at = request["generate"] as? [Double], at.count == 4, let tab = browser.active {
+                browser.testSuggest(Browser.Suggesting(
+                    tab: tab.id, spot: CGRect(x: at[0], y: at[1], width: at[2], height: at[3]), logins: [],
+                    host: tab.pageAddress?.host() ?? "", clear: false, generation: NewPasswordBox(id: "bench"), page: tab.pageAddress))
+            }
+            if let made = request["made"] as? [String], made.count == 2, let tab = browser.active {
+                browser.testOfferMade(Login(host: made[0], user: made[1], password: "made-up", used: nil, clear: false),
+                                      updating: request["updating"] as? Bool ?? false,
+                                      unsure: request["unsure"] as? Bool ?? false, on: tab)
+            }
             if let on = request["helper"] as? Bool { ApplePasswordsOffer.benchHelper = on }
             if request["forget"] as? Bool == true { browser.applePasswordsOffer.forget(); browser.prefs.applePasswords = false }
             if let site = request["show"] as? String, let tab = browser.activeID {
@@ -5308,6 +5321,7 @@ final class Bench {
                 cg.setDoubleValueField(.scrollWheelEventPointDeltaAxis2, value: x)
                 if let event = NSEvent(cgEvent: cg) { web.scrollWheel(with: event) }
             }
+            PullToRefresh.pointer = { _ in middle }
             // Whether the swipe's disc came out during the gesture, and armed.
             final class Seen { var disc = false; var armed = false }
             let seen = Seen(), told = web.onPull
@@ -5316,7 +5330,10 @@ final class Bench {
                 told?(pull)
             }
             send(128, 0, 0, 0)
-            send(1, 0, 0, 0)
+            // Begun with a point of its own, up or down, as a trackpad does:
+            // WebKit skips an empty one, and a second pull past the top then
+            // starts as far down as the first one ended.
+            send(1, 0, 0, dy == 0 ? 0 : dy > 0 ? 1 : -1)
             let each = ms / 1000 / Double(steps)
             // "lead": up or down this far in three events first, the same
             // gesture setting off a little up or down before going sideways.
@@ -5338,7 +5355,11 @@ final class Bench {
             }
             DispatchQueue.main.asyncAfter(deadline: .now() + ms / 1000 + 0.016 * Double(glide) + 0.5) {
                 web.onPull = told
-                answer(["ok": true, "disc": seen.disc, "armed": seen.armed])
+                // Pulled past the top (PullToRefresh.swift): whether the page
+                // has the Mac's control, and whether its spinner turns.
+                let control = web.pullToRefresh.control
+                answer(["ok": true, "disc": seen.disc, "armed": seen.armed, "refresh": control != nil,
+                        "refreshing": control?.value(forKey: "isRefreshing") as? Bool ?? false])
             }
 
         case "columnscroll":
@@ -8190,11 +8211,20 @@ final class Bench {
                 }
             case "menu":
                 // A space chosen from the space's menu, by its title, as a click would.
-                let menu = SpaceMenu.menu(for: browser)
+                // "in": a submenu's title, for a line of that one.
+                var menu = SpaceMenu.menu(for: browser)
+                if let holder = request["in"] as? String {
+                    guard let sub = menu.items.first(where: { $0.title == holder })?.submenu else { answer(["error": "no “\(holder)” in the menu"]); return }
+                    menu = sub
+                }
                 guard let at = menu.items.firstIndex(where: { $0.title == request["title"] as? String && $0.action != nil }) else {
                     answer(["error": "no such space in the menu"]); return
                 }
                 menu.performActionForItem(at: at)
+            case "undomove":
+                // Undo on the line that says a space went to another profile.
+                guard browser.announcesPlan else { answer(["error": "nothing to undo", "announcement": browser.announcement ?? ""]); return }
+                browser.undoAnnounced()
             case "back":
                 // File › Bring Back a Space as it would open, or a line in
                 // it, by its title, chosen as a click would.
@@ -8229,6 +8259,10 @@ final class Bench {
                 "proxyMenu": (SpaceMenu.menu(for: browser).items.first { $0.title == "Proxy" }?.submenu?.items ?? []).map { item -> [String: Any] in
                     ["title": item.title, "on": item.state == .on, "enabled": item.action != nil, "tip": item.toolTip ?? ""]
                 },
+                // Move to Profile as it would open; [] without one.
+                "moving": (SpaceMenu.menu(for: browser).items.first { $0.title == "Move to Profile" }?.submenu?.items ?? [])
+                    .filter { !$0.isSeparatorItem }.map { ["title": $0.title, "enabled": $0.isEnabled && $0.action != nil] },
+                "announcement": browser.announcement ?? "", "canUndoMove": SpaceMove.canUndo(in: browser),
                 "parked": browser.parked.map { [$0.key.uuidString: $0.value.tabs.count] },
                 "tabs": browser.tabs.count,
                 "making": browser.makingSpace,
@@ -10281,13 +10315,50 @@ final class LoopClock: @unchecked Sendable {
 
 /// Apple's helper, stood in for in a test run (bench `appleoffer`): it starts,
 /// counts that it did, and never answers, so a pairing begun from the offer
-/// waits for a code that never comes. Apple's own is never run from a test.
+/// waits for a code that never comes. Given a key (ApplePasswords.testPair) it
+/// answers what accounts it has and takes new ones, all made up and in
+/// memory. Apple's own is never run from a test.
 final class StandInLink: AppleLink {
     var onMessage: (([String: Any]) -> Void)?
     var onEnd: (() -> Void)?
     private(set) var starts = 0
+    var key: SymmetricKey?
+    /// Names it has, all for `site`.
+    var users: [String] = []
+    var site = "example.com"
+    /// Entries it has beside them, as they are.
+    var others: [[String: Any]] = []
+    /// What a save is answered with; nil: no answer.
+    var saveStatus: Int? = 0
+    /// The saves asked for: the query's name and what was sealed in it.
+    private(set) var saves: [(query: String, body: [String: Any])] = []
+
     func start() throws { starts += 1 }
-    func send(_ message: [String: Any]) throws {}
     func stop() {}
+
+    func send(_ message: [String: Any]) throws {
+        func object(_ value: Any?) -> [String: Any] {
+            if let value = value as? [String: Any] { return value }
+            return (try? JSONSerialization.jsonObject(with: Data((value as? String ?? "").utf8))) as? [String: Any] ?? [:]
+        }
+        let payload = object(message["payload"])
+        guard let key, let command = message["cmd"] as? Int, [4, 6].contains(command),
+              let sealed = (object(payload["SMSG"])["SDATA"] as? String).flatMap({ Data(hexString: $0) }).map({ [UInt8]($0) }),
+              sealed.count > 32 else { return }
+        // To the helper the IV comes last, from it first.
+        let plain = try SecretChannel.open(Array(sealed.suffix(16)) + sealed.dropLast(16), key: key)
+        let entries = users.map { ["USR": $0, "sites": [site]] as [String: Any] } + others
+        var reply: [String: Any] = entries.isEmpty ? ["STATUS": 3] : ["STATUS": 0, "Entries": entries]
+        if command == 6 {
+            saves.append((payload["QID"] as? String ?? "", object(String(decoding: plain, as: UTF8.self))))
+            guard let saveStatus else { return }
+            reply = ["STATUS": saveStatus]
+        }
+        let out = try SecretChannel.seal(JSONSerialization.data(withJSONObject: reply), key: key)
+        let framed = Data(out.suffix(16) + out.dropLast(16)).hexString
+        let answer: [String: Any] = ["cmd": command, "tabId": message["tabId"] ?? 0,
+                                     "payload": ["QID": payload["QID"] ?? "", "SMSG": ["TID": "0x01", "SDATA": framed]]]
+        DispatchQueue.main.async { self.onMessage?(answer) }
+    }
 }
 #endif

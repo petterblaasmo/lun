@@ -14,6 +14,7 @@ hand on a release candidate.
 import hashlib
 import json
 import os
+import platform
 import re
 import socket
 import subprocess
@@ -193,6 +194,8 @@ def launch(link=None, measure=False):
     before = running()
     handed = ["--env", f"SEARCH_LINK={link}"] if link else []
     if measure: handed += ["--env", "SEARCH_MEASURE=1"]
+    # As on macOS 27, where Lun's worlds see closed shadow roots (OwnWorlds).
+    if os.environ.get("LUN_CLOSED_ROOTS"): handed += ["--env", "LUN_CLOSED_ROOTS=1"]
     subprocess.run(["open", "-n", "-g", "-j", "--env", f"SEARCH_PROBE={W}", *handed, APP, *LANGUAGE])
     for _ in range(150):
         if os.path.exists(SOCK): break
@@ -202,6 +205,10 @@ def launch(link=None, measure=False):
     started.update((running() - before) & holding()); ran.update(started)
     own = copy_apart.identifier(APP)
     if own.startswith(copy_apart.OWN + ".") and own != copy_apart.DEV: copies.add(own)
+def closed_roots():
+    """Whether Lun reads the page's own closed shadow roots in this run: from
+    macOS 27, or a debug build asked to before it (LUN_CLOSED_ROOTS=1)."""
+    return int(platform.mac_ver()[0].split(".")[0]) >= 27 or bool(os.environ.get("LUN_CLOSED_ROOTS"))
 def quit():
     try: cmd({"do": "quit"})
     except Exception: pass
@@ -560,6 +567,8 @@ def case_slice5b(t):
 def case_slice6(t):
     """moving"""
     setup(splitView=True); launch()
+    # Whatever the Mac running this has chosen: GitHub's on macOS 27 stand still.
+    cmd({"do": "ui", "reduceMotion": False})
     a = page("a"); b = page("b"); sp("select", id=a); time.sleep(0.6)
     full = [f for f in sp("state")["paneFrames"] if f["id"] == a][0]["width"]
     sp("pair", id=b, **{"with": a}, side="right")

@@ -216,9 +216,10 @@ final class LongHistory: @unchecked Sendable {
         inbox = []
         titles = [:]
         lock.unlock()
-        // At once, for a Lun that quits right after, and once more behind
-        // whatever was on its way in.
+        // At once, the day's copy with it, for a Lun that quits right after,
+        // and once more behind whatever was on its way in.
         LongHistory.remove(file)
+        copy(false)
         queue.async {
             self.closed = true
             self.open = nil

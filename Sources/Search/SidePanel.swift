@@ -801,7 +801,12 @@ final class SidePanelPages: NSObject {
         let host = SiteStyles.host(of: url)
         let controller = web.configuration.userContentController
         Shield.shared.tune(controller, for: host)
-        var scripts = [Armed.script(PageDrafts.script, .atDocumentStart, mainFrameOnly: false, in: Web.world)]
+        var scripts: [WKUserScript] = []
+        // Ahead of them all, as in a tab.
+        if OwnWorlds.closedRoots {
+            scripts.append(Armed.script(OwnWorlds.guarding, .atDocumentStart, mainFrameOnly: false, in: Web.world))
+        }
+        scripts.append(Armed.script(PageDrafts.script, .atDocumentStart, mainFrameOnly: false, in: Web.world))
         if Autoconsent.on, let consent = Autoconsent.script {
             scripts.append(consent)
         }

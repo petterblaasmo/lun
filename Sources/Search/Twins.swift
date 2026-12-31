@@ -31,8 +31,8 @@ import Foundation
 // come together: nothing any window had is lost.
 //
 // Never a private tab, a bench tab, an empty one, a pin, or one of Search's
-// own pages; never a pop-up window's; never synced to other Macs (Sync.swift
-// keeps open tabs out).
+// own pages; never a pop-up window's. None of it leaves this Mac: Sync with
+// iCloud sends the open pages, and no window's rows (DeviceTabs).
 
 /// An open tab as every window of its profile lists it.
 struct TwinDef: Equatable {

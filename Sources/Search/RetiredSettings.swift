@@ -53,9 +53,6 @@ enum RetiredSettings {
         // quitting (Links.shouldQuit); screenshots
         // left where the Mac puts them; the last session back at launch.
         "quit.confirm", "downloads.screenshots", "start.fresh",
-        // Sync Macs through a folder: Sync with iCloud does it. The code
-        // stays; the folder chosen is put aside, so it no longer runs.
-        "sync",
         // Drawn inside the row above them now: Make Lun open email links
         // under Email links open in, Delete Lun's data from iCloud under
         // Sync with iCloud, Ask each time in Save downloads to.
@@ -184,7 +181,10 @@ enum RetiredSettings {
         // (MacTextSize), whatever was chosen here before.
         "sidebar.roomy",
         // General (see `rows`).
-        "quit.confirm", "downloads.screenshots", "start.fresh", "sync.folder",
+        "quit.confirm", "downloads.screenshots", "start.fresh",
+        // Sync Macs through a folder, gone with its code: the folder picked
+        // is put aside for the line that says so (FolderSyncGone.swift).
+        "sync.folder",
         // Appearance (see `rows`).
         "layout.cards", "sidebar.newTabRow", "bookmarks.iconsOnly",
         // Tabs & Spaces (see `rows`).

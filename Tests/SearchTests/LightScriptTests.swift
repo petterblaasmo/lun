@@ -42,7 +42,8 @@ final class LightScriptTests: XCTestCase {
     /// settings or for some extensions, and every heavy one, by name.
     private var sources: [(name: String, source: String)] {
         var all = [
-            ("FormRelay.script", FormRelay.script), ("FormRelay.withoutPasskeys", FormRelay.withoutPasskeys),
+            ("FormRelay.script", FormRelay.script), ("FormRelay.making", FormRelay.making),
+            ("FormRelay.withoutPasskeys", FormRelay.withoutPasskeys),
             ("CardRelay.frameScript", CardRelay.frameScript),
             ("PasskeyRelay.page", PasskeyRelay.page), ("PasskeyRelay.keysOnly", PasskeyRelay.keysOnly),
             ("Veiling.picker", Veiling.picker), ("Veiling.style", Veiling.style(".ad { display: none }")),
@@ -122,7 +123,7 @@ final class LightScriptTests: XCTestCase {
     /// What each may weigh in the page, in bytes: the heavy ones with a
     /// tenth or two to grow in, any other `rest`.
     private static let budgets = [
-        "FormRelay.script": 57_000, "Dusk": 53_000, "BoostColours": 47_000, "Veiling.picker": 17_500,
+        "FormRelay.script": 57_000, "FormRelay.making": 62_000, "Dusk": 53_000, "BoostColours": 47_000, "Veiling.picker": 17_500,
         "YouTubeAds.page": 18_000, "PasskeyRelay.page": 13_500, "PasskeyRelay.keysOnly": 13_500,
         "CardRelay.frameScript": 13_000, "MeetPiP.page": 7_000,
     ]
@@ -215,8 +216,14 @@ final class LightScriptTests: XCTestCase {
         let scripts = try armed(for: XCTUnwrap(URL(string: "https://example.com/")))
         let all = scripts.map(\.source.unicodeScalars.count).reduce(0, +)
         let everyFrame = scripts.filter { !$0.isForMainFrameOnly }.map(\.source.unicodeScalars.count).reduce(0, +)
-        XCTAssertLessThanOrEqual(all, 135_000, "a page")
-        XCTAssertLessThanOrEqual(everyFrame, 108_000, "every frame of it")
+        // Two more from macOS 27, in every frame: what guards closed shadow
+        // roots (OwnWorlds), 1.9 KB, and YouTube's player's (YouTubePlayback),
+        // 2.3 KB, which is counted here and goes to YouTube alone.
+        let newer = [OwnWorlds.guarding, YouTubePlayback.script(hosts: YouTubeAds.hostsThisRun)].map { LightScript.of($0).unicodeScalars.count }
+        XCTAssertLessThanOrEqual(newer.reduce(0, +), 4_500, "what only macOS 27 has")
+        let more = if #available(macOS 27, *) { newer.reduce(0, +) } else { 0 }
+        XCTAssertLessThanOrEqual(all, 135_000 + more, "a page")
+        XCTAssertLessThanOrEqual(everyFrame, 108_000 + more, "every frame of it")
     }
 
     /// What an extension carries (ExtensionShims): its worker and pages the

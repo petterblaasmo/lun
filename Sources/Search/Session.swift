@@ -84,6 +84,7 @@ enum Session {
 
     /// The first space's is the session there always was; each other space
     /// keeps its own beside it.
+    static func place(_ space: UUID) -> URL { file(space) }
     private static func file(_ space: UUID) -> URL {
         Store.file(space == Space.firstID ? "session.json" : "session-\(space.uuidString).json")
     }

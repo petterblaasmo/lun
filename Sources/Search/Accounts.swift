@@ -69,7 +69,7 @@ struct AccountList: View {
                     scroller.scrollTo(lit)
                 }
             }
-            if !offerOnly {
+            if !offerOnly && asked.generation == nil {
             HStack(spacing: 6) {
                 Image(systemName: contactsOnly ? "person.crop.rectangle" : "key")
                     .font(.system(size: 9, weight: .medium))
@@ -134,6 +134,9 @@ struct AccountList: View {
         case .connect:
             Row(mark: .symbol("key.icloud"), name: "Connect Apple Passwords…",
                 detail: "Pair once with a code from your Mac", lit: lit) { browser.connectApplePasswords() }
+        case .generate:
+            Row(mark: .symbol("key.fill"), name: "Use Strong Password",
+                detail: "Asks to save it once the site takes it", lit: lit) { browser.useStrongPassword() }
         case .offer:
             OfferRow(lit: lit, use: browser.useApplePasswords, never: browser.neverOfferApplePasswords)
         case .contact(let contact):
@@ -287,6 +290,8 @@ extension Browser.Suggesting {
         case code(AppleCode)
         /// "Connect Apple Passwords…"
         case connect
+        /// "Use Strong Password"
+        case generate
         /// "Use your Apple passwords?"
         case offer
         case contact(MeCard.Offer)
@@ -295,6 +300,7 @@ extension Browser.Suggesting {
 
     /// The rows top to bottom, as drawn and as ↓ walks them.
     var choices: [Choice] {
+        if generation != nil { return [.generate] }
         // Accounts there were, and none of them starts with what is typed:
         // the list goes, the rows that only ask with it.
         if passkeys.count + logins.count + apple.count > 0,

@@ -22,7 +22,7 @@
   <a href="https://github.com/petterblaasmo/lun/issues/new/choose">Say what you find</a>
 </p>
 
-<p align="center"><sub>Apple silicon and Intel · macOS 14 or later · version 0.7.4 · MIT</sub></p>
+<p align="center"><sub>Apple silicon and Intel · macOS 14 or later · version 0.7.5 · MIT</sub></p>
 
 <p align="center">
   <img src="docs/images/tour.webp" alt="Lun's window at work: a new tab opened by typing in its one card, two pages side by side in Split View, the tabs hidden with ⌘S, and a second space with tabs of its own" width="100%">
@@ -111,7 +111,7 @@ brew install petterblaasmo/tap/lun
 
 **Used Arc?** It closed on 22 December 2026, but its files are still on your Mac, and Lun reads them there without Arc having to open. The first launch offers Arc's spaces, with their pins and folders in Arc's order and their open tabs, its Boosts without their scripts, and its passwords, bookmarks and history. Past that already? File › Import from Another Browser… has the same, and takes the file Arc's own export made. Set Up Like Arc, in both places, lays Lun out the way Arc was. [What comes over, and what does not yet](https://lunbrowser.com/arc).
 
-What to know about version 0.7.4: passkeys and Apple Passwords wait on Apple, Sync with iCloud is new and still unproven between two Macs, and the Intel build has only been run translated. [What 1.0 waits for](https://lunbrowser.com/about#one) is a short list. If you find something else, [say so](https://github.com/petterblaasmo/lun/issues/new/choose).
+What to know about version 0.7.5: passkeys and Apple Passwords wait on Apple, Sync with iCloud is new and still unproven between two Macs, and the Intel build has only been run translated. [What 1.0 waits for](https://lunbrowser.com/about#one) is a short list. If you find something else, [say so](https://github.com/petterblaasmo/lun/issues/new/choose).
 
 ## A few keys
 
@@ -173,7 +173,7 @@ A build of your own is signed ad hoc, so passkeys and iCloud sync stay off.
 | History, bookmarks, tabs | `~/Library/Application Support/Lun/` |
 | Cookies and site data | WebKit's store for the app |
 
-Lun has no server of its own: no account and no telemetry. Sync with iCloud is off until you turn it on. Then tabs, pins, spaces, bookmarks, a few settings and the last 500 places in this Mac's history go to your own iCloud. Nobody who makes Lun can read them there, and with Advanced Data Protection on for your Apple Account, neither can Apple.
+Lun has no server of its own: no account and no telemetry. In a new Lun, Sync with iCloud is on in the welcome, where you can turn it off before anything goes; in a Lun you had before it is off until you turn it on. While it is on, tabs, pins, spaces, bookmarks, a few settings and the last 500 places in this Mac's history go to your own iCloud. Nobody who makes Lun can read them there, and with Advanced Data Protection on for your Apple Account, neither can Apple.
 
 The main things Lun asks for by itself:
 

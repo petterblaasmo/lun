@@ -28,6 +28,11 @@ on:
       probes:
         description: "Only these, with spaces between (the night's list)"
         default: ""
+      mac:
+        description: "Which macOS: 26, or 27 for what only the newest has (builds from nothing, 25 minutes more)"
+        type: choice
+        options: [macos-26, xcode-27]
+        default: macos-26
   pull_request:
     paths:
       - "Tests/probes-nightly.txt"
@@ -38,20 +43,22 @@ on:
 
 # What release.sh's question (scripts/ci/nightly.py) can tell a whole night's
 # list by: a run of some of them says nothing of the others.
-run-name: ${{ inputs.probes && format('Probes {0}', inputs.probes) || 'The night''s probes' }}
+# Nor does one on another macOS than the night's.
+run-name: ${{ inputs.mac == 'xcode-27' && format('On macOS 27 {0}', inputs.probes || 'the night''s list') || inputs.probes && format('Probes {0}', inputs.probes) || 'The night''s probes' }}
 
 permissions:
   contents: read
 
 concurrency:
-  group: probes-${{ github.event_name }}-${{ github.ref }}
+  group: probes-${{ github.event_name }}-${{ github.ref }}-${{ inputs.mac }}
   # A newer push replaces the run on the older one; a night's run is left.
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   probes:
     name: Night's probes
-    runs-on: macos-26
+    # GitHub's name for the Macs on macOS 27.
+    runs-on: ${{ inputs.mac || 'macos-26' }}
     # From main's build three minutes, twenty-five from nothing; then the list,
     # 37 with two at a time on 29 Dec 2026, and each that failed once more.
     timeout-minutes: 90

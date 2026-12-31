@@ -30,6 +30,7 @@ extension PageScripts {
       // A password field has no role in ARIA: Playwright finds it by its label.
       if (el.tagName === 'INPUT' && /^password$/i.test(el.type || '')) out.role = 'password';
       if (secret(el)) out.secret = true;
+      if (closedIn(el)) out.closed = true;
       var tid = el.getAttribute('data-testid');
       if (tid && document.querySelectorAll('[data-testid="' + CSS.escape(tid) + '"]').length === 1) out.testId = tid;
       // Of the visible elements with its role and name, which one it is.
@@ -58,7 +59,7 @@ extension PageScripts {
         else if (el.isContentEditable) out.before = squash(el.innerText).slice(0, 300);
       }
       if (/^(INPUT|TEXTAREA|SELECT)$/.test(el.tagName)) {
-        var label = el.labels && el.labels.length ? squash(el.labels[0].innerText) : '';
+        var label = el.labels && el.labels.length ? squash(labelled(el.labels[0])) : '';
         if (label) out.label = label;
         var placeholder = squash(el.getAttribute('placeholder'));
         if (placeholder) out.placeholder = placeholder;
@@ -138,7 +139,10 @@ enum AgentRecorder {
     }
 
     /// How Playwright finds the element, or nil when nothing names it.
+    /// Nor can it find one in a closed shadow root, which Lun reads from
+    /// macOS 27 (OwnWorlds).
     static func locator(_ at: [String: Any]) -> String? {
+        if at["closed"] as? Bool == true { return nil }
         if let id = at["testId"] as? String, !id.isEmpty { return "page.getByTestId(\(string(id)))" }
         let role = at["role"] as? String ?? "", name = at["name"] as? String ?? ""
         let count = at["count"] as? Int ?? 1, nth = at["nth"] as? Int ?? 0

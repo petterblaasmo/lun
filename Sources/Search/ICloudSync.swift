@@ -3,6 +3,7 @@ import CloudKit
 import Combine
 import CryptoKit
 import IOKit
+import SystemConfiguration
 
 // Sync with iCloud: the same open tabs, pins, spaces, bookmarks and a few
 // settings on this Mac, Search on the iPhone, and other Macs, through the
@@ -48,11 +49,6 @@ import IOKit
 // goes as each device's last places, the Personal profile's shared history
 // only, read by the others and never merged into theirs. Passwords, cookies
 // and site data never sync.
-//
-// The folder sync (Sync.swift, "Sync Macs through a folder") is the other way
-// to do part of this. The two are never on together: each switch is off
-// limits while the other is on, so they can't take turns undoing each
-// other's changes.
 //
 // CloudKit needs the iCloud entitlements, which need a provisioning profile
 // that carries the container. build.sh signs with them only when the
@@ -225,6 +221,10 @@ struct ICloudLedger: Codable, Equatable {
     /// first launch (`reread`), since iCloud won't hand it over again.
     /// Optional, so a ledger from before it reads.
     var unread: [String: Unread]?
+    /// Kept by a build that notes every space it ever held (SpaceTrail),
+    /// this one's emptying included. An older build drops it, and its
+    /// ledger, empty or not, may have held any of Personal's.
+    var noted: Bool?
 
     struct Unread: Codable, Equatable {
         var data: Data
@@ -258,7 +258,7 @@ struct ICloudLedger: Codable, Equatable {
             mine.mac = mac
             return mine
         }
-        return ICloudLedger(folders: true, mac: mac)
+        return ICloudLedger(folders: true, mac: mac, noted: true)
     }
 
     /// Something here, offered: true when it differs from the last JSON
@@ -307,7 +307,7 @@ struct ICloudLedger: Codable, Equatable {
     }
 
     /// Everything forgotten but which device this is.
-    func fresh() -> ICloudLedger { ICloudLedger(device: device, folders: true, mac: mac) }
+    func fresh() -> ICloudLedger { ICloudLedger(device: device, folders: true, mac: mac, noted: true) }
 }
 
 /// Something that tells this Mac from one set up from it with Migration
@@ -323,6 +323,11 @@ enum ThisMac {
             .takeRetainedValue() as? String, !uuid.isEmpty else { return nil }
         return hash(uuid)
     }()
+
+    /// What the person called this Mac, for the other devices to show.
+    nonisolated static var name: String {
+        (SCDynamicStoreCopyComputerName(nil, nil) as String?) ?? "Mac"
+    }
 
     nonisolated static func hash(_ uuid: String) -> String {
         SHA256.hash(data: Data(("search.sync.mac:" + uuid).utf8)).prefix(8).map { String(format: "%02x", $0) }.joined()
@@ -478,6 +483,20 @@ enum ICloudMerge {
     /// Joining: iCloud's spaces, then ours it doesn't have.
     static func union(spaces theirs: [Space], _ ours: [Space]) -> [Space] {
         theirs + ours.filter { mine in !theirs.contains { $0.id == mine.id } }
+    }
+
+    /// Ours as they go up: with those of the record that live in another
+    /// profile here (`away`), as it has them and where. Left out, they would
+    /// read as deleted, and every other Mac would delete them, sign-ins and
+    /// all.
+    static func carrying(_ ours: [Space], away: Set<UUID>, record: [Space]) -> [Space] {
+        let mine = Set(ours.map(\.id))
+        var out = ours
+        for (at, space) in record.enumerated() where away.contains(space.id) && !mine.contains(space.id) {
+            let after = record[..<at].last { before in out.contains { $0.id == before.id } }
+            out.insert(space, at: after.flatMap { before in out.firstIndex { $0.id == before.id } }.map { $0 + 1 } ?? 0)
+        }
+        return out
     }
 
     /// Another Mac's spaces met with ours, space by space (#520). `base` is
@@ -687,6 +706,13 @@ protocol ICloudLocal: AnyObject {
     /// The groups the open tabs are in (see ICloudMerge.groups).
     func openGroups(for pages: [DeviceTabs.Page]) -> [DeviceTabs.Group]?
     func spaces() -> [Space]
+    /// The spaces of other profiles, which don't sync, and those moved to
+    /// one, deleted there or not. One iCloud has was Personal's once
+    /// (SpaceMove).
+    func spacesAway() -> Set<UUID>
+    /// iCloud has, or is about to have, these: they stay in Personal from
+    /// now on (SpaceTrail).
+    func synced(_ spaces: Set<UUID>)
     /// `removing`: spaces here and not in `spaces` are deleted, as Delete
     /// Space does.
     func adopt(spaces: [Space], removing: Bool)
@@ -723,6 +749,9 @@ extension ICloudLocal {
     func misread() -> Bool { false }
     /// Nothing to copy, for the same.
     func copyLists() -> Bool { true }
+    /// None, for a stand-in with one profile.
+    func spacesAway() -> Set<UUID> { [] }
+    func synced(_ spaces: Set<UUID>) {}
     /// None, for a stand-in whose spaces each have their own.
     func pinsInEverySpace() -> [PinDef] { [] }
     /// None, for a stand-in that has no groups.
@@ -752,8 +781,7 @@ final class ICloudSync: ObservableObject {
     /// turned on again.
     nonisolated static let offKey = "icloud.off"
     /// Set when the switch was turned on in a build that could sync
-    /// (`turnOn`), and not by a choice that waited: what `start` goes by
-    /// while SyncDefault.asksFirst.
+    /// (`turnOn`), and not by a choice that waited: what `start` goes by.
     nonisolated static let askedKey = "icloud.sync.asked"
 
     /// Set from when Lun's data was to be deleted from iCloud until it was.
@@ -919,20 +947,23 @@ final class ICloudSync: ObservableObject {
 
     /// At launch: carries on if it was on.
     func start() {
-        guard on, available, engine == nil, !Sync.shared.on else { return }
+        guard on, available, engine == nil else { return }
         let saved = load()
         // A choice that waited: made on the welcome, on by default there,
-        // in a build that couldn't sync. Not taken up by the first build
-        // that can (SyncDefault.asksFirst): the switch reads off, and on is
-        // a click in Settings. Not a Mac that has synced: its ledger says
-        // it joined, or its switch was turned on where it could.
-        if SyncDefault.asksFirst, !defaults.bool(forKey: ICloudSync.askedKey), saved?.joined != true {
+        // in a build that couldn't sync. Never taken up by the first build
+        // that can, which may come months later: the switch reads off, and
+        // on is a click in Settings. Not a Mac that has synced: its ledger
+        // says it joined, or its switch was turned on where it could.
+        if !defaults.bool(forKey: ICloudSync.askedKey), saved?.joined != true {
             on = false
             defaults.removeObject(forKey: ICloudSync.onKey)
             return
         }
         if let saved {
             ledger = saved.claimed(by: mac)
+            // Its spaces, and those it may have had, were noted just before
+            // (SpaceTrail.settle, at launch).
+            ledger.noted = true
             if ledger != saved { save() }
         } else {
             ledger = ledger.fresh()
@@ -1022,7 +1053,7 @@ final class ICloudSync: ObservableObject {
 
     /// The switch turned on: always as a device joining.
     func turnOn() {
-        guard available, !on, !Sync.shared.on else { return }
+        guard available, !on else { return }
         on = true
         defaults.set(true, forKey: ICloudSync.onKey)
         defaults.set(true, forKey: ICloudSync.askedKey)
@@ -1030,7 +1061,7 @@ final class ICloudSync: ObservableObject {
         forgetErasing()
         // A new id each time: turning off took the old one's record away,
         // and two Macs cloned before ICloudLedger.mac part this way.
-        ledger = ICloudLedger(folders: true, mac: mac)
+        ledger = ICloudLedger(folders: true, mac: mac, noted: true)
         save()
         begin()
     }
@@ -1039,9 +1070,9 @@ final class ICloudSync: ObservableObject {
     /// build can reach iCloud; where it can't (a build not signed for it,
     /// a test run), the choice is kept and waits, with no engine and no
     /// error: Settings says why, as it does for the switch. A later build
-    /// that can starts it at launch (`start`). Never with the folder sync.
+    /// that can doesn't start it by itself (`start`).
     func turnOnOrWait() {
-        guard !on, !Sync.shared.on else { return }
+        guard !on else { return }
         if available { turnOn(); return }
         on = true
         defaults.set(true, forKey: ICloudSync.onKey)
@@ -1411,7 +1442,9 @@ final class ICloudSync: ObservableObject {
             // Mac had (see ICloudLedger.joining).
             if first { ledger.joining = (ledger.joining ?? []).union([key]) }
         }
-        put("spaces", spaces.map(ICloudMerge.forCloud), .spaces, nothing: ICloudMerge.isStart(spaces: spaces))
+        let listed = ICloudMerge.carrying(spaces, away: local.spacesAway(),
+                                          record: ledger.values["spaces"].flatMap { ICloudMerge.decode([Space].self, $0) } ?? [])
+        put("spaces", listed.map(ICloudMerge.forCloud), .spaces, nothing: ICloudMerge.isStart(spaces: spaces))
         let everySpace = local.pinsInEverySpace()
         for space in spaces {
             // The folders before the pins, as they are applied.
@@ -1865,7 +1898,9 @@ final class ICloudSync: ObservableObject {
             let folders = ICloudMerge.adopt(folders: theirs, local: mine, joining: joining)
             if folders != mine { local.adopt(pinFolders: folders, space: space) }
         } else if key == "spaces" {
-            guard let theirs = ICloudMerge.decode([Space].self, data) else { return }
+            guard let came = ICloudMerge.decode([Space].self, data) else { return }
+            // Not one that lives in another profile here: `publish` carries it.
+            let away = local.spacesAway(), theirs = came.filter { !away.contains($0.id) }
             let before = local.spaces()
             let met = joining ? ICloudMerge.union(spaces: theirs, before)
                 : ICloudMerge.merge(spaces: theirs, ours: before, base: base, theirsNewer: theirsNewer)
@@ -2173,8 +2208,15 @@ final class ICloudSync: ObservableObject {
     // MARK: kept on disk
 
     private var saving = false
+    /// The spaces `local` has been told have synced.
+    private var told: Set<UUID> = []
 
     private func save() {
+        // Before anything empties the ledger: the others have them still.
+        if let known = ledger.spaces, !known.isSubset(of: told) {
+            told.formUnion(known)
+            local.synced(known)
+        }
         guard file != nil, !saving else { return }
         saving = true
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) { [weak self] in
@@ -2277,16 +2319,12 @@ final class ICloudSync: ObservableObject {
     }
 
     /// The line under the switch.
-    func summary(folderSyncOn: Bool, otherwise: String) -> String {
+    func summary(otherwise: String) -> String {
         guard available else {
             // A signed build in a test run is a build that could: it says so.
             return Store.testing && ICloudSync.entitled ? "Off in a test run" : "Needs a build of Lun signed for iCloud"
         }
-        if folderSyncOn && !on { return "Turn off Sync Macs through a folder first" }
         guard on else { return erasing ? "Deleting Lun's data from iCloud…" : offReason ?? otherwise }
-        // Both on (from before the switches kept them apart): `start`
-        // leaves iCloud off, and says so here rather than "Checking".
-        if folderSyncOn && engine == nil { return "Not syncing while Sync Macs through a folder is on. Turn that off" }
         switch account {
         case .unknown: return problem ?? "Checking iCloud…"
         case .signedOut, .offForSearch, .restricted, .needsAttention, .unreachable:
@@ -2385,7 +2423,7 @@ enum ICloudAnswer: Equatable {
 /// and every ordinary window's open tabs.
 @MainActor
 final class MacSide: ICloudLocal {
-    var deviceName: String { Sync.macName }
+    var deviceName: String { ThisMac.name }
 
     func openTabs() -> [DeviceTabs.Page] {
         // Each tab's group while groups are on (idea 1093); off, none, and
@@ -2417,6 +2455,10 @@ final class MacSide: ICloudLocal {
 
     func spaces() -> [Space] { Spaces.read(profile: Profile.personalID) }
 
+    func spacesAway() -> Set<UUID> { Spaces.away(from: Profile.personalID) }
+
+    func synced(_ spaces: Set<UUID>) { SpaceTrail.note(spaces, in: Profile.personalID) }
+
     func adopt(spaces list: [Space], removing: Bool) {
         let before = spaces()
         if removing {
@@ -2445,8 +2487,8 @@ final class MacSide: ICloudLocal {
         Spaces.write(kept, profile: Profile.personalID)
     }
 
-    /// A space deleted on another Mac: as Delete Space does here (and as
-    /// the folder sync does, Sync.removeSpace).
+    /// A space deleted on another Mac: as Delete Space does here. The tabs
+    /// and pins can be brought back here (see BringBackSpace.swift).
     private func remove(_ space: Space) {
         let profile = Profile.personalID
         if let window = Browsers.all.first(where: { $0.profileID == profile && !$0.isPopup && $0.spaces.contains { $0.id == space.id } }) {
@@ -2502,6 +2544,7 @@ final class MacSide: ICloudLocal {
 
     func misread() -> Bool {
         _ = Spaces.read()
+        _ = SpaceTrail.read()
         Pins.load()
         PinFolders.load()
         defer { Store.misread = [] }

@@ -799,10 +799,10 @@ final class Bookmarks {
         NotificationCenter.default.post(name: Bookmarks.saved, object: self)
     }
 
-    /// The list was saved: Sync takes it to the other Macs.
+    /// The list was saved: ICloudSync takes it to the other devices.
     static let saved = Notification.Name("SearchBookmarksSaved")
 
-    /// The list as another Mac left it (see Sync.swift).
+    /// The list as another device left it (see ICloudSync.swift).
     func adopt(_ nodes: [Bookmark]) {
         guard nodes != roots else { return }
         roots = nodes

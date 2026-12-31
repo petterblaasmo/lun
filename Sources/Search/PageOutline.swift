@@ -272,6 +272,9 @@ extension PageScripts {
       var naming = 0;   // within a heading: its words are its name, not the section's
 
       function walk(parent) {
+        // What a box holds is said on its line, or kept back there: never
+        // from its own inside, whatever a world lets be seen (OwnWorlds).
+        if (parent.tagName === 'INPUT') return;
         var kids = parent.shadowRoot ? parent.shadowRoot.childNodes :
           parent.tagName === 'SLOT' ? parent.assignedNodes({ flatten: true }) : parent.childNodes;
         for (var i = 0; i < kids.length; i++) visit(kids[i]);
@@ -620,6 +623,8 @@ extension PageScripts {
         var opened = open_.length ? ' §' + open_.join(' §') : '';
         if (cutoff) tail.unshift('… ' + cutoff + ' more lines: ' + (mode === 'seek' ? 'max_lines ' + most * 2 :
           opened ? 'outline_page' + opened + ' max_lines ' + most * 2 + ', or find_in_page' : 'open a section (outline_page §name), or max_lines ' + most * 2));
+        var shut = printed.filter(closedIn).length;
+        if (shut) tail.push('(controls in a closed shadow root, where evaluate, selectors and an exported test can\'t reach: ' + shut + '; read_page marks them)');
         if (visited > LIMIT) tail.push('(a very large page: only its first ' + LIMIT + ' elements were looked at)');
         return JSON.stringify({ text: [head].concat(attn, body, tail).join('\n'), elements: printed.length, cut: cutoff });
       }

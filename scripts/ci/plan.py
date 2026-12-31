@@ -9,7 +9,8 @@ Writes to $GITHUB_OUTPUT:
 mode     `quick`, `full` or `build`. A draft pull request, and one stacked
          on another branch, gets a quick run: one Mac builds it and runs the
          classes scripts/ci/affected.py picks for the change. A pull request
-         marked ready, the nightly run and a run by hand get every class. A
+         marked ready, the nightly run and a run by hand get every class,
+         unless the one by hand names its own ($ONLY): a quick run too. A
          push to main only builds.
 classes  A quick run's classes, with spaces between.
 shards   The Macs a full run's tests are spread over, as a JSON list, or []
@@ -41,6 +42,9 @@ import affected
 
 ROOT = Path(__file__).resolve().parents[2]
 SILICON, INTEL = "macos-26", "macos-26-intel"
+# Apple silicon with macOS 27, as GitHub names them. By hand only: what is in
+# Lun for macOS 27 alone runs nowhere else.
+NEWEST = "xcode-27"
 # Macs GitHub runs at a time for one account.
 MACS = 5
 # Seconds of tests a quick run may pick, as the classes' times add up. Three
@@ -154,6 +158,9 @@ def main() -> int:
     if event == "push":
         mode = "build"
         said.append("A push to main: built, and the build kept for the pull requests after it.")
+    elif event == "workflow_dispatch" and (only := os.environ.get("ONLY", "").split()):
+        mode, classes = "quick", " ".join(only)
+        said.append(f"Quick run: the {len(only)} classes asked for, not the whole suite.")
     elif event == "pull_request" and (draft or base != "main"):
         # The merge commit's first parent is what the pull request merges into.
         times = json.loads((ROOT / "Tests/ci-times.json").read_text())
@@ -170,7 +177,7 @@ def main() -> int:
     except (subprocess.CalledProcessError, KeyError, ValueError) as error:
         # GitHub not answering is no reason not to test.
         runs, which, why, short = [], SILICON, f"Apple silicon (couldn't see what else is running: {error})", False
-    if asked := {"silicon": SILICON, "intel": INTEL}.get(os.environ.get("WANTS", "")):
+    if asked := {"silicon": SILICON, "intel": INTEL, "macos27": NEWEST}.get(os.environ.get("WANTS", "")):
         which, why, short = asked, f"{asked}, as asked", False
     spread = shards(len(runs)) if mode == "full" else []
     said.append(f"{len(runs)} other runs waiting or running; Macs: {why}.")

@@ -51,13 +51,17 @@ on:
         description: Test classes at a time on each Mac
         default: "3"
       mac:
-        description: Which of GitHub's Macs, as before a release for both chips
+        description: Which of GitHub's Macs, as before a release for both chips. macos27 has the newest macOS, the others 26
         type: choice
-        options: [any, silicon, intel]
+        options: [any, silicon, intel, macos27]
         default: any
+      classes:
+        description: Only these test classes, with spaces between, to try a fix. A quick run then, not the whole suite
+        default: ""
 
 concurrency:
-  group: ci-${{ github.event_name }}-${{ github.ref }}
+  # Runs by hand on different Macs don't wait for each other.
+  group: ci-${{ github.event_name }}-${{ github.ref }}-${{ inputs.mac }}
   # A newer push replaces the run on the older one, on a pull request and on
   # main alike: only the newest main needs to build. Marking a draft ready
   # replaces its quick run with the full one the same way.
@@ -92,6 +96,7 @@ jobs:
           DRAFT: ${{ github.event.pull_request.draft }}
           BASE: ${{ github.base_ref }}
           WANTS: ${{ inputs.mac }}
+          ONLY: ${{ inputs.classes }}
         run: python3 scripts/ci/plan.py
       - name: A note that Apple silicon is short
         # For the runs of the next hour (scripts/ci/plan.py).

@@ -413,7 +413,8 @@ def main():
         x, err = a.tool("open_tab", url=f"{BASE}/frames", live=True)
         shot, err = a.tool("screenshot", page=x.get("page"))
         about = json.loads(next((c["text"] for c in shot if c["type"] == "text"), "{}")) if not err else {}
-        t.ok("M2: the password, the frame and the closed root blacked out", about.get("blackedOut") == 3, about)
+        # A closed root of the page's own is read from macOS 27, and only its secrets are blacked out.
+        t.ok("M2: the password, the frame and the closed root blacked out", about.get("blackedOut") == (2 if sv.closed_roots() else 3), about)
         # Signed in as you, a frame's inside stays its own; in a headless
         # page, where nothing is yours, find_in_page looks in it too.
         found, err = a.tool("find_in_page", page=x.get("page"), words="inside")

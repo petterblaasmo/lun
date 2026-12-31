@@ -219,6 +219,15 @@ final class PinFoldersTests: XCTestCase {
         }, Array(0..<9))
     }
 
+    /// Eight levels, there and back through iCloud.
+    func testADeepTreeOfPinFoldersComesBackWhole() throws {
+        var deep: [PinFolder] = []
+        for level in 1...8 { deep.append(PinFolder(id: UUID(), name: "L\(level)", parent: deep.last?.id)) }
+        let record = try XCTUnwrap(ICloudMerge.encode(deep.map { ICloudMerge.forCloud($0) }))
+        let theirs = try XCTUnwrap(ICloudMerge.decode([PinFolder].self, record))
+        XCTAssertEqual(PinTree.sanitized(ICloudMerge.adopt(folders: theirs, local: [], joining: false)), deep)
+    }
+
     func testNestingGoesOnAndNeverInsideItself() {
         let deep = chain(5)
         let other = folder("Other"), inner = folder("Inner", in: other.id)
@@ -424,10 +433,9 @@ final class PinFoldersTests: XCTestCase {
         XCTAssertFalse(String(decoding: try XCTUnwrap(PinFolders.encode([UUID(): [folder("Plain")]])), as: UTF8.self).contains("pinsAbove"),
                        "a folder above every pin is written as it always was")
         // Synced, both ways.
-        let space = UUID()
-        let items = SyncItems.pinFolders([space: [work]])
-        XCTAssertEqual(SyncItems.applyPinFolders(items, space: space, local: []).first?.pinsAbove, [pin])
-        XCTAssertEqual(ICloudMerge.forCloud(work).pinsAbove, [pin])
+        let up = try XCTUnwrap(ICloudMerge.encode([ICloudMerge.forCloud(work)]))
+        let down = try XCTUnwrap(ICloudMerge.decode([PinFolder].self, up))
+        XCTAssertEqual(ICloudMerge.adopt(folders: down, local: [], joining: false).first?.pinsAbove, [pin])
     }
 
     // MARK: - a folder carried by its heading

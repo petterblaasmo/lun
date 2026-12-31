@@ -20,8 +20,9 @@ enum Web {
     /// as an app's embedded web view rather than a browser. Google answered
     /// that with a CAPTCHA every few searches, and refused sign-ins as "not
     /// secure" (24 Sep 2026). Only Search's passkey patch has to stand in
-    /// the page's own world, and nothing there leads back to it.
-    @MainActor static let world = WKContentWorld.world(name: "Search")
+    /// the page's own world, and nothing there leads back to it. From macOS
+    /// 27 it sees into the page's closed shadow roots too (OwnWorlds.swift).
+    @MainActor static let world = OwnWorlds.make("Search", closedRoots: true)
 
     /// The kinds of address a tab's page can have. Any other is a link for
     /// another app, and is handed to it (Browser.handOff).
@@ -132,8 +133,10 @@ enum Web {
     /// out of a private page is still signed in to whatever that page was.
     /// `extensions`: false for a coding agent's headless page, which none of
     /// your extensions, and what they know of you, ever sees.
+    /// `applePay`: whether this copy is signed for Apple Pay on websites; the
+    /// tests stand in for one that is (ApplePay.swift).
     static func configuration(shy: Bool = false, space: UUID? = nil, store: WKWebsiteDataStore? = nil,
-                              extensions: Bool = true) -> WKWebViewConfiguration {
+                              extensions: Bool = true, applePay: Bool = ApplePay.entitled) -> WKWebViewConfiguration {
         let config = WKWebViewConfiguration()
         // The real store, not the ephemeral one: staying signed in between
         // launches is the difference between a browser and a preview pane. A
@@ -195,6 +198,7 @@ enum Web {
             ClickIDs.apply(to: config.preferences, shy: shy)
         }
         HTTPSFirst.apply(to: config)
+        ApplePay.apply(to: config, entitled: applePay)
         // Answers only a site with Reach Servers on This Mac on (LocalServers.swift).
         MainActor.assumeIsolated { LocalServers.attach(config) }
         if Store.testing, !Store.measuring { config.preferences.inactiveSchedulingPolicy = .none }
@@ -1155,6 +1159,8 @@ final class Tab: ObservableObject, Identifiable, HandsKeysBack {
     private(set) var fieldTyped = ""
     /// A box that takes something other than a sign-in.
     enum Fill: Equatable {
+        /// A new password: one made up for it (StrongPassword).
+        case generate(NewPasswordBox)
         /// A detail on your own card in Contacts (MeCard): its kind, as
         /// autocomplete names it ("email", "postal-code"…), and the page's
         /// number for the box, which a pick has to find the caret still in.
@@ -1428,6 +1434,9 @@ final class Tab: ObservableObject, Identifiable, HandsKeysBack {
     /// it isn't offered a second place in Search's keychain. A keyed hash of
     /// the password, never the password.
     var appleFill: AppleFill?
+    /// The password last made up for this page (StrongPassword), so the one
+    /// it sends is known for it. A keyed hash, never the password.
+    var madePassword: MadePassword?
 
     /// A tab a script opened through the bench, beside yours. Signed in as
     /// you, so it sees what you see — but never selected for you, never in
@@ -1745,6 +1754,7 @@ final class Tab: ObservableObject, Identifiable, HandsKeysBack {
         web.onOpenStep = { [weak self] url, front in if let self { self.onOpenStep?(self, url, front) } }
         web.leave = leave
         web.wheelZoom.tab = self
+        web.pullToRefresh.tab = self
         web.onTouch = { [weak self] in
             self?.errand.used = true
             self?.uncover()
@@ -1984,6 +1994,7 @@ final class Tab: ObservableObject, Identifiable, HandsKeysBack {
     func notePDF() {
         let now = showsPDF
         if showingPDF != now { showingPDF = now }
+        built?.pullToRefresh.offer()
     }
 
     /// Whether the page is a PDF that WebKit draws itself (PageView.showsPDF).
@@ -2025,6 +2036,11 @@ final class Tab: ObservableObject, Identifiable, HandsKeysBack {
         if let drawsData {
             add(DataPages.script(drawsData), .atDocumentStart, mainFrameOnly: true, in: Web.world)
             add(DataPages.end, .atDocumentEnd, mainFrameOnly: true, in: Web.world)
+        }
+        // First, in every frame: what the scripts below may see of a closed
+        // shadow root (OwnWorlds). Nothing before macOS 27.
+        if OwnWorlds.closedRoots {
+            add(OwnWorlds.guarding, .atDocumentStart, mainFrameOnly: false, in: Web.world)
         }
         add(PopupGestureRelay.script, .atDocumentStart, mainFrameOnly: false, in: Web.world)
         add(ScrollRelay.script, .atDocumentEnd, mainFrameOnly: true, in: Web.world)
@@ -2501,7 +2517,10 @@ final class Tab: ObservableObject, Identifiable, HandsKeysBack {
     /// Whether the sign-in worked is only known afterwards: a page that
     /// comes back without a password box took it, one that still has the
     /// box refused it, and only the first is worth remembering.
-    private var sent: (host: String, user: String, password: String, clear: Bool, at: Date)?
+    private var sent: (host: String, user: String, password: String, clear: Bool, at: Date, origin: String?)?
+
+    /// The origin the login handed to `onCredentials` was sent from.
+    var sentOrigin: String?
 
     func sentSignIn(user: String, password: String) {
         // The host now, while the page is still the sign-in page: a moment
@@ -2512,7 +2531,34 @@ final class Tab: ObservableObject, Identifiable, HandsKeysBack {
         // A password page with no name on it: the name is the one the step
         // before was sent with.
         let user = user.isEmpty ? givenName() ?? "" : user
-        sent = (bare, user, password, pageAddress?.scheme?.lowercased() == "http", Date())
+        sent = (bare, user, password, pageAddress?.scheme?.lowercased() == "http", Date(),
+                pageAddress.flatMap(Self.origin(of:)))
+        noteMadeSent()
+    }
+
+    /// The made-up password went out: held on to again if it was said no to
+    /// after an earlier try.
+    private func noteMadeSent() {
+        guard let sent, let origin = sent.origin, let owner = delegate as? Browser,
+              madePassword?.matches(origin: origin, password: sent.password) == true else { return }
+        owner.madePasswords.hold(sent.password, user: sent.user, origin: origin, host: sent.host, tab: self, browser: owner, box: nil)
+        owner.madePasswords.sent(sent.password, user: sent.user, origin: origin, tab: self)
+    }
+
+    /// One was just put in the page, which may have sent it before this
+    /// side heard it was in.
+    func madeFilled() { noteMadeSent() }
+
+    /// Saved or said no to: the try it was sent with asks nothing more.
+    /// Saved, it is a login like any other from here on: one that Apple
+    /// Passwords took is known as filled in from there. Said no to and sent
+    /// once more, it is held again (noteMadeSent).
+    func madeAnswered(_ made: HeldPassword.Kept, saved: Bool, inApple user: String?) {
+        if sent?.password == made.password { sent = nil }
+        guard saved, madePassword?.matches(origin: made.origin, password: made.password) == true else { return }
+        madePassword = nil
+        guard let user else { return }
+        appleFill = AppleFill(host: made.host, user: user, password: made.password)
     }
 
     /// A form of this page's on its way out, as the browser is asked
@@ -2533,8 +2579,20 @@ final class Tab: ObservableObject, Identifiable, HandsKeysBack {
     /// server says no — and offering in between is offering a password that
     /// may be wrong.
     func settleSignIn(navigated: Bool = true) {
+        // A made-up password never seen going out, and its box gone with
+        // the page before: asked about, unsure.
+        if navigated, madePassword != nil {
+            built?.evaluateInSearch("!!(window.__officeForms && window.__officeForms.madeStays())") { [weak self] stays in
+                MainActor.assumeIsolated {
+                    guard let self, (stays as? Bool) != true else { return }
+                    (self.delegate as? Browser)?.madePasswords.left(self, unsentOnly: true)
+                }
+            }
+        }
         guard let sent else { return }
-        guard Date().timeIntervalSince(sent.at) < 45 else {
+        // A slow site's answer about a made-up password is still worth having.
+        guard Date().timeIntervalSince(sent.at) < 45
+            || madePassword?.matches(origin: sent.origin, password: sent.password) == true else {
             self.sent = nil
             return
         }
@@ -2557,6 +2615,13 @@ final class Tab: ObservableObject, Identifiable, HandsKeysBack {
                 if (still as? Bool) == true { return }
                 self.sent = nil
                 self.named = nil
+                // One made up for the page is kept only once the page is
+                // known to have moved on, not when it couldn't be asked.
+                if self.madePassword?.matches(origin: sent.origin, password: sent.password) == true, (still as? Bool) != false {
+                    self.sent = sent
+                    return
+                }
+                self.sentOrigin = sent.origin
                 self.onCredentials?(self, sent.host, sent.user, sent.password, sent.clear)
             }
         }
@@ -2578,6 +2643,21 @@ final class Tab: ObservableObject, Identifiable, HandsKeysBack {
     /// alone (see `fill`).
     func fillCode(_ code: String, onlyOn page: URL, done: ((Bool) -> Void)? = nil) {
         callForms("code(code)", ["code": code], onlyOn: page, done: done)
+    }
+
+    /// The first of `made` the page's own pattern takes, into the box it was
+    /// offered under and the one that repeats it, on that page alone. `done`
+    /// hears which one went in, or nil, and the name beside it.
+    func fillMade(_ made: [String], box: String, onlyOn page: URL, done: @escaping (String?, String) -> Void) {
+        guard let origin = Self.origin(of: page) else { done(nil, ""); return }
+        web.callInSearch("""
+            if (location.origin !== origin || !window.__officeForms) return null;
+            var at = window.__officeForms.generate(box, made);
+            return { at: at, user: at < 0 ? '' : window.__officeForms.madeFor() };
+            """, arguments: ["origin": origin, "box": box, "made": made]) { at in
+            let said = at as? [String: Any]
+            done((said?["at"] as? Int).flatMap { made.indices.contains($0) ? made[$0] : nil }, said?["user"] as? String ?? "")
+        }
     }
 
     /// A first step's name alone, picked from the accounts under its box.
@@ -3696,6 +3776,8 @@ final class Tab: ObservableObject, Identifiable, HandsKeysBack {
         typedVisit = nil
         passingVeils = []
         seekingTwin = false
+        // Closed, put down or asleep with a made-up password in its page.
+        if madePassword != nil { ((delegate as? Browser)?.madePasswords ?? .shared).left(self) }
         sent = nil
         popupGesture.clear()
         if !blockedPopups.isEmpty { blockedPopups = [] }
@@ -4815,6 +4897,7 @@ final class PageView: WKWebView, DraftHolder {
 
     override func viewDidMoveToWindow() {
         super.viewDidMoveToWindow()
+        pullToRefresh.offer()
         gateTrackingAreas()
         // An agent's page out of the room, in your window as a tab of
         // yours: hidden again when that window is covered, as any page, so
@@ -5284,6 +5367,9 @@ final class PageView: WKWebView, DraftHolder {
     /// ⌘ and a notch of the wheel zoom the page (WheelZoom.swift).
     private(set) lazy var wheelZoom = WheelZoom(self)
 
+    /// Pulled down past its top, the page is loaded again (PullToRefresh.swift).
+    private(set) lazy var pullToRefresh = PullToRefresh(self)
+
     /// A step of a glided notch, straight to WebKit: it is no swipe.
     func glide(_ event: NSEvent) {
         super.scrollWheel(with: event)
@@ -5291,6 +5377,7 @@ final class PageView: WKWebView, DraftHolder {
 
     override func scrollWheel(with event: NSEvent) {
         onTouch?()
+        pullToRefresh.felt(event.phase)
         // Not the fingers that tapped twice, still resting there or lifting.
         if event.scrollingDeltaX != 0 || event.scrollingDeltaY != 0 { smartZoom.stop() }
         if wheelZoom.take(event) { return }

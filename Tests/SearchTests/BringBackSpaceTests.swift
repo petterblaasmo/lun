@@ -275,7 +275,7 @@ final class BringBackSpaceTests: XCTestCase {
         var space = back.space
         space.id = work.id
         XCTAssertEqual(space, work, "its name, icon, look and sign-in choice")
-        // Neither sync can take any of it for what was deleted.
+        // The sync can take none of it for what was deleted.
         let old = Set(pins.map(\.id) + folders.map(\.id) + pins.compactMap(\.pair))
         XCTAssertTrue(old.isDisjoint(with: back.pins.map(\.id) + back.folders.map(\.id) + back.pins.compactMap(\.pair)))
         XCTAssertEqual(back.pins.map(\.title), pins.map(\.title))
@@ -583,20 +583,11 @@ final class BringBackSpaceTests: XCTestCase {
         Session.write(now: true, space: Space.firstID, Session.Shape(tabs: [], active: 0))
     }
 
-    /// The folder's, in a profile with no window open; and deleting that
-    /// profile leaves nothing of it to bring back.
-    func testASpaceAnotherMacDeletedInTheFolderIsKept() throws {
+    /// Deleting a profile leaves nothing of it to bring back.
+    func testADeletedProfilesSpacesAreForgotten() throws {
         let profile = Profiles.shared.add(named: "Studio")
-        var gone = work
-        gone.profile = profile.id
-        Spaces.write(Spaces.read() + [gone])
-        Session.write(now: true, space: gone.id, Session.Shape(tabs: [tab("one")], active: 0))
-        let live = Sync.items(of: profile.id, base: [:]).filter { !$0.key.contains(gone.id.uuidString) }
-        Sync.apply(live, to: profile)
-        XCTAssertEqual(Spaces.read(profile: profile.id).map(\.id), [profile.home])
-        let kept = try XCTUnwrap(Backups.own.deletedSpaces().first)
-        XCTAssertTrue(kept.bySync)
-        XCTAssertEqual(kept.profile, profile.id)
+        let gone = Space(id: UUID(), name: "Gone", colour: 0, sharesSignIns: true, profile: profile.id)
+        XCTAssertTrue(Backups.own.keep(deletedSpace(gone), bySync: false))
         XCTAssertTrue(Backups.own.keep(deletedSpace(), bySync: false))
         Profiles.shared.delete(profile.id)
         XCTAssertEqual(Backups.own.deletedSpaces().map(\.profile), [Profile.personalID])

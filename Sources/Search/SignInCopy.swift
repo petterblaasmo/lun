@@ -61,11 +61,15 @@ enum SignInStart: CaseIterable {
 
     /// The line under the choice. A space with sign-ins of its own has its
     /// own history too (Spaces.history), but never its own bookmarks or
-    /// extensions: those are its profile's, and it is here, taken for the
-    /// one, that the other was missed (#1958). `home`: the space the copy is of, by name,
-    /// where "your other spaces" could be taken for another (SignInCopy.home).
-    func saying(home: String? = nil) -> String {
+    /// extensions: those are its profile's. It says so, as such a space was
+    /// taken for a profile (#1958). `home`: the name of the space the copy is
+    /// of, where "your other spaces" could mean another (SignInCopy.home).
+    /// `apart`: every space of the profile has sign-ins of its own, as in
+    /// one made from a space (SpaceMove), so there are none to share or copy.
+    func saying(home: String? = nil, apart: Bool = false) -> String {
         switch self {
+        case .shared where apart: "Its own tabs and pins. " + SignInStart.noneShared
+        case .copied where apart: "Its own sign-ins and history. " + SignInStart.noneShared
         case .shared: "Its own tabs and pins. Signed in wherever your other spaces are."
         case .copied:
             "Its own sign-ins and history, starting with a copy of the sign-ins in "
@@ -74,6 +78,9 @@ enum SignInStart: CaseIterable {
         case .fresh: "Its own sign-ins and history, starting signed out. " + SignInStart.stillShared
         }
     }
+
+    /// The store the profile's spaces would share is empty (Profiles.store).
+    static let noneShared = "Your other spaces keep their sign-ins to themselves, so it starts signed out."
 
     /// What no space has of its own, and what does.
     static let stillShared = "Bookmarks and extensions stay shared: a profile has its own."
@@ -89,6 +96,12 @@ enum SignInCopy {
     static func home(among spaces: [Space], owns: (UUID) -> Bool) -> String? {
         guard spaces.contains(where: { owns($0.id) }) else { return nil }
         return spaces.first { !owns($0.id) }?.name
+    }
+
+    /// Whether no space shares its sign-ins, so that a new one has none to
+    /// share or to copy.
+    static func apart(_ spaces: [Space], owns: (UUID) -> Bool) -> Bool {
+        !spaces.isEmpty && spaces.allSatisfy { owns($0.id) }
     }
 
     /// What is copied of a store's cookies: every one that can be set back as

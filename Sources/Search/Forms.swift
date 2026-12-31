@@ -99,10 +99,12 @@ final class FormRelay: NSObject, WKScriptMessageHandler {
                     // `wide` then means it says so, rather than a guess.
                     // A box for a detail of your own: what hangs from it is
                     // your card in Contacts, not an account.
+                    // A box for a new password, in the page itself alone.
+                    let new = message.frameInfo.isMainFrame ? (body["generate"] as? [String: Any]).flatMap(Self.newPassword) : nil
                     tab?.fieldFocused(CGRect(x: x, y: y, width: w, height: h), passwords: body["passwords"] as? Bool ?? true,
                                       name: body["name"] as? Bool ?? false, wide: body["wide"] as? Bool ?? true,
                                       code: body["code"] as? Bool ?? false, typed: body["typed"] as? String ?? "",
-                                      fill: card.map { .card($0, box: body["box"] as? Int ?? 0) }
+                                      fill: new.map { .generate($0) } ?? card.map { .card($0, box: body["box"] as? Int ?? 0) }
                                         ?? (body["contact"] as? String).map { .contact($0, box: body["box"] as? Int ?? 0) })
                 } else {
                     tab?.fieldFocused(nil)
@@ -118,6 +120,12 @@ final class FormRelay: NSObject, WKScriptMessageHandler {
                 break
             }
         }
+    }
+
+    nonisolated static func newPassword(_ said: [String: Any]) -> NewPasswordBox? {
+        guard let id = said["id"] as? String, !id.isEmpty else { return nil }
+        return NewPasswordBox(id: id, rules: (said["rules"] as? String).map { String($0.prefix(1000)) },
+                              minLength: said["min"] as? Int, maxLength: said["max"] as? Int)
     }
 
     /// Whether a frame's origin is the page's own: scheme, host and port,
@@ -266,7 +274,11 @@ final class FormRelay: NSObject, WKScriptMessageHandler {
     })();
     """
 
-    static let script = """
+    static let script = ApplePasswords.holdsBrowserEntitlement ? making : script(making: false)
+    /// With what makes up a password for a new account (StrongPassword).
+    static let making = script(making: true)
+
+    private static func script(making: Bool) -> String { """
     (function () {
       // Search's own forms object carries this; a page's frame named
       // "__officeForms" is reachable by that name too, and doesn't.
@@ -1156,7 +1168,11 @@ final class FormRelay: NSObject, WKScriptMessageHandler {
         if (!isFrame(a)) return null;
         return formsOf(a) || false;
       }
+      // The box a made-up password would go in, if any.
+      var generation = null;
+      \(making ? StrongPassword.finding : "")
       window.__officeForms = {
+        \(making ? StrongPassword.calls : "")
         fill: function (user, password) {
           var frame = inFrame();
           if (frame === false) return false;
@@ -1264,6 +1280,7 @@ final class FormRelay: NSObject, WKScriptMessageHandler {
         // goes with its own name, not a sign-up form's above it.
         var last = lastTyped();
         if (last && last.isConnected && last !== both.pass) both = pair(last) || both;
+        \(making ? StrongPassword.sending : "")
         if (!both.pass.value || !touched.has(both.pass)) return false;
         say(both.user ? both.user.value : '', both.pass.value);
         return true;
@@ -1470,6 +1487,7 @@ final class FormRelay: NSObject, WKScriptMessageHandler {
           var seen = judge(el);
           var coded = !seen && codeBox(el);
           // A sign-in frame of another origin: its sign-in boxes alone.
+          \(making ? "generation = !seen && !coded && !remote ? generationFor(el) : null;" : "")
           var c = !seen && !coded && !remote ? cardsOn() : null;
           var card = c ? c.verdict(el) : null;
           // What the name box holds as the caret comes to it. From then on
@@ -1494,7 +1512,7 @@ final class FormRelay: NSObject, WKScriptMessageHandler {
         var passwords = !!verdict;
         var name = !!(verdict && verdict.name);
         var wide = code ? judged.sure : !verdict || verdict.wide;
-        if (passwords || code || contact || card || forPasskeys(el)) {
+        if (passwords || generation || code || contact || card || forPasskeys(el)) {
           // A sign-in frame of another origin can't see where it sits on
           // the page: its box is said within it, and the page adds that.
           var r = el.getBoundingClientRect(), at = framed && !remote ? offset() : { x: 0, y: 0 };
@@ -1508,7 +1526,7 @@ final class FormRelay: NSObject, WKScriptMessageHandler {
         // another origin: the page doesn't speak for that one's boxes
         // (FormRelay), so it says the caret left.
         if (framed && !remote && !rect && !document.hasFocus()) return;
-        var now = typing + (rect ? ' ' + passwords + ' ' + name + ' ' + wide + ' ' + code + ' ' + contact + ' ' + card + ' ' + rect.x + ' ' + rect.y + ' ' + rect.w + ' ' + rect.h + ' ' + typed : '');
+        var now = typing + (rect ? ' ' + passwords + ' ' + name + ' ' + wide + ' ' + code + ' ' + contact + ' ' + card + ' ' + (generation && generation.id) + ' ' + rect.x + ' ' + rect.y + ' ' + rect.w + ' ' + rect.h + ' ' + typed : '');
         if (scrolled === true && now === said) return;
         said = now;
         // One that is gone since was in another form too.
@@ -1527,6 +1545,7 @@ final class FormRelay: NSObject, WKScriptMessageHandler {
           code: code,
           contact: contact,
           card: card,
+          \(making ? "generate: generation && { id: generation.id, rules: generation.rules, min: generation.min, max: generation.max }," : "")
           box: card ? cards.idOf(el) : contact ? boxId(el) : null,
           typed: typed
         });
@@ -1570,6 +1589,8 @@ final class FormRelay: NSObject, WKScriptMessageHandler {
       // this runs before the page's own listeners, and a page that makes the
       // box its password's on the first letter would have that letter said.
       document.addEventListener('input', function (e) {
+        // Something in the box: no longer one to make a password up for.
+        \(making ? "if (generation && boxOf(e) === judged.el()) { caret(); return; }" : "")
         if (!e.isTrusted || !judged.named || boxOf(e) !== judged.el()) return;
         var el = judged.el();
         if (!stillNamed()) { caret(true); return; }
@@ -1583,5 +1604,5 @@ final class FormRelay: NSObject, WKScriptMessageHandler {
       document.addEventListener('mouseup', function () { setTimeout(caret, 0); }, true);
       caret();
     })();
-    """
+    """ }
 }

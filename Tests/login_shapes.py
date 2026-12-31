@@ -68,6 +68,12 @@ PAGES = {
                'constructor() { super(); this.attachShadow({mode: "open"}).innerHTML ='
                '\'<form action="/done" method="post"><input id="u" name="username" type="text">'
                '<input id="p" name="password" type="password"><button>Sign in</button></form>\'; } });</script>',
+    # The same in a closed one, which Lun sees into from macOS 27; the page
+    # keeps the root for the checks to reach its boxes by.
+    "/closed": '<x-login></x-login><script>customElements.define("x-login", class extends HTMLElement {'
+               'constructor() { super(); this.kept = this.attachShadow({mode: "closed"}); this.kept.innerHTML ='
+               '\'<form action="/done" method="post"><input id="u" name="username" type="text">'
+               '<input id="p" name="password" type="password"><button>Sign in</button></form>\'; } });</script>',
     # A design system's inputs (UI5, Lightning): each box in a shadow root
     # of its own, in a form of the page's.
     "/shadow-split": '<form action="/done" method="post"><x-input kind="text" name="username" label="Username"></x-input>'
@@ -224,6 +230,15 @@ def main():
         blur(tab)
         t.ok("/shadow: so does the name box", offered(focus(tab, f"{root}.getElementById('u')")), acc())
         pick_fills(t, tab, "/shadow", f"{root}.getElementById('u')", f"{root}.getElementById('p')")
+
+        if sv.closed_roots():
+            tab = open_page(base, "/closed")
+            root = "document.querySelector('x-login').kept"
+            t.ok("/closed: the password box in a closed shadow root offers it",
+                 offered(focus(tab, f"{root}.getElementById('p')")), acc())
+            blur(tab)
+            t.ok("/closed: so does the name box", offered(focus(tab, f"{root}.getElementById('u')")), acc())
+            pick_fills(t, tab, "/closed", f"{root}.getElementById('u')", f"{root}.getElementById('p')")
 
         tab = open_page(base, "/shadow-split")
         box = lambda n: f"document.querySelectorAll('x-input')[{n}].shadowRoot.querySelector('input')"
