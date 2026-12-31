@@ -1,4 +1,5 @@
 import Foundation
+import os
 import SQLite3
 import XCTest
 @testable import Search
@@ -568,6 +569,23 @@ final class LongHistoryTests: XCTestCase {
         History.remove(stem + ".json")
         Disk.drain()
         XCTAssertEqual(left(stem).map(\.lastPathComponent), [], "one never opened in this run")
+    }
+
+    /// The day's copy goes before `retire` returns, however busy the file's
+    /// queue is: a Lun that quits right after leaves none behind.
+    func testADeletedHistorysCopyIsGoneAtOnce() {
+        let begun = DispatchSemaphore(value: 0), on = DispatchSemaphore(value: 0)
+        let dropped = OSAllocatedUnfairLock(initialState: 0)
+        let history = LongHistory(file: long, copy: { keep in
+            if keep { begun.signal(); on.wait() } else { dropped.withLock { $0 += 1 } }
+        })
+        history.hand(.catchUp([]), within: 0)
+        XCTAssertEqual(begun.wait(timeout: .now() + 10), .success, "its queue is held in the copy")
+        history.retire()
+        XCTAssertEqual(dropped.withLock { $0 }, 1)
+        on.signal()
+        history.close()
+        XCTAssertEqual(dropped.withLock { $0 }, 2, "and once more behind it")
     }
 
     /// Damaged where nobody has looked, and found to be so only when the file
