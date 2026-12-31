@@ -91,15 +91,15 @@ enum WhatsNew {
         Release(
             version: "0.7.5",
             date: "31 December",
-            headline: "The same Lun on every Mac.",
-            lead: "Tabs, pins, spaces and bookmarks follow you between your Macs, through your own iCloud. Turn it on in Settings › General.",
+            headline: "Move a space, sign-ins and all.",
+            lead: "Give a space to another profile, or make it one of its own. Its tabs, pins, sign-ins and history come along.",
             painting: "hertervig-coast-900.webp",
             features: [
-                Feature(symbol: "icloud", title: "Sync with iCloud", line: "Your tabs, pins, spaces and bookmarks on all your Macs"),
-                Feature(symbol: "person.crop.square", title: "Move to Profile", line: "Give a space to another profile, or make it one of its own"),
+                Feature(symbol: "person.crop.square", title: "Move to Profile", line: "Right-click a space that has sign-ins of its own"),
                 Feature(symbol: "arrow.clockwise", title: "Pull to reload", line: "On macOS 27, pull a page down past its top"),
+                Feature(symbol: "text.magnifyingglass", title: "More of a page", line: "On macOS 27, find and saved passwords reach further in"),
             ],
-            more: ["On macOS 27, saved passwords and find reach more of a page", "Syncing through a folder is gone, and your files are kept"]
+            more: ["Undo puts a moved space back", "Syncing through a folder is gone, and your files are kept"]
         ),
         Release(
             version: "0.7.4",

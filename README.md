@@ -173,7 +173,7 @@ A build of your own is signed ad hoc, so passkeys and iCloud sync stay off.
 | History, bookmarks, tabs | `~/Library/Application Support/Lun/` |
 | Cookies and site data | WebKit's store for the app |
 
-Lun has no server of its own: no account and no telemetry. In a new Lun, Sync with iCloud is on in the welcome, where you can turn it off before anything goes; in a Lun you had before it is off until you turn it on. While it is on, tabs, pins, spaces, bookmarks, a few settings and the last 500 places in this Mac's history go to your own iCloud. Nobody who makes Lun can read them there, and with Advanced Data Protection on for your Apple Account, neither can Apple.
+Lun has no server of its own: no account and no telemetry. Sync with iCloud is off until you turn it on. Then tabs, pins, spaces, bookmarks, a few settings and the last 500 places in this Mac's history go to your own iCloud. Nobody who makes Lun can read them there, and with Advanced Data Protection on for your Apple Account, neither can Apple.
 
 The main things Lun asks for by itself:
 

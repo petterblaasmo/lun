@@ -7,11 +7,10 @@ import SystemConfiguration
 
 // Sync with iCloud: the same open tabs, pins, spaces, bookmarks and a few
 // settings on this Mac, Search on the iPhone, and other Macs, through the
-// person's own iCloud. On for a new install once the welcome is left, off
-// for anyone who had Search before until they turn it on (SyncDefault.swift;
-// Settings › General › Sync with iCloud, or the What's New card). The rules
-// are SYNC.md, followed to the letter. It is the only copy, for the iPhone's
-// app too: a rule changes there first, then in both apps.
+// person's own iCloud. Off for everybody until they turn it on, in the
+// welcome or in Settings › General › Sync with iCloud (SyncDefault.swift).
+// The rules are SYNC.md, followed to the letter. It is the only copy, for the
+// iPhone's app too: a rule changes there first, then in both apps.
 //
 //   - CloudKit container iCloud.com.lunbrowser.lun, the private
 //     database, one zone "Search", one record type "Item". CKSyncEngine.

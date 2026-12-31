@@ -11,10 +11,11 @@ import SwiftUI
 /// under it goes on without. Nothing is written smaller than can be read, or
 /// in the grey kept for rules and switches.
 ///
-/// The first page also holds Sync with iCloud and Handoff, on for a new
-/// install (SyncDefault.swift): there, before Skip or Get Started, so nobody
-/// leaves without having seen them. They take effect when the welcome is
-/// left, however it is; nothing goes anywhere while it is up.
+/// The first page also holds Sync with iCloud, off until it is turned on, and
+/// Handoff, on for a new install (SyncDefault.swift): there, before Skip or
+/// Get Started, so nobody leaves without having seen them. They take effect
+/// when the welcome is left, however it is; nothing goes anywhere while it is
+/// up.
 struct WelcomePanel: View {
     @ObservedObject var browser: Browser
     @ObservedObject var prefs: Preferences

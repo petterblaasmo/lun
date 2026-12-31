@@ -1,9 +1,9 @@
 import XCTest
 @testable import Search
 
-/// Sync with iCloud and Handoff on for a new install, left as they were for
-/// one from before (SyncDefault.swift), and nothing started before the
-/// welcome is left. Each case in a settings suite of its own, removed
+/// Sync with iCloud off and Handoff on for a new install, both left as they
+/// were for one from before (SyncDefault.swift), and nothing started before
+/// the welcome is left. Each case in a settings suite of its own, removed
 /// afterwards; CloudKit never runs (ICloudSyncTests' stand-ins).
 @MainActor
 final class SyncDefaultTests: XCTestCase {
@@ -46,10 +46,10 @@ final class SyncDefaultTests: XCTestCase {
 
     // MARK: - new or not
 
-    func testAFreshInstallStartsWithBothOn() {
-        XCTAssertTrue(starts() == (true, true))
+    func testAFreshInstallStartsWithSyncOffAndHandoffOn() {
+        XCTAssertTrue(starts() == (false, true))
         XCTAssertEqual(store.string(forKey: SyncDefault.key), SyncDefault.new)
-        // Nothing is on yet: only the welcome's switches are.
+        // Nothing is on yet: only the welcome's switch for Handoff is.
         XCTAssertNil(store.object(forKey: ICloudSync.onKey))
         XCTAssertNil(store.object(forKey: "handoff"))
     }
@@ -59,7 +59,7 @@ final class SyncDefaultTests: XCTestCase {
         // What the first launch leaves behind before the welcome is left.
         store.set(true, forKey: "passkeys.for")
         store.set("{{0, 0}, {1200, 800}}", forKey: "NSWindow Frame search")
-        XCTAssertTrue(starts(ranBefore: true) == (true, true))
+        XCTAssertTrue(starts(ranBefore: true) == (false, true))
     }
 
     func testOnceWelcomedTheSwitchesStartAsTheyAre() {
@@ -128,7 +128,7 @@ final class SyncDefaultTests: XCTestCase {
         _ = starts()
         let engine = ICloudSyncTests.FakeEngine()
         let icloud = sync(engine: engine)
-        // The welcome is up, its switches on: nothing runs, nothing is kept.
+        // The welcome is up, both switches turned on: nothing runs, nothing is kept.
         XCTAssertFalse(icloud.on)
         XCTAssertFalse(icloud.isScheduled)
         XCTAssertTrue(engine.saved.isEmpty && engine.fetches == 0)
@@ -217,9 +217,8 @@ final class SyncDefaultTests: XCTestCase {
         XCTAssertTrue(starts(ranBefore: true) == (false, false))
     }
 
-    /// Everyone who installed Lun while the welcome's switch started off
-    /// (from 29 Nov 2026 until it was offered) and left it so. They are new as
-    /// SyncDefault counts it, and past the welcome.
+    /// Everyone who installed Lun and left the welcome's switch off, as it
+    /// starts. They are new as SyncDefault counts it, and past the welcome.
     func testAnUpdateStartsNothingForANewInstallThatLeftTheSwitchOff() {
         _ = starts()
         let prefs = Shared.prefs
@@ -298,9 +297,8 @@ final class SyncDefaultTests: XCTestCase {
     func testSettingsSaysWhoHasItOnAndWhoCanReadIt() throws {
         let row = try XCTUnwrap(SettingsIndex.items.first { $0.id == "icloud" })
         let more = try XCTUnwrap(row.more)
-        XCTAssertTrue(more.contains("In a new Lun its switch is on in the welcome"), more)
-        XCTAssertTrue(more.contains("in a Lun you had before it is off until you turn it on"), more)
-        XCTAssertFalse(more.contains("here or in the welcome"), more)
+        XCTAssertTrue(more.contains("Off until you turn it on, here or in the welcome"), more)
+        XCTAssertFalse(more.contains("is on in the welcome"), more)
         XCTAssertTrue(more.contains("with Advanced Data Protection on for your Apple Account, neither can Apple"), more)
         XCTAssertFalse(more.lowercased().contains("end to end") || more.lowercased().contains("end-to-end"), more)
     }

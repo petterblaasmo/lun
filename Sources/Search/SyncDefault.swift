@@ -1,16 +1,23 @@
 import Foundation
 
-/// Sync with iCloud and Handoff, on for a new install (Drice, 22 Nov 2026),
-/// as on the iPhone, so people find their tabs there without looking for a
-/// switch. Nobody already using Search finds either turned on by an update:
-/// they keep what they had, and a switch left on in a build that couldn't
-/// sync isn't taken up by a later one that can (ICloudSync.start).
+/// Where Sync with iCloud and Handoff start. Sync is off for everybody until
+/// they turn its switch on: it has had no test between two Macs against the
+/// real iCloud, and what can go wrong there is one Mac's pins or spaces
+/// replaced by another's (the owner's choice, 29 Nov and again 31 Dec 2026).
+/// Handoff is on for a new install. Nobody already using Lun finds either
+/// turned on by an update: they keep what they had, and a switch left on in a
+/// build that couldn't sync isn't taken up by a later one that can
+/// (ICloudSync.start).
 ///
-/// A new install meets the two switches, on, on the welcome's first page
+/// A new install meets the two switches on the welcome's first page
 /// (Welcome.swift), and nothing starts before the welcome is left: Skip,
 /// Start browsing or any way out of it. Quit during the welcome and nothing
 /// has synced or been handed off; the welcome comes back at the next launch,
-/// switches on again.
+/// its switches as they started.
+///
+/// To start sync on for a new install once two Macs have been tried, it is
+/// `starts` below, and the words in Settings' row ("icloud" in
+/// SettingsIndex), README.md and SYNC.md.
 ///
 /// New or not is settled once, the first time a build with this runs, and
 /// written down, so a new install's second launch (which finds the lines the
@@ -37,11 +44,12 @@ enum SyncDefault {
 
     static func isNew(_ store: UserDefaults) -> Bool { store.string(forKey: key) == new }
 
-    /// Where the welcome's two switches start: on for a new install that
-    /// hasn't been through the welcome yet; otherwise as they are, so the
-    /// welcome opened again from the menu changes nothing unless asked.
+    /// Where the welcome's two switches start: sync off and Handoff on for a
+    /// new install that hasn't been through the welcome yet; otherwise as
+    /// they are, so the welcome opened again from the menu changes nothing
+    /// unless asked.
     static func starts(new: Bool, welcomed: Bool, syncOn: Bool, handoffOn: Bool) -> (sync: Bool, handoff: Bool) {
-        new && !welcomed ? (true, true) : (syncOn, handoffOn)
+        new && !welcomed ? (false, true) : (syncOn, handoffOn)
     }
 
     /// The same, for this Mac as it stands.
