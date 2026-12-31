@@ -445,7 +445,7 @@ final class StrongPasswordTests: XCTestCase {
         configuration.websiteDataStore = .nonPersistent()
         configuration.userContentController.add(heard, contentWorld: Web.world, name: FormRelay.name)
         configuration.userContentController.addUserScript(
-            WKUserScript(source: FormRelay.script, injectionTime: .atDocumentEnd, forMainFrameOnly: true, in: Web.world))
+            WKUserScript(source: FormRelay.making, injectionTime: .atDocumentEnd, forMainFrameOnly: true, in: Web.world))
         let web = WKWebView(frame: NSRect(x: 0, y: 0, width: 900, height: 700), configuration: configuration)
         web.navigationDelegate = loaded
         await withCheckedContinuation { done in
