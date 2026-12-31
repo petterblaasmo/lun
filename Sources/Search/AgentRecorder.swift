@@ -59,7 +59,7 @@ extension PageScripts {
         else if (el.isContentEditable) out.before = squash(el.innerText).slice(0, 300);
       }
       if (/^(INPUT|TEXTAREA|SELECT)$/.test(el.tagName)) {
-        var label = el.labels && el.labels.length ? squash(el.labels[0].innerText) : '';
+        var label = el.labels && el.labels.length ? squash(labelled(el.labels[0])) : '';
         if (label) out.label = label;
         var placeholder = squash(el.getAttribute('placeholder'));
         if (placeholder) out.placeholder = placeholder;
