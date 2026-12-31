@@ -57,6 +57,10 @@ class Server(BaseHTTPRequestHandler):
 
 
 def pull(id, dy=0, dx=0, steps=24, ms=500): return sv.cmd({"do": "wheel", "id": id, "dy": dy, "dx": dx, "steps": steps, "ms": ms})
+# A page follows the fingers at about a twentieth, and the Mac asks for a reload
+# once it is some 100 points down (measured on macOS 27.0.1): 600 points of
+# fingers take it 45 down, 5000 take it 215.
+FAR, SHORT = 5000, 600
 def still(id): return pull(id, 0, 0, 2, 1)
 def until(check, within=8):
     end = time.time() + within
@@ -82,7 +86,7 @@ def main():
         t.ok("the page has the Mac's control" if NEW else "before macOS 27 there is none", said["refresh"] == NEW, said)
 
         was = asked.count("/plain")
-        said = pull(id, 600)
+        said = pull(id, FAR)
         if NEW:
             t.ok("pulled far, it is loaded again", until(lambda: asked.count("/plain") == was + 1), (asked, said))
             t.ok("and its spinner stops", until(lambda: not still(id)["refreshing"]), still(id))
@@ -93,24 +97,24 @@ def main():
             t.ok("and a pull does nothing", asked.count("/plain") == was, asked)
 
         was = asked.count("/plain")
-        pull(id, 24); time.sleep(1.5)
+        pull(id, SHORT); time.sleep(1.5)
         t.ok("pulled a little: nothing", asked.count("/plain") == was, asked)
         sv.ev(id, "scrollTo(0, 2000)"); time.sleep(0.3)
-        pull(id, 400); time.sleep(1.5)
+        pull(id, 1500); time.sleep(1.5)
         t.ok("scrolled up, not to the top: nothing", asked.count("/plain") == was and sv.ev(id, "scrollY") > 0, (asked, sv.ev(id, "scrollY")))
         sv.ev(id, "scrollTo(0, 0)"); time.sleep(0.3)
-        pull(id, 0, 300); time.sleep(1.5)
+        pull(id, 0, FAR); time.sleep(1.5)
         t.ok("sideways: nothing", asked.count("/plain") == was, asked)
 
         id = page("/slow")
-        pull(id, 600)
+        pull(id, FAR)
         if NEW:
             t.ok("while the page is on its way the spinner turns", still(id)["refreshing"], asked)
             t.ok("and stops when it is there", until(lambda: not still(id)["refreshing"]), asked)
 
         for path, why in (("/kept", "a page that keeps its overscroll"), ("/list", "a list under the pointer")):
             id = page(path); was = asked.count(path)
-            pull(id, 600); time.sleep(1.5)
+            pull(id, FAR); time.sleep(1.5)
             t.ok(f"{why}: nothing, and no spinner left turning", asked.count(path) == was and not still(id)["refreshing"], (asked, still(id)))
     finally:
         sv.finish()

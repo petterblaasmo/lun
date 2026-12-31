@@ -7,11 +7,11 @@ import WebKit
 // NSRefreshController, which WKWebView takes since macOS 27.0. The SDK shows
 // that property only to an app that needs macOS 27, and an older SDK has no
 // such class at all, so both are asked for by name; anywhere else there is
-// nothing here. Not tried on a Mac yet: Lun was written on macOS 26.6.
+// nothing here. (macOS 27.0.1: it asks once the page is some 100 points down.)
 // Pages bounce at their top for everyone (`pages.bounce`, RetiredSettings);
 // where they didn't, there would be nothing to pull.
 //
-// The page is asked as the pull is let go, not before: nothing listens in it
+// The page is asked once the pull is far enough, not before: nothing listens in it
 // meanwhile, and a page changes what it wants as it goes.
 
 @MainActor
