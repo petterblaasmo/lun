@@ -1168,10 +1168,9 @@ final class FormRelay: NSObject, WKScriptMessageHandler {
         if (!isFrame(a)) return null;
         return formsOf(a) || false;
       }
-      // The box a made-up password would go in, if any, and the one a made-up
-      // password went in: held weakly, as the rest are.
-      var generation = null, made = weakly(null);
-      \(making ? StrongPassword.finding : "function generationFor() { return null; }")
+      // The box a made-up password would go in, if any.
+      var generation = null;
+      \(making ? StrongPassword.finding : "")
       window.__officeForms = {
         \(making ? StrongPassword.calls : "")
         fill: function (user, password) {
@@ -1281,10 +1280,7 @@ final class FormRelay: NSObject, WKScriptMessageHandler {
         // goes with its own name, not a sign-up form's above it.
         var last = lastTyped();
         if (last && last.isConnected && last !== both.pass) both = pair(last) || both;
-        // A made-up password goes out as the new one, whichever box of its
-        // form was typed in last: the current one, often.
-        var fresh = made();
-        if (fresh && fresh.isConnected && fresh.value && both.pass !== fresh && formOf(fresh) === formOf(both.pass)) both = pair(fresh) || both;
+        \(making ? StrongPassword.sending : "")
         if (!both.pass.value || !touched.has(both.pass)) return false;
         say(both.user ? both.user.value : '', both.pass.value);
         return true;
@@ -1491,7 +1487,7 @@ final class FormRelay: NSObject, WKScriptMessageHandler {
           var seen = judge(el);
           var coded = !seen && codeBox(el);
           // A sign-in frame of another origin: its sign-in boxes alone.
-          generation = !seen && !coded && !remote ? generationFor(el) : null;
+          \(making ? "generation = !seen && !coded && !remote ? generationFor(el) : null;" : "")
           var c = !seen && !coded && !remote ? cardsOn() : null;
           var card = c ? c.verdict(el) : null;
           // What the name box holds as the caret comes to it. From then on
@@ -1549,7 +1545,7 @@ final class FormRelay: NSObject, WKScriptMessageHandler {
           code: code,
           contact: contact,
           card: card,
-          generate: generation && { id: generation.id, rules: generation.rules, min: generation.min, max: generation.max },
+          \(making ? "generate: generation && { id: generation.id, rules: generation.rules, min: generation.min, max: generation.max }," : "")
           box: card ? cards.idOf(el) : contact ? boxId(el) : null,
           typed: typed
         });
@@ -1594,7 +1590,7 @@ final class FormRelay: NSObject, WKScriptMessageHandler {
       // box its password's on the first letter would have that letter said.
       document.addEventListener('input', function (e) {
         // Something in the box: no longer one to make a password up for.
-        if (generation && boxOf(e) === judged.el()) { caret(); return; }
+        \(making ? "if (generation && boxOf(e) === judged.el()) { caret(); return; }" : "")
         if (!e.isTrusted || !judged.named || boxOf(e) !== judged.el()) return;
         var el = judged.el();
         if (!stillNamed()) { caret(true); return; }

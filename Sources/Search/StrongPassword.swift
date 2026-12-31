@@ -208,6 +208,8 @@ extension StrongPassword {
       return { id: 'g' + (++generations), boxes: boxes.map(function (b) { return weakly(b); }), form: weakly(formOf(el)), min: min, max: max, rules: rules };
     }
     var generations = 0;
+    // The one a made-up password went in: held weakly, as the rest are.
+    var made = weakly(null);
     """#
 
     /// Fills them, and says what became of it: in `window.__officeForms`.
@@ -251,6 +253,14 @@ extension StrongPassword {
       return both && both.user ? both.user.value.trim() : '';
     },
     madeStays: function () { var box = made(); return !!(box && box.isConnected && box.value); },
+    """#
+
+    /// As a form goes, with the name and password found in it in `both`.
+    static let sending = #"""
+    // A made-up password goes out as the new one, whichever box of its
+    // form was typed in last: the current one, often.
+    var fresh = made();
+    if (fresh && fresh.isConnected && fresh.value && both.pass !== fresh && formOf(fresh) === formOf(both.pass)) both = pair(fresh) || both;
     """#
 }
 
