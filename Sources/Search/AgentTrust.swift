@@ -2,16 +2,15 @@ import Foundation
 import OSLog
 import Security
 
-// Allowed: an agent remembered, so its question isn't asked again. Allow
-// remembers it whenever it can be; there is no box to tick for it.
+// Always Allow: an agent remembered, so its question isn't asked again, until
+// you forget it in Settings. Allow Once is never kept here: it lasts as long
+// as the client that was let in runs (AgentControl.once).
 //
 // What is remembered is never the name a client gives itself, which is its
 // own word. It is the program that started the client — Claude Code's
-// `claude`, which runs the app's helper (`lun mcp`) — as its code
-// signature says: the designated requirement macOS checks it against (for
-// `claude`, its identifier and Anthropic's Developer ID team), with the name
-// the client gave beside it. The helper itself is never enough: anything can
-// run it.
+// `claude`, T3 Code, Cursor, which run the app's helper (`lun mcp`) — with
+// the name the client gave beside it. The helper itself is never enough:
+// anything can run it.
 //
 // How the program is found: the client's audit token, from the socket
 // (LOCAL_PEERTOKEN), names the very process that connected, never a pid
@@ -22,19 +21,20 @@ import Security
 // leaves its children to launchd, so a pid given to someone else no longer
 // reads as the parent.
 //
-// Remembered only for a parent on a short list of agents' own programs,
-// each signed by its maker's team (AgentLauncher.allowed: Claude Code's
-// `claude`, OpenCode's `opencode`) — never a terminal, an editor, an
-// interpreter or a shell, which run whatever they are given. Anything else
-// is asked every time, and the question says so. Checked again on every
-// connection: the parent must pass the requirement remembered, and the
-// client give the same name; anything else and the question is asked. Stop
-// only disconnects it: it stays allowed, and Settings forgets it. It runs
-// out by itself 30 days after it was granted or 7 days after it was last
-// used — or, given your dev servers, only 7 days after it was last used,
-// so an agent you work with every week is never asked again. It never
-// carries "Let it see my open tabs": let in without asking, an agent sees
-// its own tabs, and your dev servers' if you ticked that when you allowed it.
+// A program signed by a named developer is known by its signature: its
+// identifier and its maker's team, so an update is still it and nothing else
+// is. For Claude Code and OpenCode the requirement is written out here
+// (AgentLauncher.requirements). One that isn't, as Codex's CLI from npm or
+// Homebrew, is known only by where it is on this Mac (AgentLauncher.place):
+// weaker, since whatever is put there instead is let in too, and the
+// question says so before you press Always Allow. Never a shell, an
+// interpreter or tmux, which run whatever they are given: those can only be
+// allowed once. Checked again on every connection: the parent must be what
+// was remembered, and the client give the same name; anything else and the
+// question is asked. Stop only disconnects it: it stays allowed, and
+// Settings forgets it. It never carries "Let it see my open tabs": let in
+// without asking, an agent sees its own tabs, and your dev servers' if you
+// ticked that when you allowed it.
 //
 // Kept in the keychain's data protection half, under Search's own access
 // group, as the switch's mark is (SwitchMark): only an app signed as Search
@@ -105,21 +105,8 @@ struct AgentLauncher: Equatable {
         return text.isEmpty ? team : text
     }
 
-    /// The only programs an agent can be remembered as started by: their
-    /// signing identifier, and the team that must have signed it. Not a list
-    /// of what to keep out — terminals, editors, Electron helpers, tmux,
-    /// interpreters and shells all run anything they are given — but of what
-    /// to let in: agents' own command-line programs, each signed by its
-    /// maker. Codex's CLI isn't here: it ships unsigned through npm and
-    /// Homebrew, so there is no signature to remember it by.
-    static let allowed: [String: String] = [
-        "com.anthropic.claude-code": "Q6L2SF6YDW",
-        "opencode": "5NZ4Q7NXJ4",
-    ]
-
-    /// What each of them is checked against, and what is remembered: written
-    /// here, never the program's own designated requirement, which is the
-    /// program's word. Each: its identifier, a Developer ID certificate from
+    /// What agents' own programs are checked against, and remembered by:
+    /// written here. Each: its identifier, a Developer ID certificate from
     /// Apple, its maker's team (Anthropic's for Claude Code, Anomaly
     /// Innovations' for OpenCode).
     static let requirements: [String: String] = [
@@ -127,19 +114,61 @@ struct AgentLauncher: Equatable {
         "opencode": #"identifier "opencode" and anchor apple generic and certificate 1[field.1.2.840.113635.100.6.2.6] and certificate leaf[field.1.2.840.113635.100.6.1.13] and certificate leaf[subject.OU] = "5NZ4Q7NXJ4""#,
     ]
 
-    /// The requirement this launcher is remembered by: the allowlist's own
-    /// for its identifier, once it has passed it (AgentIdentity.describe).
-    var allowlisted: String? { unrememberable == nil ? Self.requirements[identifier] : nil }
+    /// Its signature passed the requirement made for it (`signature`); false
+    /// for one whose certificate names its team another way, as the App
+    /// Store's do, which is known by its place instead.
+    var passesOwn = true
+
+    /// What its signature is checked against, for one signed by a named
+    /// developer: Lun's own for an agent it knows, or its identifier and team.
+    var signature: String? {
+        guard signed, !adhoc, !team.isEmpty else { return nil }
+        if let known = Self.requirements[identifier], known.contains("\"\(team)\"") { return known }
+        // Both go into the requirement's own language: nothing that could
+        // end the quotes they stand in.
+        let plain = { (text: String) in !text.isEmpty && !text.contains { $0 == "\"" || $0 == "\\" || $0.isNewline } }
+        guard plain(identifier), plain(team) else { return nil }
+        return "identifier \"\(identifier)\" and anchor apple generic and certificate leaf[subject.OU] = \"\(team)\""
+    }
+
+    /// Where it is, for one with no signature to know it by: its path, with
+    /// each folder named for a version left open, so an update is still it
+    /// (/opt/homebrew/Caskroom/codex/0.80.0/codex).
+    static let placed = "place:"
+    static func place(_ path: String) -> String {
+        placed + path.split(separator: "/", omittingEmptySubsequences: false)
+            .map { isVersion(String($0)) ? "*" : String($0) }.joined(separator: "/")
+    }
+
+    /// Known only by where it is: the question says so.
+    var byPlace: Bool { signature == nil || !passesOwn }
+
+    /// What this launcher is remembered by, once it can be.
+    var rememberedBy: String? {
+        guard unrememberable == nil, !path.isEmpty else { return nil }
+        return byPlace ? Self.place(path) : signature
+    }
+
+    /// Programs that run whatever they are given: remembered, any script
+    /// would be let in.
+    private static let runners: Set<String> = [
+        "sh", "bash", "zsh", "dash", "ksh", "csh", "tcsh", "fish", "nu", "pwsh", "env", "xargs", "nohup", "sudo", "login", "launchd",
+        "node", "nodejs", "bun", "deno", "npm", "npx", "pnpm", "yarn", "python", "pythonw", "uv", "uvx", "pipx", "ruby", "perl", "php",
+        "lua", "java", "osascript", "tmux", "screen",
+    ]
+
+    static func runsAnything(_ path: String) -> Bool {
+        let file = (path.split(separator: "/").last.map(String.init) ?? "").lowercased()
+        // python3.14 and node22 are python and node.
+        let name = String(file.prefix { !$0.isNumber })
+        return runners.contains(file) || runners.contains(name)
+            || ["/bin/", "/sbin/", "/usr/bin/", "/usr/sbin/", "/usr/libexec/"].contains { path.hasPrefix($0) }
+    }
 
     /// Why a launcher can't be remembered, or nil when it can.
-    static func refusal(signed: Bool, adhoc: Bool, team: String, identifier: String, path: String) -> String? {
-        let name = Self.called(path)
-        let called = name.isEmpty ? "the program that started it" : name
-        guard signed else { return "\(called), which started it, isn't signed" }
-        guard !adhoc, !team.isEmpty else { return "\(called), which started it, isn't signed by a named developer" }
-        guard let expected = allowed[identifier], expected == team else {
-            return "it was started by \(called), which isn't an agent's own program Lun knows"
-        }
+    static func refusal(path: String) -> String? {
+        guard !path.isEmpty else { return "Lun couldn't tell which program started it" }
+        guard !runsAnything(path) else { return "it was started by \(called(path)), which runs anything it's given" }
         return nil
     }
 }
@@ -195,6 +224,13 @@ enum AgentIdentity {
         return SecCodeCheckValidity(code, [], made) == errSecSuccess
     }
 
+    /// Whether a running launcher is what was remembered: its signature
+    /// passes that, or, for one known by its place, it is there.
+    static func meets(_ code: SecCode, _ launcher: AgentLauncher, _ remembered: String) -> Bool {
+        guard remembered.hasPrefix(AgentLauncher.placed) else { return passes(code, remembered) }
+        return !launcher.path.isEmpty && AgentLauncher.place(launcher.path) == remembered
+    }
+
     /// What a running process's signature says.
     static func describe(_ code: SecCode) -> AgentLauncher {
         var out = AgentLauncher()
@@ -222,13 +258,9 @@ enum AgentIdentity {
             }
         }
         if out.requirement.isEmpty { out.signed = false }
-        out.unrememberable = AgentLauncher.refusal(signed: out.signed, adhoc: out.adhoc, team: out.team,
-                                                   identifier: out.identifier, path: out.path)
-        // What it says it is, checked against what Search says that is.
-        if out.unrememberable == nil,
-           !(AgentLauncher.requirements[out.identifier].map { passes(code, $0) } ?? false) {
-            out.unrememberable = "\(out.name), which started it, isn't signed as \(out.identifier) must be"
-        }
+        out.unrememberable = AgentLauncher.refusal(path: out.path)
+        // What it says it is, checked against what that must be.
+        if let own = out.signature { out.passesOwn = passes(code, own) }
         return out
     }
 
@@ -242,7 +274,7 @@ enum AgentIdentity {
         guard peer > 0, code(token: token) != nil, let before = process(peer), before.parent > 1,
               let parentBefore = process(before.parent), let parent = code(pid: before.parent) else { return nil }
         let launcher = describe(parent)
-        let passed = Set(requirements.filter { passes(parent, $0) })
+        let passed = Set(requirements.filter { meets(parent, launcher, $0) })
         // The same chain afterwards: the client still the one that
         // connected, its parent the same pid, started at the same moment.
         guard code(token: token) != nil, let after = process(peer), after.parent == before.parent,
@@ -262,7 +294,7 @@ enum AgentIdentity {
 struct RememberedAgent: Codable, Equatable, Identifiable {
     /// The name it gave itself, as shown ("Claude Code").
     var client: String
-    /// The designated requirement the program that started it passed.
+    /// What the program that started it is known by (AgentLauncher.rememberedBy).
     var requirement: String
     var team: String
     var identifier: String
@@ -281,19 +313,24 @@ struct RememberedAgent: Codable, Equatable, Identifiable {
     /// a test run.
     var simulated: Bool?
     /// "Use my dev servers", ticked when it was allowed: carried when it is
-    /// let in without asking, and it lasts for as long as it is used.
+    /// let in without asking.
     var devServers: Bool?
+    /// Always Allow: kept until you forget it. Nil for one from before that
+    /// button, when Allow was remembered for a while.
+    var always: Bool?
 
     var id: String { client + "\n" + requirement }
 
-    /// Remembered for this long after it was granted…
+    /// From before Always Allow: remembered for this long after it was granted…
     static let lasts: TimeInterval = 30 * 86_400
     /// …and for this long after it was last let in, whichever ends first.
     static let idleLasts: TimeInterval = 7 * 86_400
 
-    /// When it is forgotten by itself: 7 days unused, and for one without
-    /// your dev servers 30 days after it was granted at most.
+    /// When it is forgotten by itself: never, for Always Allow. Before it, 7
+    /// days unused, and for one without your dev servers 30 days after it
+    /// was granted at most.
     var expires: Date {
+        if always == true { return .distantFuture }
         let idle = used.addingTimeInterval(Self.idleLasts)
         return devServers == true ? idle : min(added.addingTimeInterval(Self.lasts), idle)
     }
@@ -412,14 +449,14 @@ final class AgentTrust: ObservableObject {
         }
     }
 
-    /// Remembered as allowed, from now on: the client by its name, the
-    /// program that started it by its signature. Only a launcher that can be.
+    /// Always Allow: the client by its name, the program that started it by
+    /// its signature or its place. Only a launcher that can be.
     @discardableResult
     func remember(client: String, launcher: AgentLauncher, devServers: Bool = false, now: Date = Date()) -> Bool {
-        guard usable, let requirement = launcher.allowlisted else { return false }
+        guard usable, let requirement = launcher.rememberedBy else { return false }
         let entry = RememberedAgent(client: client, requirement: requirement, team: launcher.team,
                                     identifier: launcher.identifier, signer: launcher.who, path: launcher.path,
-                                    added: now, used: now, devServers: devServers ? true : nil)
+                                    added: now, used: now, devServers: devServers ? true : nil, always: true)
         return keep(entry)
     }
 

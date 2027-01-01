@@ -48,6 +48,8 @@ from pathlib import Path
 from urllib.parse import parse_qs, urlparse
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+# A development build has nowhere safe to keep an agent: kept in memory.
+os.environ["SEARCH_TRUST_IN_MEMORY"] = "1"
 import split_view as sv  # noqa: E402
 
 sv.use("agent-control")
@@ -765,7 +767,7 @@ def main():
             t.ok("remembered: asked", until(lambda: agents().get("state") == "asking"), agents())
             st = agents("draw")
             # A build with nowhere safe to keep anyone says that first.
-            why = "isn't an agent's own program" if st.get("usable") else "nowhere safe to keep it"
+            why = "runs anything it's given" if st.get("usable") else "nowhere safe to keep it"
             t.ok("remembered: not when Python started it, and the question says so", st.get("remembers") is False
                  and why in st.get("notRemembered", ""), st)
             agents("allow")
@@ -778,14 +780,24 @@ def main():
                  until(lambda: agents().get("busy") is False and agents().get("marked") == [], 5), agents())
             t.ok("idle: let go after a while", until(lambda: agents().get("connected") is False, 8), agents())
             n = f.send("tools/call", {"name": "list_tabs", "arguments": {}})
-            t.ok("idle: the next call asks again rather than taking it for Stop",
-                 until(lambda: agents().get("state") == "asking", 5), agents())
+            listed, err = said("list_tabs", {}, f.answer(n))
+            st = agents()
+            t.ok("idle: the next call is let in, the same client still running", not err and st.get("state") == "allowed"
+                 and st.get("auto") is False and st.get("trusted") == [], (listed, st))
+            # Stopped, its Allow Once is over.
+            agents("idle")
+            agents("stop")
+            until(lambda: agents().get("connected") is False)
+            f.tool("list_tabs")
+            time.sleep(11)
+            n = f.send("tools/call", {"name": "list_tabs", "arguments": {}})
+            t.ok("stopped: asked again", until(lambda: agents().get("state") == "asking", 5), agents())
             st = agents("draw")
             t.ok("never told no: no Turn Off Coding Agents…", st.get("refusedBefore") is False
                  and st.get("turnOffDrawn") is False, st)
             agents("deny")
             x, err = said("list_tabs", {}, f.answer(n))
-            t.ok("idle: and hears the answer", err and code(x) == "not_allowed", x)
+            t.ok("stopped: and hears the answer", err and code(x) == "not_allowed", x)
             # ---- Don't Allow: asked again, at once, with a way to turn agents off
             n = f.send("tools/call", {"name": "list_tabs", "arguments": {}})
             t.ok("refused: asked again next time", until(lambda: agents().get("state") == "asking", 5), agents())
@@ -802,17 +814,16 @@ def main():
             agents("idle")
             f.close()
 
-            # An ad-hoc signed launcher: not remembered either.
+            # An ad-hoc signed launcher: nothing but its place to know it by.
             time.sleep(11)
             g = Client("claude-code", via=launcher); clients.append(g)
             n = g.send("tools/call", {"name": "list_tabs", "arguments": {}})
             t.ok("remembered: asked through the launcher", until(lambda: agents().get("state") == "asking"), agents())
-            st = agents()
+            st = agents("draw")
             t.ok("remembered: the launcher is the program examined", os.path.realpath(st.get("launcher", {}).get("path", "")) == os.path.realpath(launcher)
                  and st["launcher"].get("adhoc") is True, st.get("launcher"))
-            why = "named developer" if st.get("usable") else "nowhere safe to keep it"
-            t.ok("remembered: not for an ad-hoc launcher", st.get("remembers") is False
-                 and why in st.get("notRemembered", ""), st.get("notRemembered"))
+            t.ok("remembered: Always Allow is offered where it can be kept", st.get("remembers") is st.get("usable")
+                 and st.get("alwaysDrawn") is st.get("usable"), st)
             g.close()
             if not st.get("usable"):
                 # Everything below keeps an agent in this world's keychain
@@ -850,20 +861,33 @@ def main():
             h.tool("disconnect")
             h.close()
 
-            # Allowed once, as a signed launcher would be: remembered.
+            # Always Allow on one chat's question: remembered by its place, and
+            # the other chat waiting behind it let in with it.
             agents("forget")
             p1 = Client("claude-code", via=launcher); clients.append(p1)
-            n = p1.send("tools/call", {"name": "list_tabs", "arguments": {}})
-            t.ok("first session: asked", until(lambda: agents().get("state") == "asking"), agents())
-            agents("allow", simulate=True)
-            said("list_tabs", {}, p1.answer(n))
-            t.ok("first session: Allow remembers it", len(agents().get("trusted", [])) == 1
-                 and agents().get("auto") is False, agents())
-            p1.tool("disconnect")
+            p2 = Client("claude-code", via=launcher); clients.append(p2)
+            n1 = p1.send("tools/call", {"name": "list_tabs", "arguments": {}})
+            n2 = p2.send("tools/call", {"name": "list_tabs", "arguments": {}})
+            t.ok("always: both asked", until(lambda: agents().get("waiting") == 2), agents())
+            agents("allow", always=True)
+            _, e1 = said("list_tabs", {}, p1.answer(n1))
+            _, e2 = said("list_tabs", {}, p2.answer(n2))
+            kept = [e["requirement"] for e in agents().get("trusted", [])]
+            t.ok("always: one answer for both", not e1 and not e2 and agents().get("allowedCount") == 2, agents())
+            t.ok("always: remembered by its place", kept == ["place:" + os.path.realpath(launcher)], kept)
+            p1.tool("disconnect"); p2.tool("disconnect"); p2.close()
             listed, err = p1.tool("list_tabs")
-            t.ok("first session: the next connection is let in", not err and agents().get("auto") is True, agents())
+            t.ok("always: the next connection is let in", not err and agents().get("auto") is True, agents())
             p1.tool("disconnect")
             p1.close()
+            # The same program somewhere else isn't it.
+            elsewhere = f"{folder}/elsewhere"
+            subprocess.run(["cp", launcher, elsewhere], check=True)
+            time.sleep(11)
+            p3 = Client("claude-code", via=elsewhere); clients.append(p3)
+            p3.send("tools/call", {"name": "list_tabs", "arguments": {}})
+            t.ok("always: a copy somewhere else is asked", until(lambda: agents().get("state") == "asking"), agents())
+            p3.close()
 
             # Another name through the same launcher: asked.
             time.sleep(11)
@@ -892,7 +916,7 @@ def main():
             agents("trust", client="Claude Code", requirement=requirement, agedDays=31)
             m = Client("claude-code", via=launcher); clients.append(m)
             m.send("tools/call", {"name": "list_tabs", "arguments": {}})
-            t.ok("remembered: run out after 30 days, asked again", until(lambda: agents().get("state") == "asking"), agents())
+            t.ok("remembered: from before Always Allow, run out after 30 days", until(lambda: agents().get("state") == "asking"), agents())
             m.close()
             time.sleep(11)
             agents("trust", client="Claude Code", requirement=requirement)

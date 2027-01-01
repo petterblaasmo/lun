@@ -2418,9 +2418,8 @@ private struct RememberedAgents: View {
         ForEach(trust.remembered) { entry in
             Rule()
             SettingRow(icon: "checkmark.shield", title: entry.client,
-                       detail: "Allowed · last used \(Self.when(entry.used))",
-                       more: "Lun asks again after \(Self.day(entry.expires)), or once it goes unused for a week."
-                           + (entry.path.isEmpty ? "" : " Started by \(AgentLauncher.called(entry.path)), signed by \(entry.signer) (\(entry.identifier), team \(entry.team)), last seen at \(entry.path). Let in without asking only while that program still passes its code signature and it calls itself “\(entry.client)”.")) {
+                       detail: (entry.always == true ? "Always allowed" : "Allowed") + " · last used \(Self.when(entry.used))",
+                       more: Self.more(entry)) {
                 Pill("Forget…") {
                     guard Store.testing || Question(AgentAsks.forget(entry.client), detail: AgentAsks.forgetDetail(entry.client),
                                                     confirm: "Forget").run() else { return }
@@ -2428,6 +2427,18 @@ private struct RememberedAgents: View {
                 }
             }
         }
+    }
+
+    /// How long it lasts, and what it is known by.
+    static func more(_ entry: RememberedAgent) -> String {
+        let until = entry.always == true ? "Lun lets it in without asking until you forget it."
+            : "Lun asks again after \(day(entry.expires)), or once it goes unused for a week."
+        guard !entry.path.isEmpty else { return until }
+        let name = AgentLauncher.called(entry.path)
+        let known = entry.requirement.hasPrefix(AgentLauncher.placed)
+            ? " Started by \(name) at \(entry.path), with no signature to check: whatever is put there is let in too."
+            : " Started by \(name), signed by \(entry.signer) (\(entry.identifier), team \(entry.team)), last seen at \(entry.path). Let in without asking only while that program still passes its code signature."
+        return until + known + " It also has to call itself “\(entry.client)”."
     }
 
     static func day(_ date: Date) -> String {

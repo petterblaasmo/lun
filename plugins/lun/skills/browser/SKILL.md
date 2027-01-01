@@ -13,7 +13,7 @@ If they let you use their dev servers, their own tabs on localhost (and 127.0.0.
 
 - `dev_context` gives the same with page handles: start there, then `outline_page`, `console_messages`, `network_requests` (their cookies and authorization headers are hidden) and `check` (no Lighthouse in their tab) on that handle.
 - You may click and type in their dev tab, and `navigate` it to other addresses on this Mac. Mocks, throttling, emulation, devices, `evaluate` and storage stay in headless tabs of your own: `open_tab` the same address for those.
-- The hook says nothing until they've ticked **Use my dev servers** and **Always allow** for you once.
+- The hook says nothing until they've ticked **Use my dev servers** under More… and pressed **Always Allow** for you once.
 
 ## Work in a headless tab of your own
 

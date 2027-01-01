@@ -699,8 +699,9 @@ struct AgentQuestion: View {
                         .font(.system(size: 12))
                         .foregroundStyle(Palette.muted)
                         .fixedSize(horizontal: false, vertical: true)
-                    // Allow is remembered (AgentTrust); when it can't be,
-                    // said before it is pressed, with why behind it.
+                    // Always Allow is remembered (AgentTrust); when it can't
+                    // be, or only by where the program is, said before it is
+                    // pressed, with why behind it.
                     // Off and only listening: Allow turns it on (dormant).
                     if agents.dormant {
                         Text(Self.turnsOn)
@@ -714,6 +715,12 @@ struct AgentQuestion: View {
                             .foregroundStyle(Palette.muted)
                             .fixedSize(horizontal: false, vertical: true)
                             .help("Not remembered: \(why).")
+                    } else if session.knownByPlace {
+                        Text(Self.byPlace(session.launcher?.name ?? ""))
+                            .font(.system(size: 12))
+                            .foregroundStyle(Palette.muted)
+                            .fixedSize(horizontal: false, vertical: true)
+                            .help(session.launcher?.path ?? "")
                     }
                 }
             }
@@ -756,42 +763,58 @@ struct AgentQuestion: View {
                         .padding(.leading, 23)
                 }
             }
-            // The two pills every other question has: the refusal was bare
+            // What is there only now and then, on a line of its own: beside
+            // three answers there is no room for it.
+            if agents.waiting >= 2 || agents.refused.contains(session.client) {
+                HStack(spacing: 14) {
+                    // Said Don't Allow to before: the way to stop being asked.
+                    // Only opens Settings, so a click needn't be checked.
+                    if agents.refused.contains(session.client), agents.dormant {
+                        // Off already: the way to stop being asked is to stop
+                        // listening, not a setting that is off.
+                        TextLink("Stop Asking") { AgentControl.shared.stopAsking() }
+                            .background(ClickSpot { AgentControl.shared.turnOffLink = $0 })
+                            .help("No agent can ask to use Lun until you turn on Let coding agents use Lun in Settings.")
+                    } else if agents.refused.contains(session.client), let browser = session.browser {
+                        TextLink("Turn Off Coding Agents…") { browser.showSetting("agents") }
+                            .background(ClickSpot { AgentControl.shared.turnOffLink = $0 })
+                            .help("Opens Settings at Let coding agents use Lun. Off, no agent can ask until you turn it on again.")
+                    }
+                    // This one and every agent waiting its turn, and nobody new
+                    // for a few seconds: for a client that asks again each time
+                    // it is told no. With one asking, Don't Allow says the same.
+                    if agents.waiting >= 2 {
+                        TextLink("Don't Allow All") {
+                            AgentControl.shared.answer(allow: false, all: true, event: NSApp.currentEvent)
+                        }
+                        .background(ClickSpot { AgentControl.shared.refuseAllButton = $0 })
+                        .help("Refuse this agent and every one waiting to ask, and take no new ones for a few seconds.")
+                    }
+                }
+                .padding(.leading, 23)
+            }
+            // The pills every other question has: the refusal was bare
             // words, with nothing under the pointer or the press.
             HStack(spacing: 8) {
                 if !session.showsMore {
                     TextLink("More…") { session.showsMore = true }
                         .help(moreHelp)
                 }
-                // Said Don't Allow to before: the way to stop being asked.
-                // Only opens Settings, so a click needn't be checked.
-                if agents.refused.contains(session.client), agents.dormant {
-                    // Off already: the way to stop being asked is to stop
-                    // listening, not a setting that is off.
-                    TextLink("Stop Asking") { AgentControl.shared.stopAsking() }
-                        .background(ClickSpot { AgentControl.shared.turnOffLink = $0 })
-                        .help("No agent can ask to use Lun until you turn on Let coding agents use Lun in Settings.")
-                } else if agents.refused.contains(session.client), let browser = session.browser {
-                    TextLink("Turn Off Coding Agents…") { browser.showSetting("agents") }
-                        .background(ClickSpot { AgentControl.shared.turnOffLink = $0 })
-                        .help("Opens Settings at Let coding agents use Lun. Off, no agent can ask until you turn it on again.")
-                }
                 Spacer(minLength: 8)
-                // This one and every agent waiting its turn, and nobody new
-                // for a few seconds: for a client that asks again each time
-                // it is told no. With one asking, Don't Allow says the same.
-                if agents.waiting >= 2 {
-                    Pill("Don't Allow All", large: true) {
-                        AgentControl.shared.answer(allow: false, all: true, event: NSApp.currentEvent)
-                    }
-                    .background(ClickSpot { AgentControl.shared.refuseAllButton = $0 })
-                    .help("Refuse this agent and every one waiting to ask, and take no new ones for a few seconds.")
-                }
                 Pill("Don't Allow", large: true) { AgentControl.shared.answer(allow: false, event: NSApp.currentEvent) }
                     .background(ClickSpot { AgentControl.shared.refuseButton = $0 })
-                Pill("Allow", filled: true, large: true) { AgentControl.shared.answer(allow: true, event: NSApp.currentEvent) }
+                let keeps = session.notRemembered == nil
+                Pill("Allow Once", filled: !keeps, large: true) { AgentControl.shared.answer(allow: true, event: NSApp.currentEvent) }
                     .background(ClickSpot { AgentControl.shared.allowButton = $0 })
-                    .help(allowHelp)
+                    .help("For this chat, until it ends or you press Stop.")
+                if keeps {
+                    Pill("Always Allow", filled: true, large: true) {
+                        AgentControl.shared.answer(allow: true, always: true, event: NSApp.currentEvent)
+                    }
+                    .background(ClickSpot { AgentControl.shared.alwaysButton = $0 })
+                    .help("Every chat of \(session.name) started by \(session.launcher?.name ?? "this program"), until you forget it in "
+                        + "Settings › General › Coding agents.")
+                }
             }
         }
         .frame(maxWidth: 420, alignment: .leading)
@@ -825,15 +848,14 @@ struct AgentQuestion: View {
         }
     }
 
-    /// Under the words when Allow can't be remembered.
+    /// Under the words when Always Allow knows the program by its place alone.
+    static func byPlace(_ name: String) -> String {
+        "Lun can't check \(name.isEmpty ? "the program" : name)’s signature, so Always Allow knows it only by where it is on this Mac."
+    }
+
+    /// Under the words when it can't be remembered.
     static let askedAgain = "Lun can't remember this agent, so it will ask again next time."
     static let turnsOn = "Allowing it turns on Let coding agents use Lun, in Settings › General."
-
-    private var allowHelp: String {
-        guard session.notRemembered == nil else { return "Allowed this time only." }
-        return "Lun remembers this, and won't ask again while it is the same agent. "
-            + "Forget it in Settings › General › Coding agents."
-    }
 
     /// The name is the program's own word for itself; this is macOS's.
     private var detail: String {

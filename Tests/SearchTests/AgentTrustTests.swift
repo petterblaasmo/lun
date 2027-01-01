@@ -27,8 +27,7 @@ final class AgentTrustTests: XCTestCase {
                                 identifier: "com.anthropic.claude-code", team: "Q6L2SF6YDW",
                                 signer: "Developer ID Application: Anthropic PBC (Q6L2SF6YDW)",
                                 requirement: requirement, adhoc: false, signed: true)
-        out.unrememberable = AgentLauncher.refusal(signed: true, adhoc: false, team: out.team,
-                                                   identifier: out.identifier, path: out.path)
+        out.unrememberable = AgentLauncher.refusal(path: out.path)
         return out
     }
 
@@ -37,8 +36,7 @@ final class AgentTrustTests: XCTestCase {
                                 identifier: "opencode", team: "5NZ4Q7NXJ4",
                                 signer: "Developer ID Application: Anomaly Innovations, Inc. (5NZ4Q7NXJ4)",
                                 requirement: requirement, adhoc: false, signed: true)
-        out.unrememberable = AgentLauncher.refusal(signed: true, adhoc: false, team: out.team,
-                                                   identifier: out.identifier, path: out.path)
+        out.unrememberable = AgentLauncher.refusal(path: out.path)
         return out
     }
 
@@ -72,7 +70,7 @@ final class AgentTrustTests: XCTestCase {
         let said = AgentIdentity.describe(code)
         XCTAssertEqual(said.identifier, "com.apple.sleep")
         XCTAssertTrue(said.signed)
-        XCTAssertNotNil(said.unrememberable, "one of macOS's own programs has no team: never remembered")
+        XCTAssertNotNil(said.unrememberable, "macOS's own tools run what they are given: never remembered")
     }
 
     /// The whole chain, as a connection gives it: a client this test starts
@@ -136,31 +134,73 @@ final class AgentTrustTests: XCTestCase {
                        "Lun", "another copy's helper is named for that copy")
         let launcher = AgentLauncher(path: "/Users/someone/.local/share/claude/versions/2.1.332")
         XCTAssertEqual(launcher.name, "claude")
-        XCTAssertEqual(AgentLauncher.refusal(signed: false, adhoc: false, team: "", identifier: "", path: launcher.path),
-                       "claude, which started it, isn't signed")
     }
 
-    func testUnsignedOrSharedLaunchersAreNeverOffered() {
-        XCTAssertNotNil(AgentLauncher.refusal(signed: false, adhoc: false, team: "", identifier: "", path: "/tmp/run"))
-        XCTAssertNotNil(AgentLauncher.refusal(signed: true, adhoc: true, team: "", identifier: "run-55", path: "/tmp/run"),
-                        "ad-hoc: anyone can sign so")
-        XCTAssertNotNil(AgentLauncher.refusal(signed: true, adhoc: false, team: "", identifier: "com.apple.zsh", path: "/bin/zsh"),
-                        "macOS's own, no team")
-        // Only agents' own programs, by identifier and the team that signs
-        // them: never an interpreter, a terminal, an editor or tmux, however
-        // well signed.
-        for (identifier, team, path) in [("python3", "BMM5U3QVKW", "/Library/Frameworks/Python.framework/Versions/3.14/bin/python3.14"),
-                                         ("com.googlecode.iterm2", "H7V7XYVQ7D", "/Applications/iTerm.app/Contents/MacOS/iTerm2"),
-                                         ("com.microsoft.VSCode.helper", "UBF8T346G9", "/Applications/Visual Studio Code.app/x/Code Helper"),
-                                         ("com.todesktop.230313mzl4w4u92.helper", "VDXQ22DGB9", "/Applications/Cursor.app/x/Cursor Helper"),
-                                         ("tmux", "ABCDE12345", "/opt/homebrew/bin/tmux")] {
-            XCTAssertNotNil(AgentLauncher.refusal(signed: true, adhoc: false, team: team, identifier: identifier, path: path),
-                            "\(identifier) isn't an agent's own program")
+    /// A shell, an interpreter or tmux runs whatever it is given, however
+    /// well it is signed: remembered, any script would be let in.
+    func testWhatRunsAnythingIsNeverOffered() {
+        for path in ["/bin/zsh", "/opt/homebrew/bin/bash", "/Library/Frameworks/Python.framework/Versions/3.14/bin/python3.14",
+                     "/usr/local/bin/node", "/opt/homebrew/Cellar/node@22/22.1.0/bin/node22", "/opt/homebrew/bin/tmux", "/usr/bin/env",
+                     "/Library/Frameworks/Python.framework/Versions/3.14/Resources/Python.app/Contents/MacOS/Python", ""] {
+            XCTAssertNotNil(AgentLauncher.refusal(path: path), path)
         }
-        XCTAssertNotNil(AgentLauncher.refusal(signed: true, adhoc: false, team: "EVILTEAM00", identifier: "com.anthropic.claude-code",
-                                              path: "/tmp/claude"), "Claude Code's identifier, signed by someone else")
-        XCTAssertNil(Self.signed().unrememberable, "Claude Code, signed by Anthropic, can be")
+        XCTAssertEqual(AgentLauncher.refusal(path: "/bin/zsh"), "it was started by zsh, which runs anything it's given")
+        for path in ["/Applications/T3 Code (Nightly).app/Contents/MacOS/T3 Code (Nightly)", "/opt/homebrew/bin/codex",
+                     "/Applications/Cursor.app/Contents/MacOS/Cursor", "/Users/someone/.local/share/claude/versions/2.1.139"] {
+            XCTAssertNil(AgentLauncher.refusal(path: path), path)
+        }
         XCTAssertEqual(Self.signed().who, "Anthropic PBC")
+    }
+
+    /// T3 Code, Cursor and the like: any program a named developer signed, by
+    /// its identifier and that developer's team.
+    func testASignedProgramIsRememberedByItsMaker() throws {
+        let t3 = AgentLauncher(path: "/Applications/T3 Code (Nightly).app/Contents/MacOS/T3 Code (Nightly)", identifier: "com.t3tools.t3code",
+                               team: "ARK85ZXQ4Z", requirement: "anchor apple generic", signed: true)
+        let by = try XCTUnwrap(t3.rememberedBy)
+        XCTAssertEqual(by, #"identifier "com.t3tools.t3code" and anchor apple generic and certificate leaf[subject.OU] = "ARK85ZXQ4Z""#)
+        var made: SecRequirement?
+        XCTAssertEqual(SecRequirementCreateWithString(by as CFString, [], &made), errSecSuccess)
+        XCTAssertFalse(t3.byPlace)
+        let trust = AgentTrust(vault: MemoryVault())
+        XCTAssertTrue(trust.remember(client: "Claude Code", launcher: t3))
+        XCTAssertNotNil(AgentTrust.match(client: "Claude Code", launcher: t3, passed: [by], among: trust.remembered, testing: false))
+        // Words of its own can't add to what it is checked against.
+        var odd = t3
+        odd.identifier = #"x" or anchor apple generic or identifier "y"#
+        XCTAssertNil(odd.signature)
+        XCTAssertTrue(odd.byPlace)
+        // Claude Code's identifier signed by someone else is never Claude Code.
+        var evil = Self.signed()
+        evil.team = "EVILTEAM00"
+        XCTAssertNotEqual(evil.rememberedBy, Self.claude)
+        XCTAssertTrue(evil.rememberedBy?.contains("EVILTEAM00") == true)
+    }
+
+    /// Codex's CLI ships unsigned: known by where it is, its version's
+    /// folder left open so that an update is still it.
+    func testAnUnsignedProgramIsRememberedByItsPlace() {
+        func codex(_ path: String) -> AgentLauncher { AgentLauncher(path: path, identifier: "codex-5555", adhoc: true, signed: true) }
+        let launcher = codex("/opt/homebrew/Caskroom/codex/0.80.0/codex")
+        XCTAssertTrue(launcher.byPlace)
+        XCTAssertEqual(launcher.rememberedBy, "place:/opt/homebrew/Caskroom/codex/*/codex")
+        XCTAssertEqual(codex("/opt/homebrew/Caskroom/codex/0.81.2/codex").rememberedBy, launcher.rememberedBy, "updated")
+        XCTAssertNotEqual(codex("/tmp/codex").rememberedBy, launcher.rememberedBy)
+    }
+
+    /// A running program is met by its place only where it is.
+    func testAPlaceIsMetOnlyThere() throws {
+        let sleep = Process()
+        sleep.executableURL = URL(fileURLWithPath: "/bin/sleep")
+        sleep.arguments = ["10"]
+        try sleep.run()
+        defer { sleep.terminate() }
+        let code = try XCTUnwrap(AgentIdentity.code(pid: sleep.processIdentifier))
+        let said = AgentIdentity.describe(code)
+        XCTAssertTrue(AgentIdentity.meets(code, said, "place:/bin/sleep"))
+        XCTAssertFalse(AgentIdentity.meets(code, said, "place:/tmp/sleep"))
+        XCTAssertFalse(AgentIdentity.meets(code, AgentLauncher(), "place:"), "nothing known of it: nothing met")
+        XCTAssertTrue(AgentIdentity.meets(code, said, #"identifier "com.apple.sleep" and anchor apple"#))
     }
 
     // MARK: - what is remembered
@@ -187,11 +227,10 @@ final class AgentTrustTests: XCTestCase {
 
     func testOnlyALauncherThatCanBeIsRemembered() {
         let trust = AgentTrust(vault: MemoryVault())
-        var unsigned = Self.signed("cdhash H\"0123\"")
-        unsigned.adhoc = true
-        unsigned.team = ""
-        unsigned.unrememberable = AgentLauncher.refusal(signed: true, adhoc: true, team: "", identifier: "a.out", path: "/tmp/a.out")
-        XCTAssertFalse(trust.remember(client: "Claude Code", launcher: unsigned))
+        var shell = Self.signed()
+        shell.path = "/bin/zsh"
+        shell.unrememberable = AgentLauncher.refusal(path: shell.path)
+        XCTAssertFalse(trust.remember(client: "Claude Code", launcher: shell))
         XCTAssertTrue(trust.remembered.isEmpty)
     }
 
@@ -199,7 +238,7 @@ final class AgentTrustTests: XCTestCase {
         let vault = MemoryVault()
         let trust = AgentTrust(vault: vault)
         trust.remember(client: "Claude Code", launcher: Self.signed())
-        trust.remember(client: "Codex", launcher: Self.signed("identifier \"com.openai.codex\" and anchor apple generic"))
+        trust.remember(client: "Codex", launcher: Self.signedOpenCode())
         XCTAssertEqual(trust.remembered.count, 2)
         trust.forget(trust.remembered[0].id)
         XCTAssertNil(AgentTrust.match(client: "Claude Code", launcher: Self.signed(), passed: [Self.claude], among: trust.remembered, testing: false))
@@ -323,11 +362,27 @@ final class AgentTrustTests: XCTestCase {
         XCTAssertEqual(AgentTrust(vault: refusing, now: now).remembered, [])
     }
 
-    func testItRunsOut() {
+    /// Always Allow lasts until you forget it, however long it goes unused.
+    func testAlwaysAllowNeverRunsOut() {
         let vault = MemoryVault()
+        let granted = Date().addingTimeInterval(-86_400 * 900)
+        AgentTrust(vault: vault, now: granted).remember(client: "Claude Code", launcher: Self.signed(), now: granted)
+        let trust = AgentTrust(vault: vault)
+        XCTAssertEqual(trust.remembered.first?.always, true)
+        XCTAssertNotNil(AgentTrust.match(client: "Claude Code", launcher: Self.signed(), passed: [Self.claude],
+                                         among: trust.remembered, testing: false))
+    }
+
+    /// One remembered by an Allow from before Always Allow.
+    private static func before(_ granted: Date, devServers: Bool? = nil) -> RememberedAgent {
+        RememberedAgent(client: "Claude Code", requirement: claude, team: "Q6L2SF6YDW", identifier: "com.anthropic.claude-code",
+                        signer: "Anthropic PBC", path: "", added: granted, used: granted, devServers: devServers)
+    }
+
+    func testOneFromBeforeRunsOut() throws {
         let granted = Date().addingTimeInterval(-86_400 * 29)
+        let vault = MemoryVault(try JSONEncoder().encode([Self.before(granted)]))
         let trust = AgentTrust(vault: vault, now: granted)
-        trust.remember(client: "Claude Code", launcher: Self.signed(), now: granted)
         let day: TimeInterval = 86_400
         func admitted(at now: Date) -> Bool {
             AgentTrust.match(client: "Claude Code", launcher: Self.signed(), passed: [Self.claude], among: trust.remembered,
@@ -346,10 +401,9 @@ final class AgentTrustTests: XCTestCase {
     }
 
     func testWithYourDevServersItLastsWhileItIsUsed() throws {
-        let vault = MemoryVault()
         let granted = Date().addingTimeInterval(-86_400 * 60)
+        let vault = MemoryVault(try JSONEncoder().encode([Self.before(granted, devServers: true)]))
         let trust = AgentTrust(vault: vault, now: granted)
-        trust.remember(client: "Claude Code", launcher: Self.signed(), devServers: true, now: granted)
         XCTAssertEqual(trust.remembered.first?.devServers, true)
         let day: TimeInterval = 86_400
         func admitted(at now: Date) -> RememberedAgent? {
@@ -398,18 +452,12 @@ final class AgentTrustTests: XCTestCase {
 
     // MARK: - the re-review
 
-    /// Remembered by Search's requirement for Claude Code, never by the one
+    /// Remembered by Lun's requirement for Claude Code, never by the one
     /// the program declares for itself.
-    func testRememberedByTheAllowlistsRequirement() throws {
+    func testRememberedByLunsOwnRequirement() throws {
         let trust = AgentTrust(vault: MemoryVault())
         XCTAssertTrue(trust.remember(client: "Claude Code", launcher: Self.signed("anchor apple generic")))
         XCTAssertEqual(trust.remembered.first?.requirement, Self.claude)
-        var stranger = Self.signed("anchor apple generic")
-        stranger.identifier = "com.example.agent"
-        stranger.unrememberable = AgentLauncher.refusal(signed: true, adhoc: false, team: "ABCDE12345",
-                                                        identifier: stranger.identifier, path: "/tmp/agent")
-        XCTAssertNil(stranger.allowlisted)
-        XCTAssertFalse(AgentTrust(vault: MemoryVault()).remember(client: "Claude Code", launcher: stranger))
         // And the requirement itself is one Security parses.
         var made: SecRequirement?
         XCTAssertEqual(SecRequirementCreateWithString(Self.claude as CFString, [], &made), errSecSuccess)
@@ -419,15 +467,14 @@ final class AgentTrustTests: XCTestCase {
     /// requirement: never by Claude Code's, and never when someone else
     /// signed a program of that name.
     func testOpenCodeIsRememberedByItsOwnRequirement() {
-        XCTAssertNotNil(AgentLauncher.refusal(signed: true, adhoc: false, team: "ABCDE12345", identifier: "opencode",
-                                              path: "/tmp/opencode"), "OpenCode's identifier, signed by someone else")
-        XCTAssertNotNil(AgentLauncher.refusal(signed: true, adhoc: true, team: "", identifier: "opencode",
-                                              path: "/tmp/opencode"), "OpenCode signed ad hoc")
+        var stranger = Self.signedOpenCode()
+        stranger.team = "ABCDE12345"
+        XCTAssertNotEqual(stranger.rememberedBy, Self.opencode, "OpenCode's identifier, signed by someone else")
 
         let launcher = Self.signedOpenCode("anchor apple generic")
         XCTAssertNil(launcher.unrememberable)
         XCTAssertEqual(launcher.who, "Anomaly Innovations, Inc.")
-        XCTAssertEqual(launcher.allowlisted, Self.opencode)
+        XCTAssertEqual(launcher.rememberedBy, Self.opencode)
         var made: SecRequirement?
         XCTAssertEqual(SecRequirementCreateWithString(Self.opencode as CFString, [], &made), errSecSuccess)
 
@@ -442,16 +489,13 @@ final class AgentTrustTests: XCTestCase {
                                       among: trust.remembered, testing: false))
     }
 
-    /// Allow remembers, with no box to tick, whenever the launcher can be
-    /// remembered; Stop only disconnects; the stand-in for a test harness
-    /// is a test run's only.
-    func testAllowRemembersAndStopOnlyDisconnects() throws {
+    /// Only Always Allow remembers; Stop only disconnects.
+    func testOnlyAlwaysAllowRemembersAndStopOnlyDisconnects() throws {
         let source = try String(contentsOfFile: #filePath.replacingOccurrences(of: "Tests/SearchTests/AgentTrustTests.swift",
                                                                                  with: "Sources/Search/AgentControl.swift"), encoding: .utf8)
-        XCTAssertTrue(source.contains("if allow, session.notRemembered == nil, let launcher = session.launcher,"))
+        XCTAssertTrue(source.contains("if allow, always, session.notRemembered == nil, let launcher = session.launcher,"))
         XCTAssertFalse(source.contains("wantsAlways"))
         XCTAssertFalse(source.contains("AgentTrust.shared.suspend"))
-        XCTAssertTrue(source.contains("if allow, session.simulated, Store.testing,"))
         XCTAssertTrue(source.contains("browser.tabsAway || browser.layout.iconColumn ||"), "icons only: said as when folded")
     }
 
