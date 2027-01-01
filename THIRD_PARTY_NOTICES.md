@@ -135,6 +135,8 @@ In the public domain (the painters died long ago), from Wikimedia Commons,
 as lunbrowser.com shows them: 900 px wide, as WebP (JPEG where noted), kept in WhatsNew/ for
 lunbrowser.com/changelog. The app doesn't carry them.
 
+- `balke-moonlight-900.webp`: The North Cape by Moonlight, by Peder Balke, 1848, cropped.
+  https://commons.wikimedia.org/wiki/File:Peder_Balke_-_The_North_Cape_by_Moonlight_-_2019.167.4_-_Metropolitan_Museum_of_Art.jpg
 - `hertervig-coast-900.webp`: Coastal Landscape, by Lars Hertervig, 1855, cropped.
   https://commons.wikimedia.org/wiki/File:Lars_Hertervig_-_Coastal_Landscape_-_NG.M.02008_-_National_Museum_of_Art,_Architecture_and_Design.jpg
 - `dahl-birch-900.webp`: Birch Tree in a Storm, by Johan Christian Dahl, 1849, cropped.

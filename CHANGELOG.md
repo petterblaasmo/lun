@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.7.6
+
+- Always Allow lets a coding agent in for good, so Lun asks about it once. It works for agents started from any app, such as T3 Code or Cursor, and lasts until you remove the agent in Settings › Coding agents. Allow Once lasts as long as that agent runs. An agent started straight from a shell or a script can only be allowed once.
+- An agent's tab opens in the space it belongs in: the one signed in to the right account, the one your link rules name, or the one where you have the site open.
+- An agent shows in the space it works in, with that space's icon and name. Your other spaces have one slim line that takes you there.
+- Esc, ⌘W, ⌘T, ⌘L, another tab or another space all take you back from an agent's page, and so does Back at the top left. The folded sidebar comes out there too.
+- An agent you have allowed can sign in with a password saved in Lun, without ever seeing it: only on the site it was saved for, only over https, and after Touch ID if you use it for passwords. An agent you allowed before this is asked about once more.
+- An agent can download and attach files without you picking a folder first. They go in Lun Agents in your downloads.
+
 ## 0.7.5
 
 - Move a space with its own sign-ins to another profile, or make it a new one: right-click the space and choose Move to Profile. Its tabs, pins, sign-ins and history come along, and Undo puts it back. A space that has synced with your other devices stays where it is.

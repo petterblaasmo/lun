@@ -22,7 +22,7 @@
   <a href="https://github.com/petterblaasmo/lun/issues/new/choose">Say what you find</a>
 </p>
 
-<p align="center"><sub>Apple silicon and Intel · macOS 14 or later · version 0.7.5 · MIT</sub></p>
+<p align="center"><sub>Apple silicon and Intel · macOS 14 or later · version 0.7.6 · MIT</sub></p>
 
 <p align="center">
   <img src="docs/images/tour.webp" alt="Lun's window at work: a new tab opened by typing in its one card, two pages side by side in Split View, the tabs hidden with ⌘S, and a second space with tabs of its own" width="100%">
@@ -111,7 +111,7 @@ brew install petterblaasmo/tap/lun
 
 **Used Arc?** It closed on 22 December 2026, but its files are still on your Mac, and Lun reads them there without Arc having to open. The first launch offers Arc's spaces, with their pins and folders in Arc's order and their open tabs, its Boosts without their scripts, and its passwords, bookmarks and history. Past that already? File › Import from Another Browser… has the same, and takes the file Arc's own export made. Set Up Like Arc, in both places, lays Lun out the way Arc was. [What comes over, and what does not yet](https://lunbrowser.com/arc).
 
-What to know about version 0.7.5: passkeys and Apple Passwords wait on Apple, Sync with iCloud is new and still unproven between two Macs, and the Intel build has only been run translated. [What 1.0 waits for](https://lunbrowser.com/about#one) is a short list. If you find something else, [say so](https://github.com/petterblaasmo/lun/issues/new/choose).
+What to know about version 0.7.6: passkeys and Apple Passwords wait on Apple, Sync with iCloud is new and still unproven between two Macs, and the Intel build has only been run translated. [What 1.0 waits for](https://lunbrowser.com/about#one) is a short list. If you find something else, [say so](https://github.com/petterblaasmo/lun/issues/new/choose).
 
 ## A few keys
 
@@ -131,7 +131,7 @@ Every key can be changed in Settings › Shortcuts.
 
 ## Coding agents
 
-Claude Code, Codex and other coding agents can use Lun over MCP once you turn on Settings › General › Coding agents › Let coding agents use Lun. Lun asks in its window before each one starts, and you can stop it there. An agent works in headless tabs of its own, with the console, the network, mocks, Lighthouse, a check for what's wrong with a page, screenshots at every width in light and dark, and visual baselines.
+Claude Code, Codex and other coding agents can use Lun over MCP once you turn on Settings › General › Coding agents › Let coding agents use Lun. Lun asks in its window the first time, where Always Allow lets that agent in for good, and you can stop it there. An agent works in headless tabs of its own, with the console, the network, mocks, Lighthouse, a check for what's wrong with a page, screenshots at every width in light and dark, and visual baselines.
 
 For Claude Code, the plugin adds Lun and a skill that teaches the workflow:
 

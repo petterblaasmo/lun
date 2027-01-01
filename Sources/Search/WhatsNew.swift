@@ -89,6 +89,19 @@ enum WhatsNew {
     /// Newest first: the card opens on the first and ‹ goes down the list.
     static let releases: [Release] = [
         Release(
+            version: "0.7.6",
+            date: "1 January",
+            headline: "Agents that need you less.",
+            lead: "Allow a coding agent once and for good. It finds the right space, shows only there, and signs in without seeing your password.",
+            painting: "balke-moonlight-900.webp",
+            features: [
+                Feature(symbol: "checkmark.shield", title: "Always Allow", line: "Lun asks about an agent once, until you remove it in Settings"),
+                Feature(symbol: "square.stack", title: "The right space", line: "Where you're signed in, and your other spaces stay quiet"),
+                Feature(symbol: "key", title: "Saved passwords", line: "An agent can sign in with one, but never sees it"),
+            ],
+            more: ["Esc, ⌘W or another tab takes you back from an agent's page", "Agents keep files in Downloads, in Lun Agents"]
+        ),
+        Release(
             version: "0.7.5",
             date: "31 December",
             headline: "Move a space, sign-ins and all.",
