@@ -21,12 +21,12 @@ import WebKit
 // that window answers. Allowed, it lasts as long as that connection does,
 // or until Stop (in the column's foot or the strip, on the row of the tab
 // it works in, and File › Stop Agent — never over the page, AgentBanner),
-// or its window closes, or it asks nothing for five minutes. Allow is
-// remembered when Lun can tell which agent's own program started it
-// (AgentTrust): the next connection is let in without asking while that
-// program still passes the code signature remembered, and it gives the
-// same name — still with Stop. Anything Lun can't remember is asked every
-// time, and the question says so. Several agents at once (eight at most), each asked in
+// or its window closes, or it asks nothing for five minutes. Allow Once is for
+// that client, let back in by itself after those five minutes for as long as
+// it runs (`once`). Always Allow is remembered (AgentTrust): the next
+// connection is let in without asking while the program that started it is
+// still the one remembered, and it gives the same name — still with Stop. An
+// agent Lun can't remember has no Always Allow, and the question says so. Several agents at once (eight at most), each asked in
 // turn: one question up at a time, the next once it is answered. Each has
 // its own Stop in the chrome; File › Stop Agent stops every one let in. Don't Allow refuses that one alone, and the next one waiting is
 // asked; it is asked again the next time it connects, with a way to turn
@@ -657,9 +657,6 @@ final class AgentSession: ObservableObject, Identifiable {
     fileprivate var token: audit_token_t?
     /// It said hello: no longer a silent connection.
     fileprivate var greeted = false
-    /// The bench's stand-in for a launcher a harness can't have signed:
-    /// remembered on Allow as a signed one would be (test runs).
-    fileprivate var simulated = false
     /// Working now: a request in hand, or one a moment ago. Connected and
     /// quiet, the line says so (an agent that finished its turn without
     /// disconnecting keeps its connection until it goes idle for good).
@@ -689,10 +686,16 @@ final class AgentSession: ObservableObject, Identifiable {
     /// Why Allow can't be remembered, or nil when it is: for the log and
     /// the bench. The question says it plainly (AgentQuestion).
     var notRemembered: String? {
-        guard AgentTrust.shared.usable else { return "this copy of Lun has nowhere safe to keep it" }
+        guard AgentTrust.shared.usable || drawn else { return "this copy of Lun has nowhere safe to keep it" }
         guard let launcher else { return "Lun couldn't tell which program started it" }
         return launcher.unrememberable
     }
+
+    /// Always Allow would know it only by where it is (AgentLauncher.byPlace).
+    var knownByPlace: Bool { notRemembered == nil && launcher?.byPlace == true }
+
+    /// Only drawn (showForTest): as a copy that can keep an agent draws it.
+    fileprivate var drawn = false
 
     fileprivate var source: DispatchSourceRead?
     /// What is still to be sent, and the source that sends it once the
@@ -1000,6 +1003,7 @@ final class AgentControl: ObservableObject {
 
     func stop() {
         for each in sessions { end(each, "the setting was turned off") }
+        once = [:]
         DevTabRecorder.shared.set(false)
         guard running else { return }
         accepting?.cancel()
@@ -1429,6 +1433,7 @@ final class AgentControl: ObservableObject {
         session.consent.end()
         // What was said last goes if the socket takes it now; nothing waits.
         flush(session)
+        if why.hasPrefix("stopped") || was == .refused, let key = session.token.map(Client.init) { once[key] = nil }
         if let closing = session.closing { NotificationCenter.default.removeObserver(closing) }
         session.closing = nil
         session.writer?.cancel()
@@ -1510,6 +1515,7 @@ final class AgentControl: ObservableObject {
     /// The question's controls as drawn (AgentBanner), so a click can be
     /// told to have landed on the one it presses.
     weak var allowButton: NSView?
+    weak var alwaysButton: NSView?
     weak var refuseButton: NSView?
     weak var refuseAllButton: NSView?
     weak var tabsBox: NSView?
@@ -1539,12 +1545,12 @@ final class AgentControl: ObservableObject {
         return ok
     }
 
-    /// Allow, Don't Allow or Don't Allow All (`all`), from the question in
+    /// Allow Once, Always Allow (`always`), Don't Allow or Don't Allow All (`all`), from the question in
     /// the window: only a fresh mouse click on that button (AgentRules.isClick).
-    func answer(allow: Bool, all: Bool = false, event: NSEvent?) {
-        let button = all ? refuseAllButton : allow ? allowButton : refuseButton
+    func answer(allow: Bool, always: Bool = false, all: Bool = false, event: NSEvent?) {
+        let button = all ? refuseAllButton : allow ? (always ? alwaysButton : allowButton) : refuseButton
         guard let session = asking, session.consent.state == .asking, clicked(event, on: button, session) else { return }
-        decide(allow: allow && !all, seesTabs: session.wantsTabs, devServers: session.wantsDevServers, now: Date(), all: all)
+        decide(allow: allow && !all, always: always, seesTabs: session.wantsTabs, devServers: session.wantsDevServers, now: Date(), all: all)
     }
 
     /// "Let it see my open tabs", ticked or unticked: the same click, on
@@ -1653,6 +1659,7 @@ final class AgentControl: ObservableObject {
     func madeClick(on which: String, inside: Bool, stale: Bool) -> NSEvent? {
         let view: NSView? = switch which {
         case "allow": allowButton
+        case "always": alwaysButton
         case "tabs": tabsBox
         case "dev": devBox
         case "folder": folderBox
@@ -1677,7 +1684,7 @@ final class AgentControl: ObservableObject {
                      auto: Bool = false, justAdmitted: Bool = false, asking: Bool = false,
                      folder: URL? = nil, files: [AgentFile] = [], also: [String] = [], pages: [String] = [],
                      waitingToo: [String] = [], refusedBefore: Bool = false,
-                     yours: [Tab] = [], steps: LabSteps? = nil) {
+                     yours: [Tab] = [], steps: LabSteps? = nil, launcher: AgentLauncher? = nil) {
         guard Store.testing else { return }
         refused = refusedBefore ? [client ?? ""] : []
         for each in sessions {
@@ -1688,6 +1695,8 @@ final class AgentControl: ObservableObject {
         let session = AgentSession(fd: -1, program: "test")
         session.client = client
         session.browser = browser
+        session.launcher = launcher
+        session.drawn = launcher != nil
         session.consent.hello()
         if !asking { session.consent.answer(allow: true, seesTabs: false) }
         session.busy = busy
@@ -1725,15 +1734,13 @@ final class AgentControl: ObservableObject {
     }
 
     /// The bench's answer, in a test run (Bench `agents`).
-    func answerForTest(allow: Bool, seesTabs: Bool, devServers: Bool = false, simulate: Bool = false,
+    func answerForTest(allow: Bool, seesTabs: Bool, devServers: Bool = false, always: Bool = false,
                        all: Bool = false) {
         guard Store.testing else { return }
-        // Remembered as the launcher a harness can't sign would be (see decide).
-        if simulate, let session = asking { session.simulated = true }
-        decide(allow: allow && !all, seesTabs: seesTabs, devServers: devServers, now: .distantFuture, all: all)
+        decide(allow: allow && !all, always: always, seesTabs: seesTabs, devServers: devServers, now: .distantFuture, all: all)
     }
 
-    private func decide(allow: Bool, seesTabs: Bool, devServers: Bool, now: Date, all: Bool = false) {
+    private func decide(allow: Bool, always: Bool, seesTabs: Bool, devServers: Bool, now: Date, all: Bool = false) {
         guard let session = asking, session.consent.state == .asking, now.timeIntervalSince(session.asked) > 0.5 else { return }
         session.consent.answer(allow: allow, seesTabs: seesTabs, devServers: devServers)
         // Asked while off: Allow is your click on the setting too, made in
@@ -1743,19 +1750,15 @@ final class AgentControl: ObservableObject {
             Self.log.notice("coding agents turned on, by allowing \(session.client, privacy: .public)")
         }
         Self.log.notice("\(allow ? "allowed" : "not allowed", privacy: .public)\(allow && seesTabs ? ", with your tabs" : "", privacy: .public)\(allow && devServers ? ", with your dev servers" : "", privacy: .public)")
-        // Allow is remembered, for a program that can be; anything else
-        // is asked again next time, as the question said.
-        if allow, session.notRemembered == nil, let launcher = session.launcher,
+        // Always Allow is remembered, for a program that can be. Allow Once is
+        // for this client, for as long as it runs.
+        var kept = false
+        if allow, always, session.notRemembered == nil, let launcher = session.launcher,
            AgentTrust.shared.remember(client: session.client, launcher: launcher, devServers: devServers) {
+            kept = true
             Self.log.notice("allowed from now on: \(session.client, privacy: .public), started by \(launcher.identifier, privacy: .public) of team \(launcher.team, privacy: .public)")
         } else if allow {
-            Self.log.notice("allowed this once: \(session.notRemembered ?? "it couldn't be kept", privacy: .public)")
-        }
-        // The bench's stand-in, in a test run, for a launcher a harness
-        // can't have signed: remembered by its own requirement.
-        if allow, session.simulated, Store.testing, session.notRemembered != nil, let launcher = session.launcher,
-           !launcher.requirement.isEmpty {
-            AgentTrust.shared.rememberSimulated(client: session.client, requirement: launcher.requirement, devServers: devServers)
+            Self.log.notice("allowed this once\(always ? ": it couldn't be kept" : "", privacy: .public)")
         }
         // Don't Allow: asked again next time it connects, with a way to
         // turn coding agents off (AgentQuestion). Allow takes that back.
@@ -1763,6 +1766,10 @@ final class AgentControl: ObservableObject {
         // The folder only as picked, and only with Allow.
         session.folder = allow ? session.wantsFolder : nil
         if session.folder != nil { Self.log.notice("given a folder for its files") }
+        if allow, let key = session.token.map(Client.init) {
+            once = once.filter { AgentIdentity.code(token: $0.key.token) != nil }
+            once[key] = Once(client: session.client, seesTabs: seesTabs, devServers: devServers, folder: session.folder)
+        }
         let hello = session.hello
         session.hello = nil
         if allow {
@@ -1770,6 +1777,8 @@ final class AgentControl: ObservableObject {
                     "files": session.folder != nil])
             began(session)
             pump(session)
+            // The same agent asking from another chat is allowed by it too.
+            if kept { admitWaiting() }
         } else {
             hello?(AgentRefusal(code: "not_allowed", message: "You were not allowed to use Lun").said)
             // Don't Allow All: every one waiting its turn refused too, and
@@ -1802,28 +1811,80 @@ final class AgentControl: ObservableObject {
         // Off, nobody is let in without asking: allowing is what turns it on.
         guard !dormant, let entry = AgentTrust.match(client: session.client, launcher: session.launcher, passed: passed,
                                                      among: trust.remembered) else {
+            // Allowed once and back after its idle minutes: the same client,
+            // still running.
+            if !dormant, let key = session.token.map(Client.init), let was = once[key], was.client == session.client {
+                session.consent.answer(allow: true, seesTabs: was.seesTabs, devServers: was.devServers)
+                session.folder = was.folder
+                Self.log.notice("allowed again: the same client as before")
+                return letIn(session, remembered: false)
+            }
             if !dormant, !trust.requirements(for: session.client).isEmpty {
                 Self.log.notice("\(session.client, privacy: .public) is remembered, but what started it didn't pass: asking")
             }
             show()
             return
         }
+        admit(session, entry)
+    }
+
+    /// Let in as remembered, with what was remembered.
+    private func admit(_ session: AgentSession, _ entry: RememberedAgent) {
         session.auto = true
         // Your tabs never without a click of yours in the question; your dev
         // servers as that click said, when you allowed it.
         session.consent.answer(allow: true, seesTabs: false, devServers: entry.devServers == true)
         var seen = entry
         seen.path = session.launcher?.path ?? entry.path
-        trust.used(seen)
+        AgentTrust.shared.used(seen)
         Self.log.notice("allowed automatically: \(session.client, privacy: .public), started by \(session.launcher?.identifier ?? "", privacy: .public) of team \(session.launcher?.team ?? "", privacy: .public)")
         admitted(session)
+        letIn(session, remembered: true)
+    }
+
+    /// Its hello answered with what it may use, and what it asked meanwhile.
+    private func letIn(_ session: AgentSession, remembered: Bool) {
         let hello = session.hello
         session.hello = nil
         hello?(["allowed": true, "seesTabs": session.consent.seesTabs, "devServers": session.consent.usesDevServers,
-                "remembered": true])
+                "files": session.folder != nil, "remembered": remembered])
         began(session)
         pump(session)
     }
+
+    /// Always Allow on one chat's question answers the others of that agent
+    /// waiting behind it: each already examined, and started by what was
+    /// just remembered.
+    private func admitWaiting() {
+        for other in sessions where !other.peek && other.consent.state == .asking {
+            guard let by = other.launcher?.rememberedBy,
+                  let entry = AgentTrust.match(client: other.client, launcher: other.launcher, passed: [by],
+                                               among: AgentTrust.shared.remembered) else { continue }
+            admit(other, entry)
+        }
+    }
+
+    /// A client's process, as the kernel names it: its pid and that pid's
+    /// version, which no later process shares.
+    private struct Client: Hashable {
+        let token: audit_token_t
+        static func == (a: Client, b: Client) -> Bool { a.token.val.5 == b.token.val.5 && a.token.val.7 == b.token.val.7 }
+        func hash(into hasher: inout Hasher) {
+            hasher.combine(token.val.5)
+            hasher.combine(token.val.7)
+        }
+    }
+
+    /// What a client was allowed, for as long as it runs: let go of after
+    /// its idle minutes, it isn't asked about again. Stop, Don't Allow and
+    /// turning the setting off take it back. In memory only.
+    private struct Once {
+        let client: String
+        let seesTabs: Bool
+        let devServers: Bool
+        let folder: URL?
+    }
+    private var once: [Client: Once] = [:]
 
     /// `lun context`, run by an agent's hook before each prompt: your dev
     /// tabs and what went wrong in them, answered at once to a program you
@@ -2065,7 +2126,7 @@ final class AgentControl: ObservableObject {
         return ["running": running, "connected": true, "state": Self.word(session.consent.state), "client": session.client,
                 "program": session.program, "seesTabs": session.consent.seesTabs, "wantsTabs": session.wantsTabs,
                 "devServers": session.consent.usesDevServers, "wantsDevServers": session.wantsDevServers,
-                "drawn": allowButton?.window != nil, "moreShown": session.showsMore,
+                "drawn": allowButton?.window != nil, "alwaysDrawn": alwaysButton?.window != nil, "moreShown": session.showsMore,
                 "tabsDrawn": tabsBox?.window != nil, "denyAllDrawn": refuseAllButton?.window != nil, "waiting": waiting,
                 "own": session.own.count, "pages": pages, "sessions": sessions.count,
                 "allowedCount": sessions.filter { $0.consent.state == .allowed }.count,

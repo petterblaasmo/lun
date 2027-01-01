@@ -820,7 +820,7 @@ final class Bench {
             switch request["action"] as? String ?? "state" {
             case "allow": agents.answerForTest(allow: true, seesTabs: request["tabs"] as? Bool ?? false,
                                                devServers: request["dev"] as? Bool ?? false,
-                                               simulate: request["simulate"] as? Bool ?? false)
+                                               always: request["always"] as? Bool ?? false)
             // Remembered agents (AgentTrust), in this world's own keychain
             // item: listed; one remembered by a requirement given here, for
             // a launcher a harness can't have signed; forgotten.

@@ -34,7 +34,7 @@ final class AgentQuestionTests: XCTestCase {
 
     /// The question up in a window of `browser`'s, asked by "Claude Code".
     private func ask(dark: Bool, waitingToo: [String] = [], refusedBefore: Bool = false,
-                     on: Bool = true) async throws -> (browser: Browser, host: NSView) {
+                     on: Bool = true, launcher: AgentLauncher? = nil) async throws -> (browser: Browser, host: NSView) {
         _ = NSApplication.shared
         // With the setting on, unless asked about while it is off: then the
         // question says Allow turns it on (AgentControl.dormant).
@@ -44,7 +44,7 @@ final class AgentQuestionTests: XCTestCase {
         let browser = Browser(record: WindowRecord())
         browsers.append(browser)
         AgentControl.shared.showForTest("Claude Code", in: browser, asking: true, waitingToo: waitingToo,
-                                        refusedBefore: refusedBefore)
+                                        refusedBefore: refusedBefore, launcher: launcher)
         let host = NSHostingView(rootView: AgentBar(browser: browser).frame(width: 484).padding(Self.air).background(Palette.ground))
         let window = NSWindow(contentRect: NSRect(origin: NSPoint(x: -20_000, y: -20_000), size: host.fittingSize),
                               styleMask: .borderless, backing: .buffered, defer: false)
@@ -178,7 +178,44 @@ final class AgentQuestionTests: XCTestCase {
         }
     }
 
-    /// Allow can't be remembered here (a test build has nowhere safe to keep
+    /// Started by a program Lun can know again: Always Allow beside Allow
+    /// Once, all three answers on one line, and for one known only by where
+    /// it is, a line that says so.
+    func testAlwaysAllowIsThereForWhatCanBeRemembered() async throws {
+        let agents = AgentControl.shared
+        let t3 = AgentLauncher(path: "/Applications/T3 Code.app/Contents/MacOS/T3 Code", identifier: "com.t3tools.t3code",
+                               team: "ARK85ZXQ4Z", requirement: "r", signed: true)
+        let codex = AgentLauncher(path: "/opt/homebrew/bin/codex", identifier: "codex", adhoc: true, signed: true)
+        for dark in [false, true] {
+            let look = dark ? "dark" : "light"
+            let (_, host) = try await ask(dark: dark, waitingToo: ["Codex"], refusedBefore: true, launcher: t3)
+            let signed = try await picture(host, dark: dark, name: "agent-question-always")
+            let once = try XCTUnwrap(agents.allowButton), always = try XCTUnwrap(agents.alwaysButton), no = try XCTUnwrap(agents.refuseButton)
+            XCTAssertNotNil(always.window, look)
+            XCTAssertNotNil(agents.refuseAllButton?.window, look)
+            let middles = [once, always, no].map { $0.convert($0.bounds, to: host).midY }
+            XCTAssertEqual(middles.min() ?? 0, middles.max() ?? 1, accuracy: 0.5, "\(look): one line of answers")
+            for each in [once, always, no] {
+                XCTAssertEqual(each.bounds.height, 28, look)
+                XCTAssertGreaterThan(each.convert(each.bounds, to: host).minX, Self.air, look)
+            }
+            let click = agents.madeClick(on: "always", inside: true, stale: false)
+            XCTAssertTrue(AgentRules.isClick(click, on: always, in: host.window, after: 0), "\(look): its own click")
+            XCTAssertFalse(AgentRules.isClick(click, on: once, in: host.window, after: 0), "\(look): and not the one beside it")
+            agents.showForTest(nil)
+            windows.last?.contentView = nil
+            let (_, other) = try await ask(dark: dark, launcher: codex)
+            _ = try await picture(other, dark: dark, name: "agent-question-place")
+            XCTAssertTrue(try XCTUnwrap(agents.session).knownByPlace, look)
+            XCTAssertGreaterThan(signed.size.height, 0)
+            agents.showForTest(nil)
+            windows.last?.contentView = nil
+        }
+        XCTAssertEqual(AgentQuestion.byPlace("codex"),
+                       "Lun can't check codex’s signature, so Always Allow knows it only by where it is on this Mac.")
+    }
+
+    /// Nobody can be remembered here (a test build has nowhere safe to keep
     /// it): the question says so in one plain line. Told Don't Allow before,
     /// it offers to turn coding agents off.
     func testAskedAgainSaysSoAndOffersToTurnAgentsOff() async throws {

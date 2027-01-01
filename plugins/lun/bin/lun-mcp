@@ -1,7 +1,7 @@
 #!/bin/sh
 # Lun's MCP server for Claude Code: the lun helper inside the Lun you have,
 # run in this script's place (exec) so Claude Code stays its parent, which
-# is what "Always allow" remembers. LUN_APP names another copy of Lun.
+# is what "Always Allow" remembers. LUN_APP names another copy of Lun.
 for app in "${LUN_APP:-}" /Applications/Lun.app "$HOME/Applications/Lun.app"; do
   if [ -n "$app" ] && [ -x "$app/Contents/Helpers/lun" ]; then
     exec "$app/Contents/Helpers/lun" mcp "$@"
