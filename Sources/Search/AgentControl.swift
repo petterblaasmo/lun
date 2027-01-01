@@ -596,6 +596,9 @@ final class AgentSession: ObservableObject, Identifiable {
     fileprivate let fd: Int32
     /// Which program connected, as macOS says: "python3, started by claude".
     let program: String
+    /// The folder its project is in, as its helper says: agents of one
+    /// project start in the space the last one used (SpaceChoice).
+    fileprivate(set) var project = ""
     /// What it calls itself: what AgentTrust remembers it by, and what its
     /// pages left and its profiles are kept under. Never shown on its own:
     /// see `name`.
@@ -2305,6 +2308,93 @@ final class AgentControl: ObservableObject {
             ?? tabs.max { $0.touched < $1.touched }
     }
 
+    /// A tab signed in as you, in the space it is for: the one the agent
+    /// named, or the likeliest by what is known of the address (SpaceChoice).
+    private func openLive(_ url: URL, _ request: [String: Any], _ session: AgentSession, _ browser: Browser,
+                          _ answer: @escaping ([String: Any]) -> Void) {
+        let site = SpaceRoutes.site(of: url)
+        if let name = request["space"] as? String {
+            guard let space = AgentSpaces.named(name, in: browser) else {
+                let names = browser.agentSpaces.map(\.name)
+                return answer(AgentRefusal(code: "no_space", message: "No space called “\(name.prefix(80))”",
+                                           hint: names.isEmpty ? "The person has no spaces: leave out space."
+                                               : "The spaces are \(names.joined(separator: ", ")). Leave out space and Lun picks the likeliest.").said)
+            }
+            AgentSpaces.memory.keep(space.id, project: session.project, site: site)
+            return openLive(url, in: space.id, said: ["space": space.name], request, session, browser, answer)
+        }
+        guard browser.agentSpaces.count > 1 else {
+            return openLive(url, in: browser.spaceID, said: [:], request, session, browser, answer)
+        }
+        let account = request["account"] as? String
+        Task { @MainActor [weak self, weak browser] in
+            guard let browser else { return answer(AgentRefusal(code: "stopped", message: "Its window was closed").said) }
+            let choice = SpaceChoice.pick(await AgentSpaces.signs(for: url, account: account, project: session.project, in: browser))
+            guard let self, self.live(session) else { return answer(AgentRefusal(code: "stopped", message: "Stopped in Lun").said) }
+            self.openLive(url, in: choice?.space.id ?? browser.spaceID, said: choice?.said ?? [:], request, session, browser, answer)
+        }
+    }
+
+    private func openLive(_ url: URL, in space: UUID, said: [String: Any], _ request: [String: Any], _ session: AgentSession,
+                          _ browser: Browser, _ answer: @escaping ([String: Any]) -> Void) {
+        let size = AgentRules.viewport(width: nil, height: nil)
+        AgentSpaces.memory.keep(space, project: session.project, site: nil)
+        // The page it left here on this address before it was let go
+        // (AgentDone): that one again, as it was, rather than the page a
+        // second time beside it. Only in the same space: another has other
+        // sign-ins.
+        let left = request["new"] as? Bool == true
+            ? nil : AgentDone.shared.left(by: session.client, on: url, in: browser, space: space)
+        let tab: Tab
+        if let left {
+            tab = left.tab
+            AgentDone.shared.takeBack(tab, from: left.done)
+            // One that slept since has its page again.
+            tab.wake()
+        } else {
+            // A page of its own like the rest, under its card, but in that
+            // space's store: signed in as you are there. Your extensions
+            // too, as in your own tabs (AgentRules.mayLoad keeps their
+            // frames for while you have it taken over).
+            tab = browser.openAgentPage(url, store: Spaces.store(for: space), load: false, extensions: true)
+            tab.asYou = true
+            tab.agentSpace = space
+        }
+        let taken = left != nil
+        session.own.insert(tab.id)
+        note(tab, ["do": "viewport", "width": Int(size.width), "height": Int(size.height)])
+        note(tab, ["do": "goto", "url": url.absoluteString])
+        PageRoom.headless.house(tab, size: size)
+        work(on: tab, session)
+        after(.load, on: tab, session, timeout: request["timeout"] as? Double ?? 20, tells: true, do: {
+            if !taken { tab.go(to: Browser.page(url)) }
+        }) { out in
+            var out = out
+            if out["error"] == nil { out.merge(said) { mine, _ in mine } }
+            if taken { out["note"] = "The tab you left on this address, as it was. open_tab with new: true opens another." }
+            answer(out)
+        }
+    }
+
+    /// list_spaces: your spaces by name, and with an address what Lun knows
+    /// of it in each, the one open_tab would pick marked.
+    private func spaces(_ request: [String: Any], _ session: AgentSession, _ browser: Browser, _ answer: @escaping ([String: Any]) -> Void) {
+        let url = (request["url"] as? String).flatMap(AgentRules.address)
+        if url == nil, request["url"] != nil { return answer(Self.badAddress.said) }
+        let account = request["account"] as? String
+        Task { @MainActor [weak self, weak browser] in
+            guard let browser else { return answer(AgentRefusal(code: "stopped", message: "Its window was closed").said) }
+            let signs = await AgentSpaces.signs(for: url, account: account, project: session.project, in: browser)
+            guard let self, self.live(session) else { return answer(AgentRefusal(code: "stopped", message: "Stopped in Lun").said) }
+            let picked = url == nil ? nil : SpaceChoice.pick(signs)?.space.id
+            answer(["spaces": signs.map { each -> [String: Any] in
+                var out: [String: Any] = ["space": each.name, "why": each.why]
+                if each.id == picked { out["likeliest"] = true }
+                return out
+            }])
+        }
+    }
+
     /// Your dev tab, for an agent's open_tab: taken to the page it asked
     /// for if it is on another (on your own host name for this Mac, so you
     /// stay signed in), and said to be yours.
@@ -2363,6 +2453,7 @@ final class AgentControl: ObservableObject {
             session.greeted = true
             session.client = AgentRules.clientName(request["client"])
             session.peek = request["peek"] as? Bool == true
+            session.project = String((request["project"] as? String ?? "").prefix(1000))
             number(session)
             session.browser = Self.window(in: Browsers.all, front: Browsers.front)
             guard session.browser != nil else {
@@ -2420,45 +2511,12 @@ final class AgentControl: ObservableObject {
                 guard let url = AgentRules.address(request["url"] as? String ?? "") else { throw Self.badAddress }
                 if let yours = yourDevTab(for: url, request, session, browser) {
                     openYours(yours, url, request, session, answer)
-                } else if request["live"] as? Bool == true {
+                } else if request["live"] as? Bool == true || request["space"] != nil {
                     if request["device"] != nil {
                         throw AgentRefusal(code: "bad_request", message: "device is for a headless tab of your own",
                                            hint: "Leave out live, or leave out device.")
                     }
-                    let size = AgentRules.viewport(width: nil, height: nil)
-                    // The page it left here on this address before it was
-                    // let go (AgentDone): that one again, as it was, rather
-                    // than the page a second time beside it.
-                    let left = request["new"] as? Bool == true
-                        ? nil : AgentDone.shared.left(by: session.client, on: url, in: browser)
-                    let tab: Tab
-                    if let left {
-                        tab = left.tab
-                        AgentDone.shared.takeBack(tab, from: left.done)
-                        // One that slept since has its page again.
-                        tab.wake()
-                    } else {
-                        // A page of its own like the rest, under its card,
-                        // but in your space's store: signed in as you are.
-                        // Your extensions too, as in your own tabs (AgentRules.mayLoad
-                        // keeps their frames for while you have it taken over).
-                        tab = browser.openAgentPage(url, store: Spaces.store(for: browser.spaceID), load: false,
-                                                    extensions: true)
-                        tab.asYou = true
-                    }
-                    let taken = left != nil
-                    session.own.insert(tab.id)
-                    note(tab, ["do": "viewport", "width": Int(size.width), "height": Int(size.height)])
-                    note(tab, ["do": "goto", "url": url.absoluteString])
-                    PageRoom.headless.house(tab, size: size)
-                    work(on: tab, session)
-                    after(.load, on: tab, session, timeout: request["timeout"] as? Double ?? 20, tells: true, do: {
-                        if !taken { tab.go(to: Browser.page(url)) }
-                    }) { out in
-                        var out = out
-                        if taken { out["note"] = "The tab you left on this address, as it was. open_tab with new: true opens another." }
-                        answer(out)
-                    }
+                    openLive(url, request, session, browser, answer)
                 } else {
                     var store = headlessStore(session)
                     var named: String?
@@ -2622,6 +2680,8 @@ final class AgentControl: ObservableObject {
                 try check(request, session, browser, answer)
             case "profiles":
                 answer(["profiles": AgentProfiles.shared.listed])
+            case "spaces":
+                spaces(request, session, browser, answer)
             case "show", "hide":
                 try show(verb, request, session, browser, answer)
             case "selection":

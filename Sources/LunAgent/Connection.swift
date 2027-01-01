@@ -210,7 +210,21 @@ final class LunConnection {
         fd = s
         buffer = Data()
         looked = 0
-        asking = try send(["do": "hello", "client": client])
+        asking = try send(["do": "hello", "client": client, "project": Self.project()])
+    }
+
+    /// The folder the agent works in, up to its repository's top, so agents
+    /// of one project start in the same space of yours; none for one started
+    /// in no folder of its own (a desktop app's is / or the home folder).
+    static func project(_ folder: String = FileManager.default.currentDirectoryPath) -> String {
+        let home = NSHomeDirectory()
+        guard folder != "/", folder != home else { return "" }
+        var at = folder
+        while at != "/", at != home, !at.isEmpty {
+            if FileManager.default.fileExists(atPath: at + "/.git") { return at }
+            at = (at as NSString).deletingLastPathComponent
+        }
+        return folder
     }
 
     func drop() {
