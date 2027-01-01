@@ -106,7 +106,7 @@ struct AgentStatus: View {
     static func cardsHeight(in browser: Browser, row: CGFloat, gap: CGFloat) -> CGFloat {
         AgentControl.shared.shown(in: browser).reduce(0) {
             if $1.elsewhere != nil { return $0 + tabRow + gap }
-            return $0 + cardHeight(row: row, pages: $1.ownPages.count + $1.yourTabs.count, all: $1.showsAllPages) + gap
+            return $0 + cardHeight(row: row, pages: $1.pagesHere.count + $1.yourTabs.count, all: $1.showsAllPages) + gap
         }
     }
 }
@@ -224,7 +224,7 @@ private struct AgentStatusFace: View {
     /// many more. A click shows one.
     @ViewBuilder
     private var icons: some View {
-        let pages = session.ownPages
+        let pages = session.pagesHere
         ForEach(pages.prefix(AgentStatus.mostIcons)) { tab in
             AgentPageIcon(tab: tab, session: session, needs: needs.open(for: tab.id) != nil)
         }
@@ -270,7 +270,7 @@ struct AgentCard: View {
     private var needsYou: Bool { needs.needs(session.id) }
 
     var body: some View {
-        let pages = session.ownPages + session.yourTabs
+        let pages = session.pagesHere + session.yourTabs
         let (rows, more) = AgentStatus.listed(pages.count, all: session.showsAllPages)
         VStack(spacing: 0) {
             head
@@ -353,7 +353,8 @@ struct AgentCard: View {
                 .lineLimit(1)
                 .fixedSize()
         } else if let place = session.place, !session.justAdmitted {
-            AgentPlace(space: place)
+            // "in Personal" over what it left here, gone on over there.
+            AgentPlace(space: place, said: session.away != nil)
         } else if session.auto {
             Text("Allowed")
                 .font(.system(size: 12, weight: session.justAdmitted ? .medium : .regular))
@@ -451,6 +452,7 @@ struct AgentElsewhere: View {
             Image(systemName: "checkmark").font(.system(size: 10, weight: .semibold)).foregroundStyle(Palette.muted)
         } else {
             AgentDot(lit: state != .idle, size: style == .door ? 6 : 7)
+                .overlay { if state == .needsYou, style == .icon { AgentNeedsBadge(size: 12) } }
         }
     }
 
@@ -466,7 +468,9 @@ struct AgentElsewhere: View {
                             .foregroundStyle(hovering || state == .needsYou ? Palette.ink : Palette.muted)
                             .lineLimit(1)
                             .truncationMode(.middle)
-                        AgentPlace(space: space, said: true).layoutPriority(1)
+                            // Who it is, and that it needs you, before where.
+                            .layoutPriority(1)
+                        AgentPlace(space: space, said: state != .needsYou)
                     }
                     Spacer(minLength: 0)
                     if hovering { Image(systemName: "chevron.right").font(.system(size: 9, weight: .semibold)).foregroundStyle(Palette.muted) }
@@ -480,7 +484,14 @@ struct AgentElsewhere: View {
             case .door:
                 HStack(spacing: 5) {
                     mark
-                    AgentPlace(space: space, said: true).frame(maxWidth: 120)
+                    Text(name)
+                        .font(.system(size: 12, weight: state == .needsYou ? .medium : .regular))
+                        .foregroundStyle(hovering || state == .needsYou ? Palette.ink : Palette.muted)
+                        .lineLimit(1)
+                        .truncationMode(.middle)
+                        .frame(maxWidth: 140)
+                    if state == .needsYou { AgentNeedsBadge(size: 10) }
+                    AgentPlace(space: space, said: true).frame(maxWidth: 90)
                 }
                 .padding(.horizontal, 8)
                 .padding(.vertical, 3)

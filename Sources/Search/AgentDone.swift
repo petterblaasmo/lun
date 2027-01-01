@@ -52,15 +52,18 @@ final class AgentDone: ObservableObject {
             return pages.compactMap { id in browser.agentPages.first { $0.id == id } }
         }
 
-        /// That space, if it isn't the one on screen.
+        /// Those of them its row lists in the space on screen.
+        var leftHere: [Tab] { browser?.agentPagesHere(left, home: space) ?? [] }
+
+        /// That space, if it isn't the one on screen and left no page here.
         var elsewhere: Space? {
-            guard let browser, browser.agentSpaces.count > 1 else { return nil }
+            guard let browser, browser.agentSpaces.count > 1, leftHere.isEmpty else { return nil }
             return browser.agentSpaces.first { $0.id == space && $0.id != browser.washSpace.id }
         }
 
         /// "Claude Code is done · 2 pages".
         var line: String {
-            let count = left.count
+            let count = leftHere.count
             return "\(name) is done" + (count == 0 ? "" : count == 1 ? " · 1 page" : " · \(count) pages")
         }
     }
@@ -181,7 +184,7 @@ struct AgentDoneStatus: View {
     static func height(in browser: Browser, row: CGFloat, gap: CGFloat = 4) -> CGFloat {
         AgentDone.shared.dones(in: browser).reduce(0) { sum, each in
             if each.elsewhere != nil { return sum + AgentStatus.tabRow + gap }
-            let pages = each.left.count
+            let pages = each.leftHere.count
             return sum + cardHeight(row: row) + (pages > 0 ? CGFloat(pages) * AgentStatus.tabRow + AgentStatus.foot : 0) + gap
         } - (AgentDone.shared.dones(in: browser).isEmpty ? 0 : gap)
     }
@@ -238,7 +241,7 @@ private struct AgentDoneFace: View {
     /// The column's: a check, "Claude Code is done", × under the pointer;
     /// a click on it opens what it did. Its pages under it.
     private var row: some View {
-        let pages = done.left
+        let pages = done.leftHere
         return VStack(spacing: 0) {
             HStack(spacing: 8) {
                 Button(action: open) {

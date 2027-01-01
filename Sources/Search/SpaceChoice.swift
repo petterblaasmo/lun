@@ -247,4 +247,16 @@ extension Browser {
     /// The spaces an agent's live tab can be in: this window's, none with
     /// spaces off or in a private window.
     var agentSpaces: [Space] { prefs.usesSpaces && !isPrivate ? spaces : [] }
+
+    /// Those of an agent's pages that belong in the space on screen: a live
+    /// one in the space it is signed in to, any other where the agent is
+    /// (`home`). One whose space is gone is listed wherever you are.
+    func agentPagesHere(_ pages: [Tab], home: UUID?) -> [Tab] {
+        let known = Set(agentSpaces.map(\.id))
+        guard known.count > 1 else { return pages }
+        return pages.filter { tab in
+            guard let at = tab.agentSpace ?? home, known.contains(at) else { return true }
+            return at == washSpace.id
+        }
+    }
 }

@@ -47,6 +47,10 @@ def shown():
     return each.get("space"), each.get("elsewhere")
 
 
+def here():
+    return (agents().get("each") or [{}])[0].get("here", [])
+
+
 def go(space):
     sv.sp("space", spaceAction="go", spaceID=space)
     time.sleep(0.8)
@@ -92,6 +96,23 @@ def main():
 
         other, err = a.tool("open_tab", url=f"{sv.BASE}/recipes", space=spaces_first(a))
         t.ok("gone on in the space you are in, its card is here", not err and shown()[1] is False, (other, shown()))
+        t.ok("…with the page it has here, not Work's", len(here()) == 1, here())
+        go(work)
+        t.ok("in Work, a card too, with the page it left there", shown()[1] is False and len(here()) == 1, (shown(), here()))
+        picture("left-here")
+
+        # Waiting for you, seen from a third space: who, and that it needs
+        # you, before a long name of a space is.
+        sv.cmd({"do": "space", "action": "new", "name": "Third"})
+        time.sleep(1)
+        a.tool("open_tab", url=f"{sv.BASE}/recipes", space="Work", new=True)
+        a.tool("show_tab", page=page, ask="Enter the code", take_over=True)
+        time.sleep(0.6)
+        t.ok("from a third space: a line, no page", shown()[1] is True and here() == [], (shown(), here()))
+        picture("needs-you")
+        sv.cmd({"do": "ui", "sidebar": False})
+        time.sleep(1)
+        picture("needs-you-strip")
         a.tool("disconnect")
     finally:
         if a:
