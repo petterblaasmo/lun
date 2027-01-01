@@ -18,10 +18,14 @@ final class SpaceChoiceTests: XCTestCase {
         XCTAssertEqual(picked([signs("Work") { $0.project = true }, signs("Personal") { $0.front = true }]), "Work")
         XCTAssertEqual(picked([signs("Work") { $0.visits = 9 }, signs("Personal") { $0.project = true; $0.front = true }]), "Work")
         XCTAssertEqual(picked([signs("Work") { $0.signedIn = 2 }, signs("Personal") { $0.signedIn = 1; $0.visits = 99; $0.front = true }]), "Work")
-        XCTAssertEqual(picked([signs("Work") { $0.open = 2 }, signs("Personal") { $0.open = 1; $0.signedIn = 2 }]), "Work")
+        XCTAssertEqual(picked([signs("Work") { $0.open = 2; $0.signedIn = 1 }, signs("Personal") { $0.open = 1; $0.signedIn = 2 }]), "Work")
+        XCTAssertEqual(picked([signs("Work") { $0.signedIn = 2 }, signs("Personal") { $0.open = 2; $0.visits = 9; $0.front = true }]), "Work",
+                       "a page open where you are signed out says nothing")
         XCTAssertEqual(picked([signs("Work") { $0.account = true }, signs("Personal") { $0.open = 2; $0.signedIn = 2 }]), "Work")
-        XCTAssertEqual(picked([signs("Work") { $0.rule = true }, signs("Personal") { $0.account = true }]), "Work")
-        XCTAssertEqual(picked([signs("Work") { $0.named = true }, signs("Personal") { $0.rule = true }]), "Work")
+        XCTAssertEqual(picked([signs("Work") { $0.named = true }, signs("Personal") { $0.open = 2; $0.signedIn = 2 }]), "Work")
+        XCTAssertEqual(picked([signs("Work") { $0.rule = true }, signs("Personal") { $0.named = true }]), "Work", "yours before the agent's")
+        XCTAssertEqual(picked([signs("Work") { $0.account = true }, signs("Personal") { $0.named = true; $0.rule = true }]), "Work",
+                       "the account it was told to use before anything")
     }
 
     func testATieGoesOnToWhatIsNext() {

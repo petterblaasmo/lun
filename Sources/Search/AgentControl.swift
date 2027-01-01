@@ -630,7 +630,9 @@ final class AgentSession: ObservableObject, Identifiable {
         return spaces.first { $0.id == space }
     }
     /// That space, if it isn't the one on screen.
-    var elsewhere: Space? { place.flatMap { $0.id == browser?.washSpace.id ? nil : $0 } }
+    var away: Space? { place.flatMap { $0.id == browser?.washSpace.id ? nil : $0 } }
+    /// The same, with no page of its own here either: a line, not its card.
+    var elsewhere: Space? { pagesHere.isEmpty ? away : nil }
     /// What it calls itself: what AgentTrust remembers it by, and what its
     /// pages left and its profiles are kept under. Never shown on its own:
     /// see `name`.
@@ -769,6 +771,9 @@ final class AgentSession: ObservableObject, Identifiable {
     }
     /// Its pages of its own, as its card lists them: in the order it opened them.
     var ownPages: [Tab] { browser?.agentPages.filter { own.contains($0.id) } ?? [] }
+    /// The ones its card lists in the space on screen: another space's are
+    /// on its card there.
+    var pagesHere: [Tab] { browser?.agentPagesHere(ownPages, home: space) ?? [] }
     /// Its card lists every page, not only the first five.
     @Published fileprivate(set) var showsAllPages = false
     /// p1 → the number of its last read.
@@ -2201,6 +2206,7 @@ final class AgentControl: ObservableObject {
                 // Each connection, in the order they came, with its own Stop.
                 "each": sessions.map { ["client": $0.client, "name": $0.name, "state": Self.word($0.consent.state), "own": $0.own.count,
                                         "space": $0.place?.name ?? "", "elsewhere": $0.elsewhere != nil,
+                                        "here": $0.pagesHere.map { Bench.short($0) },
                                         "pillDrawn": $0.stopButton?.window != nil] },
                 "workingOn": session.workingOn.map { Bench.short($0) } ?? "", "marked": marked,
                 // Its own steps; its pages under its card, signed in as you
