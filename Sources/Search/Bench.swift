@@ -830,7 +830,8 @@ final class Bench {
                 let added = Date().addingTimeInterval(-86_400 * (request["agedDays"] as? Double ?? 0))
                 let ok = AgentTrust.shared.rememberSimulated(client: request["client"] as? String ?? "",
                                                              requirement: request["requirement"] as? String ?? "",
-                                                             added: added, devServers: request["dev"] as? Bool ?? false)
+                                                             added: added, devServers: request["dev"] as? Bool ?? false,
+                                                             old: request["old"] as? Bool ?? false)
                 guard ok else { answer(["error": "nothing remembered: this build has nowhere safe to keep it"]); return }
             case "forget":
                 if let client = request["client"] as? String {

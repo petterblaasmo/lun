@@ -1875,6 +1875,13 @@ final class AgentControl: ObservableObject {
             show()
             return
         }
+        guard !entry.asksAnew else {
+            // Your dev servers stay ticked, as you ticked them for it then.
+            session.wantsDevServers = entry.devServers == true
+            Self.log.notice("\(session.client, privacy: .public) was allowed before it could use saved passwords: asking once more")
+            show()
+            return
+        }
         admit(session, entry)
     }
 
@@ -2470,8 +2477,7 @@ final class AgentControl: ObservableObject {
         let handle = session.handle(for: tab)
         let person = "Otherwise show_tab with take_over: true asks the person to sign in."
         guard session.passwords else {
-            throw AgentRefusal(code: "not_allowed", message: "You were allowed before Lun could fill saved passwords",
-                               hint: "The person can forget you in Settings, under Coding agents, and allow you again. " + person)
+            throw AgentRefusal(code: "not_allowed", message: "You weren't allowed to use saved passwords", hint: person)
         }
         guard session.own.contains(tab.id), tab.asYou, !tab.shy else {
             throw AgentRefusal(code: "not_live", message: "Saved passwords are only filled in a live tab of your own",

@@ -324,6 +324,10 @@ struct RememberedAgent: Codable, Equatable, Identifiable {
     /// Allowed by a question that said it may sign in with your saved
     /// passwords (AgentSignIn). Nil for one from before it did.
     var passwords: Bool?
+    /// Let in by a question that said less than it does now: asked about
+    /// once more, and then remembered with it. A probe's own only when it
+    /// says so, as no question of yours let it in.
+    var asksAnew: Bool { simulated == true ? passwords == false : passwords != true }
 
     var id: String { client + "\n" + requirement }
 
@@ -469,11 +473,11 @@ final class AgentTrust: ObservableObject {
     /// The bench's, in a probe's world only: a requirement remembered for a
     /// launcher that couldn't otherwise be — a test harness's own.
     @discardableResult
-    func rememberSimulated(client: String, requirement: String, added: Date = Date(), devServers: Bool = false) -> Bool {
+    func rememberSimulated(client: String, requirement: String, added: Date = Date(), devServers: Bool = false, old: Bool = false) -> Bool {
         guard Store.testing, usable else { return false }
         return keep(RememberedAgent(client: client, requirement: requirement, team: "TESTTEAM", identifier: "probe",
                                     signer: "a probe", path: "", added: added, used: added, simulated: true,
-                                    devServers: devServers ? true : nil))
+                                    devServers: devServers ? true : nil, passwords: old ? false : true))
     }
 
     private func keep(_ entry: RememberedAgent) -> Bool {

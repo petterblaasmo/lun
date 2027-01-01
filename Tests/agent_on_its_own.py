@@ -191,6 +191,23 @@ def main():
         got, err = call("open_tab", url=f"{other}/app", space=home)
         out, err = call("sign_in", page=got.get("page", ""))
         t.ok("nor on another address of this Mac", err and code(out) == "no_password", out)
+        a.tool("disconnect")
+        a.close()
+        until(lambda: not agents().get("connected"), 10)
+
+        # Remembered from before agents could use passwords: asked once more,
+        # rather than let in and told there are none.
+        _, launcher, requirement = ac.make_launcher()
+        st = agents("trust", client="Claude Code", requirement=requirement, dev=True, old=True)
+        if not st.get("usable"):
+            print("  SKIP remembered from before: this build has nowhere safe to keep an agent")
+            return
+        time.sleep(11)
+        a = Client("claude-code", via=launcher)
+        a.send("tools/call", {"name": "list_tabs", "arguments": {}})
+        t.ok("remembered from before: asked about once more", until(lambda: agents().get("state") == "asking", 10), agents())
+        t.ok("…with the dev servers ticked as they were", agents().get("wantsDevServers") is True, agents())
+        agents("allow")
     finally:
         try:
             sv.cmd({"do": "accounts", "forget": True})
