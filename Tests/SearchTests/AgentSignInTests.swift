@@ -5,6 +5,11 @@ import XCTest
 /// where it may be filled, and that what it is answered never holds it.
 @MainActor
 final class AgentSignInTests: XCTestCase {
+    override class func setUp() {
+        TestWorld.enter()
+        super.setUp()
+    }
+
     func testTheOnlyAccount() {
         XCTAssertEqual(AgentSignIn.pick(["ada@example.com"], account: nil), .one(0))
         XCTAssertEqual(AgentSignIn.pick([], account: "ada"), .none)
