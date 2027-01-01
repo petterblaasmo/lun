@@ -142,16 +142,21 @@ final class SameDownloadTests: XCTestCase {
     }
 
     func testTheQuestionSaysWhenAndWhere() throws {
-        let noon = try XCTUnwrap(Calendar.current.date(bySettingHour: 12, minute: 0, second: 0, of: Date()))
-        func detail(_ ago: TimeInterval) -> String? {
-            SameDownload.question(about: Keep(name: "report.pdf", from: "", path: "/made-up/Downloads/report.pdf",
-                                              date: noon.addingTimeInterval(-ago)), now: noon).detail
+        // Days of its own: by today's, 40 days ago is last year until February.
+        func noon(_ month: Int) throws -> Date {
+            try XCTUnwrap(Calendar.current.date(from: DateComponents(year: 2026, month: month, day: 15, hour: 12)))
+        }
+        let june = try noon(6), january = try noon(1)
+        func detail(_ ago: TimeInterval, before now: Date? = nil) -> String? {
+            let now = now ?? june
+            return SameDownload.question(about: Keep(name: "report.pdf", from: "", path: "/made-up/Downloads/report.pdf",
+                                                     date: now.addingTimeInterval(-ago)), now: now).detail
         }
         XCTAssertEqual(detail(5), "Downloaded just now, and still in Downloads.")
         XCTAssertEqual(detail(300), "Downloaded 5 min ago, and still in Downloads.")
         XCTAssertEqual(detail(86_400), "Downloaded yesterday, and still in Downloads.")
-        let old = try XCTUnwrap(detail(40 * 86_400))
-        XCTAssertNotNil(old.range(of: #"^Downloaded on \d+ \p{L}+, and still in Downloads\.$"#, options: .regularExpression), old)
+        XCTAssertEqual(detail(40 * 86_400), "Downloaded on 6 May, and still in Downloads.")
+        XCTAssertEqual(detail(40 * 86_400, before: january), "Downloaded on 6 December 2025, and still in Downloads.")
     }
 
     /// Return shows the file, Escape does nothing, and only a click on it
