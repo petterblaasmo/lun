@@ -67,7 +67,7 @@ struct AgentStatus: View {
         let shown = agents.shown(in: browser)
         if !shown.isEmpty {
             let faces = ForEach(shown) {
-                AgentStatusFace(session: $0, style: style, prefs: browser.prefs, layout: browser.layout)
+                AgentStatusFace(session: $0, style: style, prefs: browser.prefs, layout: browser.layout, here: browser.washSpace.id)
             }
             Group {
                 if style == .door {
@@ -117,6 +117,9 @@ private struct AgentStatusFace: View {
     @ObservedObject var prefs: Preferences
     /// Its window's, for the height of a row in its column.
     let layout: TabLayout
+    /// The space on screen: another one is drawn anew, as what is listed
+    /// changes with it and nothing of the agent's does.
+    let here: UUID
     @ObservedObject private var needs = AgentNeeds.shared
     @Environment(\.greys) private var greys
     @Environment(\.spaceTint) private var tint
@@ -133,7 +136,7 @@ private struct AgentStatusFace: View {
         } else if session.consent.state == .allowed {
             switch style {
             case .icon: icon
-            case .row: AgentCard(session: session, row: layout.sideRow, title: prefs.sideTitle)
+            case .row: AgentCard(session: session, row: layout.sideRow, title: prefs.sideTitle, here: here)
             case .door: pill
             }
         }
@@ -144,7 +147,7 @@ private struct AgentStatusFace: View {
     /// The row and its pages, Stop always shown: what the pill and the
     /// mark open.
     private var card: some View {
-        AgentCard(session: session, row: 30, title: 13, popover: true) { open = false }
+        AgentCard(session: session, row: 30, title: 13, here: here, popover: true) { open = false }
             .frame(width: 280)
             .padding(6)
             .environment(\.spaceTint, tint)
@@ -258,6 +261,8 @@ struct AgentCard: View {
     /// The row's height and its name's size, as the column's own rows.
     let row: CGFloat
     let title: CGFloat
+    /// The space on screen, as in AgentStatusFace.
+    var here: UUID?
     /// In a popover: Stop always shown, as there is nothing else to point at.
     var popover = false
     /// A page picked on it: the popover goes.
@@ -472,7 +477,7 @@ struct AgentElsewhere: View {
                             .layoutPriority(1)
                         AgentPlace(space: space, said: state != .needsYou)
                     }
-                    Spacer(minLength: 0)
+                    .frame(maxWidth: .infinity, alignment: .leading)
                     if hovering { Image(systemName: "chevron.right").font(.system(size: 9, weight: .semibold)).foregroundStyle(Palette.muted) }
                 }
                 .padding(.leading, 10)
