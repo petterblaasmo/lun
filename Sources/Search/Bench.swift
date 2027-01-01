@@ -973,6 +973,17 @@ final class Bench {
                 agents.look(at: tab, of: session)
             // Back to your tab from the stage's bar.
             case "leave": AgentLab.shared.leave()
+            // A key pressed while you watch, put through the window's own key
+            // handling: "code", "chars", and ⌘ with "command". keyeq needs
+            // your tab in the window, which the agent's page has the place of.
+            case "key":
+                if let window = browser.window, let code = request["code"] as? Int, let chars = request["chars"] as? String,
+                   let event = NSEvent.keyEvent(
+                    with: .keyDown, location: .zero, modifierFlags: request["command"] as? Bool == true ? .command : [],
+                    timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber, context: nil,
+                    characters: chars, charactersIgnoringModifiers: chars, isARepeat: false, keyCode: UInt16(code)) {
+                    _ = ContentView.keyHooks[ObjectIdentifier(browser)]?(event)
+                }
             // An agent's page watched in your stage (AgentWatch), as the
             // bar's button and its cross would: taken over, handed back,
             // left; and what it is.
@@ -2426,7 +2437,10 @@ final class Bench {
                 NotificationCenter.default.post(name: menu ? NSMenu.didBeginTrackingNotification : NSMenu.didEndTrackingNotification, object: NSMenu())
             }
             DispatchQueue.main.asyncAfter(deadline: .now() + (request["wait"] as? Double ?? 0.3)) {
-                answer(["folded": browser.folded, "peeking": browser.peeking])
+                // "hears": a real pointer's moves reach the watch over the
+                // whole window, not only over what tracks it.
+                answer(["folded": browser.folded, "peeking": browser.peeking,
+                        "hears": browser.window?.acceptsMouseMovedEvents ?? false])
             }
 
         case "foldframes":

@@ -595,12 +595,15 @@ extension Browser {
         return !window.isOnActiveSpace
     }
 
-    /// The tab in front is such a page.
-    var frontFillsHere: Bool { active.map(fillsHere) ?? false }
+    /// The tab in front is such a page. Not while an agent's page is watched over it: the window's own
+    /// sidebar and bars stayed away for a video nobody could see, and the
+    /// sidebar couldn't be brought out at all.
+    var frontFillsHere: Bool { !watchingAgent && active.map(fillsHere) ?? false }
 
     /// The page on screen that is one: the tab in front, or its other half
     /// in Split View.
     var fillingTab: Tab? {
+        if watchingAgent { return nil }
         if prefs.splitView, let split = activeSplit,
            let filling = tabs.first(where: { split.contains($0.id) && fillsHere($0) }) {
             return filling

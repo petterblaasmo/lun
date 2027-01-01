@@ -265,6 +265,17 @@ struct AgentWatchBar: View {
 
     var body: some View {
         HStack(spacing: 8) {
+            // First, where a browser's way back is, and in words: a cross
+            // at the far end read as closing the agent's page.
+            Button(action: model.leave) {
+                HStack(spacing: 4) {
+                    Image(systemName: "chevron.left").font(.system(size: 10, weight: .semibold))
+                    Text("Back")
+                }
+            }
+            .buttonStyle(FootChip(tint: Palette.ink))
+            .accessibilityLabel("Back to your tab")
+            .help(model.held ? "Back to your tab; \(name) keeps waiting" : model.free ? "Back to your tab" : "Back to your tab (Esc)")
             AgentChip(name: name, lit: model.busy && !model.held, stop: model.free ? nil : model.stop)
             line
                 .font(.system(size: 12))
@@ -288,8 +299,6 @@ struct AgentWatchBar: View {
                         .help(model.held ? "Give the page back to \(name)" : "Use the page yourself; \(name) waits until you hand it back")
                 }
             }
-            IconButton("xmark", label: "Back to your tab", glyph: 11, size: 24, hit: 24,
-                       tip: model.held ? "Back to your tab; \(name) keeps waiting" : "Back to your tab", action: model.leave)
         }
         .environment(\.spaceTint, model.tint)
         .padding(.leading, 9)
