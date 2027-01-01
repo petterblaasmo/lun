@@ -2646,6 +2646,12 @@ struct ContentView: View {
                 withAnimation(Motion.glide) { browser.makingSpace = false }
                 return true
             }
+            // An agent's page only watched: back to your tab. One you took
+            // over has its own use for Escape, as any page of yours.
+            if browser.watchingAgent, AgentLab.shared.model?.held != true, AgentLab.shared.model?.free != true {
+                AgentLab.shared.leave(in: browser)
+                return true
+            }
             // Pages chosen in History, while its list has the keys: let go of
             // here, or in full screen the press would count towards leaving.
             if (event.window?.firstResponder as? HistoryKeys.Catch)?.letGo() == true { return true }
