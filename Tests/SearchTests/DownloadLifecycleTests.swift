@@ -909,11 +909,18 @@ final class DownloadLifecycleTests: XCTestCase {
     }
 
     private func startDownload(_ path: String, in tab: BrowserTab) async throws -> FetchEntry {
-        let download = try await requestDownload(path, from: tab.web)
-        return try XCTUnwrap(browser.fetches.entry(for: download))
+        // The entry as the download starts: one that fails at once is out of
+        // `running` by the time this goes on, on a busy Mac.
+        let (_, entry) = await startedDownload(path, from: tab.web)
+        return try XCTUnwrap(entry)
     }
 
     private func requestDownload(_ path: String, from webView: WKWebView, timeout: TimeInterval = 60) async throws -> WKDownload {
+        await startedDownload(path, from: webView, timeout: timeout).download
+    }
+
+    private func startedDownload(_ path: String, from webView: WKWebView,
+                                 timeout: TimeInterval = 60) async -> (download: WKDownload, entry: FetchEntry?) {
         let request = URLRequest(url: fixture.url(path), timeoutInterval: timeout)
         return await withCheckedContinuation { continuation in
             webView.startDownload(using: request) { download in
@@ -921,7 +928,7 @@ final class DownloadLifecycleTests: XCTestCase {
                 // Attaching after await leaves a scheduling gap in which the
                 // destination or failure callback can be lost on a cold runner.
                 self.browser.keep(download, from: webView)
-                continuation.resume(returning: download)
+                continuation.resume(returning: (download, self.browser.fetches.entry(for: download)))
             }
         }
     }
