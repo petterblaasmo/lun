@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """A coding agent's folder for files (Sources/Search/AgentFiles.swift), in a
-hidden probe: without a folder nothing is downloaded and no file chooser is
-answered; with one picked in the question, a download its click starts is
+hidden probe: without one picked, a folder of the agent's own in the downloads
+folder, made with its first file; with one picked in the question, a download its click starts is
 saved there under a name that never replaces a file, a blob one too, in a
 headless tab and a live one; attach_file gives a file field files from that
 folder only, through the chooser its real click opens; Stop ends a download
@@ -120,24 +120,28 @@ def main():
         sv.setup(agents=True)
         sv.launch()
 
-        # ---- no folder: as before, nothing saved, no chooser answered
+        # ---- no folder picked: its own, in this world's downloads
+        own = Path(sv.SUPPORT) / "Downloads" / "Lun Agents"
         a = connect()
         opened, err = a.tool("open_tab", url=f"{BASE}/files")
         page = opened.get("page", "")
         t.ok("allowed with no folder, a headless tab", not err and page, opened)
-        t.ok("the question said files: false", agents().get("folder") == "", agents())
-        listed, err = a.tool("list_files")
-        t.ok("list_files: no_folder", err and code(listed) == "no_folder", listed)
+        t.ok("no folder picked, and none made yet", agents().get("folder") == "" and not own.exists(), agents())
         read = handles(a, page)
         a.tool("click", element=node(read, "link", "Invoice")["element"])
-        time.sleep(1.5)
-        t.ok("a download is refused: nothing in the folder", sorted(p.name for p in folder.iterdir()) == ["logo.png"],
+        t.ok("a download is saved in a folder of its own", until(lambda: list(own.glob("*/invoice.pdf")), 10),
+             [str(p) for p in own.rglob("*")])
+        t.ok("nothing in any other", sorted(p.name for p in folder.iterdir()) == ["logo.png"],
              sorted(p.name for p in folder.iterdir()))
+        listed, err = a.tool("list_files")
+        t.ok("list_files says where it is", not err and Path(listed.get("folder", "/")).parent == own
+             and [f["name"] for f in listed.get("files", [])] == ["invoice.pdf"], listed)
         read = handles(a, page)
-        box = next((n for n in read["nodes"] if n["role"] == "button" and "Attachments" in n["name"]), None) \
-            or next((n for n in read["nodes"] if "Attachments" in n.get("name", "")), None)
-        attached, err = a.tool("attach_file", element=(box or {}).get("element", "p1.s1.e1"), files=["logo.png"])
-        t.ok("attach_file: no_folder", err and code(attached) == "no_folder", attached)
+        box = next((n for n in read["nodes"] if "Attachments" in n.get("name", "")), None)
+        attached, err = a.tool("attach_file", element=(box or {}).get("element", "p1.s1.e1"), files=["invoice.pdf"])
+        t.ok("attach_file gives one from it", not err and attached.get("attached") == ["invoice.pdf"], attached)
+        out, err = a.tool("attach_file", element=(box or {}).get("element", "p1.s1.e1"), files=["../../outside.txt"])
+        t.ok("…and nothing outside it", err and code(out) == "not_in_folder", out)
         a.tool("disconnect")
         a.close()
         until(lambda: not agents().get("connected"), 10)

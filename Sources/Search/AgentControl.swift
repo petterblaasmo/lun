@@ -210,7 +210,7 @@ enum AgentRules {
     }
 
     /// The verbs that do something to a site.
-    static let acts: Set<String> = ["open", "go", "back", "forward", "click", "type", "press", "select", "drag", "attach", "dialog", "hover"]
+    static let acts: Set<String> = ["open", "go", "back", "forward", "click", "type", "press", "select", "drag", "attach", "dialog", "hover", "signin"]
 
     /// Whether a request keeps to a person's pace (AgentPace): something
     /// done where the site takes the agent for you.
@@ -583,9 +583,31 @@ struct AgentRefusal: Error {
 
     var said: [String: Any] {
         var out: [String: Any] = ["code": code, "message": message]
+        let hint = hint.isEmpty ? Self.next[code] ?? "" : hint
         if !hint.isEmpty { out["hint"] = hint }
         return ["error": out]
     }
+
+    /// What to try next where the refusal says nothing closer: an agent told
+    /// only what went wrong turned to the person for it.
+    private static let next = [
+        "no_answer": "The page may be busy: outline_page shows what is there now, and a longer timeout gives it more time.",
+        "timeout": "outline_page shows what is there now. Wait for something else, or longer.",
+        "obscured": "Close what covers it: outline_page shows that banner, menu or dialog. Then try again.",
+        "not_visible": "Open what it is in first (a menu, a tab, a section), or use what is shown instead: outline_page lists that.",
+        "disabled": "Something before it is missing: outline_page shows which field or choice is empty or refused.",
+        "file_input": "attach_file gives it files from your folder.",
+        "no_option": "outline_page shows the options it has.",
+        "out_of_view": "scroll the part of the page it is in, then outline_page again.",
+        "not_editable": "Look for an Edit button, or another field: outline_page shows both.",
+        "not_clicked": "scroll to it, or outline_page and use the element inside it.",
+        "asleep": "Open its address in a tab of your own with open_tab.",
+        "page": "Try once more; if it says the same, navigate to the address again.",
+        "busy": "Wait for that answer, then call this again.",
+        "no_picture": "Try once more, or read the page with outline_page.",
+        "no_pdf": "read_page gives the page's text, and screenshot its picture.",
+        "inspector": "navigate to the address again, which starts it afresh.",
+    ]
 }
 
 // MARK: - one connection
@@ -649,9 +671,15 @@ final class AgentSession: ObservableObject, Identifiable {
     /// from the click on.
     @Published fileprivate(set) var choosingFolder = false
     @Published fileprivate(set) var folderRefused: String?
-    /// The folder it was given when allowed: downloads go there, and a file
-    /// chooser is answered only from there (AgentFiles). Nil, none of either.
+    /// The folder you picked for it when it was allowed: downloads go there,
+    /// and a file chooser is answered only from there (AgentFiles). Nil, its
+    /// own in your downloads (`files(make:)`).
     fileprivate(set) var folder: URL?
+    /// It may have your saved passwords filled (AgentSignIn): allowed by a
+    /// question that said so.
+    fileprivate var passwords = false
+    /// The ones filled for it, taken out of what it is answered.
+    fileprivate var filled: Set<String> = []
     /// What it saved there, oldest first, as the column names it.
     @Published fileprivate(set) var files: [AgentFile] = []
     fileprivate var downloads: [AgentDownload] = []
@@ -1253,6 +1281,7 @@ final class AgentControl: ObservableObject {
                     if !notes.isEmpty { out["person_notes"] = AgentNotes.handed(notes) }
                 }
                 Self.log.notice("\(verb, privacy: .public) \(request["page"] as? String ?? request["element"] as? String ?? "", privacy: .public) \(code, privacy: .public)")
+                if !session.filled.isEmpty { out = AgentSignIn.without(session.filled, in: out) }
                 self.say(self.reply(out, to: request), to: session)
                 session.working = false
                 session.stirred = Date()
@@ -1783,6 +1812,8 @@ final class AgentControl: ObservableObject {
         if allow { refused.remove(session.client) } else { refused.insert(session.client) }
         // The folder only as picked, and only with Allow.
         session.folder = allow ? session.wantsFolder : nil
+        // The question says it may (AgentQuestion.detail).
+        session.passwords = allow
         if session.folder != nil { Self.log.notice("given a folder for its files") }
         if allow, let key = session.token.map(Client.init) {
             once = once.filter { AgentIdentity.code(token: $0.key.token) != nil }
@@ -1792,7 +1823,7 @@ final class AgentControl: ObservableObject {
         session.hello = nil
         if allow {
             hello?(["allowed": true, "seesTabs": session.consent.seesTabs, "devServers": session.consent.usesDevServers,
-                    "files": session.folder != nil])
+                    "files": files(for: session, make: false) != nil])
             began(session)
             pump(session)
             // The same agent asking from another chat is allowed by it too.
@@ -1834,12 +1865,20 @@ final class AgentControl: ObservableObject {
             if !dormant, let key = session.token.map(Client.init), let was = once[key], was.client == session.client {
                 session.consent.answer(allow: true, seesTabs: was.seesTabs, devServers: was.devServers)
                 session.folder = was.folder
+                session.passwords = true
                 Self.log.notice("allowed again: the same client as before")
                 return letIn(session, remembered: false)
             }
             if !dormant, !trust.requirements(for: session.client).isEmpty {
                 Self.log.notice("\(session.client, privacy: .public) is remembered, but what started it didn't pass: asking")
             }
+            show()
+            return
+        }
+        guard !entry.asksAnew else {
+            // Your dev servers stay ticked, as you ticked them for it then.
+            session.wantsDevServers = entry.devServers == true
+            Self.log.notice("\(session.client, privacy: .public) was allowed before it could use saved passwords: asking once more")
             show()
             return
         }
@@ -1852,6 +1891,7 @@ final class AgentControl: ObservableObject {
         // Your tabs never without a click of yours in the question; your dev
         // servers as that click said, when you allowed it.
         session.consent.answer(allow: true, seesTabs: false, devServers: entry.devServers == true)
+        session.passwords = entry.passwords == true
         var seen = entry
         seen.path = session.launcher?.path ?? entry.path
         AgentTrust.shared.used(seen)
@@ -1865,7 +1905,7 @@ final class AgentControl: ObservableObject {
         let hello = session.hello
         session.hello = nil
         hello?(["allowed": true, "seesTabs": session.consent.seesTabs, "devServers": session.consent.usesDevServers,
-                "files": session.folder != nil, "remembered": remembered])
+                "files": files(for: session, make: false) != nil, "remembered": remembered])
         began(session)
         pump(session)
     }
@@ -2358,9 +2398,151 @@ final class AgentControl: ObservableObject {
         let account = request["account"] as? String
         Task { @MainActor [weak self, weak browser] in
             guard let browser else { return answer(AgentRefusal(code: "stopped", message: "Its window was closed").said) }
-            let choice = SpaceChoice.pick(await AgentSpaces.signs(for: url, account: account, project: session.project, in: browser))
+            let signs = await AgentSpaces.signs(for: url, account: account, project: session.project, in: browser)
+            let choice = SpaceChoice.pick(signs)
             guard let self, self.live(session) else { return answer(AgentRefusal(code: "stopped", message: "Stopped in Lun").said) }
-            self.openLive(url, in: choice?.space.id ?? browser.spaceID, said: choice?.said ?? [:], request, session, browser, answer)
+            let others = choice.map { SpaceChoice.next(after: $0.space.id, among: signs) } ?? []
+            let began = Date()
+            self.openLive(url, in: choice?.space.id ?? browser.spaceID, said: choice?.said ?? [:], request, session, browser) { [weak self] out in
+                guard let self, let choice, !AgentSignIn.named(url), out["note"] == nil else { return answer(out) }
+                self.openElsewhere(out, url, from: choice.space, among: Array(others.prefix(2)), began: began, request, session, browser, answer)
+            }
+        }
+    }
+
+    /// A live tab that came to a sign-in page, opened in the next space that
+    /// looks signed in instead; there too, the one after that. None of them
+    /// signed in: the first tab, as it was. One space the agent named is
+    /// never left for another.
+    private func openElsewhere(_ first: [String: Any], _ url: URL, from space: SpaceSigns, among others: [SpaceSigns], began: Date,
+                               _ request: [String: Any], _ session: AgentSession, _ browser: Browser,
+                               _ answer: @escaping ([String: Any]) -> Void) {
+        func page(_ out: [String: Any]) -> Tab? {
+            guard out["error"] == nil, let id = (out["page"] as? String).flatMap({ session.pages[$0] }) else { return nil }
+            return browser.agentPages.first { $0.id == id }
+        }
+        // Within the time the agent waits for an answer.
+        guard let next = others.first, Date().timeIntervalSince(began) < 15, let tab = page(first) else { return answer(first) }
+        atSignIn(tab, session) { [weak self] asks in
+            guard let self, asks, self.live(session), !AgentWatch.shared.held(tab.id) else { return answer(first) }
+            let again = request.merging(["new": true, "timeout": 10]) { $1 }
+            self.openLive(url, in: next.id, said: ["space": next.name], again, session, browser) { [weak self] second in
+                guard let self, self.live(session), let other = page(second) else { return answer(first) }
+                self.atSignIn(other, session) { [weak self] asks in
+                    guard let self, self.live(session) else { return answer(first) }
+                    guard asks else {
+                        self.shut(tab, session, browser)
+                        AgentSpaces.memory.keep(next.id, project: session.project, site: SpaceRoutes.site(of: url))
+                        var out = second
+                        out["spaceWhy"] = "“\(space.name)” showed a sign-in page, so it was opened here, where the person is signed in"
+                        return answer(out)
+                    }
+                    self.shut(other, session, browser)
+                    AgentSpaces.memory.keep(space.id, project: session.project, site: nil)
+                    self.openElsewhere(first, url, from: space, among: Array(others.dropFirst()), began: began, request, session, browser, answer)
+                }
+            }
+        }
+    }
+
+    /// Whether the page in a tab of its own asks it to sign in: a box for a
+    /// password there is, or an address that says so.
+    private func atSignIn(_ tab: Tab, _ session: AgentSession, _ done: @escaping (Bool) -> Void) {
+        if AgentSignIn.named(tab.address) { return done(true) }
+        page(tab, session, AgentSignIn.look) { done((try? $0.get())?["asks"] as? Bool == true) }
+    }
+
+    /// What to try at a sign-in page, before asking you.
+    private func signInSaid(_ tab: Tab, _ session: AgentSession) -> [String: Any] {
+        let hint: String
+        if !tab.asYou {
+            hint = "This page asks for a sign-in, and a headless tab has none of the person's. open_tab with live: true opens the address where they are signed in. "
+                + "With a test account of the project's own, sign in here."
+        } else if session.passwords, AgentSignIn.may(tab.pageAddress), let host = session.browser?.curtain.host(of: tab.pageAddress),
+                  Vault.kept(for: host).contains(where: { !$0.clear && $0.http == nil }) {
+            hint = "Lun has a password saved for this site: sign_in with this page fills it, then press the page's sign-in button."
+        } else {
+            hint = "Lun has no password it can fill here. Try list_spaces with this address and open_tab with another space, or another way in. "
+                + "Only if neither works: show_tab with take_over: true, ask and wait."
+        }
+        return ["signIn": true, "signInHint": hint]
+    }
+
+    /// sign_in: a password you saved in Lun, into the sign-in page in a live
+    /// tab of its own (AgentSignIn). The answer says which account, never
+    /// the password.
+    private func signIn(_ request: [String: Any], _ session: AgentSession, _ browser: Browser,
+                        _ answer: @escaping ([String: Any]) -> Void) throws {
+        let tab = try self.tab(request, session, browser, .drive)
+        let handle = session.handle(for: tab)
+        let person = "Otherwise show_tab with take_over: true asks the person to sign in."
+        guard session.passwords else {
+            throw AgentRefusal(code: "not_allowed", message: "You weren't allowed to use saved passwords", hint: person)
+        }
+        guard session.own.contains(tab.id), tab.asYou, !tab.shy else {
+            throw AgentRefusal(code: "not_live", message: "Saved passwords are only filled in a live tab of your own",
+                               hint: "open_tab the address with live: true, and new: true if the person has it open.")
+        }
+        guard AgentSignIn.may(tab.pageAddress), let host = browser.curtain.host(of: tab.pageAddress) else {
+            throw AgentRefusal(code: "no_password", message: "Saved passwords are only filled over https, and never on this Mac's own addresses",
+                               hint: "Use the project's own test account. " + person)
+        }
+        let kept = Vault.kept(for: host).filter { !$0.clear && $0.http == nil }.sorted { ($0.used ?? .distantPast) > ($1.used ?? .distantPast) }
+        let login: Kept
+        switch AgentSignIn.pick(kept.map(\.user), account: request["account"] as? String) {
+        case .none:
+            throw AgentRefusal(code: "no_password", message: "Lun has no password saved for \(host)",
+                               hint: "Another space may be signed in: list_spaces with this address. " + person)
+        case .which:
+            throw AgentRefusal(code: "which_account", message: "Lun has these accounts for \(host): \(kept.map(\.user).joined(separator: ", "))",
+                               hint: "Call sign_in again with account set to one of them.")
+        case .one(let index):
+            login = kept[index]
+        }
+        page(tab, session, AgentSignIn.look) { [weak self] seen in
+            guard let self else { return }
+            guard (try? seen.get())?["password"] as? Bool == true else {
+                // A first step that asks for the name alone.
+                var worked = false
+                return self.after(.act, on: tab, session, timeout: 5, tells: true, do: { tab.fillName(login.user) { worked = $0 } }) { out in
+                    guard worked else {
+                        return answer(AgentRefusal(code: "no_sign_in", message: "No sign-in boxes on that page",
+                                                   hint: "Go to the site's sign-in page first, then call sign_in again.").said)
+                    }
+                    answer(out.merging(["filled": "name", "account": login.user,
+                                        "next": "Press the page's Next button, then sign_in again once it asks for the password."]) { $1 })
+                }
+            }
+            let fill: (Bool) -> Void = { [weak self] yes in
+                guard let self else { return }
+                guard yes else {
+                    return answer(AgentRefusal(code: "declined", message: "The person didn't confirm it with Touch ID", hint: "Don't ask again unless they tell you to.").said)
+                }
+                // The page may have moved, or been taken over, while you were asked.
+                guard self.live(session), session.pages[handle] == tab.id, !AgentWatch.shared.held(tab.id),
+                      AgentSignIn.may(tab.pageAddress), browser.curtain.host(of: tab.pageAddress) == host else {
+                    return answer(AgentRefusal(code: "stale_page", message: "The page moved on before the password was filled", hint: "Call sign_in again.").said)
+                }
+                guard let secret = Vault.login(login) else {
+                    return answer(AgentRefusal(code: "no_password", message: "The keychain didn't hand the password over", hint: person).said)
+                }
+                session.filled.insert(secret.password)
+                var worked = false
+                self.after(.act, on: tab, session, timeout: 5, tells: true, do: {
+                    tab.fill(user: secret.user, password: secret.password, onlyOn: tab.pageAddress) { worked = $0 }
+                }) { [weak self] out in
+                    guard worked else {
+                        return answer(AgentRefusal(code: "no_sign_in", message: "The page's sign-in boxes were gone", hint: "Call sign_in again.").said)
+                    }
+                    Vault.touch(login)
+                    self?.note(tab, ["do": "note", "text": "Signed in here with a password saved in Lun."])
+                    Self.log.notice("a saved password was filled for \(session.client, privacy: .public)")
+                    answer(out.merging(["filled": "name and password", "account": login.user,
+                                        "next": "Press the page's sign-in button. A code or a CAPTCHA after it is the person's: show_tab with take_over: true."]) { $1 })
+                }
+            }
+            guard browser.prefs.asksBeforeFilling else { return fill(true) }
+            Vault.FillProof.ask(host, shy: false, fill)
         }
     }
 
@@ -2403,6 +2585,19 @@ final class AgentControl: ObservableObject {
             if taken { out["note"] = "The tab you left on this address, as it was. open_tab with new: true opens another." }
             answer(out)
         }
+    }
+
+    /// A tab of its own closed, and everything kept for it.
+    private func shut(_ tab: Tab, _ session: AgentSession, _ browser: Browser) {
+        let handle = session.handle(for: tab)
+        dismissDialog(tab.id)
+        forgetInspector(tab.id)
+        trails[tab.id] = nil
+        devices[tab.id] = nil
+        AgentWatch.shared.close(tab.id)
+        if browser.agentPages.contains(where: { $0 === tab }) { browser.closeAgentPage(tab) } else { browser.close(tab) }
+        session.own.remove(tab.id)
+        session.forget(handle)
     }
 
     /// list_spaces: your spaces by name, and with an address what Lun knows
@@ -2606,15 +2801,10 @@ final class AgentControl: ObservableObject {
                     throw AgentRefusal(code: "not_yours", message: "That tab is the person's own: it is used, never closed")
                 }
                 let handle = request["page"] as? String ?? ""
-                dismissDialog(tab.id)
-                forgetInspector(tab.id)
-                trails[tab.id] = nil
-                devices[tab.id] = nil
-                AgentWatch.shared.close(tab.id)
-                if browser.agentPages.contains(where: { $0 === tab }) { browser.closeAgentPage(tab) } else { browser.close(tab) }
-                session.own.remove(tab.id)
-                session.forget(handle)
+                shut(tab, session, browser)
                 answer(["closed": handle])
+            case "signin":
+                try signIn(request, session, browser, answer)
             case "read":
                 try read(request, session, browser, answer)
             case "outline":
@@ -2622,8 +2812,8 @@ final class AgentControl: ObservableObject {
             case "evaluate":
                 try evaluate(request, session, browser, answer)
             case "files":
-                guard let folder = session.folder else { throw Self.noFolder }
-                answer(["folder": folder.lastPathComponent, "files": AgentFiles.list(folder),
+                guard let folder = files(for: session, make: true) else { throw Self.noFolder }
+                answer(["folder": session.folder == nil ? folder.path : folder.lastPathComponent, "files": AgentFiles.list(folder),
                         "saved": session.files.map { ["name": $0.name, "bytes": $0.bytes, "done": $0.done, "failed": $0.failed] }])
             case "attach":
                 try attach(request, session, browser, answer)
@@ -3006,7 +3196,13 @@ final class AgentControl: ObservableObject {
         page(tab, session, PageScripts.changes(key: Self.key, snap: snap, mark: mark)) { [weak self] result in
             guard let self, case .success(let seen) = result else { return say([:]) }
             guard seen["gone"] == nil, seen["much"] == nil else {
-                return outlined(tab, session, ["most": 40]) { say((try? $0.get()).map { ["outline": $0["outline"] ?? ""] } ?? [:]) }
+                return outlined(tab, session, ["most": 40]) { [weak self] in
+                    let seen: [String: Any] = (try? $0.get()).map { ["outline": $0["outline"] ?? ""] } ?? [:]
+                    guard let self, session.own.contains(tab.id) else { return say(seen) }
+                    atSignIn(tab, session) { [weak self] asks in
+                        say(asks ? seen.merging(self?.signInSaid(tab, session) ?? [:]) { mine, _ in mine } : seen)
+                    }
+                }
             }
             let text = seen["text"] as? String ?? ""
             if seen["elements"] as? Int ?? 0 > 0 { session.snaps[handle] = snap }
@@ -4233,14 +4429,22 @@ final class AgentControl: ObservableObject {
         }
     }
 
-    static let noFolder = AgentRefusal(code: "no_folder", message: "The person gave you no folder for files",
-                                       hint: "They can pick one in Lun's question the next time you connect.")
+    static let noFolder = AgentRefusal(code: "no_folder", message: "Lun couldn't make a folder for your files",
+                                       hint: "The person can pick one in Lun's question, under More, the next time you are asked about.")
+
+    /// Where its files go: the folder you picked, or its own in your
+    /// downloads, made when it is first needed.
+    private func files(for session: AgentSession, make: Bool) -> URL? {
+        if let picked = session.folder { return picked }
+        guard let browser = session.browser else { return nil }
+        return AgentFiles.own(session.client, in: browser.prefs.downloads, make: make)
+    }
 
     /// Files from its folder, given to the chooser its click on the element
     /// opens: the click is a real one, as click's, and the chooser it
     /// opens in that tab is answered with them instead of a panel.
     private func attach(_ request: [String: Any], _ session: AgentSession, _ browser: Browser, _ answer: @escaping ([String: Any]) -> Void) throws {
-        guard let folder = session.folder else { throw Self.noFolder }
+        guard let folder = files(for: session, make: true) else { throw Self.noFolder }
         let names = request["files"] as? [String] ?? []
         let files = try AgentFiles.pick(names, in: folder)
         let (tab, _, _, _) = try element(request, session, browser)
@@ -4275,7 +4479,7 @@ final class AgentControl: ObservableObject {
     /// tab, or nil (refused, as every other chooser there is). One when the
     /// field takes one.
     func filesForChooser(in tab: Tab, multiple: Bool) -> [URL]? {
-        guard let session = owner(of: tab), session.folder != nil, let held = session.attaching, held.tab == tab.id else { return nil }
+        guard let session = owner(of: tab), let held = session.attaching, held.tab == tab.id else { return nil }
         session.attaching = nil
         let given = multiple ? held.files : Array(held.files.prefix(1))
         session.attached = given.map(\.lastPathComponent)
@@ -4286,14 +4490,13 @@ final class AgentControl: ObservableObject {
     /// Whether a download in this agent's tab would be saved (keep).
     func savesDownloads(in tab: Tab) -> Bool {
         guard let session = owner(of: tab) else { return false }
-        return session.folder != nil && session.downloads.count < AgentFiles.most
+        return files(for: session, make: false) != nil && session.downloads.count < AgentFiles.most
     }
 
     /// A download in an agent's tab: saved into the folder of the agent
-    /// whose tab it is, if it was given one and has downloads left. False:
-    /// refused, as before.
+    /// whose tab it is, if it has downloads left. False: refused.
     func keep(_ download: WKDownload, in tab: Tab) -> Bool {
-        guard savesDownloads(in: tab), let session = owner(of: tab), let folder = session.folder else { return false }
+        guard savesDownloads(in: tab), let session = owner(of: tab), let folder = files(for: session, make: true) else { return false }
         let fetch = AgentDownload(download, into: folder, page: tab.web.url) { [weak self, weak session] file in
             guard let session else { return }
             // The column makes room for the card's line.

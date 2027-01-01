@@ -1,12 +1,13 @@
 import Foundation
 import WebKit
 
-// Files for a coding agent (AgentControl), only when you give it a folder.
+// Files for a coding agent (AgentControl), in one folder.
 //
-// Off unless you pick one, in the question, with a click of yours: "Save
-// and attach files in a folder". The folder is that connection's and goes
-// with it; an agent let in without asking (AgentTrust) is never given one,
-// as it never sees your tabs. With a folder, and only in tabs of its own:
+// "Lun Agents" in your downloads, with a folder in it for each agent, made
+// with its first file; or one you pick, in the question, with a click of
+// yours: "Save and attach files in a folder", for that connection. Without
+// one of its own an agent let in without asking (AgentTrust) had nowhere to
+// save, and asked you to download for it. Only in tabs of its own:
 // a download its page starts is saved there, under a name of its own that
 // never replaces a file, marked as downloaded from the web as yours are,
 // and named beside Stop; and a file chooser its click opens is answered
@@ -36,6 +37,28 @@ enum AgentFiles {
     static let attachMost = 10
     /// A file larger isn't given to a page.
     static let attachLargest: Int64 = 200 << 20
+
+    /// An agent's own folder in your downloads: "Lun Agents/Claude Code".
+    /// Nil where your downloads can't hold one, or if it can't be made.
+    static func own(_ client: String, in downloads: URL, make: Bool) -> URL? {
+        let folder = downloads.appendingPathComponent("Lun Agents", isDirectory: true).appendingPathComponent(name(client), isDirectory: true)
+        guard Store.testing || refusal(folder) == nil else { return nil }
+        if make {
+            guard (try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)) != nil else { return nil }
+            // A link put in its place leads elsewhere.
+            guard Store.testing || refusal(folder) == nil else { return nil }
+        }
+        return folder
+    }
+
+    /// An agent's own word for itself, as a folder's name.
+    static func name(_ client: String) -> String {
+        let kept = client.unicodeScalars.map { scalar -> Character in
+            CharacterSet.alphanumerics.contains(scalar) || " -_".unicodeScalars.contains(scalar) ? Character(scalar) : " "
+        }
+        let name = String(kept).split(separator: " ").joined(separator: " ").prefix(60)
+        return name.isEmpty ? "Agent" : String(name)
+    }
 
     /// Why a folder can't be an agent's, or nil when it can.
     static func refusal(_ folder: URL, home: URL = FileManager.default.homeDirectoryForCurrentUser,
