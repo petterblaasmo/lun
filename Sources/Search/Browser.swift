@@ -113,6 +113,10 @@ final class Browser: NSObject, ObservableObject {
                 DispatchQueue.main.async { held.forEach { $0.present() } }
             }
             guard oldValue != activeID else { return }
+            // A tab of yours brought to the front, however (⌘T, ⌃Tab, ⌘1,
+            // a link from another app): an agent's page watched over it is
+            // left, or the tab came up behind it with nothing to see.
+            if watchingAgent { AgentLab.shared.leave(in: self) }
             // Another tab picked is the space's own from here on, and so is
             // the pin once it is gone back to.
             if let carried, carried.pins != visiblePins { self.carried = nil }
@@ -656,7 +660,12 @@ final class Browser: NSObject, ObservableObject {
     /// The address field, raised over a page by ⌘L. A blank tab shows it
     /// without being asked — there is nothing else for that tab to show.
     @Published var editing = false {
-        didSet { if !editing { fieldPutAway() } }
+        didSet {
+            if !editing { fieldPutAway() }
+            // Where to go next is asked of your tab, not of an agent's page
+            // watched over it: the page watched is left (AgentLab).
+            if editing, watchingAgent { AgentLab.shared.leave(in: self) }
+        }
     }
 
     /// What goes with the field when it is put away.
@@ -7399,6 +7408,9 @@ final class Browser: NSObject, ObservableObject {
         // The floating new tab is the thing in front: ⌘W takes it away and
         // leaves the page under it.
         if launching { dismiss(); return }
+        // An agent's page watched is in front: ⌘W leaves it. It closed the
+        // tab of yours under it, out of sight.
+        if watchingAgent { AgentLab.shared.leave(in: self); return }
         // So is the field ⌘L or ⌘K raised over a page. It looks the same
         // whichever key raised it, and ⌘W closed the page under it unless
         // ⌘T had: a hand that learned ⌘W on one lost a tab to the other two.

@@ -675,6 +675,9 @@ extension Browser {
         // Here now, or somewhere else after all: the wash goes by spaceID again.
         if spaceHeading != nil { spaceHeading = nil }
         guard showsSpaces else { return }
+        // An agent's page watched belongs to the space it was picked in; it
+        // stayed over every space gone to (AgentLab).
+        if id != spaceID { AgentLab.shared.leave(in: self) }
         if merges, !spaces.contains(where: { $0.id == id }), Spaces.known[id] != nil {
             Browsers.join(space: id, from: self)
             return
