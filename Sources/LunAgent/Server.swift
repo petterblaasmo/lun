@@ -19,8 +19,14 @@ final class MCPServer {
 
     static let instructions = """
         This is the person's own Lun browser, used with their permission: the first tool call opens Lun in the \
-        background if it isn't running, asks them in Lun's window and waits. You work in tabs of your own (open_tab): headless by default, with cookies and \
-        storage of their own that last until you disconnect, or signed in as the person with live: true. If the person \
+        background if it isn't running and, unless they chose Always Allow for you, asks them in Lun's window and waits. \
+        Work on your own: when something is in the way, read the error's hint and try what it says, then another way in, \
+        before you ask the person anything. They are for what only they can do: a code sent to them, a CAPTCHA, or a \
+        choice that is theirs. You work in tabs of your own (open_tab): headless by default, with cookies and \
+        storage of their own that last until you disconnect, or signed in as the person with live: true, which opens in the \
+        space of theirs (Work, Personal) that fits the address. At a sign-in page (signIn: true) do what signInHint says: \
+        open it live, try another space (list_spaces), or sign_in, which fills a password the person saved in Lun without \
+        showing it to you. If the person \
         let you use their dev servers, their own tabs on localhost and other sites on this Mac are in list_tabs too \
         (dev: true; looking: true for the one they are looking at): read, click and type in them as in your own, \
         and read their console_messages, network_requests and check, recorded from before you connected; \
@@ -32,15 +38,15 @@ final class MCPServer {
         guess. What you do in a page answers with what it changed there (changed, with handles) or with the \
         outline of the page it led to: no need to read again. fill_form fills a whole form in one call. Use \
         wait_for for anything that happens later. Your tabs are listed under your card in the person's window; \
-        show_tab asks them to look at one, or take it \
-        over to sign in for you; profile on open_tab keeps a sign-in between connections. A headless tab also \
+        show_tab asks them to look at one, or, last, take it \
+        over for a step only they can do; profile on open_tab keeps a sign-in between connections. A headless tab also \
         has developer tools: evaluate, \
         console_messages, network_requests, network_request and storage, recorded from its first request, \
         mock_request, throttle and emulate, and performance_trace, coverage and lighthouse; check sums up what's \
         wrong with it in one call, and screenshots pictures it at several widths in light and dark. \
         compare_screenshot keeps a picture as a baseline and says what changed since. export_test writes what you \
-        did in a tab as a Playwright test. If the person picked a folder for you when they allowed you, a download \
-        in your tabs is saved there and attach_file gives a page's file field files from it; list_files names them. When the person means an element on a page (\"this button\"), \
+        did in a tab as a Playwright test. A download in your tabs is saved in your folder, and attach_file gives a page's \
+        file field files from it; list_files says where it is and what is in it. When the person means an element on a page (\"this button\"), \
         get_selection with pick: true puts a picker on the page they're looking at: tell them first, they click \
         it, and you get it. They can also right-click it and choose Send to you; then call it with wait. \
         If the person asks you to tidy their open tabs, list_tabs gives them if they let you see them, and arrange_tabs \
@@ -82,7 +88,7 @@ final class MCPServer {
     /// The tools that can do what isn't easily undone: whatever a page's own
     /// buttons do, and what a page keeps.
     static let undoes: Set<String> = ["click", "type", "press", "drag", "select_option", "fill_form", "attach_file", "handle_dialog",
-                                      "evaluate", "storage"]
+                                      "evaluate", "storage", "sign_in"]
     // arrange_tabs is in neither: it moves the person's tabs, but only once
     // they have seen the plan and said yes, and one ⌘Z takes it all back.
 
@@ -633,10 +639,11 @@ final class MCPServer {
                  + "with cookies and storage of its own, shared by your other headless tabs and gone when you "
                  + "disconnect. From macOS 26.5 a headless page on the web runs hardened (hardened: true), without WebKit's "
                  + "just-in-time compiler: scripts work as ever but take longer. profile: a name such as \"work\" keeps its cookies and storage on this Mac between "
-                 + "connections instead, so a sign-in lasts (the person can sign in for you with show_tab). live: true "
+                 + "connections instead, so a sign-in lasts. live: true "
                  + "opens it signed in as the person is, in the space of theirs the address is for (space: which one, spaceWhy: "
                  + "why, otherSpaces: others it could be, each space having sign-ins of its own): check the account on the page, and if it "
-                 + "is the wrong one open it again with space, which Lun remembers for this project. On a live tab evaluate, storage and the developer "
+                 + "is the wrong one open it again with space, which Lun remembers for this project. If that space shows a sign-in page and another is signed in, it is opened there instead. "
+                 + "signIn: true means the page still asks for a sign-in: signInHint says what to try. On a live tab evaluate, storage and the developer "
                  + "tools are refused, and it stays for them, under your card's Done, when you disconnect. "
                  + "A live tab you left on the same address is used again, as it was, rather than opened twice; "
                  + "new: true opens another. "
@@ -674,12 +681,22 @@ final class MCPServer {
                  + "which agent. The person deletes them in Settings.",
              schema: ["type": "object", "properties": [String: Any]()],
              run: passing("profiles", [])),
+        Tool(name: "sign_in",
+             description: "Fill the sign-in page in a live tab of yours with the password the person saved in Lun for that site. "
+                 + "You never see it: the answer says which account was filled, and next what to press. On a page that asks for the "
+                 + "name first, it fills the name; call it again once the password is asked for. Only on the exact site it was saved "
+                 + "for, over https. which_account lists the accounts when there are several: set account. no_password: Lun has none "
+                 + "for this site, so try another space before you ask the person.",
+             schema: pageArguments([
+                 "account": ["type": "string", "description": "Which account, such as an email address, when Lun has several for the site"],
+             ]),
+             run: passing("signin", ["page", "account"])),
         Tool(name: "show_tab",
              description: "Ask the person to look at a tab of yours: it is marked under your card in their window, and a "
                  + "notification tells them if they are away. It is never brought up for them: they pick it, and then watch "
                  + "it in their window, where nothing they do reaches the page until they press Take Over; then you're "
-                 + "refused everything on that tab until they press Hand Back. For a sign-in, a two-factor step or a "
-                 + "CAPTCHA: ask says what you need (\"Sign in to GitHub, then hand it back\"), take_over: true offers it "
+                 + "refused everything on that tab until they press Hand Back. The last way out, for a two-factor step, a "
+                 + "CAPTCHA, or a sign-in that open_tab with live, another space and sign_in couldn't do: ask says what you need (\"Enter the code GitHub sent you, then hand it back\"), take_over: true offers it "
                  + "to them (offered: true until they press Take Over, held: true once they have), and wait is how many seconds to wait until they hand it back or it closes (up to 600). "
                  + "inWindow says whether they are looking at it. What they did stays in the tab's cookies, and in a "
                  + "profile, for next time too.",
@@ -908,10 +925,9 @@ final class MCPServer {
              schema: ["type": "object", "properties": ["element": element, "timeout": loadSeconds], "required": ["element"]],
              run: passing("click", ["element", "timeout"])),
         Tool(name: "attach_file",
-             description: "Give a page's file field files from the folder the person picked for you in Lun's question "
-                 + "(only there; list_files names them): a real click on the element, the file input or the button or "
-                 + "label that opens its chooser, and the chooser it opens gets those files. Fails with no_folder if they "
-                 + "picked none.",
+             description: "Give a page's file field files from your folder (only there; list_files says where it is, "
+                 + "and you may put files in it): a real click on the element, the file input or the button or "
+                 + "label that opens its chooser, and the chooser it opens gets those files.",
              schema: ["type": "object", "properties": [
                  "element": element,
                  "files": ["type": "array", "items": ["type": "string"], "description": "File names in the folder, no paths"],
@@ -919,9 +935,10 @@ final class MCPServer {
              ], "required": ["element", "files"]],
              run: passing("attach", ["element", "files", "timeout"])),
         Tool(name: "list_files",
-             description: "The files in the folder the person picked for you in Lun's question, newest first, and what "
+             description: "The files in your folder, newest first, and what "
                  + "you downloaded there this connection. A download a page of yours starts is saved there by itself, "
-                 + "under a name of its own; without a folder, downloads are refused (no_folder).",
+                 + "under a name of its own. The folder is the one the person picked in Lun's question, by name, or else your own in "
+                 + "their downloads, by its path.",
              schema: ["type": "object", "properties": [String: Any]()],
              run: passing("files", [])),
         Tool(name: "type",

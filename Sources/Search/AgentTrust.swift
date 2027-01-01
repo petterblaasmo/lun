@@ -321,6 +321,9 @@ struct RememberedAgent: Codable, Equatable, Identifiable {
     /// Always Allow: kept until you forget it. Nil for one from before that
     /// button, when Allow was remembered for a while.
     var always: Bool?
+    /// Allowed by a question that said it may sign in with your saved
+    /// passwords (AgentSignIn). Nil for one from before it did.
+    var passwords: Bool?
 
     var id: String { client + "\n" + requirement }
 
@@ -459,7 +462,7 @@ final class AgentTrust: ObservableObject {
         guard usable, let requirement = launcher.rememberedBy else { return false }
         let entry = RememberedAgent(client: client, requirement: requirement, team: launcher.team,
                                     identifier: launcher.identifier, signer: launcher.who, path: launcher.path,
-                                    added: now, used: now, devServers: devServers ? true : nil, always: true)
+                                    added: now, used: now, devServers: devServers ? true : nil, always: true, passwords: true)
         return keep(entry)
     }
 

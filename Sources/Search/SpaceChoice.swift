@@ -94,6 +94,17 @@ struct SpaceChoice: Equatable {
         return SpaceChoice(space: space, others: others)
     }
 
+    /// Where to open it next when `space` turned out to want a sign-in,
+    /// likeliest first. Also those not worth naming beside it (`others`):
+    /// what spoke for it, an old cookie perhaps, was wrong.
+    static func next(after space: UUID, among all: [SpaceSigns]) -> [SpaceSigns] {
+        all.filter { $0.id != space && ($0.signedIn > 0 || $0.account || $0.open > 0) }
+            .enumerated().sorted { a, b in
+                let (x, y) = (weight(a.element), weight(b.element))
+                return x == y ? a.offset < b.offset : x > y
+            }.map(\.element)
+    }
+
     private static func weight(_ signs: SpaceSigns) -> Int {
         (signs.named ? 32 : 0) + (signs.rule ? 16 : 0) + (signs.account ? 8 : 0)
             + signs.signedIn * 2 + signs.open

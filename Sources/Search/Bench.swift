@@ -4863,6 +4863,11 @@ final class Bench {
                 Vault.cannotAsk = ["passcodeNotSet": .passcodeNotSet, "invalidContext": .invalidContext][reason]
             }
             if request["keep"] as? Bool == true { browser.keepOffer() }
+            // "save": a made-up login kept for a host, as an import keeps one.
+            if let host = request["save"] as? String {
+                answer(["saved": Vault.save(host: host, user: request["user"] as? String ?? "", password: request["password"] as? String ?? "")])
+                return
+            }
             // "fillOn": a made-up password ("fillWith") into the tab in front,
             // for that page only, as a pick hands it over (Tab.fill), and
             // whether the page took it.

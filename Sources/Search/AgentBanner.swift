@@ -869,7 +869,7 @@ struct AgentQuestion: View {
                     .background(ClickSpot { AgentControl.shared.folderBox = $0 }.padding(.vertical, -Self.reach))
                     .modifier(Kept())
                     .help("Downloads in its own tabs are saved in that folder, and it may attach files from it to a page. "
-                        + "Nothing outside it, and never in your tabs.")
+                        + "Nothing outside it, and never in your tabs. Without one, they go in Lun Agents in your downloads.")
                 if let why = session.folderRefused {
                     Text("Not that folder: \(why).")
                         .font(.system(size: 12))
@@ -992,7 +992,7 @@ struct AgentQuestion: View {
                      profile.flatMap { $0.isEmpty ? nil : "the “\($0)” profile" }].compactMap { $0 }
         let place = named.isEmpty ? "" : ", in \(named.joined(separator: " of "))"
         return from + "It uses tabs of its own, listed in this window\(place). "
-            + "It never sees passwords, card numbers, private tabs or Settings."
+            + "It can sign in with your saved passwords, but never sees them, card numbers, private tabs or Settings."
     }
 }
 

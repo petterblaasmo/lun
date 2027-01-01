@@ -54,6 +54,10 @@ enum AgentPhrases {
         case "no_dialog": "There was no dialog"
         case "no_chooser": "There was no file chooser"
         case "not_in_folder", "no_folder": "Not in its folder"
+        case "no_password": "No saved password for it"
+        case "which_account": "Several accounts to choose from"
+        case "no_sign_in": "No sign-in on the page"
+        case "not_live": "Not a page signed in as you"
         case "too_large", "too_much", "too_many": "Too much at once"
         case "bad_request", "bad_handle", "bad_key", "bad_text", "bad_condition", "no_verb":
             "Lun couldn't follow the request"
@@ -87,6 +91,7 @@ enum AgentPhrases {
         case "open_tab": return place.isEmpty ? say("Opening a page", "Opened a page") : say("Opening \(place)", "Opened \(place)")
         case "show_tab": return say("Asking you to look", "Asked you to look")
         case "hide_tab": return say("Hiding a page", "Hid a page")
+        case "sign_in": return say("Filling in your sign-in", "Filled in your sign-in")
         case "close_tab": return say("Closing a page", "Closed a page")
         case "navigate": return place.isEmpty ? say("Going to a page", "Went to a page") : say("Going to \(place)", "Went to \(place)")
         case "back": return say("Going back", "Went back")

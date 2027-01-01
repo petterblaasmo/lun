@@ -97,4 +97,14 @@ final class SpaceChoiceTests: XCTestCase {
         for index in 0..<400 { memory.keep(work, project: "/p/\(index)", site: nil) }
         XCTAssertEqual(memory.entries.count, SpaceChoice.Memory.most)
     }
+
+    func testAfterASignInPageTheNextIsAnyThatMayBeSignedIn() {
+        let stale = SpaceSigns(id: UUID(), name: "Personal", open: 2, signedIn: 2)
+        let session = SpaceSigns(id: UUID(), name: "Work", signedIn: 1)
+        let visited = SpaceSigns(id: UUID(), name: "Old", visits: 9)
+        let account = SpaceSigns(id: UUID(), name: "Client", account: true)
+        let all = [stale, session, visited, account]
+        XCTAssertFalse(SpaceChoice.pick(all)?.space.name == "Old")
+        XCTAssertEqual(SpaceChoice.next(after: stale.id, among: all).map(\.name), ["Client", "Work"])
+    }
 }

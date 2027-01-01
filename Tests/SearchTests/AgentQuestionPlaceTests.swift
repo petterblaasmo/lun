@@ -12,7 +12,7 @@ final class AgentQuestionPlaceTests: XCTestCase {
 
     func testSpaceAndProfileNamed() {
         let text = AgentQuestion.detail(program: "Terminal", space: "Work", profile: "Client")
-        XCTAssertTrue(text.hasPrefix("From Terminal on this Mac. It uses tabs of its own, listed in this window, in the “Work” space of the “Client” profile. It never"), text)
+        XCTAssertTrue(text.hasPrefix("From Terminal on this Mac. It uses tabs of its own, listed in this window, in the “Work” space of the “Client” profile. It can sign in with your saved passwords, but never sees them"), text)
     }
 
     func testOnlyWhatThereIsAChoiceOf() {
