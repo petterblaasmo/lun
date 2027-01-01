@@ -903,6 +903,16 @@ final class History: ObservableObject {
     }
 
     /// Whether you have been to this very host, www. or not.
+    /// How often a site was visited, and the titles of its pages, the
+    /// newest first: which space an address is for (SpaceChoice).
+    func visits(to site: String) -> (count: Int, titles: [String]) {
+        let host = History.stripped(site)
+        let met = visits.values.filter { visit in
+            pageText[visit.key].map { $0.host == host && !(visit.title.isEmpty && $0.homepage) } == true
+        }
+        return (met.reduce(0) { $0 + $1.count }, met.sorted { $0.last > $1.last }.prefix(200).map(\.title))
+    }
+
     func hasBeen(to host: String) -> Bool { visitedHosts.contains(History.stripped(host)) }
 
     /// The hosts of the pages visited since then, www. or not.

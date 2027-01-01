@@ -90,11 +90,11 @@ final class AgentDone: ObservableObject {
     /// A page `client` left in a window signed in as you, still on `url`
     /// but for its fragment, with its Done: the one left last. Never one you
     /// are looking at in the stage, or have taken over.
-    func left(by client: String, on url: URL, in browser: Browser) -> (done: Done, tab: Tab)? {
+    func left(by client: String, on url: URL, in browser: Browser, space: UUID? = nil) -> (done: Done, tab: Tab)? {
         let name = client.isEmpty ? "Agent" : client
         for done in dones(in: browser).reversed() where done.client == name {
             let free = done.left.last { tab in
-                AgentRules.samePage(tab.pageAddress, url)
+                AgentRules.samePage(tab.pageAddress, url) && (space == nil || (tab.agentSpace ?? space) == space)
                     && AgentLab.shared.hosted !== tab && !AgentWatch.shared.shown(tab.id)
             }
             if let free { return (done, free) }

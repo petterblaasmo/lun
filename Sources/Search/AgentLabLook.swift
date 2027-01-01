@@ -167,7 +167,7 @@ struct LabSteps: Equatable {
     /// The tool an agent called, from the verb Lun was sent.
     static func tool(_ verb: String) -> String {
         [
-            "tabs": "list_tabs", "open": "open_tab", "profiles": "list_profiles", "show": "show_tab", "hide": "hide_tab",
+            "tabs": "list_tabs", "open": "open_tab", "profiles": "list_profiles", "spaces": "list_spaces", "show": "show_tab", "hide": "hide_tab",
             "close": "close_tab", "go": "navigate", "read": "read_page", "outline": "outline_page",
             "console": "console_messages", "network": "network_requests", "request": "network_request",
             "mock": "mock_request", "unmock": "clear_mocks", "trace": "performance_trace", "select": "select_option",

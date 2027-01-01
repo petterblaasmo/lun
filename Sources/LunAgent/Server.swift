@@ -76,7 +76,7 @@ final class MCPServer {
 
     /// The tools that change nothing: not a page, not a file, not the window.
     static let looks: Set<String> = [
-        "dev_context", "list_tabs", "list_profiles", "list_files", "read_page", "outline_page", "read_section", "find_in_page",
+        "dev_context", "list_tabs", "list_spaces", "list_profiles", "list_files", "read_page", "outline_page", "read_section", "find_in_page",
         "console_messages", "network_requests", "network_request", "wait_for", "screenshot", "view_state",
     ]
     /// The tools that can do what isn't easily undone: whatever a page's own
@@ -634,8 +634,10 @@ final class MCPServer {
                  + "disconnect. From macOS 26.5 a headless page on the web runs hardened (hardened: true), without WebKit's "
                  + "just-in-time compiler: scripts work as ever but take longer. profile: a name such as \"work\" keeps its cookies and storage on this Mac between "
                  + "connections instead, so a sign-in lasts (the person can sign in for you with show_tab). live: true "
-                 + "opens it signed in as the person is, in their cookies and storage: evaluate, storage and the developer "
-                 + "tools are refused there, and it stays for them, under your card's Done, when you disconnect. "
+                 + "opens it signed in as the person is, in the space of theirs the address is for (space: which one, spaceWhy: "
+                 + "why, otherSpaces: others it could be, each space having sign-ins of its own): check the account on the page, and if it "
+                 + "is the wrong one open it again with space, which Lun remembers for this project. On a live tab evaluate, storage and the developer "
+                 + "tools are refused, and it stays for them, under your card's Done, when you disconnect. "
                  + "A live tab you left on the same address is used again, as it was, rather than opened twice; "
                  + "new: true opens another. "
                  + "device lays a headless tab out as a named device: its size and user agent at once (" + devices + "); "
@@ -648,6 +650,8 @@ final class MCPServer {
              schema: ["type": "object", "properties": [
                  "url": ["type": "string"],
                  "live": ["type": "boolean", "description": "Signed in as the person is, in their cookies and storage (default false)"],
+                 "space": ["type": "string", "description": "The person's space to open it in, signed in as they are there (live). Leave it out and Lun picks the likeliest"],
+                 "account": ["type": "string", "description": "The account it is for, such as an email address or a team's name: helps Lun pick the space"],
                  "new": ["type": "boolean", "description": "A tab of your own even where the person has a dev tab on the server (default false)"],
                  "width": ["type": "number", "description": "A headless tab's width in CSS pixels, 320 to 3840"],
                  "height": ["type": "number", "description": "A headless tab's height in CSS pixels, 240 to 2160"],
@@ -655,7 +659,16 @@ final class MCPServer {
                  "profile": ["type": "string", "description": "A kept profile's name: cookies and storage last between connections"],
                  "timeout": loadSeconds,
              ], "required": ["url"]],
-             run: passing("open", ["url", "live", "new", "width", "height", "device", "profile", "timeout"])),
+             run: passing("open", ["url", "live", "space", "account", "new", "width", "height", "device", "profile", "timeout"])),
+        Tool(name: "list_spaces",
+             description: "The person's spaces, such as Work and Personal, each with sign-ins of its own. With url, what Lun knows of "
+                 + "that site in each (signed in, open or pinned, visited, the person's link rules) and the likeliest one. open_tab with "
+                 + "live picks by the same, so you only need this when the page shows the wrong account.",
+             schema: ["type": "object", "properties": [
+                 "url": ["type": "string"],
+                 "account": ["type": "string", "description": "The account wanted, such as an email address"],
+             ]],
+             run: passing("spaces", ["url", "account"])),
         Tool(name: "list_profiles",
              description: "The kept profiles open_tab's profile can name: each with when it was made and last used, and by "
                  + "which agent. The person deletes them in Settings.",

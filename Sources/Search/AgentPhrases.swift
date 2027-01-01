@@ -82,6 +82,7 @@ enum AgentPhrases {
         case "list_tabs": return say("Looking at your tabs", "Looked at your tabs")
         case "arrange_tabs": return say("Asking to arrange your tabs", "Arranged your tabs")
         case "dev_context": return say("Looking at your dev tabs", "Looked at your dev tabs")
+        case "list_spaces": return say("Checking your spaces", "Checked your spaces")
         case "list_profiles": return say("Checking your profiles", "Checked your profiles")
         case "open_tab": return place.isEmpty ? say("Opening a page", "Opened a page") : say("Opening \(place)", "Opened \(place)")
         case "show_tab": return say("Asking you to look", "Asked you to look")

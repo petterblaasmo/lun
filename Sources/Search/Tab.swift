@@ -1450,6 +1450,9 @@ final class Tab: ObservableObject, Identifiable, HandsKeysBack {
     /// space's store rather than one of its own, so none of the tools that
     /// read or write a page's storage, or run its own script, reach it.
     var asYou = false
+    /// The space an agent's page is in: whose sign-ins a live one has, and
+    /// where its card is (AgentStatus).
+    var agentSpace: UUID?
 
     /// The tab whose page opened this one, when a script did. Sign-in flows
     /// hand you back to it when they are done.
