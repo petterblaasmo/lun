@@ -675,7 +675,7 @@ enum AgentWords {
     /// "Allowed": what one let in without asking is called everywhere.
     @MainActor
     static func allowedHelp(_ session: AgentSession) -> String {
-        "Allowed: you chose to always allow it, so Lun let it in without asking. Stopping it asks again next time."
+        "Allowed: you chose Always Allow, so Lun lets it in without asking. Remove it in Settings, under Coding agents."
     }
 }
 
