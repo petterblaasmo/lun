@@ -407,6 +407,10 @@ final class AgentLab: NSObject, ObservableObject {
     /// An agent's page, picked: in `browser`'s stage, in place of the tab you
     /// were on, which stays where it is.
     func watch(_ tab: Tab, client: String, in browser: Browser) {
+        // Signed in as you are in a space, it is looked at there.
+        if tab.asYou, let space = tab.agentSpace, space != browser.spaceID, browser.agentSpaces.contains(where: { $0.id == space }) {
+            browser.switchSpace(to: space)
+        }
         let id = ObjectIdentifier(browser)
         if shownIn != id {
             leave()
@@ -541,6 +545,8 @@ final class AgentLab: NSObject, ObservableObject {
         let tabs = sessionTabs()
         guard isOpen, let hosted, tabs.contains(where: { $0 === hosted }), tabs.contains(where: { $0 === tab }) else { return }
         if let picked, picked != tab.id, sessionTabs().contains(where: { $0.id == picked }) { return }
+        // Gone on in another space: its page is there, not here.
+        if tab.asYou, let space = tab.agentSpace, let browser = shownBrowser, browser.agentSpaces.count > 1, space != browser.spaceID { return }
         host(tab, client: client)
     }
 
@@ -601,6 +607,9 @@ final class AgentLab: NSObject, ObservableObject {
             Extensions.bringForward(state?.held == true && tab?.asYou == true ? tab : nil, in: shownBrowser)
         }
         model.set(\.free, free)
+        // Whose sign-ins a live page has, with more than one space.
+        let spaces = shownBrowser?.agentSpaces ?? []
+        model.set(\.place, tab?.asYou == true && spaces.count > 1 ? spaces.first { $0.id == tab?.agentSpace } : nil)
         if free { view.stage.cover.isHidden = true }
         view.stage.yours = free || (tab != nil && state?.held == true)
         model.set(\.busy, session?.busy ?? false)

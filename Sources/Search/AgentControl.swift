@@ -599,6 +599,18 @@ final class AgentSession: ObservableObject, Identifiable {
     /// The folder its project is in, as its helper says: agents of one
     /// project start in the space the last one used (SpaceChoice).
     fileprivate(set) var project = ""
+    /// The space of yours it works in now: its live tab's, or the one you
+    /// were on as it came. Its card is there, and a line in the others.
+    @Published fileprivate(set) var space: UUID?
+    /// That space, with more than one in its window to tell apart.
+    var place: Space? {
+        guard let spaces = browser?.agentSpaces, spaces.count > 1 else { return nil }
+        return spaces.first { $0.id == space }
+    }
+    /// That space, if it isn't the one on screen.
+    var away: Space? { place.flatMap { $0.id == browser?.washSpace.id ? nil : $0 } }
+    /// The same, with no page of its own here either: a line, not its card.
+    var elsewhere: Space? { pagesHere.isEmpty ? away : nil }
     /// What it calls itself: what AgentTrust remembers it by, and what its
     /// pages left and its profiles are kept under. Never shown on its own:
     /// see `name`.
@@ -731,6 +743,9 @@ final class AgentSession: ObservableObject, Identifiable {
     }
     /// Its pages of its own, as its card lists them: in the order it opened them.
     var ownPages: [Tab] { browser?.agentPages.filter { own.contains($0.id) } ?? [] }
+    /// The ones its card lists in the space on screen: another space's are
+    /// on its card there.
+    var pagesHere: [Tab] { browser?.agentPagesHere(ownPages, home: space) ?? [] }
     /// Its card lists every page, not only the first five.
     @Published fileprivate(set) var showsAllPages = false
     /// p1 → the number of its last read.
@@ -1465,7 +1480,7 @@ final class AgentControl: ObservableObject {
                 (browser.tabs + browser.agentPages).first { $0.id == id }?.pageAddress
                     .map { LabSteps.host(LabSteps.address($0.absoluteString)) }
             }
-            AgentDone.shared.finished(client: session.client, name: session.name, pages: asYou, in: browser,
+            AgentDone.shared.finished(client: session.client, name: session.name, pages: asYou, in: browser, space: session.space,
                                       summary: AgentSummary(session.steps, host: host), stopped: why.hasPrefix("stopped"))
         }
         // A download still coming stops, and what came of it goes; what
@@ -2020,6 +2035,11 @@ final class AgentControl: ObservableObject {
     private func began(_ session: AgentSession) {
         session.stirred = Date()
         session.busy = true
+        if let browser = session.browser {
+            // Where this project's agent was last, or where you are.
+            let last = AgentSpaces.memory.space(project: session.project, site: nil)
+            session.space = browser.agentSpaces.first { $0.id == last }?.id ?? browser.spaceID
+        }
         show()
         // Its pages are listed under its card; nothing comes up for it.
         guard watch == nil else { return }
@@ -2069,6 +2089,13 @@ final class AgentControl: ObservableObject {
             before.agentWorking = false
         }
         session.workingOn = tab
+        // The space that tab is in: a live one's, or for a tab of yours the
+        // one on screen. A headless tab is in none, and leaves it be.
+        if let tab, let at = tab.asYou ? tab.agentSpace : tab.agent ? nil : session.browser?.spaceID, at != session.space {
+            session.space = at
+            objectWillChange.send()
+            reline()
+        }
         // Which of two a shared tab's line names may have changed (lineSession).
         if before !== tab, sessions.count > 1 { objectWillChange.send() }
         if let tab, !tab.agentWorking { tab.agentWorking = true }
@@ -2145,6 +2172,8 @@ final class AgentControl: ObservableObject {
                 "pillDrawn": session.stopButton?.window != nil, "overPage": stopOverPage(session),
                 // Each connection, in the order they came, with its own Stop.
                 "each": sessions.map { ["client": $0.client, "name": $0.name, "state": Self.word($0.consent.state), "own": $0.own.count,
+                                        "space": $0.place?.name ?? "", "elsewhere": $0.elsewhere != nil,
+                                        "here": $0.pagesHere.map { Bench.short($0) },
                                         "pillDrawn": $0.stopButton?.window != nil] },
                 "workingOn": session.workingOn.map { Bench.short($0) } ?? "", "marked": marked,
                 // Its own steps; its pages under its card, signed in as you

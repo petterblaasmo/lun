@@ -31,15 +31,18 @@ final class AgentDone: ObservableObject {
         let name: String
         fileprivate(set) var pages: [Tab.ID]
         weak var browser: Browser?
+        /// The space it worked in last: its row is there.
+        let space: UUID?
         /// What it did (AgentSummary), and whether that is open.
         fileprivate(set) var summary: AgentSummary
         fileprivate(set) var summaryOpen = false
 
-        init(client: String, name: String, pages: [Tab.ID], browser: Browser, summary: AgentSummary) {
+        init(client: String, name: String, pages: [Tab.ID], browser: Browser, space: UUID?, summary: AgentSummary) {
             self.client = client
             self.name = name
             self.pages = pages
             self.browser = browser
+            self.space = space
             self.summary = summary
         }
 
@@ -49,9 +52,18 @@ final class AgentDone: ObservableObject {
             return pages.compactMap { id in browser.agentPages.first { $0.id == id } }
         }
 
+        /// Those of them its row lists in the space on screen.
+        var leftHere: [Tab] { browser?.agentPagesHere(left, home: space) ?? [] }
+
+        /// That space, if it isn't the one on screen and left no page here.
+        var elsewhere: Space? {
+            guard let browser, browser.agentSpaces.count > 1, leftHere.isEmpty else { return nil }
+            return browser.agentSpaces.first { $0.id == space && $0.id != browser.washSpace.id }
+        }
+
         /// "Claude Code is done · 2 pages".
         var line: String {
-            let count = left.count
+            let count = leftHere.count
             return "\(name) is done" + (count == 0 ? "" : count == 1 ? " · 1 page" : " · \(count) pages")
         }
     }
@@ -64,11 +76,11 @@ final class AgentDone: ObservableObject {
 
     /// An agent gone: Done in its window, if it did anything or left a
     /// page; stopped by you, only if it left a page.
-    func finished(client: String, name: String? = nil, pages: [Tab], in browser: Browser, summary: AgentSummary, stopped: Bool = false) {
+    func finished(client: String, name: String? = nil, pages: [Tab], in browser: Browser, space: UUID? = nil, summary: AgentSummary, stopped: Bool = false) {
         all.removeAll { $0.browser == nil }
         guard !pages.isEmpty || (!summary.isEmpty && !stopped) else { return }
         let client = client.isEmpty ? "Agent" : client
-        all.append(Done(client: client, name: name ?? client, pages: pages.map(\.id), browser: browser, summary: summary))
+        all.append(Done(client: client, name: name ?? client, pages: pages.map(\.id), browser: browser, space: space, summary: summary))
         var here = dones(in: browser)
         while here.count > Self.most, let quiet = here.first(where: { $0.left.isEmpty }) ?? here.first {
             if quiet.left.isEmpty { all.removeAll { $0 === quiet } } else { close(quiet) }
@@ -171,7 +183,8 @@ struct AgentDoneStatus: View {
     @MainActor
     static func height(in browser: Browser, row: CGFloat, gap: CGFloat = 4) -> CGFloat {
         AgentDone.shared.dones(in: browser).reduce(0) { sum, each in
-            let pages = each.left.count
+            if each.elsewhere != nil { return sum + AgentStatus.tabRow + gap }
+            let pages = each.leftHere.count
             return sum + cardHeight(row: row) + (pages > 0 ? CGFloat(pages) * AgentStatus.tabRow + AgentStatus.foot : 0) + gap
         } - (AgentDone.shared.dones(in: browser).isEmpty ? 0 : gap)
     }
@@ -186,6 +199,14 @@ private struct AgentDoneFace: View {
     @State private var hovering = false
 
     var body: some View {
+        if let space = done.elsewhere {
+            AgentElsewhere(name: done.name, space: space, state: .done, style: style) { [browser] in browser.goToSpace(space.id) }
+        } else {
+            here
+        }
+    }
+
+    private var here: some View {
         Group {
             switch style {
             case .icon: icon
@@ -220,7 +241,7 @@ private struct AgentDoneFace: View {
     /// The column's: a check, "Claude Code is done", × under the pointer;
     /// a click on it opens what it did. Its pages under it.
     private var row: some View {
-        let pages = done.left
+        let pages = done.leftHere
         return VStack(spacing: 0) {
             HStack(spacing: 8) {
                 Button(action: open) {
