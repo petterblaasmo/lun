@@ -277,6 +277,7 @@ struct AgentWatchBar: View {
             .accessibilityLabel("Back to your tab")
             .help(model.held ? "Back to your tab; \(name) keeps waiting" : model.free ? "Back to your tab" : "Back to your tab (Esc)")
             AgentChip(name: name, lit: model.busy && !model.held, stop: model.free ? nil : model.stop)
+            if let place = model.place { AgentPlace(space: place, said: true) }
             line
                 .font(.system(size: 12))
                 .lineLimit(1)

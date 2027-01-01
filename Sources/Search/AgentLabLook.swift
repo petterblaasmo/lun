@@ -388,6 +388,9 @@ final class LabModel: ObservableObject {
     /// No agent's any more (AgentDone): the page is yours to use without
     /// taking it over.
     @Published var free = false
+    /// The space whose sign-ins the page shown has; nil for a headless one,
+    /// or with one space.
+    @Published var place: Space?
     /// The colour of the space of the window it is watched in: the bar and
     /// the marks are drawn in views of their own, which its environment
     /// doesn't reach.

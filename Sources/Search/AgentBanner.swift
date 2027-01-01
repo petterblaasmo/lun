@@ -105,7 +105,8 @@ struct AgentStatus: View {
     @MainActor
     static func cardsHeight(in browser: Browser, row: CGFloat, gap: CGFloat) -> CGFloat {
         AgentControl.shared.shown(in: browser).reduce(0) {
-            $0 + cardHeight(row: row, pages: $1.ownPages.count + $1.yourTabs.count, all: $1.showsAllPages) + gap
+            if $1.elsewhere != nil { return $0 + tabRow + gap }
+            return $0 + cardHeight(row: row, pages: $1.ownPages.count + $1.yourTabs.count, all: $1.showsAllPages) + gap
         }
     }
 }
@@ -124,7 +125,12 @@ private struct AgentStatusFace: View {
     @State private var open = false
 
     var body: some View {
-        if session.consent.state == .allowed {
+        if session.consent.state == .allowed, let space = session.elsewhere {
+            AgentElsewhere(name: session.name, space: space, state: needsYou ? .needsYou : session.busy ? .working : .idle, style: style) {
+                [session] in session.browser?.goToSpace(space.id)
+            }
+            .contextMenu { Button("Stop \(session.name)") { [session] in AgentControl.shared.stop(session) } }
+        } else if session.consent.state == .allowed {
             switch style {
             case .icon: icon
             case .row: AgentCard(session: session, row: layout.sideRow, title: prefs.sideTitle)
@@ -336,7 +342,8 @@ struct AgentCard: View {
             .foregroundStyle(hovering || popover ? Palette.ink : Palette.soft)
     }
 
-    /// Needs you, in the space's colour; or "Allowed", for one let in
+    /// Needs you, in the space's colour; or the space it works in, with more
+    /// than one to tell apart; or "Allowed", for one let in
     /// without asking, said out loud for a few seconds and quietly after.
     @ViewBuilder private var detail: some View {
         if needsYou {
@@ -345,6 +352,8 @@ struct AgentCard: View {
                 .foregroundStyle(Palette.accent(tint))
                 .lineLimit(1)
                 .fixedSize()
+        } else if let place = session.place, !session.justAdmitted {
+            AgentPlace(space: place)
         } else if session.auto {
             Text("Allowed")
                 .font(.system(size: 12, weight: session.justAdmitted ? .medium : .regular))
@@ -390,6 +399,112 @@ struct AgentCard: View {
         }
         .buttonStyle(Gives(to: 0.97))
         .focusable(false)
+    }
+}
+
+/// The space an agent works in: its icon, in its colour, and its name.
+struct AgentPlace: View {
+    let space: Space
+    /// "in Work", after words it goes on from.
+    var said = false
+
+    var body: some View {
+        HStack(spacing: 4) {
+            Image(systemName: space.symbol)
+                .font(.system(size: 10, weight: .medium))
+                .foregroundStyle(Palette.accent(space.tint))
+            Text(said ? "in \(space.name)" : space.name)
+                .font(.system(size: 12))
+                .foregroundStyle(Palette.muted)
+                .lineLimit(1)
+                .truncationMode(.tail)
+        }
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("in \(space.name)")
+    }
+}
+
+/// An agent at work in another of your spaces, seen from this one: a line,
+/// "Claude Code in Work", never the card and its pages, which looked as if
+/// they were here. A click goes there.
+struct AgentElsewhere: View {
+    enum State { case working, idle, needsYou, done }
+    let name: String
+    let space: Space
+    let state: State
+    let style: AgentStatus.Style
+    let act: () -> Void
+    @Environment(\.greys) private var greys
+    @SwiftUI.State private var hovering = false
+
+    private var words: String {
+        switch state {
+        case .working: "\(name) is working in \(space.name)"
+        case .idle: "\(name) is idle in \(space.name)"
+        case .needsYou: "\(name) needs you in \(space.name)"
+        case .done: "\(name) is done in \(space.name)"
+        }
+    }
+
+    @ViewBuilder private var mark: some View {
+        if state == .done {
+            Image(systemName: "checkmark").font(.system(size: 10, weight: .semibold)).foregroundStyle(Palette.muted)
+        } else {
+            AgentDot(lit: state != .idle, size: style == .door ? 6 : 7)
+        }
+    }
+
+    var body: some View {
+        Button(action: act) {
+            switch style {
+            case .row:
+                HStack(spacing: 8) {
+                    mark.frame(width: AgentPageRow.icon)
+                    HStack(spacing: 5) {
+                        Text(state == .needsYou ? "\(name) needs you" : name)
+                            .font(.system(size: 12, weight: state == .needsYou ? .medium : .regular))
+                            .foregroundStyle(hovering || state == .needsYou ? Palette.ink : Palette.muted)
+                            .lineLimit(1)
+                            .truncationMode(.middle)
+                        AgentPlace(space: space, said: true).layoutPriority(1)
+                    }
+                    Spacer(minLength: 0)
+                    if hovering { Image(systemName: "chevron.right").font(.system(size: 9, weight: .semibold)).foregroundStyle(Palette.muted) }
+                }
+                .padding(.leading, 10)
+                .padding(.trailing, 8)
+                .frame(height: AgentStatus.tabRow)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .background(RoundedRectangle(cornerRadius: Radius.control, style: .continuous).fill(hovering ? greys.hover : .clear))
+                .contentShape(Rectangle())
+            case .door:
+                HStack(spacing: 5) {
+                    mark
+                    AgentPlace(space: space, said: true).frame(maxWidth: 120)
+                }
+                .padding(.horizontal, 8)
+                .padding(.vertical, 3)
+                .background(Capsule().fill(hovering ? greys.hover : .clear))
+                .contentShape(Capsule())
+                .fixedSize()
+            case .icon:
+                Image(systemName: space.symbol)
+                    .font(.system(size: 12))
+                    .foregroundStyle(Palette.accent(space.tint))
+                    .frame(width: 28, height: 28)
+                    .overlay(alignment: .topTrailing) { mark.scaleEffect(0.75).offset(x: -1, y: 3) }
+                    .background(RoundedRectangle(cornerRadius: Radius.control, style: .continuous).fill(hovering ? greys.hover : .clear))
+                    .contentShape(Rectangle())
+            }
+        }
+        .buttonStyle(Gives(to: 0.97))
+        .focusable(false)
+        .hovers($hovering)
+        .environment(\.spaceTint, space.tint)
+        .animation(Motion.quick, value: hovering)
+        .help("\(words). Click to go there.")
+        .accessibilityLabel(words)
+        .accessibilityHint("Goes to \(space.name)")
     }
 }
 
