@@ -10,12 +10,13 @@ import WebKit
 // what Lun knows of the address decides, each thing only among the spaces
 // the one before it left:
 //
-//  1. the space an agent named for this site in this project before;
-//  2. your own link rules (SpaceRoutes);
-//  3. where the account it is for is seen (`account`): in the title of a
+//  1. where the account it is for is seen (`account`): in the title of a
 //     page of that site, open or in the space's history;
-//  4. where the site is open or pinned, the same path before the same site;
-//  5. where you are signed in, by the site's cookies;
+//  2. your own link rules (SpaceRoutes);
+//  3. the space an agent named for this site in this project before;
+//  4. where you may be signed in at all, by the site's cookies;
+//  5. where the site is open or pinned, the same path before the same site,
+//     then where the cookies say most surely that you are signed in;
 //  6. where you go there, by the space's own history;
 //  7. the space the project's agent was last in, then the one on screen.
 //
@@ -47,9 +48,9 @@ struct SpaceSigns: Equatable {
     /// Said to the agent, the strongest first.
     var why: [String] {
         var said: [String] = []
-        if named { said.append("used for this site in this project before") }
-        if rule { said.append("the person's link rule sends this site here") }
         if account { said.append("the account is seen here") }
+        if rule { said.append("the person's link rule sends this site here") }
+        if named { said.append("used for this site in this project before") }
         if open > 0 { said.append("the site is open or pinned here") }
         if signedIn > 0 { said.append(signedIn > 1 ? "signed in here, by its cookies" : "a session here, perhaps signed in") }
         if visits > 0 { said.append("visited here") }
@@ -72,9 +73,11 @@ struct SpaceChoice: Equatable {
             let met = left.filter(holds)
             if !met.isEmpty { left = met }
         }
-        keep(\.named)
-        keep(\.rule)
         keep(\.account)
+        keep(\.rule)
+        keep(\.named)
+        // Signed out of it, an open tab says nothing.
+        keep { $0.signedIn > 0 }
         let nearest = left.map(\.open).max() ?? 0
         if nearest > 0 { keep { $0.open == nearest } }
         let surest = left.map(\.signedIn).max() ?? 0
@@ -95,7 +98,7 @@ struct SpaceChoice: Equatable {
     }
 
     private static func weight(_ signs: SpaceSigns) -> Int {
-        (signs.named ? 32 : 0) + (signs.rule ? 16 : 0) + (signs.account ? 8 : 0)
+        (signs.account ? 32 : 0) + (signs.rule ? 16 : 0) + (signs.named ? 8 : 0)
             + signs.signedIn * 2 + signs.open
     }
 
