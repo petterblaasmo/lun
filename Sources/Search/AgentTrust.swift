@@ -154,11 +154,14 @@ struct AgentLauncher: Equatable {
     private static let runners: Set<String> = [
         "sh", "bash", "zsh", "dash", "ksh", "csh", "tcsh", "fish", "nu", "pwsh", "env", "xargs", "nohup", "sudo", "login", "launchd",
         "node", "nodejs", "bun", "deno", "npm", "npx", "pnpm", "yarn", "python", "pythonw", "uv", "uvx", "pipx", "ruby", "perl", "php",
-        "lua", "java", "osascript", "tmux", "screen",
+        "lua", "java", "osascript", "tmux", "screen", "electron", "automator", "script editor",
     ]
 
     static func runsAnything(_ path: String) -> Bool {
-        let file = (path.split(separator: "/").last.map(String.init) ?? "").lowercased()
+        var file = (path.split(separator: "/").last.map(String.init) ?? "").lowercased()
+        // Signed code in an app is known by the app: Xcode's python is
+        // …/Resources/Python.app.
+        if file.hasSuffix(".app") { file.removeLast(4) }
         // python3.14 and node22 are python and node.
         let name = String(file.prefix { !$0.isNumber })
         return runners.contains(file) || runners.contains(name)

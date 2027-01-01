@@ -139,7 +139,8 @@ final class AgentTrustTests: XCTestCase {
     /// A shell, an interpreter or tmux runs whatever it is given, however
     /// well it is signed: remembered, any script would be let in.
     func testWhatRunsAnythingIsNeverOffered() {
-        for path in ["/bin/zsh", "/opt/homebrew/bin/bash", "/Library/Frameworks/Python.framework/Versions/3.14/bin/python3.14",
+        for path in ["/bin/zsh", "/opt/homebrew/bin/bash", "/Applications/Xcode.app/Contents/Developer/Library/Frameworks/Python3.framework/Versions/3.9/Resources/Python.app",
+                     "/Library/Frameworks/Python.framework/Versions/3.14/bin/python3.14",
                      "/usr/local/bin/node", "/opt/homebrew/Cellar/node@22/22.1.0/bin/node22", "/opt/homebrew/bin/tmux", "/usr/bin/env",
                      "/Library/Frameworks/Python.framework/Versions/3.14/Resources/Python.app/Contents/MacOS/Python", ""] {
             XCTAssertNotNil(AgentLauncher.refusal(path: path), path)
