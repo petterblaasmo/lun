@@ -5,16 +5,16 @@ namespace Lun;
 
 /// Runs the app on a Windows desktop of its own, which is never the one on
 /// screen. It draws as it always does, and nobody at the PC sees a window.
+/// One for each run: two on one desktop take the keys from each other.
 internal static partial class HiddenDesktop
 {
-    private const string Name = "LunTest";
-
     public static void Relaunch(int port)
     {
+        var name = $"LunTest-{port}";
         const uint all = 0x10000000; // GENERIC_ALL
-        if (CreateDesktopW(Name, 0, 0, 0, all, 0) == 0) throw new Win32Exception();
+        if (CreateDesktopW(name, 0, 0, 0, all, 0) == 0) throw new Win32Exception();
 
-        var startup = new StartupInfo { Size = Marshal.SizeOf<StartupInfo>(), Desktop = Marshal.StringToHGlobalUni(Name) };
+        var startup = new StartupInfo { Size = Marshal.SizeOf<StartupInfo>(), Desktop = Marshal.StringToHGlobalUni(name) };
         var command = Marshal.StringToHGlobalUni($"\"{Environment.ProcessPath}\" --bench {port}");
         if (!CreateProcessW(0, command, 0, 0, false, 0, 0, 0, ref startup, out var child)) throw new Win32Exception();
 

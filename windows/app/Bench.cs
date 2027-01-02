@@ -41,6 +41,7 @@ internal sealed partial class Bench(int port)
         double Number(string key) => ask[key]!.GetValue<double>();
         var (window, browser) = (Window, Window.Browser);
         Tab Which(string key = "tab") => browser.Row.Tabs.Find(t => t.Id == Guid.Parse(Text(key))) ?? throw new ArgumentException("no such tab");
+        SessionGroup Group() => browser.Row.Groups.Find(g => g.Id == Guid.Parse(Text("group"))) ?? throw new ArgumentException("no such group");
         switch (Text("do"))
         {
             case "state":
@@ -48,7 +49,8 @@ internal sealed partial class Bench(int port)
                 {
                     process = Environment.ProcessId, windows = App.Windows.Count, space = browser.Space.Name, spaces = browser.World.Spaces.Select(s => s.Name), folded = browser.Folded, dark = window.Theme.Dark,
                     title = window.Title, field = window.OpenField?.ToString(), typed = window.Field?.Box.Text, lines = window.Field?.Lines, active = browser.Active?.Id, focus = Focus(window),
-                    tabs = browser.Row.Tabs.Select(t => new { id = t.Id, url = t.Url, title = t.Shown, pinned = t.IsPinned, awake = t.Awake, loading = t.Loading, blank = t.IsBlank, icon = t.Icon is not null }),
+                    tabs = browser.Row.Tabs.Select(t => new { id = t.Id, url = t.Url, title = t.Shown, pinned = t.IsPinned, awake = t.Awake, loading = t.Loading, blank = t.IsBlank, icon = t.Icon is not null, group = t.GroupID }),
+                    groups = browser.Row.Groups.Select(g => new { id = g.Id, name = g.Name, folded = g.Collapsed }),
                     splits = browser.Row.Splits.Select(s => new { tabs = s.Tabs.Select(t => t.Id), vertical = s.Vertical }),
                     folders = browser.World.PinFolders(browser.Space.Id).Select(f => new { id = f.Id, name = f.Name, shut = f.Collapsed }),
                 };
@@ -60,6 +62,8 @@ internal sealed partial class Bench(int port)
             case "open": return new { tab = browser.Open(Text("url"), front: ask["behind"]?.GetValue<bool>() != true).Id };
             case "select": browser.Select(Which()); return new { ok = true };
             case "pin": browser.Pin(Which(), asRow: ask["row"]?.GetValue<bool>() == true); return new { ok = true };
+            case "group": return new { id = browser.NewGroup(Which())!.Id };
+            case "fold": browser.EditGroup(Group() with { Collapsed = ask["on"]!.GetValue<bool>() }); return new { ok = true };
             case "folder": return new { id = browser.NewFolder(with: Which()).Id };
             case "split": browser.SplitWith(Which(), Which("with"), Enum.Parse<Edge>(Text("edge"))); return new { ok = true };
             case "space":
@@ -69,14 +73,15 @@ internal sealed partial class Bench(int port)
                 return new { ok = true };
             case "level": browser.Space.Level = Number("to"); browser.World.SaveSpaces(); return new { ok = true };
             case "set": browser.World.Prefs.GetType().GetProperty(Text("name"))!.SetValue(browser.World.Prefs, ask["to"]!.GetValueKind() is JsonValueKind.String ? Text("to") : ask["to"]!.GetValueKind() is JsonValueKind.Number ? Number("to") : ask["to"]!.GetValue<bool>()); return new { ok = true };
-            case "carry": return window.Side.Act(Which(), new(Number("x"), Number("y")), ask["drop"]?.GetValue<bool>() != false);
-            case "where": return window.Side.Where();
+            // Where things are once what was done before is laid out.
+            case "carry": window.Root.UpdateLayout(); return window.Side.Act(Which(), new(Number("x"), Number("y")), ask["drop"]?.GetValue<bool>() != false);
+            case "where": window.Root.UpdateLayout(); return window.Side.Where();
             case "room": return window.Side.Room();
             case "peek": window.Peek(ask["on"]!.GetValue<bool>()); return new { ok = true };
             case "hold": window.Switcher.Held = ask["on"]!.GetValue<bool>(); return new { ok = true };
             case "colour": window.ChooseColour(); return new { ok = true };
             case "menu":
-                var menu = Text("of") switch { "main" => window.Menus.Main(), "column" => window.Menus.Column(), "space" => window.Menus.For(browser.Space), "folder" => window.Menus.For(browser.World.PinFolders(browser.Space.Id)[0], () => { }), _ => window.Menus.For(Which("of"), () => { }) };
+                var menu = Text("of") switch { "main" => window.Menus.Main(), "column" => window.Menus.Column(), "space" => window.Menus.For(browser.Space), "group" => window.Menus.For(browser.Row.Groups[0], () => { }), "folder" => window.Menus.For(browser.World.PinFolders(browser.Space.Id)[0], () => { }), _ => window.Menus.For(Which("of"), () => { }) };
                 if (ask["show"]?.GetValue<bool>() == true) menu.ShowAt(window.Root, new Windows.Foundation.Point(60, 120));
                 return menu.Items.Select(Words);
             case "size": window.AppWindow.Resize(new((int)Number("width"), (int)Number("height"))); return new { ok = true };

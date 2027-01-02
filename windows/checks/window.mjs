@@ -76,6 +76,20 @@ await check(async () => {
   is("a tab let go on the page's right half makes a split", (await state()).splits.map((s) => s.vertical), [false]);
   await picture("split");
   is("Ctrl+Alt+N takes it apart", (await press("N", "Control", "Menu")).splits.length, 0);
+
+  // Groups.
+  const group = (await app.ask("group", { tab: await tab("gamma") })).id;
+  const middle = async (name) => { const r = await row(name); return r.y + r.height / 2; };
+  await app.ask("carry", { tab: await tab("delta"), x: 110, y: await middle("Group 1") });
+  await app.ask("carry", { tab: await tab("epsilon"), x: 110, y: (await row("gamma")).y + 3 });
+  const grouped = async () => (await state()).tabs.filter((t) => t.group === group).map((t) => t.title);
+  is("tabs are carried into a group, on its name and between its tabs", await grouped(), ["epsilon", "gamma", "delta"]);
+  await picture("group");
+  await app.ask("carry", { tab: await tab("epsilon"), x: 110, y: (await row("delta")).y + 80 });
+  is("and out of it", await grouped(), ["gamma", "delta"]);
+  await app.ask("fold", { group, on: true });
+  is("folded, it shows none of its tabs but the one in front", [await row("gamma") === undefined, await row("Group 1") !== undefined], [true, true]);
+  await app.ask("fold", { group, on: false });
   await app.ask("set", { name: "ListsPins", to: true });
   const folder = await app.ask("folder", { tab: await tab("epsilon") });
   is("a folder is made around a tab", (await state()).folders.map((f) => f.id), [folder.id]);
@@ -94,7 +108,14 @@ await check(async () => {
 
   // What the window is dragged by, and what it isn't.
   const hit = async (x, y) => (await app.ask("hit", { x, y })).part;
-  is("the strip and the column's top move the window, its buttons and the page don't", [await hit(600, 12), await hit(110, 24), await hit(30, 24), await hit(240, 24), await hit(600, 300)], [2, 2, 1, 1, 1]);
+  is("the page's upper edge and the column's top move the window, its buttons and the page don't", [await hit(600, 4), await hit(135, 24), await hit(26, 24), await hit(230, 24), await hit(600, 300)], [2, 2, 1, 1, 1]);
+  await app.ask("run", { id: "view.fold" });
+  is("with the column away, only the topmost edge does", [await hit(600, 8), await hit(600, 14)], [2, 1]);
+  await app.ask("run", { id: "view.fold" });
+  await app.ask("set", { name: "ButtonsInColumn", to: false });
+  is("with Windows' own buttons, a strip above the page does", [await hit(600, 12), await hit(110, 24), await hit(30, 24)], [2, 2, 1]);
+  await picture("corner");
+  await app.ask("set", { name: "ButtonsInColumn", to: true });
 
   // A split in front, and another window with a tab of its own.
   const eta = await open("eta");

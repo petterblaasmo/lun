@@ -17,10 +17,10 @@ namespace Lun;
 /// One window: the column, the pages beside it, and what lies over them.
 internal sealed partial class MainWindow : Window
 {
-    /// Windows' own buttons lie in a strip above the page.
-    private const double Strip = 32, Inset = 8, Least = 120, Most = 440, Usual = 248;
+    private const double Inset = 8, Least = 120, Most = 440, Usual = 248;
 
     private readonly Grid root = new();
+    private readonly GrainLayer grain = new(), columnGrain = new();
     private readonly Grid column = new() { HorizontalAlignment = HorizontalAlignment.Left };
     private readonly Canvas columnShadow;
     private readonly Handle handle = new() { Width = 10, HorizontalAlignment = HorizontalAlignment.Left, Background = Ui.Clear };
@@ -48,6 +48,10 @@ internal sealed partial class MainWindow : Window
     public Sidebar Side { get; }
     public Switcher Switcher { get; }
     public string Region { get; } = RegionInfo.CurrentRegion.TwoLetterISORegionName.ToLowerInvariant();
+    /// Windows' own buttons, when they are in its own corner, lie in a strip
+    /// above the page.
+    private bool InColumn => Browser.World.Prefs.ButtonsInColumn;
+    private double Strip => InColumn ? Browser.Folded ? 0 : Inset : 32;
     public bool Edge => Browser.Folded || full;
     public double SideWidth => Math.Clamp(Browser.World.Prefs.SideWidth, Least, Most);
     public double Width => root.ActualWidth;
@@ -69,19 +73,19 @@ internal sealed partial class MainWindow : Window
         columnShadow.Visibility = Visibility.Collapsed;
         columnShadow.HorizontalAlignment = HorizontalAlignment.Left;
         unfold = new(Theme, "sidebar.left", 12.5, "Show Sidebar (Ctrl+S)", () => Commands.Run("view.fold")) { HorizontalAlignment = HorizontalAlignment.Left, VerticalAlignment = VerticalAlignment.Top, Margin = new(8, 3, 0, 0) };
+        column.Children.Add(columnGrain);
         column.Children.Add(Side);
         cover.Background = Theme.Cover;
         drop.Background = Theme.AccentWash;
         drop.BorderBrush = Theme.Accent;
         ghost.Background = Theme.Raised;
         ghost.BorderBrush = Theme.EdgeFloat;
-        foreach (var layer in new UIElement[] { unfold, Stage, edge, columnShadow, column, handle, drop, ghost, veil, Switcher }) root.Children.Add(layer);
+        foreach (var layer in new UIElement[] { grain, unfold, Stage, edge, columnShadow, column, handle, drop, ghost, veil, Switcher }) root.Children.Add(layer);
         Content = root;
 
         Stand();
         Title = "Lun";
         AppWindow.TitleBar.ExtendsContentIntoTitleBar = true;
-        AppWindow.TitleBar.PreferredHeightOption = TitleBarHeightOption.Standard;
         if (AppWindow.Presenter is OverlappedPresenter presenter) (presenter.PreferredMinimumWidth, presenter.PreferredMinimumHeight) = (Real(640), Real(420));
 
         Browser.Changed += Lay;
@@ -137,7 +141,7 @@ internal sealed partial class MainWindow : Window
     }
 
     /// What the window is dragged by: the strip, and the top of the column
-    /// between its buttons.
+    /// between its buttons. Over a page with no strip, its topmost edge.
     private void Regions()
     {
         if (root.XamlRoot is null) return;
@@ -146,9 +150,10 @@ internal sealed partial class MainWindow : Window
         var buttons = AppWindow.TitleBar.RightInset / Scale;
         if (!full)
         {
-            var from = Browser.Folded ? peeking ? SideWidth + 8 : 42 : SideWidth;
-            Add(from, 0, Width - from - buttons, Strip);
-            if (!Browser.Folded || peeking) Add(72 + (peeking ? 8 : 0), 0, SideWidth - 72 - 100, 46);
+            var from = Browser.Folded ? peeking ? SideWidth + 8 : InColumn ? 0 : 42 : SideWidth;
+            Add(from, 0, Width - from - buttons, Math.Max(Strip, 10));
+            var taken = (InColumn ? 88 + 26 : 64) + 8;
+            if (!Browser.Folded || peeking) Add(taken + (peeking ? 8 : 0), 0, SideWidth - taken - 100, 46);
         }
         InputNonClientPointerSource.GetForWindowId(AppWindow.Id).SetRegionRects(NonClientRegionKind.Caption, [.. rects]);
     }
@@ -165,7 +170,12 @@ internal sealed partial class MainWindow : Window
         Theme.Wear(Browser.Space, dark, new(root.ActualWidth, root.ActualHeight));
         root.Background = Theme.Frame;
         if (peeking) column.Background = Theme.Frame;
+        grain.Lay(Browser.Space, dark, root.ActualWidth, root.ActualHeight, Scale);
+        columnGrain.Lay(Browser.Space, dark, SideWidth, root.ActualHeight, Scale);
         var bar = AppWindow.TitleBar;
+        // No height is no buttons of Windows' own.
+        var high = InColumn ? TitleBarHeightOption.Collapsed : TitleBarHeightOption.Standard;
+        if (bar.ExtendsContentIntoTitleBar && bar.PreferredHeightOption != high) bar.PreferredHeightOption = high;
         bar.ButtonBackgroundColor = bar.ButtonInactiveBackgroundColor = Microsoft.UI.Colors.Transparent;
         bar.ButtonForegroundColor = bar.ButtonHoverForegroundColor = bar.ButtonPressedForegroundColor = Theme.Ink.Color;
         bar.ButtonInactiveForegroundColor = Theme.Muted.Color;
@@ -197,7 +207,8 @@ internal sealed partial class MainWindow : Window
         columnShadow.Margin = column.Margin;
         columnShadow.Width = SideWidth;
         edge.Visibility = folded && !full && !peeking ? Visibility.Visible : Visibility.Collapsed;
-        unfold.Visibility = folded && !full ? Visibility.Visible : Visibility.Collapsed;
+        columnGrain.Visibility = columnShadow.Visibility;
+        unfold.Visibility = folded && !full && !InColumn ? Visibility.Visible : Visibility.Collapsed;
         handle.Visibility = !folded && !full ? Visibility.Visible : Visibility.Collapsed;
         handle.Margin = new(SideWidth - 5, 48, 0, 0);
         Side.Lay();
@@ -323,8 +334,6 @@ internal sealed partial class MainWindow : Window
     {
         if (field is null) return;
         var page = Stage.Margin;
-        cover.Margin = page;
-        cover.CornerRadius = new(Edge ? 0 : 8);
         Point at;
         double width;
         if (fieldKind == FieldKind.Line && column.Visibility == Visibility.Visible)

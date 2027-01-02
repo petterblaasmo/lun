@@ -70,7 +70,7 @@ public sealed class Browser
                 GroupID = entry.GroupID, Touched = entry.Touched ?? World.Now, Muted = entry.Muted,
             });
         }
-        row.Groups = shape?.Groups;
+        row.Groups = Groups.Ordered(shape?.Groups ?? []);
         Sync(space, row);
         foreach (var split in shape?.Splits ?? [])
         {
@@ -124,6 +124,11 @@ public sealed class Browser
             loose.RemoveAll(split.Tabs.Contains);
             loose.InsertRange(Math.Min(at, loose.Count), split.Tabs);
         }
+        // Each group's tabs in the groups' order, then those in none. A group
+        // lasts as long as it, or one inside it, has a tab.
+        foreach (var tab in row.Tabs.Where(t => t.GroupID is not null && (t.IsPinned || row.GroupOf(t) is null))) tab.GroupID = null;
+        foreach (var gone in row.Groups.Where(g => Groups.Within(g.Id, row.Groups) is var inside && !loose.Exists(t => t.GroupID is { } id && inside.Contains(id))).ToList()) { row.Groups.Remove(gone); goneGroups[gone.Id] = gone; }
+        loose = [.. row.Groups.SelectMany(g => loose.Where(t => t.GroupID == g.Id)), .. loose.Where(t => t.GroupID is null)];
         var pinned = row.Tabs.Where(t => t.IsPinned).OrderBy(t => order.GetValueOrDefault(t.Pin!.Id, int.MaxValue)).ToList();
         row.Tabs.Clear();
         row.Tabs.AddRange(pinned);
@@ -140,7 +145,7 @@ public sealed class Browser
         return World.Prefs.ListsPins ? Folders.Lines(listed, World.PinFolders(Space.Id), open) : [];
     }
 
-    private void Tell() { Changed?.Invoke(); World.Soon(); }
+    private void Tell() { Arrange(Space.Id, Row); Changed?.Invoke(); World.Soon(); }
 
     // MARK: opening and choosing
 
@@ -248,7 +253,7 @@ public sealed class Browser
     private List<Tab> Places()
     {
         var shown = PinLines().Where(l => !l.IsFolder).Select(l => l.Id).ToHashSet();
-        return [.. Row.Tabs.Where(t => (Row.SplitOf(t) is not { } split || split.Tabs[0] == t) && (t.Pin is not { } pin || !World.IsRow(pin) || shown.Contains(pin.Id)))];
+        return [.. Row.Tabs.Where(t => (Row.SplitOf(t) is not { } split || split.Tabs[0] == t) && (t.Pin is not { } pin || !World.IsRow(pin) || shown.Contains(pin.Id)) && Row.IsShown(t))];
     }
 
     private Tab Focus(Tab tab) => Row.SplitOf(tab)?.Focused ?? tab;
@@ -331,6 +336,7 @@ public sealed class Browser
         Tab? last = null;
         foreach (var one in step)
         {
+            if (one.Entry.GroupID is { } id && !Row.Groups.Exists(g => g.Id == id) && goneGroups.TryGetValue(id, out var group)) Row.Groups = Groups.Ordered([.. Row.Groups, group]);
             var tab = new Tab { Url = one.Entry.Url, Title = one.Entry.Title, Name = one.Entry.Name, Muted = one.Entry.Muted, GroupID = one.Entry.GroupID, Touched = World.Now };
             Row.Tabs.Insert(Math.Clamp(one.Index, FirstLoose, Row.Tabs.Count), tab);
             if (one.Beside?.Select(id => Row.Tabs.Find(t => t.Id == id)).FirstOrDefault(t => t is { IsPinned: false }) is { } partner) Join(tab, partner, Row.SplitOf(partner)?.Vertical == true ? Edge.Bottom : Edge.Right);
@@ -358,12 +364,15 @@ public sealed class Browser
 
     // MARK: moving
 
-    /// Before another loose tab, or last. A split moves whole.
-    public void Move(Tab tab, Tab? before)
+    /// Before another loose tab, or last, in a group or in none. A split moves
+    /// whole. The group it goes into opens.
+    public void Move(Tab tab, Tab? before, Guid? group = null)
     {
         if (tab.IsPinned) { Unpin(tab); }
         var moving = Row.SplitOf(tab)?.Tabs.ToList() ?? [tab];
         if (before is not null && moving.Contains(before)) return;
+        foreach (var one in moving) one.GroupID = group;
+        if (group is { } id && Row.Groups.Find(g => g.Id == id) is { Collapsed: true } shut) Put(shut with { Collapsed = false });
         before = Row.SplitOf(before)?.Tabs[0] ?? before;
         Row.Tabs.RemoveAll(moving.Contains);
         var at = before is null ? -1 : Row.Tabs.IndexOf(before);
@@ -382,10 +391,97 @@ public sealed class Browser
             MovePin(pin.Id, new(pin.Folder, by < 0 ? kin[to].Id : to + 1 < kin.Count ? kin[to + 1].Id : null));
             return;
         }
-        var places = Row.Tabs.Where(t => !t.IsPinned && (Row.SplitOf(t) is not { } s || s.Tabs[0] == t)).ToList();
+        var places = Row.Tabs.Where(t => !t.IsPinned && t.GroupID == tab.GroupID && (Row.SplitOf(t) is not { } s || s.Tabs[0] == t)).ToList();
         var at = places.IndexOf(Row.SplitOf(tab)?.Tabs[0] ?? tab) + by;
         if (at < 0 || at >= places.Count) return;
-        Move(tab, by < 0 ? places[at] : at + 1 < places.Count ? places[at + 1] : null);
+        Move(tab, by < 0 ? places[at] : at + 1 < places.Count ? places[at + 1] : null, tab.GroupID);
+    }
+
+    // MARK: groups
+
+    private readonly Dictionary<Guid, SessionGroup> goneGroups = [];
+
+    private void Put(SessionGroup group) => Row.Groups = [.. Row.Groups.Select(g => g.Id == group.Id ? group : g)];
+
+    public SessionGroup? NewGroup(Tab tab)
+    {
+        if (tab.IsPinned) return null;
+        var group = new SessionGroup { Id = Guid.NewGuid(), Name = $"Group {Row.Groups.Count + 1}" };
+        Row.Groups.Add(group);
+        Move(tab, null, group.Id);
+        return group;
+    }
+
+    public void EditGroup(SessionGroup group) { Put(group); Tell(); }
+
+    public void RenameGroup(SessionGroup group, string name)
+    {
+        name = name.Trim();
+        if (name.Length > 0) EditGroup(group with { Name = name });
+    }
+
+    public void FoldGroups(bool fold) { Row.Groups = [.. Row.Groups.Select(g => g with { Collapsed = fold })]; Tell(); }
+
+    /// Its tabs, and the groups inside it, go up into the one that held it.
+    public void Ungroup(SessionGroup group)
+    {
+        foreach (var tab in Row.Tabs.Where(t => t.GroupID == group.Id)) tab.GroupID = group.Parent;
+        Row.Groups = Groups.Ordered([.. Row.Groups.Where(g => g.Id != group.Id).Select(g => g.Parent == group.Id ? g with { Parent = group.Parent } : g)]);
+        Tell();
+    }
+
+    private List<Tab> TabsIn(SessionGroup group) => Groups.Within(group.Id, Row.Groups) is var inside ? [.. Row.Tabs.Where(t => t.GroupID is { } id && inside.Contains(id))] : [];
+
+    /// Together, so one Reopen brings the group back whole.
+    public void CloseGroup(SessionGroup group) => CloseAll(TabsIn(group));
+
+    public void NewTabIn(SessionGroup group)
+    {
+        if (group.Collapsed) Put(group with { Collapsed = false });
+        var tab = new Tab { Touched = World.Now, GroupID = group.Id };
+        Row.Tabs.Add(tab);
+        Select(tab);
+    }
+
+    /// Before another group beside it, or last there.
+    public void MoveGroup(SessionGroup group, SessionGroup? before)
+    {
+        if (before is not null && Groups.Within(group.Id, Row.Groups).Contains(before.Id)) return;
+        List<SessionGroup> rest = [.. Row.Groups.Where(g => g.Id != group.Id)];
+        rest.Insert(before is null ? rest.Count : rest.FindIndex(g => g.Id == before.Id), group with { Parent = before?.Parent });
+        Row.Groups = Groups.Ordered(rest);
+        Tell();
+    }
+
+    /// Into another group, last there, or out at the top.
+    public void NestGroup(SessionGroup group, Guid? into)
+    {
+        if (into is { } id && Groups.Within(group.Id, Row.Groups).Contains(id)) return;
+        Row.Groups = Groups.Ordered([.. Row.Groups.Where(g => g.Id != group.Id), group with { Parent = into }]);
+        Tell();
+    }
+
+    public void SendGroup(SessionGroup group, Space to)
+    {
+        if (to == Space) return;
+        var (inside, tabs, target) = (Groups.Within(group.Id, Row.Groups), TabsIn(group), RowOf(to.Id));
+        target.Groups = Groups.Ordered([.. target.Groups, .. Row.Groups.Where(g => inside.Contains(g.Id)).Select(g => g.Id == group.Id ? g with { Parent = null } : g)]);
+        foreach (var tab in tabs.Where(t => !t.IsBlank))
+            target.Tabs.Add(new() { Url = tab.Url, Title = tab.Title, Name = tab.Name, Icon = tab.Icon, Muted = tab.Muted, Touched = tab.Touched, GroupID = tab.GroupID });
+        CloseAll(tabs);
+        if (tabs.Exists(t => !t.IsBlank)) closed.RemoveAt(closed.Count - 1); // not closed: over there
+        Arrange(to.Id, target);
+        Tell();
+    }
+
+    /// The group as a folder of pins.
+    public void KeepAsFolder(SessionGroup group)
+    {
+        var tabs = TabsIn(group).Where(t => !t.IsBlank).ToList();
+        var folder = NewFolder();
+        RenameFolder(folder, group.Name);
+        foreach (var tab in tabs) Pin(tab, asRow: true, place: new(folder.Id));
+        CloseAll(TabsIn(group)); // an empty tab can't be pinned
     }
 
     /// To another space, where it is in front next time.
@@ -529,6 +625,7 @@ public sealed class Browser
     private void Join(Tab tab, Tab other, Edge edge)
     {
         if (Row.SplitOf(tab) is { } old && !old.Remove(tab)) Row.Splits.Remove(old);
+        tab.GroupID = other.GroupID;
         var vertical = edge is Edge.Top or Edge.Bottom;
         var before = edge is Edge.Left or Edge.Top;
         if (Row.SplitOf(other) is { } split)
@@ -649,7 +746,7 @@ public sealed class Browser
         {
             Tabs = [.. kept.Select(Entry)],
             Active = row.Active is { } active ? kept.IndexOf(active) : -1,
-            Groups = row.Groups,
+            Groups = row.Groups.Count > 0 ? row.Groups : null,
             Splits = [.. row.Splits.Select(s => (Split: s, At: s.Tabs.Select(t => kept.IndexOf(t)).ToList())).Where(s => s.At.TrueForAll(i => i >= 0)).Select(s => new SessionSplit
             {
                 Tabs = s.At, Axis = s.Split.Vertical ? "vertical" : "horizontal", Sizes = s.Split.Sizes, Together = s.Split.Together, Name = s.Split.Name,

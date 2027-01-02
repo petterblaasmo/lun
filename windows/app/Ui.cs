@@ -14,7 +14,7 @@ internal static partial class Icons
 {
     /// One of the Mac's symbols by its name, drawn from Lucide. `points` is
     /// the size the Mac gives the symbol, which is a little less than its box.
-    public static FrameworkElement Make(string name, double points, Brush brush, double line = 1.25)
+    public static FrameworkElement Make(string name, double points, Brush brush, double line = 1.25, bool fill = false)
     {
         var box = points * 1.2;
         return new Canvas
@@ -24,7 +24,7 @@ internal static partial class Icons
             {
                 new Path
                 {
-                    Data = (Geometry)XamlBindingHelper.ConvertValue(typeof(Geometry), Paths[name]), Stroke = brush, StrokeThickness = line * 24 / box,
+                    Data = (Geometry)XamlBindingHelper.ConvertValue(typeof(Geometry), Paths[name]), Stroke = brush, Fill = fill ? brush : null, StrokeThickness = line * 24 / box,
                     StrokeLineJoin = PenLineJoin.Round, StrokeStartLineCap = PenLineCap.Round, StrokeEndLineCap = PenLineCap.Round,
                     RenderTransform = new ScaleTransform { ScaleX = box / 24, ScaleY = box / 24 },
                 },
