@@ -49,6 +49,7 @@ internal sealed class Commands
             new("file.openAddress", "Open Address…", "File", C(VirtualKey.L), window.EditAddress, null, A(VirtualKey.D), new(VirtualKey.F6)),
             new("file.closeTab", "Close Tab", "File", C(VirtualKey.W), () => { if (browser.Active is { } tab) browser.Close(tab); }, null, C(VirtualKey.F4)),
             new("file.closeWindow", "Close Window", "File", CS(VirtualKey.W), window.Close),
+            new("app.quit", "Quit Lun", "", CS(VirtualKey.Q), App.Quit),
 
             new("view.fold", "Toggle Sidebar", "View", C(VirtualKey.S), window.Fold),
             new("view.look", "Toggle Dark Mode", "View", null, () => browser.World.Prefs.Look = window.Theme.Dark ? "light" : "dark"),

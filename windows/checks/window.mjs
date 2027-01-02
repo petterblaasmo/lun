@@ -1,38 +1,10 @@
 // The window, in an app nobody sees: what is done with the keyboard while a
 // page has the focus, what is carried where, and what is there after a restart.
-// Pages are made here, so nothing depends on the network.
 //   node checks/window.mjs [folder for pictures]
-import { createServer } from "node:http";
-import { start, until, wait, targets, attach } from "./app.mjs";
+import { until, wait, targets } from "./app.mjs";
+import { app, restart, at, is, state, titles, settled, open, press, row, picture, shown, check } from "./site.mjs";
 
-const pictures = process.argv[2];
-const icon = '<link rel="icon" href="data:image/svg+xml,<svg xmlns=\'http://www.w3.org/2000/svg\' viewBox=\'0 0 8 8\'><rect width=\'8\' height=\'8\' fill=\'%23COLOUR\'/></svg>">';
-const server = createServer((ask, answer) => {
-  const name = ask.url.slice(1) || "start";
-  answer.setHeader("Content-Type", "text/html");
-  answer.end(`<title>${name}</title>${icon.replace("COLOUR", name.length % 2 ? "c33" : "36c")}<h1>${name}</h1><a id="link" href="/linked" target="_blank">a link</a><input>`);
-});
-await new Promise((done) => server.listen(0, "127.0.0.1", done));
-const at = (name) => `http://127.0.0.1:${server.address().port}/${name}`;
-
-let failed = 0;
-const is = (what, got, want) => {
-  const ok = JSON.stringify(got) === JSON.stringify(want);
-  if (!ok) failed++;
-  console.log(`${ok ? "ok  " : "FAIL"} ${what}${ok ? "" : `: ${JSON.stringify(got)}, not ${JSON.stringify(want)}`}`);
-};
-
-let app = await start();
-const state = () => app.ask("state");
-const titles = async () => (await state()).tabs.map((t) => t.title);
-const settled = () => until("the pages", async () => (await state()).tabs.every((t) => t.blank || !t.awake || (!t.loading && !t.title.includes("127"))));
-const open = async (name) => { const { tab } = await app.ask("open", { url: at(name) }); await settled(); return tab; };
-const press = async (key, ...held) => { await app.ask("chord", { key, held }); await wait(150); return state(); };
-const row = async (name) => (await app.ask("where")).find((w) => w.name === name);
-const picture = async (name) => { if (pictures) { await wait(400); await app.ask("picture", { path: `${pictures}/${name}.png` }); } };
-const shown = async (name) => attach(await until(name, async () => (await targets()).find((t) => t.type === "page" && t.url === at(name))));
-
-try {
+await check(async () => {
   is("an empty tab with the keys in its field", [(await state()).title, (await state()).focus], ["New Tab", "TextBox"]);
   await app.ask("type", { text: at("alpha") });
   await app.ask("key", { key: "Enter" });
@@ -124,17 +96,32 @@ try {
   const hit = async (x, y) => (await app.ask("hit", { x, y })).part;
   is("the strip and the column's top move the window, its buttons and the page don't", [await hit(600, 12), await hit(110, 24), await hit(30, 24), await hit(240, 24), await hit(600, 300)], [2, 2, 1, 1, 1]);
 
+  // A split in front, and another window with a tab of its own.
+  const eta = await open("eta");
+  await app.ask("split", { tab: eta, with: await tab("zeta"), edge: "Right" });
+  await settled();
   const before = await state();
-  await app.quit();
-  app = await start({ fresh: false });
+  await app.ask("run", { id: "file.newWindow" });
+  await until("the new window", async () => (await state()).windows === 2);
+  await open("theta");
+  await app.ask("run", { id: "file.closeWindow" });
+  await until("it closed", async () => (await state()).windows === 1);
+  is("closing a window keeps its tabs", await press("T", "Control", "Shift").then(() => until("it back", async () => (await state()).windows === 2)).then(titles), ["theta"]);
+  await app.ask("run", { id: "file.closeWindow" });
+  await until("it closed", async () => (await state()).windows === 1);
+  await restart();
   await until("a window", async () => (await state()).tabs.length > 0);
   const after = await state();
   is("after a restart: the same space and tabs", [after.space, after.spaces, after.tabs.map((t) => t.title)], [before.space, before.spaces, before.tabs.map((t) => t.title)]);
+  const loaded = (...names) => until(`${names} loaded`, async () => { const all = await targets(); return names.every((n) => all.some((t) => t.type === "page" && t.url === at(n) && t.title === n)); }, 10_000).then(() => true, (error) => error.message);
+  is("the page in front loads, and the one beside it", await loaded("zeta", "eta"), true);
+  await picture("restarted");
   await press("Number1", "Menu");
   await app.ask("run", { id: "spaces.previous" });
   is("and the pins, folders and tabs of the other", await state().then((s) => [s.tabs.map((t) => [t.title, t.pinned]), s.folders.length]), [[["alpha", true], ["beta", true], ["epsilon", true], ["gamma", false], ["delta", false]], 1]);
-} catch (error) { failed++; console.log("FAIL", error); }
-await app.quit();
-server.close();
-console.log(failed ? `${failed} failed` : "all ok");
-process.exit(failed ? 1 : 0);
+
+  is("Ctrl+Shift+T brings back the window closed before the restart", await press("T", "Control", "Shift").then(() => until("it back", async () => (await state()).windows === 2, 8000)).then(titles), ["theta"]);
+  await restart();
+  await until("both windows after a quit", async () => (await state()).windows === 2, 10_000);
+  is("quitting keeps every window", (await state()).windows, 2);
+});

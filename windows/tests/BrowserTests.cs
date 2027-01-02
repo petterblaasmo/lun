@@ -271,4 +271,89 @@ public class BrowserTests : IDisposable
         browser.Nudge(Named("c"), 1);
         Assert.Equal("b a c", Order);
     }
+
+    [Fact]
+    public void AClosedWindowComesBackAlsoAfterARestart()
+    {
+        Page("a");
+        var other = new Browser(world, new());
+        other.Open("https://b.no/");
+        other.Open("https://c.no/");
+        world.Close(other);
+        Assert.Single(world.Windows);
+        Restart();
+        Assert.Single(world.Windows);
+        Assert.True(browser.ReopensWindow);
+        Browser? back = null;
+        world.Opens += made => back = made;
+        browser.Reopen();
+        Assert.Equal(["https://b.no/", "https://c.no/"], back!.Row.Tabs.Select(t => t.Url));
+        Assert.Equal(2, world.Windows.Count);
+        Assert.False(browser.CanReopen);
+        Restart();
+        Assert.Equal(2, world.Windows.Count);
+        Assert.Empty(world.Closed);
+    }
+
+    [Fact]
+    public void WhatWasClosedLastComesBackFirst()
+    {
+        Page("a");
+        var b = Page("b");
+        var other = new Browser(world, new());
+        other.Open("https://c.no/");
+        world.Close(other);
+        browser.Close(b);
+        browser.Reopen();
+        Assert.Equal("a b", Order);
+        Assert.Single(world.Windows);
+        browser.Reopen();
+        Assert.Equal(2, world.Windows.Count);
+    }
+
+    [Fact]
+    public void AnEmptyWindowIsNotKeptAndNoneIsWrittenWithoutHistory()
+    {
+        Page("a");
+        world.Close(new(world, new()));
+        Assert.Empty(world.Closed);
+        world.Prefs.KeepsHistory = false;
+        var other = new Browser(world, new());
+        other.Open("https://b.no/");
+        world.Close(other);
+        Assert.True(browser.ReopensWindow);
+        Restart();
+        Assert.Empty(world.Closed);
+    }
+
+    [Fact]
+    public void OnlyATabAPageOpenedClosesItself()
+    {
+        var a = Page("a");
+        Page("b");
+        browser.Select(a);
+        browser.ClosesItself(a);
+        Assert.Equal("a b", Order);
+        var c = Page("c", Place.AfterSource, source: a);
+        browser.ClosesItself(c);
+        Assert.Equal("a b", Order);
+        Assert.Equal(a, browser.Active);
+    }
+
+    [Fact]
+    public void ADeadPageLoadsAgainWhenSeenButNotForEver()
+    {
+        var a = Page("a");
+        var b = Page("b");
+        List<Tab> asked = [];
+        browser.Goes += asked.Add;
+        browser.Ended([a, b]);
+        Assert.Equal([b], asked);
+        browser.Select(a);
+        Assert.Equal([b, a], asked);
+        browser.Ended([a]);
+        browser.Ended([a]);
+        browser.Ended([a]);
+        Assert.Equal([b, a, a, a], asked);
+    }
 }

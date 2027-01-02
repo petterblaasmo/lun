@@ -71,6 +71,7 @@ internal sealed partial class Bench(int port)
             case "set": browser.World.Prefs.GetType().GetProperty(Text("name"))!.SetValue(browser.World.Prefs, ask["to"]!.GetValueKind() is JsonValueKind.String ? Text("to") : ask["to"]!.GetValueKind() is JsonValueKind.Number ? Number("to") : ask["to"]!.GetValue<bool>()); return new { ok = true };
             case "carry": return window.Side.Act(Which(), new(Number("x"), Number("y")), ask["drop"]?.GetValue<bool>() != false);
             case "where": return window.Side.Where();
+            case "room": return window.Side.Room();
             case "peek": window.Peek(ask["on"]!.GetValue<bool>()); return new { ok = true };
             case "hold": window.Switcher.Held = ask["on"]!.GetValue<bool>(); return new { ok = true };
             case "colour": window.ChooseColour(); return new { ok = true };
@@ -89,7 +90,7 @@ internal sealed partial class Bench(int port)
                 return new { ok = false };
             case "picture": Picture(Handle(window), Text("path")); return new { ok = true };
             case "quit":
-                foreach (var each in App.Windows.Reverse().ToList()) each.Close();
+                App.Quit();
                 return new { ok = true };
             default: throw new ArgumentException("unknown");
         }

@@ -47,7 +47,16 @@ public partial class App : Application
         var options = new CoreWebView2EnvironmentOptions { AreBrowserExtensionsEnabled = true, ScrollBarStyle = CoreWebView2ScrollbarStyle.FluentOverlay };
         // Only a check's own run listens, so only it can be driven from outside.
         if (bench is { } port) options.AdditionalBrowserArguments = $"--remote-debugging-port={port}";
-        return await CoreWebView2Environment.CreateWithOptionsAsync(null, Path.Combine(Paths.World, "web"), options);
+        var made = await CoreWebView2Environment.CreateWithOptionsAsync(null, Path.Combine(Paths.World, "web"), options);
+        // With its last page closed it ends too, and starts itself again.
+        made.BrowserProcessExited += (_, e) =>
+        {
+            if (e.BrowserProcessExitKind != CoreWebView2BrowserProcessExitKind.Failed) return;
+            Log.Write("the engine ended");
+            engine = null;
+            foreach (var window in windows) window.Stage.EngineEnded();
+        };
+        return made;
     }
 
     protected override void OnLaunched(LaunchActivatedEventArgs args)
@@ -68,6 +77,7 @@ public partial class App : Application
         World = new(new Store(Paths.World));
         Icons = new(World.Store);
         World.Restore();
+        World.Opens += browser => Show(browser);
         var saving = queue.CreateTimer();
         saving.Interval = TimeSpan.FromSeconds(1.2);
         saving.IsRepeating = false;
@@ -77,9 +87,18 @@ public partial class App : Application
         if (bench is { } on) _ = new Bench(on).Listen();
     }
 
-    private static void Save()
+    private static bool quitting;
+
+    /// Every window goes, and all of them are there again next time.
+    internal static void Quit()
     {
-        try { World.Save(); }
+        quitting = true;
+        foreach (var window in windows.ToList()) window.Close();
+    }
+
+    private static void Save(Action? how = null)
+    {
+        try { (how ?? World.Save)(); }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException) { Log.Write($"save: {e.Message}"); }
     }
 
@@ -90,9 +109,9 @@ public partial class App : Application
         window.Closed += (_, _) =>
         {
             windows.Remove(window);
-            // The last one is there again next time; the others are gone.
-            if (windows.Count > 0) World.Windows.Remove(browser);
-            Save();
+            // The last one is there again next time, and so are all of them
+            // after a quit. Any other is closed, and can be reopened.
+            Save(windows.Count > 0 && !quitting ? () => World.Close(browser) : World.Save);
             window.End();
         };
         window.Activate();

@@ -54,3 +54,14 @@ public sealed record WindowRecord
     public Dictionary<string, SessionShape> Rows { get; init; } = [];
     public bool? Folded { get; init; }
 }
+
+/// A window closed while others stayed open (Sources/Search/ClosedWindows.swift).
+public sealed record ClosedWindow
+{
+    public WindowRecord Record { get; init; } = new();
+    public DateTimeOffset At { get; init; }
+    /// Closed with Keep History off: never in a file.
+    [System.Text.Json.Serialization.JsonIgnore] public bool Brief { get; init; }
+    /// Something to bring back. The pins are there anyway.
+    [System.Text.Json.Serialization.JsonIgnore] public bool Holds => Record.Rows.Values.Any(r => r.Tabs.Exists(t => t.PinID is null));
+}

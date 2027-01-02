@@ -30,6 +30,7 @@ internal sealed partial class Sidebar : Grid
     private readonly Dictionary<TabSplit, Grid> splits = [];
     private bool overAddress;
     private Space? shown;
+    private Tab? seen;
 
     public MainWindow Window { get; }
     private Theme Theme => Window.Theme;
@@ -173,7 +174,18 @@ internal sealed partial class Sidebar : Grid
             foreach (var part in new UIElement[] { scroll, squares }) Ui.SlideFrom(part, side * ActualWidth, 0, 220);
         }
         shown = Browser.Space;
-        if (Browser.Active is { } active && rows.TryGetValue(active, out var front)) front.StartBringIntoView(new() { AnimationDesired = Ui.Motion });
+        if (Browser.Active is not { } active || active == seen && !moved) return;
+        seen = active;
+        // A row just made has no place until the column is laid out.
+        DispatcherQueue.TryEnqueue(Microsoft.UI.Dispatching.DispatcherQueuePriority.Low, () =>
+        {
+            if (active != Browser.Active || !rows.TryGetValue(active, out var front) || front.Parent is null) return;
+            scroll.UpdateLayout();
+            // Measured in the list, which a scroll under way doesn't move.
+            var (top, bottom) = Span(front, list);
+            var (from, room) = (scroll.VerticalOffset, scroll.ViewportHeight);
+            if (top < from || bottom > from + room) scroll.ChangeView(null, top < from ? top : Math.Max(0, bottom - room), null, disableAnimation: !Ui.Motion);
+        });
     }
 
     private TabRow Row(Tab tab) => rows.TryGetValue(tab, out var row) ? row : rows[tab] = new(this, tab);
@@ -425,6 +437,9 @@ internal sealed partial class Sidebar : Grid
     /// For a check: what is drawn where.
     public object Where() => Items().Where(i => i.Parent is not null).Select(i => (Item: i, At: i.TransformToVisual(this).TransformPoint(new(0, 0)))).OrderBy(i => i.At.Y).ThenBy(i => i.At.X)
         .Select(i => new { name = AutomationProperties.GetName(i.Item), kind = i.Item.GetType().Name, x = i.At.X, y = i.At.Y, width = i.Item.ActualWidth, height = i.Item.ActualHeight });
+
+    /// For a check: the part of the column its rows are seen in.
+    public object Room() { var (top, bottom) = Span(scroll, this); return new { top, bottom }; }
 
     private void Settle()
     {

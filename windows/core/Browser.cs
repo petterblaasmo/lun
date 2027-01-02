@@ -8,7 +8,7 @@ public enum Place { End, AfterCurrent, AfterSource }
 /// (Sources/Search/Browser.swift).
 public sealed class Browser
 {
-    private sealed record Closed(SessionEntry Entry, int Index, Guid Space, List<Guid>? Beside);
+    private sealed record Closed(SessionEntry Entry, int Index, Guid Space, List<Guid>? Beside, DateTimeOffset At);
 
     public const int MostClosed = 12;
 
@@ -24,7 +24,9 @@ public sealed class Browser
     public TabSplit? ActiveSplit => Row.SplitOf(Active);
     public bool Folded { get; private set; }
     public string? Frame { get; set; }
-    public bool CanReopen => closed.Count > 0;
+    public bool CanReopen => closed.Count > 0 || World.Closed.Count > 0;
+    /// The last thing closed was a window, not a tab here.
+    public bool ReopensWindow => World.Closed.Count > 0 && (closed.Count == 0 || World.Closed[^1].At > closed[^1][0].At);
 
     public event Action? Changed;
     /// A tab's own look changed: title, icon, loading, sound.
@@ -182,9 +184,37 @@ public sealed class Browser
 
     private void Wake(Tab tab)
     {
-        if (tab.Awake || tab.IsBlank) return;
+        if (tab.IsBlank || tab.Awake && !tab.Stale) return;
         tab.Awake = true;
+        tab.Stale = false;
         Goes?.Invoke(tab);
+    }
+
+    /// The pages' processes are gone. One on screen loads again at once, but
+    /// twice a minute at most: a page that takes its process down as it
+    /// loads would go on for ever. The others load when they are looked at.
+    public void Ended(IReadOnlyList<Tab> tabs)
+    {
+        var shown = ActiveSplit?.Tabs ?? (Active is { } one ? [one] : []);
+        foreach (var tab in tabs)
+        {
+            tab.Stale = true;
+            tab.Loading = tab.Playing = false;
+            if (!shown.Contains(tab)) { Told?.Invoke(tab); continue; }
+            var now = World.Now;
+            tab.Ends.RemoveAll(t => now - t > TimeSpan.FromMinutes(1));
+            tab.Ends.Add(now);
+            if (tab.Ends.Count <= 2) Wake(tab); else Told?.Invoke(tab);
+        }
+    }
+
+    /// A page closes itself. Only one a page opened may: a tab you opened
+    /// isn't the page's to close. Then back to the one that opened it.
+    public void ClosesItself(Tab tab)
+    {
+        if (tab.Opener is not { } opener || tab.IsPinned || !Row.Tabs.Contains(tab)) return;
+        if (Row.Tabs.Contains(opener)) Select(opener);
+        Close(tab);
     }
 
     /// The tab shows another page.
@@ -194,6 +224,7 @@ public sealed class Browser
         tab.Title = "";
         tab.Draft = "";
         tab.Awake = true;
+        tab.Stale = false;
         Goes?.Invoke(tab);
         Tell();
     }
@@ -237,7 +268,7 @@ public sealed class Browser
     {
         tabs = [.. tabs.Where(t => Row.Tabs.Contains(t) && !t.IsPinned)];
         if (tabs.Count == 0) return;
-        var keep = tabs.Where(t => !t.IsBlank).Select(t => new Closed(Entry(t), Row.Tabs.IndexOf(t), Space.Id, Row.SplitOf(t)?.Tabs.Where(o => o != t).Select(o => o.Id).ToList())).ToList();
+        var keep = tabs.Where(t => !t.IsBlank).Select(t => new Closed(Entry(t), Row.Tabs.IndexOf(t), Space.Id, Row.SplitOf(t)?.Tabs.Where(o => o != t).Select(o => o.Id).ToList(), World.Now)).ToList();
         if (keep.Count > 0) { closed.Add(keep); if (closed.Count > MostClosed) closed.RemoveAt(0); }
 
         var loose = Row.Tabs.Count(t => !t.IsPinned);
@@ -279,7 +310,7 @@ public sealed class Browser
     public void PutDown(Tab tab)
     {
         var inFront = Active == tab;
-        tab.Awake = false;
+        tab.Awake = tab.Stale = false;
         tab.Loading = tab.Playing = false;
         tab.Url = tab.Pin!.Home;
         tab.Title = "";
@@ -292,6 +323,7 @@ public sealed class Browser
 
     public void Reopen()
     {
+        if (ReopensWindow) { World.ReopenWindow(); return; }
         if (closed.Count == 0) return;
         var step = closed[^1];
         closed.RemoveAt(closed.Count - 1);
@@ -464,7 +496,7 @@ public sealed class Browser
         if (!andPins) { Lay(pins, (rows, all) => Folders.Dissolve(folder.Id, rows, all)); return; }
         var inside = Folders.Within(folder.Id, folders);
         var going = pins.Where(p => p.Folder is { } f && inside.Contains(f)).ToList();
-        var step = going.Select(p => new Closed(new() { Url = p.Home, Title = p.Title, Name = p.Name }, FirstLoose, Space.Id, null)).ToList();
+        var step = going.Select(p => new Closed(new() { Url = p.Home, Title = p.Title, Name = p.Name }, FirstLoose, Space.Id, null, World.Now)).ToList();
         if (step.Count > 0) closed.Add(step);
         foreach (var tab in Row.Tabs.Where(t => t.Pin is { } p && going.Contains(p)).ToList()) { if (tab.Awake) Dropped?.Invoke(tab); tab.Awake = false; }
         World.SetPins(Space.Id, [.. pins.Except(going)], [.. folders.Where(f => !inside.Contains(f.Id))]);

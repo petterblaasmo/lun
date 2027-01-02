@@ -15,6 +15,7 @@ internal sealed class Menus(MainWindow window)
     private MenuFlyoutItem Of(string id, string? title = null)
     {
         var command = window.Commands.All.First(c => c.Id == id);
+        if (id == "file.reopen" && Browser.ReopensWindow) title = "Reopen Closed Window";
         return Ui.Item(title ?? command.Title, () => window.Commands.Run(id), command.Can?.Invoke() != false, command.Key?.ToString());
     }
 
@@ -29,7 +30,17 @@ internal sealed class Menus(MainWindow window)
     {
         var menu = new MenuFlyout();
         foreach (var item in items) if (item is not null && !(item is MenuFlyoutSeparator && (menu.Items.Count == 0 || menu.Items[^1] is MenuFlyoutSeparator))) menu.Items.Add(item);
+        foreach (var item in menu.Items) Close(item);
         return menu;
+    }
+
+    /// As close together as with a mouse, however the menu was opened.
+    private static void Close(MenuFlyoutItemBase item)
+    {
+        if (item is MenuFlyoutSeparator) return;
+        item.Padding = new(11, 5, 11, 6);
+        item.MinHeight = 0;
+        if (item is MenuFlyoutSubItem sub) foreach (var inner in sub.Items) Close(inner);
     }
 
     private IconElement Symbol(Space space) => Symbol(space.Symbol(space == World.Spaces[0]), space.Accent is { } accent ? Theme.Brush(accent) : window.Theme.Ink);
@@ -42,7 +53,7 @@ internal sealed class Menus(MainWindow window)
         return Menu([Of("file.newTab"), Of("file.newWindow"), Line, Section("File"), Section("View"), Section("Tabs"), Section("Spaces"), Line,
             Sub("Appearance", Look("System", "system"), Look("Light", "light"), Look("Dark", "dark")),
             Sub("Search Engine", [.. Engine.All.Select(e => Tick(e.Name, World.Prefs.Engine == e.Id, () => World.Prefs.Engine = e.Id))]),
-            Tick("Show Pins as Rows", World.Prefs.ListsPins, () => World.Prefs.ListsPins = !World.Prefs.ListsPins)]);
+            Tick("Show Pins as Rows", World.Prefs.ListsPins, () => World.Prefs.ListsPins = !World.Prefs.ListsPins), Line, Of("app.quit")]);
         MenuFlyoutItemBase Look(string name, string id) => Tick(name, World.Prefs.Look == id, () => World.Prefs.Look = id);
     }
 

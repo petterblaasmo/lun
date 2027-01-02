@@ -15,6 +15,9 @@ public sealed class Tab
     /// A page that has been asked for since the window opened. The others
     /// load when somebody looks at them.
     public bool Awake { get; internal set; }
+    /// Its process ended while nobody looked: it loads again when they do.
+    public bool Stale { get; internal set; }
+    internal List<DateTimeOffset> Ends { get; } = [];
     public bool Loading { get; internal set; }
     public bool Playing { get; internal set; }
     public string? Icon { get; internal set; }

@@ -6,7 +6,8 @@ The same Lun, on C#, WinUI 3 and WebView2, the engine already in Windows 11. It 
 |---|---|
 | `open.cmd` | Builds it and opens it, from PowerShell or by a double click |
 | `./build.sh` | Builds it, in Git Bash. The first time it fetches the .NET SDK to `~/.cache/lun-windows`; nothing is installed |
-| `node checks/window.mjs [folder]` | The window's checks, on a Windows desktop nobody sees. Pictures go in the folder |
+| `node checks/window.mjs [folder]` | The window, its keys, spaces and restarts, checked on a Windows desktop nobody sees. Pictures go in the folder |
+| `node checks/pages.mjs [folder]` | A full column, and pages that close themselves or die, in the same way |
 | `~/.cache/lun-windows/dotnet/dotnet test tests` | The rules' tests |
 | `node scripts/parity.mjs` | Writes PARITY.md. Run it when a command or a setting is added, on either side |
 | `node scripts/icons.mjs <folder>` | Draws the icons anew from Lucide's |

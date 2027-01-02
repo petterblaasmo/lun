@@ -70,8 +70,12 @@ internal sealed partial class PageCard : Grid
         web.IsDocumentPlayingAudioChanged += (_, _) => browser.Look(Tab, playing: web.IsDocumentPlayingAudio);
         web.IsMutedChanged += (_, _) => browser.Look(Tab, muted: web.IsMuted);
         web.FaviconChanged += async (_, _) => await TakeIcon(web);
-        web.WindowCloseRequested += (_, _) => { if (!Tab.IsPinned) browser.Close(Tab); };
-        web.ProcessFailed += (_, e) => Log.Write($"page: {e.ProcessFailedKind} {e.Reason}");
+        web.WindowCloseRequested += (_, _) => browser.ClosesItself(Tab);
+        web.ProcessFailed += (_, e) =>
+        {
+            Log.Write($"page: {e.ProcessFailedKind} {e.Reason}");
+            if (e.ProcessFailedKind == CoreWebView2ProcessFailedKind.RenderProcessExited) browser.Ended([Tab]);
+        };
         web.ContainsFullScreenElementChanged += (_, _) => window.FullScreen(web.ContainsFullScreenElement);
         web.NewWindowRequested += NewWindow;
         web.WebMessageReceived += (_, e) => { if (e.TryGetWebMessageAsString() == Behind) { behindNext = true; behindAt = DateTime.UtcNow; } };
@@ -154,12 +158,25 @@ internal sealed partial class Stage : Canvas
         Children.Add(blank);
         SizeChanged += (_, _) => Lay();
         window.Browser.Goes += tab => Card(tab).Go(tab.Url);
+        // What was in front as the window was made was asked for before there
+        // was anyone to hear it.
+        foreach (var tab in window.Browser.Row.Tabs.Where(t => t.Awake && !t.IsBlank)) Card(tab).Go(tab.Url);
         window.Browser.Dropped += tab => { if (cards.Remove(tab, out var card)) { Children.Remove(card); card.End(); } };
         window.Theme.Changed += () =>
         {
             foreach (var card in cards.Values)
                 if (card.View.CoreWebView2 is { } web) web.Profile.PreferredColorScheme = window.Theme.Dark ? CoreWebView2PreferredColorScheme.Dark : CoreWebView2PreferredColorScheme.Light;
         };
+    }
+
+    /// The engine ended, and every page's view with it: new ones are made.
+    public void EngineEnded()
+    {
+        var gone = cards.Keys.ToList();
+        foreach (var card in cards.Values) { Children.Remove(card); card.End(); }
+        cards.Clear();
+        Window.Browser.Ended(gone);
+        Lay();
     }
 
     public PageCard Card(Tab tab)
