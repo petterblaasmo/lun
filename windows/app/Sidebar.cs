@@ -331,17 +331,19 @@ internal sealed partial class Sidebar : Grid
         {
             if (Math.Abs(point.X - held.From.X) + Math.Abs(point.Y - held.From.Y) < 5) return;
             held.Carried = true;
-            held.Item.Opacity = 0.75;
             Canvas.SetZIndex(held.Item, 10);
             ElementCompositionPreview.SetIsTranslationEnabled(held.Item, true);
         }
         drop.Visibility = Visibility.Collapsed;
         held.Drop = null;
         Window.ShowDrop(null);
-        Visual(held.Item).Properties.InsertVector3("Translation", new((float)(point.X - held.From.X) * 0.15f, (float)(point.Y - held.From.Y), 0));
+        var away = held.Item is not Folder && point.X > ActualWidth + 8;
+        held.Item.Opacity = away ? 0.35 : 0.75;
+        Visual(held.Item).Properties.InsertVector3("Translation", away ? Vector3.Zero : new((float)(point.X - held.From.X) * 0.15f, (float)(point.Y - held.From.Y), 0));
 
         var tab = (held.Item as TabRow)?.Tab ?? (held.Item as PinSquare)?.Tab;
-        if (tab is not null && point.X > ActualWidth + 8) { held.Drop = Window.DropOnPage(tab, TransformToVisual(Window.Stage).TransformPoint(point)); return; }
+        Window.ShowGhost(away ? tab : null, TransformToVisual(Window.Root).TransformPoint(point));
+        if (tab is not null && away) { held.Drop = Window.DropOnPage(tab, TransformToVisual(Window.Stage).TransformPoint(point)); return; }
 
         // Among the squares, or in the space where the first one would be.
         var squaresEnd = Span(squares, this).Top + Math.Max(squares.ActualHeight, squares.Children.Count == 0 ? 0 : 32) + 6;
@@ -430,6 +432,7 @@ internal sealed partial class Sidebar : Grid
         held = null;
         drop.Visibility = Visibility.Collapsed;
         Window.ShowDrop(null);
+        Window.ShowGhost(null);
         done.Item.Opacity = 1;
         Canvas.SetZIndex(done.Item, 0);
         if (done.Carried) Visual(done.Item).Properties.InsertVector3("Translation", Vector3.Zero);

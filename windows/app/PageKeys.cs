@@ -13,6 +13,9 @@ internal static unsafe partial class PageKeys
     private const int GetMessageHook = 3, Removed = 1;
     private const uint KeyDown = 0x100, SystemKeyDown = 0x104;
 
+    /// How many keys have come through, for a check that sends one.
+    public static int Seen { get; private set; }
+
     public static void Listen()
     {
         if (SetWindowsHookExW(GetMessageHook, &Heard, 0, GetCurrentThreadId()) == 0) Log.Write($"page keys: {Marshal.GetLastPInvokeError()}");
@@ -21,7 +24,11 @@ internal static unsafe partial class PageKeys
     [UnmanagedCallersOnly(CallConvs = [typeof(System.Runtime.CompilerServices.CallConvStdcall)])]
     private static nint Heard(int code, nint how, Message* message)
     {
-        if (code >= 0 && how == Removed && message->What is KeyDown or SystemKeyDown && Takes(message->Window, (VirtualKey)message->First)) message->What = 0;
+        if (code >= 0 && how == Removed && message->What is KeyDown or SystemKeyDown)
+        {
+            Seen++;
+            if (Takes(message->Window, (VirtualKey)message->First)) message->What = 0;
+        }
         return CallNextHookEx(0, code, how, (nint)message);
     }
 

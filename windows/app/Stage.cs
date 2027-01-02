@@ -216,7 +216,7 @@ internal sealed partial class Stage : Canvas
             if (split is not null && i == pages.Count - 1) size = room + Gap * i - from;
             var at = split?.Vertical == true ? new Rect(0, from, whole.Width, size) : new Rect(from, 0, size, whole.Height);
             if (pages[i].IsBlank) { empty = true; Put(blank, at); ShowField(pages[i]); }
-            else if (cards.TryGetValue(pages[i], out var card)) Put(card, at);
+            else if (cards.TryGetValue(pages[i], out var card)) { if (card.Visibility == Visibility.Collapsed) Soon(card); Put(card, at); }
             from += size + Gap;
             if (i < pages.Count - 1) Put(Divider(i), split!.Vertical ? new(0, from - Gap, whole.Width, Gap) : new(from - Gap, 0, Gap, whole.Height));
         }

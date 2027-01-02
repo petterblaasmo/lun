@@ -21,7 +21,6 @@ public sealed class Prefs
     public double SideWidth { get => double.TryParse(Get("sideWidth", "248"), System.Globalization.CultureInfo.InvariantCulture, out var w) ? w : 248; set => Set("sideWidth", value.ToString(System.Globalization.CultureInfo.InvariantCulture)); }
     public bool Spaces { get => Is("spaces", false); set => Set("spaces", value); }
     public bool ListsPins { get => Is("pins.list", false); set => Set("pins.list", value); }
-    public bool Favorites { get => Is("pins.favorites", false); set => Set("pins.favorites", value); }
     public bool FloatingNewTab { get => Is("newtab.floating", true); set => Set("newtab.floating", value); }
     public bool RecentPlaces { get => Is("newtab.recent", true); set => Set("newtab.recent", value); }
     public bool FrontBeside { get => Is("tabs.frontBeside", true); set => Set("tabs.frontBeside", value); }

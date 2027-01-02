@@ -81,7 +81,13 @@ internal sealed partial class Bench(int port)
             case "size": window.AppWindow.Resize(new((int)Number("width"), (int)Number("height"))); return new { ok = true };
             case "hit": return new { part = (int)SendMessageW(Handle(window), 0x84, 0, (nint)(((int)Number("y") + window.AppWindow.Position.Y) << 16 | ((int)Number("x") + window.AppWindow.Position.X) & 0xffff)) };
             case "chord": return new { to = await Chord(window, [.. ask["held"]!.AsArray().Select(h => (byte)Enum.Parse<Windows.System.VirtualKey>(h!.GetValue<string>()))], (byte)Enum.Parse<Windows.System.VirtualKey>(Text("key"))) };
-            case "picture": Picture(window, Text("path")); return new { ok = true };
+            case "popup":
+                // A menu is a window of its own, which the picture of this one leaves out.
+                nint popup = 0;
+                while ((popup = FindWindowExW(0, popup, "Microsoft.UI.Content.PopupWindowSiteBridge", null)) != 0)
+                    if (IsWindowVisible(popup) && GetWindowThreadProcessId(popup, 0) == GetCurrentThreadId()) { Picture(popup, Text("path")); return new { ok = true }; }
+                return new { ok = false };
+            case "picture": Picture(Handle(window), Text("path")); return new { ok = true };
             case "quit":
                 foreach (var each in App.Windows.Reverse().ToList()) each.Close();
                 return new { ok = true };
@@ -96,7 +102,7 @@ internal sealed partial class Bench(int port)
         _ => "-",
     };
 
-    private static string? Focus(MainWindow window) => Microsoft.UI.Xaml.Input.FocusManager.GetFocusedElement(window.Root.XamlRoot)?.GetType().Name;
+    private static string? Focus(MainWindow window) => window.Root.XamlRoot is { } xaml ? Microsoft.UI.Xaml.Input.FocusManager.GetFocusedElement(xaml)?.GetType().Name : null;
     private static nint Handle(MainWindow window) => WinRT.Interop.WindowNative.GetWindowHandle(window);
 
     /// A key as the keyboard would give it to whoever has the focus. Nothing
@@ -112,12 +118,14 @@ internal sealed partial class Bench(int port)
         GetKeyboardState(state);
         var before = (byte[])state.Clone();
         foreach (var h in held) state[h] = 0x80;
+        var seen = PageKeys.Seen;
         SetKeyboardState(state);
         var alt = held.Contains((byte)Windows.System.VirtualKey.Menu) && !held.Contains((byte)Windows.System.VirtualKey.Control);
         var scan = (nint)(MapVirtualKeyW(key, 0) << 16 | 1 | (alt ? 1u << 29 : 0));
         PostMessageW(info.Focus, alt ? 0x104u : 0x100u, key, scan);
         PostMessageW(info.Focus, alt ? 0x105u : 0x101u, key, scan | unchecked((nint)0xC0000000));
-        await Task.Delay(60);
+        for (var tries = 0; PageKeys.Seen == seen && tries < 100; tries++) await Task.Delay(20);
+        await Task.Delay(20);
         SetKeyboardState(before);
         if (to != mine) AttachThreadInput(mine, to, false);
         var name = new char[64];
@@ -125,11 +133,11 @@ internal sealed partial class Bench(int port)
     }
 
     /// The whole window as it is drawn, pages included.
-    private static void Picture(MainWindow window, string path)
+    private static void Picture(nint handle, string path)
     {
-        var handle = WinRT.Interop.WindowNative.GetWindowHandle(window);
-        var size = window.AppWindow.Size;
-        using var bitmap = new Bitmap(size.Width, size.Height);
+        var (at, full) = (new Rect(), new Rect());
+        GetWindowRect(handle, ref at);
+        using var bitmap = new Bitmap(at.Right - at.Left, at.Bottom - at.Top);
         using (var graphics = Graphics.FromImage(bitmap))
         {
             var target = graphics.GetHdc();
@@ -137,9 +145,8 @@ internal sealed partial class Bench(int port)
             graphics.ReleaseHdc(target);
         }
         // Around it Windows keeps an edge nobody sees, to resize by.
-        var (at, full) = (window.AppWindow.Position, new Rect());
         DwmGetWindowAttribute(handle, 9, ref full, Marshal.SizeOf<Rect>()); // DWMWA_EXTENDED_FRAME_BOUNDS
-        using var cut = bitmap.Clone(new Rectangle(full.Left - at.X, full.Top - at.Y, full.Right - full.Left, full.Bottom - full.Top), bitmap.PixelFormat);
+        using var cut = bitmap.Clone(new Rectangle(full.Left - at.Left, full.Top - at.Top, full.Right - full.Left, full.Bottom - full.Top), bitmap.PixelFormat);
         cut.Save(path);
     }
 
@@ -157,6 +164,9 @@ internal sealed partial class Bench(int port)
 
     private struct Rect { public int Left, Top, Right, Bottom; }
 
+    [LibraryImport("user32", StringMarshalling = StringMarshalling.Utf16)] private static partial nint FindWindowExW(nint parent, nint after, string kind, string? title);
+    [LibraryImport("user32")] [return: MarshalAs(UnmanagedType.Bool)] private static partial bool IsWindowVisible(nint window);
+    [LibraryImport("user32")] [return: MarshalAs(UnmanagedType.Bool)] private static partial bool GetWindowRect(nint window, ref Rect rect);
     [LibraryImport("dwmapi")] private static partial int DwmGetWindowAttribute(nint window, int what, ref Rect value, int size);
     [LibraryImport("user32")] private static partial nint SendMessageW(nint window, uint message, nint first, nint second);
     [LibraryImport("user32")] [return: MarshalAs(UnmanagedType.Bool)] private static partial bool PostMessageW(nint window, uint message, nint first, nint second);

@@ -30,6 +30,8 @@ internal sealed partial class MainWindow : Window
     private readonly Grid veil = new() { Visibility = Visibility.Collapsed, Background = Ui.Clear };
     private readonly Border cover = new() { BorderThickness = new(1) };
     private readonly Border drop = new() { IsHitTestVisible = false, Visibility = Visibility.Collapsed, CornerRadius = new(8), BorderThickness = new(1), HorizontalAlignment = HorizontalAlignment.Left, VerticalAlignment = VerticalAlignment.Top };
+    /// The tab in the hand while it is over the page.
+    private readonly Border ghost = new() { IsHitTestVisible = false, Visibility = Visibility.Collapsed, Height = 32, CornerRadius = new(10), BorderThickness = new(1), Padding = new(10, 0, 12, 0), HorizontalAlignment = HorizontalAlignment.Left, VerticalAlignment = VerticalAlignment.Top };
     private readonly UISettings system = new();
     private readonly DispatcherTimer leaving = new() { Interval = TimeSpan.FromMilliseconds(65) };
     private Omnibox? field;
@@ -71,7 +73,9 @@ internal sealed partial class MainWindow : Window
         cover.Background = Theme.Cover;
         drop.Background = Theme.AccentWash;
         drop.BorderBrush = Theme.Accent;
-        foreach (var layer in new UIElement[] { unfold, Stage, edge, columnShadow, column, handle, drop, veil, Switcher }) root.Children.Add(layer);
+        ghost.Background = Theme.Raised;
+        ghost.BorderBrush = Theme.EdgeFloat;
+        foreach (var layer in new UIElement[] { unfold, Stage, edge, columnShadow, column, handle, drop, ghost, veil, Switcher }) root.Children.Add(layer);
         Content = root;
 
         Stand();
@@ -359,7 +363,7 @@ internal sealed partial class MainWindow : Window
         if (kind == FieldKind.Tabs) return;
         Dismiss();
         if (behind) { Browser.Open(url, Place.AfterCurrent, front: false); return; }
-        if (kind == FieldKind.Launch && tab is { IsBlank: false }) Browser.Open(url, Place.AfterCurrent); else if (tab is not null) Browser.Go(tab, url);
+        if (kind == FieldKind.Launch && tab is { IsBlank: false }) Browser.Open(url); else if (tab is not null) Browser.Go(tab, url);
         FocusPage();
     }
 
@@ -410,6 +414,20 @@ internal sealed partial class MainWindow : Window
         };
         ShowDrop(half);
         return () => Browser.SplitWith(tab, page.Tab, put);
+    }
+
+    public void ShowGhost(Tab? tab, Point at = default)
+    {
+        ghost.Visibility = tab is null ? Visibility.Collapsed : Visibility.Visible;
+        if (tab is null) { ghost.Child = null; return; }
+        if (ghost.Child is null)
+        {
+            var title = Ui.Text(tab.Shown, 13, Theme.Ink, medium: true);
+            title.MaxWidth = 180;
+            title.TextTrimming = TextTrimming.CharacterEllipsis;
+            ghost.Child = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8, Children = { Icons.Mark(Theme, tab.Url, 16, tab.Icon), title } };
+        }
+        ghost.Margin = new(Math.Max(0, at.X - 16), Math.Max(0, at.Y - 16), 0, 0);
     }
 
     public void ShowDrop(Rect? at)

@@ -571,7 +571,8 @@ public sealed class Browser
 
     public void Arrived(Tab tab, string url)
     {
-        if (tab.Url == url || url == "about:blank") return;
+        // Of a page with its text in the address, the engine says nothing.
+        if (tab.Url == url || url is "" or "about:blank") return;
         tab.Url = url;
         Told?.Invoke(tab);
         World.Soon();
