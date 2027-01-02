@@ -1,7 +1,7 @@
 using System.ComponentModel;
 using System.Runtime.InteropServices;
 
-namespace LunTest;
+namespace Lun;
 
 /// Runs the app on a Windows desktop of its own, which is never the one on
 /// screen. It draws as it always does, and nobody at the PC sees a window.
@@ -9,7 +9,7 @@ internal static partial class HiddenDesktop
 {
     private const string Name = "LunTest";
 
-    public static bool Relaunch(int port)
+    public static void Relaunch(int port)
     {
         const uint all = 0x10000000; // GENERIC_ALL
         if (CreateDesktopW(Name, 0, 0, 0, all, 0) == 0) throw new Win32Exception();
@@ -21,7 +21,6 @@ internal static partial class HiddenDesktop
         // The desktop lives as long as someone holds it: wait until the new
         // process has a window there.
         WaitForInputIdle(child.Process, 15_000);
-        return true;
     }
 
     [StructLayout(LayoutKind.Sequential)]

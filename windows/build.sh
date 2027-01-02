@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Builds the test app with a .NET SDK of its own, kept in ~/.cache/lun-windows
+# Builds Lun for Windows with a .NET SDK of its own, kept in ~/.cache/lun-windows
 # and fetched the first time. Nothing is installed on the PC.
 set -euo pipefail
 cd "$(dirname "$0")"
@@ -11,4 +11,4 @@ if [ ! -x "$sdk/dotnet.exe" ]; then
     -Channel 10.0 -InstallDir "$(cygpath -w "$sdk")" -NoPath
 fi
 export DOTNET_ROOT="$(cygpath -w "$sdk")" DOTNET_CLI_TELEMETRY_OPTOUT=1 DOTNET_NOLOGO=1
-"$sdk/dotnet.exe" build -c Release -p:Platform=x64 "$@"
+"$sdk/dotnet.exe" build app -c Release -p:Platform=x64 "$@"

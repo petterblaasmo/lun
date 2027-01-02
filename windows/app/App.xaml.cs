@@ -1,10 +1,19 @@
+using Microsoft.UI.Dispatching;
 using Microsoft.UI.Xaml;
+using Microsoft.Web.WebView2.Core;
 
-namespace LunTest;
+namespace Lun;
 
 public partial class App : Application
 {
-    private Window? window;
+    private static Task<CoreWebView2Environment>? engine;
+    private static int? bench;
+    private static EventWaitHandle? again;
+    private static readonly List<MainWindow> windows = [];
+
+    internal static World World { get; private set; } = null!;
+    internal static IconStore Icons { get; private set; } = null!;
+    internal static IReadOnlyList<MainWindow> Windows => windows;
 
     public App()
     {
@@ -12,17 +21,87 @@ public partial class App : Application
         UnhandledException += (_, e) => Log.Write($"unhandled: {e.Exception}");
     }
 
+    /// The engine every page shares, started with the first of them.
+    internal static Task<CoreWebView2Environment> Engine() => engine ??= Start();
+
+    private const string Going = "erase.json";
+
+    /// A space's own sign-ins go with it. The engine holds their folder while
+    /// it runs, so they go before it starts the next time.
+    internal static void Erase(Space space) => World.Store.Write(Going, (World.Store.Read<List<Guid>>(Going) ?? []).Append(space.Id).ToList());
+
+    private static void EraseGone()
+    {
+        foreach (var id in World.Store.Read<List<Guid>>(Going) ?? [])
+        {
+            var folder = Path.Combine(Paths.World, "web", "EBWebView", PageCard.Profile(id));
+            try { if (World.Find(id) is null && Directory.Exists(folder)) Directory.Delete(folder, recursive: true); }
+            catch (Exception e) when (e is IOException or UnauthorizedAccessException) { Log.Write($"erase: {e.Message}"); return; }
+        }
+        World.Store.Delete(Going);
+    }
+
+    private static async Task<CoreWebView2Environment> Start()
+    {
+        EraseGone();
+        var options = new CoreWebView2EnvironmentOptions { AreBrowserExtensionsEnabled = true, ScrollBarStyle = CoreWebView2ScrollbarStyle.FluentOverlay };
+        // Only a check's own run listens, so only it can be driven from outside.
+        if (bench is { } port) options.AdditionalBrowserArguments = $"--remote-debugging-port={port}";
+        return await CoreWebView2Environment.CreateWithOptionsAsync(null, Path.Combine(Paths.World, "web"), options);
+    }
+
     protected override void OnLaunched(LaunchActivatedEventArgs args)
     {
         // The launch arguments are empty in an unpackaged app; these aren't.
         var words = Environment.GetCommandLineArgs();
-        if (words is [_, "--hidden", var port] && HiddenDesktop.Relaunch(int.Parse(port)))
+        if (words is [_, "--hidden", var hidden]) { HiddenDesktop.Relaunch(int.Parse(hidden)); Exit(); return; }
+        if (words is [_, "--bench", var port]) bench = int.Parse(port);
+        Paths.Use(bench);
+
+        // One Lun per folder: starting it again opens a window in the first.
+        again = new(false, EventResetMode.AutoReset, $"Local\\Lun-again-{bench}", out var first);
+        if (!first) { again.Set(); Exit(); return; }
+        var queue = DispatcherQueue.GetForCurrentThread();
+        new Thread(() => { while (again.WaitOne()) queue.TryEnqueue(() => NewWindow()); }) { IsBackground = true }.Start();
+
+        PageKeys.Listen();
+        World = new(new Store(Paths.World));
+        Icons = new(World.Store);
+        World.Restore();
+        var saving = queue.CreateTimer();
+        saving.Interval = TimeSpan.FromSeconds(1.2);
+        saving.IsRepeating = false;
+        saving.Tick += (_, _) => Save();
+        World.Dirty += () => { if (!saving.IsRunning) saving.Start(); };
+        foreach (var browser in World.Windows.ToList()) Show(browser);
+        if (bench is { } on) _ = new Bench(on).Listen();
+    }
+
+    private static void Save()
+    {
+        try { World.Save(); }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException) { Log.Write($"save: {e.Message}"); }
+    }
+
+    private static MainWindow Show(Browser browser)
+    {
+        var window = new MainWindow(browser);
+        windows.Add(window);
+        window.Closed += (_, _) =>
         {
-            Exit();
-            return;
-        }
-        var bench = Array.IndexOf(words, "--bench");
-        window = new MainWindow(bench < 0 ? null : int.Parse(words[bench + 1]));
+            windows.Remove(window);
+            // The last one is there again next time; the others are gone.
+            if (windows.Count > 0) World.Windows.Remove(browser);
+            Save();
+            window.End();
+        };
         window.Activate();
+        return window;
+    }
+
+    internal static MainWindow NewWindow(Space? space = null)
+    {
+        var from = windows.LastOrDefault();
+        return Show(new Browser(World, new() { Space = (space ?? from?.Browser.Space)?.Id ?? Space.First }));
     }
 }

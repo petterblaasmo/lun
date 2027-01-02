@@ -1,4 +1,4 @@
-// How a check starts the hidden test app and talks to it: the app over its
+// How a check starts the hidden app and talks to it: the app over its
 // named pipe, a page or an extension over the engine's own debugging port.
 import { spawn, execFileSync } from "node:child_process";
 import { connect } from "node:net";
@@ -7,11 +7,11 @@ import { existsSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 
-const exe = fileURLToPath(new URL("../bin/x64/Release/net10.0-windows10.0.26100.0/win-x64/LunTest.exe", import.meta.url));
+const exe = fileURLToPath(new URL("../build/Lun/x64/Release/net10.0-windows10.0.26100.0/win-x64/Lun.exe", import.meta.url));
 // Each check that runs at the same time as another has a port, and with it an
 // app and a profile, of its own.
 export const port = Number(process.env.PORT ?? 9333);
-const world = join(process.env.LOCALAPPDATA, `LunTest-bench-${port}`);
+export const world = join(process.env.LOCALAPPDATA, `Lun-bench-${port}`);
 export const wait = (ms) => new Promise((done) => setTimeout(done, ms));
 
 export async function until(what, ask, ms = 30_000) {
@@ -29,7 +29,7 @@ export async function start({ fresh = true } = {}) {
   if (fresh) rmSync(world, { recursive: true, force: true, maxRetries: 10, retryDelay: 500 });
   spawn(exe, ["--hidden", String(port)], { detached: true, stdio: "ignore" }).unref();
   const pipe = await until("the app", () => new Promise((done, fail) => {
-    const socket = connect("\\\\.\\pipe\\lun-windows-test-" + port, () => done(socket));
+    const socket = connect("\\\\.\\pipe\\lun-windows-" + port, () => done(socket));
     socket.on("error", fail);
   }));
   const waiting = [];
@@ -39,7 +39,14 @@ export async function start({ fresh = true } = {}) {
     waiting.push((answer) => (answer?.error ? fail(new Error(answer.error)) : done(answer)));
     pipe.write(JSON.stringify({ do: what, ...more }) + "\n");
   });
-  const quit = async () => { await Promise.race([ask("quit").catch(() => {}), wait(2000)]); pipe.destroy(); await wait(2500); };
+  const { process: id } = await ask("state");
+  // Asked to close, and made to if it hangs, so the next run has its folder.
+  const quit = async () => {
+    await Promise.race([ask("quit").catch(() => {}), wait(2000)]);
+    pipe.destroy();
+    await until("the app gone", () => { try { process.kill(id, 0); return false; } catch { return true; } }, 6000).catch(() => process.kill(id));
+    await wait(500);
+  };
   return { ask, quit };
 }
 

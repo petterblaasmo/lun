@@ -98,7 +98,7 @@ public sealed class World
     }
 
     private void Tell() => Changed?.Invoke();
-    internal void Soon() => Dirty?.Invoke();
+    public void Soon() => Dirty?.Invoke();
 
     private static string SessionFile(Guid space) => space == Space.First ? "session.json" : $"session-{Key(space)}.json";
 
@@ -119,7 +119,7 @@ public sealed class World
         if (Windows.Count > 0)
         {
             foreach (var space in Spaces)
-                if (Windows[0].Shape(space.Id) is { } shape) Store.Write(SessionFile(space.Id), shape);
+                if (Windows[0].Shape(space.Id) is { } shape) Store.Write(SessionFile(space.Id), shape); else Store.Delete(SessionFile(space.Id));
             Store.Write(WindowsFile, Windows.Select((w, i) => w.Record(withRows: i > 0)).ToList());
         }
         if (historyDirty) { Store.Write(HistoryFile, History.All.ToList()); historyDirty = false; }

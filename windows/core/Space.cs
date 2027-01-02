@@ -103,6 +103,15 @@ public sealed class Space
     public void Wear(int colour) { Colour = colour; Gradient = null; OwnColour = null; }
     public void Wear(SpaceGradient gradient) { Gradient = gradient; OwnColour = null; Colour = gradient.Readable is { Count: > 0 } c ? Nearest(c[0]) : 0; }
 
+    /// What the pad's points say: none, one colour of its own, or a gradient.
+    public void Wear(IReadOnlyList<OKLab> points)
+    {
+        if (points.Count == 0) { Wear(0); return; }
+        if (points.Count > 1) { Wear(new SpaceGradient { Colours = [.. points.Select(p => p.Srgb.Hex)], Angle = Gradient?.Angle ?? 135, Grain = Gradient?.Grain == true }); return; }
+        Wear(Nearest(points[0].Held));
+        OwnColour = points[0].Srgb.Hex;
+    }
+
     /// The window's colour: its grey with the space's over it. One colour, or
     /// 24 even stops of a gradient that goes across the whole window.
     public IReadOnlyList<Rgb> Over(Rgb ground, bool dark, double share = 1, double most = 1)

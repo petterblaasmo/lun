@@ -142,10 +142,10 @@ public sealed class Browser
 
     // MARK: opening and choosing
 
-    public Tab Open(string url, Place place = Place.End, bool front = true, Tab? source = null)
+    public Tab Open(string url, Place place = Place.End, bool front = true, Tab? source = null, bool adopted = false)
     {
         source ??= place == Place.AfterSource ? Active : null;
-        var tab = new Tab { Url = url, Touched = World.Now, Opener = source, GroupID = source?.GroupID };
+        var tab = new Tab { Url = url, Touched = World.Now, Opener = source, GroupID = source?.GroupID, Awake = adopted };
         var tabs = Row.Tabs;
         var at = tabs.Count;
         if (place == Place.AfterCurrent && Active is { } current) at = After(current);
