@@ -4,7 +4,7 @@ namespace Lun;
 /// (Sources/Search/Prefs.swift).
 public sealed class Prefs
 {
-    private const string File = "settings.json";
+    internal const string File = "settings.json";
     private readonly Store? store;
     private readonly Dictionary<string, string> values;
 
@@ -13,6 +13,9 @@ public sealed class Prefs
         this.store = store;
         values = store?.Read<Dictionary<string, string>>(File) ?? [];
     }
+
+    /// Nothing has been chosen here, or the file it was kept in is gone.
+    public bool IsNew => values.Count == 0;
 
     public event Action? Changed;
 

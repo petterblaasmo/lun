@@ -74,7 +74,7 @@ Bookmark       { id: UUID, title: String, url: String?, children: [Bookmark]? } 
 Space          { id: UUID, name: String, colour: Int, icon: String?, ownColour: String?, gradient: SpaceGradient?,
                  strength: String?, dial: Double?, grain: Double?, appearance: String?, sharesSignIns: Bool? }
 SpaceGradient  { colours: [String], angle: Double, grain: Bool }
-DeviceTabs     { name: String, platform: "ios" | "macos", at: Date, tabs: [Page], groups: [Group]? }
+DeviceTabs     { name: String, platform: "ios" | "macos" | "windows", at: Date, tabs: [Page], groups: [Group]? }
 Page           { url: String, title: String, group: UUID? }
 Group          { id: UUID, name: String, colour: Int?, collapsed: Bool?, parent: UUID? }
 DeviceHistory  { name: String, at: Date, places: [Place] }
@@ -103,7 +103,7 @@ SharedSettings { engine: String?, custom: String?, suggest: String?, look: Strin
   `device.` record, so nothing else can drop them. A `group` the list doesn't
   have means none.
 - `DeviceTabs.name`: on the Mac the computer's name, as the person knows it;
-  on the iPhone "iPhone" or "iPad". The other side shows it ("On Drice's
+  on the iPhone "iPhone" or "iPad"; on Windows the computer's name. The other side shows it ("On Drice's
   MacBook Pro"). `at` is when the list was written; a device writes again only
   when `tabs`, `groups` or `name` changed, never for `at` alone.
 - **Fields a device doesn't know ride along.** A pin, a folder, a bookmark, a

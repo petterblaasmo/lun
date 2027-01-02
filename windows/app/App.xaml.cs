@@ -78,6 +78,7 @@ public partial class App : Application
         Icons = new(World.Store);
         World.Restore();
         World.Opens += browser => Show(browser);
+        World.Removed += space => { if (!World.SharesSignIns(space)) Erase(space); };
         var saving = queue.CreateTimer();
         saving.Interval = TimeSpan.FromSeconds(1.2);
         saving.IsRepeating = false;

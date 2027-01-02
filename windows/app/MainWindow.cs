@@ -468,8 +468,7 @@ internal sealed partial class MainWindow : Window
 
     public void DeleteSpace(Space space)
     {
-        var own = !Browser.World.SharesSignIns(space);
-        if (Browser.World.DeleteSpace(space) && own) App.Erase(space);
+        Browser.World.DeleteSpace(space);
     }
 
     public void End()

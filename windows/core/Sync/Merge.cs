@@ -23,6 +23,9 @@ public static class Merge
         [Shape.Settings] = ["engine", "custom", "suggest", "look"],
     };
 
+    /// An id as it is in a record's name.
+    public static string Name(Guid id) => id.ToString().ToUpperInvariant();
+
     // MARK: JSON
 
     private static readonly JsonSerializerOptions Plain = new() { Encoder = JavaScriptEncoder.UnsafeRelaxedJsonEscaping };
