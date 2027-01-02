@@ -1,7 +1,7 @@
 // What WebView2 can carry, asked of the hidden test app. Everything here runs
 // side by side; memory is measured apart (memory.mjs).
 //   node checks/all.mjs [folder for pictures] [part…]
-// Parts: google drm netflix passkeys push extensions managers ads
+// Parts: google drm netflix passkeys push extensions signin managers ads
 import { createServer } from "node:http";
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
@@ -94,6 +94,19 @@ async function push() {
   } finally { server.close(); }
 }
 
+/** "Sign in with…" opens a window that tells the page who came, and closes. */
+async function signin() {
+  const page = await visit(app, "https://example.com/", { settle: 300 });
+  const before = (await app.ask("tabs")).length;
+  const told = await page.run(`new Promise((done) => {
+    addEventListener("message", (e) => done(e.data)); setTimeout(() => done("nothing in 8 s"), 8000);
+    const w = open("about:blank", "signin", "width=500,height=600");
+    w.document.write("<script>setTimeout(() => { opener.postMessage('signed in', '*'); close(); }, 800)</scr" + "ipt>"); w.document.close(); })`);
+  await wait(800);
+  const after = (await app.ask("tabs")).length;
+  say("a sign-in window answers the page and closes", told === "signed in" && after === before, `${told}, ${before} tabs before and ${after} after`);
+}
+
 async function probe() {
   const { id } = await app.ask("load", { folder: fileURLToPath(new URL("probe", import.meta.url)) });
   const page = await visit(app, "https://example.com/");
@@ -178,6 +191,7 @@ async function ads() {
 const managers = [["Bitwarden", "nngceckbapebfimnlniiiahkandclblb"]];
 try {
   await Promise.all([part("google", google), part("drm", drm), part("netflix", netflix), part("passkeys", passkeys), part("push", push), part("extensions", probe)]);
+  await part("signin", signin); // counts the tabs, so nothing else may open any
   await part("managers", async () => {
     await Promise.all(managers.map(([name, id]) => manager(name, id)));
     await popups(managers); // the page in front has to stay in front
