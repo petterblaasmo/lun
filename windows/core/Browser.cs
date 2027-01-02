@@ -707,9 +707,9 @@ public sealed class Browser
         World.Soon();
     }
 
-    public void Finished(Tab tab)
+    public void Finished(string url, string title)
     {
-        if (World.Prefs.KeepsHistory) World.History.Record(tab.Url, tab.Title, World.Now);
+        if (World.Prefs.KeepsHistory) World.History.Record(url, title, World.Now);
     }
 
     public void Titled(Tab tab, string title)

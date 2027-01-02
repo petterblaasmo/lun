@@ -58,6 +58,9 @@ try {
     await app.ask("run", { id: "file.newTab" });
     await picture(`newtab-${look}`);
     await app.ask("key", { key: "Escape" });
+    await app.ask("run", { id: "file.openAddress" });
+    await picture(`address-${look}`);
+    await app.ask("key", { key: "Escape" });
     await app.ask("run", { id: "spaces.2" });
     await settled();
     await picture(`work-${look}`);

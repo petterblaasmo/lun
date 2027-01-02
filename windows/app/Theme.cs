@@ -15,7 +15,7 @@ internal sealed class Theme
     public readonly SolidColorBrush Fill = new(), FillHover = new(), Rule = new(), Chip = new(), Drop = new(), Ring = new();
     // In the column, over the space's colour.
     public readonly SolidColorBrush Wash = new(), Hover = new(), Tile = new(), TileHover = new(), PinLive = new(), Live = new(), Title = new(), HoverOnTile = new(), TileLine = new();
-    public readonly SolidColorBrush EdgeLift = new(), EdgeFloat = new(), PaneEdge = new(), LiftShadow = new(), Resting = new(), Accent = new(), AccentWash = new(), Unsafe = new(), Cover = new();
+    public readonly SolidColorBrush EdgeLift = new(), EdgeFloat = new(), PaneEdge = new(), LiftShadow = new(), Resting = new(), Selection = new(), Accent = new(), AccentWash = new(), Unsafe = new(), Cover = new();
     /// An empty tab's ground: a little of the space's colour.
     public readonly SolidColorBrush Blank = new();
 
@@ -62,6 +62,8 @@ internal sealed class Theme
         Set(PaneEdge, Veil(0.0678, 0.0678));
         Set(Resting, Grey(0.82, 0.43));
         Set(LiftShadow, Rgb.White(0, dark ? 0.22 : 0.06));
+        // WinUI writes what is selected in white, so light can't have the Mac's pale grey.
+        Set(Selection, Grey(0.45, 0.28));
         Set(Accent, space.Accent ?? Ink(0.75, 0.75));
         Set(AccentWash, space.Accent is { } a ? a.With(0.18) : Veil(0.07, 0.08));
         Set(Unsafe, Rgb.Parse(dark ? "#FABF24" : "#B5540A")!.Value);

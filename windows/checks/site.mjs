@@ -8,7 +8,7 @@ const icon = '<link rel="icon" href="data:image/svg+xml,<svg xmlns=\'http://www.
 const server = createServer((ask, answer) => {
   const name = ask.url.slice(1) || "start";
   answer.setHeader("Content-Type", "text/html");
-  answer.end(`<title>${name}</title>${icon.replace("COLOUR", name.length % 2 ? "c33" : "36c")}<h1>${name}</h1><a id="link" href="/linked" target="_blank">a link</a><input>`);
+  answer.end(`${name === "forward" ? '<meta http-equiv="refresh" content="0;url=/arrived">' : ""}<title>${name}</title>${icon.replace("COLOUR", name.length % 2 ? "c33" : "36c")}<h1>${name}</h1><a id="link" href="/linked" target="_blank">a link</a><input>`);
 });
 await new Promise((done) => server.listen(0, "127.0.0.1", done));
 export const at = (name) => `http://127.0.0.1:${server.address().port}/${name}`;

@@ -57,7 +57,7 @@ internal sealed partial class Omnibox : Grid
         {
             Style = (Style)Application.Current.Resources["PlainField"], Foreground = theme.Ink, PlaceholderForeground = theme.Muted, VerticalAlignment = VerticalAlignment.Center,
             PlaceholderText = kind switch { FieldKind.Launch => "New tab: search or enter address", FieldKind.Tabs => "Switch to an open tab", _ => "Search or enter address" },
-            SelectionHighlightColor = theme.Accent,
+            SelectionHighlightColor = theme.Selection,
         };
         AutomationProperties.SetName(Box, kind switch { FieldKind.Launch => "Address, new tab", FieldKind.Tabs => "Switch to an open tab", _ => "Address" });
         glyph.Child = Icons.Make("magnifyingglass", Small ? 11 : 16, theme.Muted);

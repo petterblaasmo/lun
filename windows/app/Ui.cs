@@ -94,8 +94,12 @@ internal static class Ui
     public static TextBlock Text(string text, double size, Brush brush, bool medium = false) => new()
     {
         Text = text, FontSize = size, Foreground = brush, FontWeight = medium ? Microsoft.UI.Text.FontWeights.Medium : Microsoft.UI.Text.FontWeights.Normal,
-        VerticalAlignment = VerticalAlignment.Center, TextWrapping = TextWrapping.NoWrap, IsHitTestVisible = false,
+        VerticalAlignment = VerticalAlignment.Center, TextWrapping = TextWrapping.NoWrap, IsHitTestVisible = false, FontFamily = Face,
     };
+
+    /// Windows 11's own, which has the weight between regular and bold that
+    /// the Mac picks out a tab with. Plain Segoe UI has none.
+    public static readonly FontFamily Face = new("Segoe UI Variable Text, Segoe UI");
 
     /// Text that fades out over its last 16 points when there isn't room.
     public static void Fade(TextBlock text, SolidColorBrush brush)

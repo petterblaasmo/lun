@@ -59,6 +59,7 @@ await check(async () => {
   await click(0);
   await until("the link", async () => (await state()).tabs.length === 5);
   await until("its page", async () => (await state()).title === "linked");
+  await settled();
   is("a click opens it in front, after the page it was on", (await titles()).slice(0, 3), ["alpha", "linked", "linked"]);
   for (const tab of (await state()).tabs.filter((t) => t.title === "linked")) { await app.ask("select", { tab: tab.id }); await app.ask("run", { id: "file.closeTab" }); }
 
