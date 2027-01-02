@@ -14,7 +14,7 @@ internal static partial class Icons
 {
     /// One of the Mac's symbols by its name, drawn from Lucide. `points` is
     /// the size the Mac gives the symbol, which is a little less than its box.
-    public static FrameworkElement Make(string name, double points, Brush brush, double line = 1.25)
+    public static FrameworkElement Make(string name, double points, Brush brush, double line = 1.25, bool fill = false)
     {
         var box = points * 1.2;
         return new Canvas
@@ -24,7 +24,7 @@ internal static partial class Icons
             {
                 new Path
                 {
-                    Data = (Geometry)XamlBindingHelper.ConvertValue(typeof(Geometry), Paths[name]), Stroke = brush, StrokeThickness = line * 24 / box,
+                    Data = (Geometry)XamlBindingHelper.ConvertValue(typeof(Geometry), Paths[name]), Stroke = brush, Fill = fill ? brush : null, StrokeThickness = line * 24 / box,
                     StrokeLineJoin = PenLineJoin.Round, StrokeStartLineCap = PenLineCap.Round, StrokeEndLineCap = PenLineCap.Round,
                     RenderTransform = new ScaleTransform { ScaleX = box / 24, ScaleY = box / 24 },
                 },
@@ -94,8 +94,12 @@ internal static class Ui
     public static TextBlock Text(string text, double size, Brush brush, bool medium = false) => new()
     {
         Text = text, FontSize = size, Foreground = brush, FontWeight = medium ? Microsoft.UI.Text.FontWeights.Medium : Microsoft.UI.Text.FontWeights.Normal,
-        VerticalAlignment = VerticalAlignment.Center, TextWrapping = TextWrapping.NoWrap, IsHitTestVisible = false,
+        VerticalAlignment = VerticalAlignment.Center, TextWrapping = TextWrapping.NoWrap, IsHitTestVisible = false, FontFamily = Face,
     };
+
+    /// Windows 11's own, which has the weight between regular and bold that
+    /// the Mac picks out a tab with. Plain Segoe UI has none.
+    public static readonly FontFamily Face = new("Segoe UI Variable Text, Segoe UI");
 
     /// Text that fades out over its last 16 points when there isn't room.
     public static void Fade(TextBlock text, SolidColorBrush brush)

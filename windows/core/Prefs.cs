@@ -22,6 +22,9 @@ public sealed class Prefs
     public string Look { get => Get("look", "system"); set => Set("look", value); }
     public string Engine { get => Get("engine", "google"); set => Set("engine", value); }
     public double SideWidth { get => double.TryParse(Get("sideWidth", "248"), System.Globalization.CultureInfo.InvariantCulture, out var w) ? w : 248; set => Set("sideWidth", value.ToString(System.Globalization.CultureInfo.InvariantCulture)); }
+    /// Close, minimise and maximise in the column, as on the Mac, and not in
+    /// Windows' own corner. Windows' alone: the Mac has no such setting.
+    public bool ButtonsInColumn { get => Is("windows.buttonsInColumn", true); set => Set("windows.buttonsInColumn", value); }
     public bool Spaces { get => Is("spaces", false); set => Set("spaces", value); }
     public bool ListsPins { get => Is("pins.list", false); set => Set("pins.list", value); }
     public bool FloatingNewTab { get => Is("newtab.floating", true); set => Set("newtab.floating", value); }

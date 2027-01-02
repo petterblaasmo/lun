@@ -107,6 +107,8 @@ public partial class App : Application
         catch (Exception e) when (e is IOException or UnauthorizedAccessException) { Log.Write($"save: {e.Message}"); }
     }
 
+    private static MainWindow? front;
+
     private static MainWindow Show(Browser browser)
     {
         var window = new MainWindow(browser);
@@ -116,6 +118,7 @@ public partial class App : Application
             var was = InUse;
             InUse = e.WindowActivationState != WindowActivationState.Deactivated;
             if (InUse && !was) Cloud?.Ask();
+            if (InUse) front = window;
         };
         window.Closed += (_, _) =>
         {
@@ -124,6 +127,9 @@ public partial class App : Application
             // after a quit. Any other is closed, and can be reopened.
             Save(windows.Count > 0 && !quitting ? () => World.Close(browser) : World.Save);
             window.End();
+            // Windows brings the next one to the front, but not always the
+            // keys with it.
+            if (front == window && !quitting && windows.Count > 0) { windows[^1].Activate(); windows[^1].FocusPage(); }
         };
         window.Activate();
         return window;

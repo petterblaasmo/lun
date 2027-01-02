@@ -17,6 +17,16 @@ await check(async () => {
   await settled();
   is("and the first is, once chosen", await seen("first"), true);
 
+  // A page that only sends you on isn't a place you have been.
+  await open("forward");
+  await until("where it leads", async () => (await state()).title === "arrived");
+  await open("stayed");
+  await wait(1200);
+  const past = async (name) => { await app.ask("run", { id: "file.newTab" }); await app.ask("type", { text: name }); const { lines } = await state(); await app.ask("key", { key: "Escape" }); return lines.some((l) => l.includes(`/${name}`)); };
+  for (const name of ["arrived", "stayed"]) { await app.ask("select", { tab: (await state()).tabs.find((t) => t.title === name).id }); await app.ask("run", { id: "file.closeTab" }); }
+  is("a page that only sends you on isn't among those you have been to", [await past("forward"), await past("arrived"), await past("stayed")], [false, true, true]);
+  await app.ask("select", { tab: (await state()).tabs.find((t) => t.title === "first").id });
+
   // Pages that close themselves, and pages that die.
   const page = await shown("first");
   await page.run("window.close()");

@@ -15,7 +15,7 @@ internal abstract partial class ColumnItem : Grid
     protected readonly Sidebar Side;
     protected Theme Theme => Side.Window.Theme;
     protected Browser Browser => Side.Window.Browser;
-    protected bool Over { get; private set; }
+    public bool Over { get; private set; }
 
     protected ColumnItem(Sidebar side)
     {
@@ -99,6 +99,7 @@ internal sealed partial class TabRow : ColumnItem
     }
 
     private bool Live => Browser.Active == Tab;
+    public bool Lit => Live || Over;
 
     public override void Paint()
     {
@@ -128,6 +129,9 @@ internal sealed partial class TabRow : ColumnItem
             drawn = icon;
             mark.Child = Tab.IsBlank ? Icons.Make("globe", 12, Theme.Muted) : App.Icons.Mark(Theme, Tab.Url, 16, Tab.Icon, Tab.Pin?.Letter);
         }
+        // A group's tab with no page yet.
+        mark.Opacity = Tab.GroupID is not null && !Tab.Awake && !Tab.IsBlank && !live && !Over ? 0.45 : 1;
+        Side.PaintSplit(this);
         close.Visibility = Over ? Visibility.Visible : Visibility.Collapsed;
         close.Show(Tab.IsPinned && Tab.Awake ? "minus" : "xmark");
         close.Called(!Tab.IsPinned ? "Close Tab" : Tab.Awake ? "Put to Sleep" : "Remove Pin");
@@ -235,7 +239,7 @@ internal sealed partial class Folder : ColumnItem
         title.Text = Model.Name;
         Ui.Fade(title, Over ? Theme.Ink : Theme.Title);
         chevron.RenderTransform = new RotateTransform { Angle = Model.Collapsed ? 0 : 90 };
-        symbol.Child = Icons.Make(Model.Collapsed ? "folder" : "folder.fill", 12, Theme.Muted);
+        symbol.Child = Icons.Make("folder", 12, Theme.Muted, fill: !Model.Collapsed);
         AutomationProperties.SetName(this, Model.Name);
     }
 

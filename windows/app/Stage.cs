@@ -67,9 +67,10 @@ internal sealed partial class PageCard : Grid
         web.HistoryChanged += (_, _) => window.Moved(Tab);
         web.NavigationStarting += (_, e) =>
         {
+            if (!e.IsUserInitiated) visit = null; else Saw();
             if (App.Cloud?.Takes(Tab, e.Uri) == true) e.Cancel = true; else browser.Look(Tab, loading: true);
         };
-        web.NavigationCompleted += (_, e) => { browser.Look(Tab, loading: false); if (e.IsSuccess) browser.Finished(Tab); stage.Soon(this); };
+        web.NavigationCompleted += (_, e) => { browser.Look(Tab, loading: false); if (e.IsSuccess) Seen(); stage.Soon(this); };
         web.IsDocumentPlayingAudioChanged += (_, _) => browser.Look(Tab, playing: web.IsDocumentPlayingAudio);
         web.IsMutedChanged += (_, _) => browser.Look(Tab, muted: web.IsMuted);
         web.FaviconChanged += async (_, _) => await TakeIcon(web);
@@ -90,6 +91,24 @@ internal sealed partial class PageCard : Grid
             }, true);
             """);
         if (Tab.Muted) web.IsMuted = true;
+    }
+
+    private sealed record Visit(string Url, string Title);
+    private Visit? visit;
+
+    /// Been to, unless it only sends the reader on, which it does at once.
+    private async void Seen()
+    {
+        var mine = visit = new(Tab.Url, Tab.Title);
+        await Task.Delay(1000);
+        if (visit == mine) Saw();
+    }
+
+    private void Saw()
+    {
+        if (visit is not { } been) return;
+        visit = null;
+        browser.Finished(been.Url, Tab.Url == been.Url ? Tab.Title : been.Title);
     }
 
     private const string Behind = "lun:behind";
@@ -131,13 +150,14 @@ internal sealed partial class PageCard : Grid
 
     public async void Go(string url)
     {
+        Saw();
         browser.Look(Tab, loading: true);
         try { await Ready; View.CoreWebView2.Navigate(url); }
         catch (ArgumentException) { browser.Look(Tab, loading: false); }
         catch (Exception e) { Log.Write($"go: {e}"); }
     }
 
-    public void End() { try { View.Close(); } catch (Exception e) { Log.Write($"end: {e.Message}"); } }
+    public void End() { Saw(); try { View.Close(); } catch (Exception e) { Log.Write($"end: {e.Message}"); } }
 }
 
 /// Where the pages are: one, or the pages of a split with a gap between.

@@ -39,6 +39,20 @@ public sealed class Row
     public List<Tab> Tabs { get; } = [];
     public Tab? Active { get; internal set; }
     public List<TabSplit> Splits { get; } = [];
-    public List<SessionGroup>? Groups { get; internal set; }
+    public List<SessionGroup> Groups { get; internal set; } = [];
+    public SessionGroup? GroupOf(Tab tab) => tab.GroupID is { } id ? Groups.Find(g => g.Id == id) : null;
+
+    /// What is drawn of a group: nothing inside a folded one but the tab in
+    /// front, and that only in the outermost one that is folded.
+    public List<Tab> Shown(SessionGroup group)
+    {
+        var around = Lun.Groups.Around(group.Id, Groups);
+        if (around.Exists(g => g.Collapsed)) return [];
+        if (!group.Collapsed) return [.. Tabs.Where(t => !t.IsPinned && t.GroupID == group.Id)];
+        var front = SplitOf(Active)?.Tabs[0] ?? Active;
+        return front is { IsPinned: false, GroupID: { } its } && Lun.Groups.Within(group.Id, Groups).Contains(its) ? [front, .. SplitOf(front)?.Tabs.Skip(1) ?? []] : [];
+    }
+
+    public bool IsShown(Tab tab) => GroupOf(tab) is not { } group || !group.Collapsed && !Lun.Groups.Around(group.Id, Groups).Exists(g => g.Collapsed) || tab == Active || SplitOf(tab) is { } split && split == SplitOf(Active);
     public TabSplit? SplitOf(Tab? tab) => tab is null ? null : Splits.Find(s => s.Tabs.Contains(tab));
 }

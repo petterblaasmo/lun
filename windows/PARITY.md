@@ -9,7 +9,7 @@ Made by `node scripts/parity.mjs` from the Mac app's commands and settings. Run 
 
 ## Different on purpose
 
-- Windows' own minimise, maximise and close, in a strip of 32 above the page.
+- The window's three buttons are in the column, where and as the Mac has them. The green one maximises, as on Windows, and isn't full screen. A choice in the menu puts Windows' own buttons back in the right corner, in a strip of 32 above the page.
 - One menu button for the Mac's menu bar.
 - Ctrl for ⌘, Alt for ⌃ with a number. Back and forward are Alt and an arrow, as in every browser on Windows; next and previous tab are Ctrl+PgDn and Ctrl+PgUp. The Mac's keys for them work too, where the keyboard has brackets.
 - Segoe UI for San Francisco, Lucide for SF Symbols.
@@ -19,8 +19,8 @@ Made by `node scripts/parity.mjs` from the Mac app's commands and settings. Run 
 
 - Pins shared by every space, Favorites, and a split kept as a pin.
 - Undo for moves. Tabs picked several at once.
-- Tab groups: kept when they are in the session file, and not shown.
-- "A copy" of the sign-ins for a new space. Grain, and glass, in a space's colour.
+- Tab groups across the top, a copy of a group, and the Archive.
+- "A copy" of the sign-ins for a new space. Glass in a space's colour.
 - Windows a page opens with a size of their own open as tabs.
 - A swipe between spaces. The Library button. A settings page: what has a setting is in the menu.
 

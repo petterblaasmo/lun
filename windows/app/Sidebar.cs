@@ -28,6 +28,9 @@ internal sealed partial class Sidebar : Grid
     private readonly Dictionary<Tab, PinSquare> pins = [];
     private readonly Dictionary<Guid, Folder> folders = [];
     private readonly Dictionary<TabSplit, Grid> splits = [];
+    private readonly Dictionary<Guid, GroupBlock> groups = [];
+    private readonly Lights lights;
+    private readonly SoftButton fold;
     private bool overAddress;
     private Space? shown;
     private Tab? seen;
@@ -51,8 +54,9 @@ internal sealed partial class Sidebar : Grid
         reload = new(Theme, "arrow.clockwise", 12.5, "Reload", () => { if (Browser.Active?.Loading == true) window.Stage.Web(Browser.Active)?.Stop(); else window.Commands.Run("view.reload"); });
         SoftButton? menu = null;
         menu = new(Theme, "line.3.horizontal", 12.5, "Menu", () => window.Menus.Main().ShowAt(menu));
-        var left = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 4, VerticalAlignment = VerticalAlignment.Center, HorizontalAlignment = HorizontalAlignment.Left,
-            Children = { menu, new SoftButton(Theme, "sidebar.left", 12.5, "Hide Sidebar (Ctrl+S)", () => window.Commands.Run("view.fold")) } };
+        lights = new(window);
+        fold = new(Theme, "sidebar.left", 12.5, "Hide Sidebar (Ctrl+S)", () => window.Commands.Run("view.fold"));
+        var left = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 4, VerticalAlignment = VerticalAlignment.Center, HorizontalAlignment = HorizontalAlignment.Left, Children = { lights, menu, fold } };
         var right = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 4, VerticalAlignment = VerticalAlignment.Center, HorizontalAlignment = HorizontalAlignment.Right, Children = { back, forward, reload } };
         Top = new() { Children = { left, right } };
         Children.Add(Top);
@@ -92,7 +96,7 @@ internal sealed partial class Sidebar : Grid
         Theme.Changed += () => { foreach (var item in Items()) item.Paint(); Spaces(); Address_(); };
     }
 
-    private IEnumerable<ColumnItem> Items() => rows.Values.Concat<ColumnItem>(pins.Values).Concat(folders.Values);
+    private IEnumerable<ColumnItem> Items() => rows.Values.Concat<ColumnItem>(pins.Values).Concat(folders.Values).Concat(groups.Values.Select(g => g.Head));
 
     /// A line that does something: New Tab.
     private Grid Line(string symbol, string text, Action act)
@@ -124,8 +128,11 @@ internal sealed partial class Sidebar : Grid
     {
         var row = Browser.Row;
         var world = Browser.World;
+        // As on the Mac there is no button for the column itself beside them.
+        lights.Visibility = world.Prefs.ButtonsInColumn ? Visibility.Visible : Visibility.Collapsed;
+        fold.Visibility = world.Prefs.ButtonsInColumn ? Visibility.Collapsed : Visibility.Visible;
         var moved = shown is not null && shown != Browser.Space;
-        if (moved) { rows.Clear(); pins.Clear(); folders.Clear(); splits.Clear(); list.Children.Clear(); squares.Children.Clear(); }
+        if (moved) { rows.Clear(); pins.Clear(); folders.Clear(); splits.Clear(); groups.Clear(); list.Children.Clear(); squares.Children.Clear(); }
 
         foreach (var gone in rows.Keys.Where(t => !row.Tabs.Contains(t) || t.Pin is { } p && !world.IsRow(p)).ToList()) { (rows[gone].Parent as Panel)?.Children.Remove(rows[gone]); rows.Remove(gone); }
         foreach (var gone in pins.Keys.Where(t => !row.Tabs.Contains(t) || t.Pin is null || world.IsRow(t.Pin)).ToList()) pins.Remove(gone);
@@ -148,18 +155,31 @@ internal sealed partial class Sidebar : Grid
                 folder.Take(model, line.Depth);
                 wanted.Add(folder);
             }
-            else if (byPin.TryGetValue(line.Id, out var tab)) { var r = Row(tab); r.Depth = line.Depth; r.InSplit = false; wanted.Add(r); }
+            else if (byPin.TryGetValue(line.Id, out var tab)) wanted.Add(Loose(tab, line.Depth));
         }
         foreach (var gone in folders.Keys.Where(id => !lines.Exists(l => l.Id == id)).ToList()) folders.Remove(gone);
-        if (world.Prefs.ListsPins && lines.Count > 0) wanted.Add(clear);
-        foreach (var tab in row.Tabs.Where(t => !t.IsPinned))
+        foreach (var group in row.Groups)
         {
-            if (row.SplitOf(tab) is { } split) { if (split.Tabs[0] == tab) wanted.Add(Split(split)); continue; }
-            var r = Row(tab);
-            r.Depth = 0;
-            r.InSplit = false;
-            (r.Parent is Grid old && old != (Panel)list ? old : null)?.Children.Remove(r);
-            wanted.Add(r);
+            var depth = Groups.Around(group.Id, row.Groups).Count;
+            if (Groups.Around(group.Id, row.Groups).Exists(g => g.Collapsed)) continue;
+            if (!groups.TryGetValue(group.Id, out var block)) groups[group.Id] = block = new(this, group);
+            var inside = Tabs(row.Shown(group));
+            block.Take(group, depth, inside.Count > 0);
+            foreach (var one in inside) one.Margin = new(14, 0, GroupBlock.Colour(group) is null ? 0 : 4, 0);
+            Fill(block.Lines, [block.Head, .. inside]);
+            wanted.Add(block);
+        }
+        foreach (var gone in groups.Keys.Where(id => !wanted.Contains(groups[id])).ToList()) { groups[gone].Lines.Children.Clear(); groups.Remove(gone); }
+        var loose = Tabs(row.Tabs.Where(t => !t.IsPinned && t.GroupID is null));
+        foreach (var one in loose) one.Margin = new(0);
+        if (world.Prefs.ListsPins && (lines.Count > 0 || row.Groups.Count > 0 && loose.Count > 0)) wanted.Add(clear);
+        wanted.AddRange(loose);
+
+        List<FrameworkElement> Tabs(IEnumerable<Tab> tabs)
+        {
+            List<FrameworkElement> made = [];
+            foreach (var tab in tabs) if (row.SplitOf(tab) is not { } split) made.Add(Loose(tab, 0)); else if (split.Tabs[0] == tab) made.Add(Split(split));
+            return made;
         }
         // The empty tab in front is the new one already.
         newTab.Visibility = Browser.Active is { IsBlank: true } && Browser.ActiveSplit is null ? Visibility.Collapsed : Visibility.Visible;
@@ -190,13 +210,21 @@ internal sealed partial class Sidebar : Grid
 
     private TabRow Row(Tab tab) => rows.TryGetValue(tab, out var row) ? row : rows[tab] = new(this, tab);
 
+    private TabRow Loose(Tab tab, int depth)
+    {
+        var row = Row(tab);
+        row.Depth = depth;
+        row.InSplit = false;
+        return row;
+    }
+
     /// A split is one tile with a line for each of its pages.
     private Grid Split(TabSplit split)
     {
         if (!splits.TryGetValue(split, out var tile))
-            splits[split] = tile = new() { CornerRadius = new(10), Background = Theme.Tile, BorderBrush = Theme.TileLine, BorderThickness = new(0) };
+            splits[split] = tile = new() { CornerRadius = new(10), Background = Theme.Tile };
         var wanted = split.Tabs.Select(Row).ToList();
-        if (!tile.Children.SequenceEqual(wanted))
+        if (!tile.Children.OfType<TabRow>().SequenceEqual(wanted))
         {
             tile.Children.Clear();
             tile.RowDefinitions.Clear();
@@ -207,11 +235,29 @@ internal sealed partial class Sidebar : Grid
                 SetRow(wanted[i], i);
                 wanted[i].InSplit = true;
                 wanted[i].Depth = 0;
+                wanted[i].Margin = new(0);
                 Ui.Slides(wanted[i], false);
                 tile.Children.Add(wanted[i]);
             }
+            for (var i = 1; i < wanted.Count; i++)
+            {
+                var between = new Border { Height = 1, Margin = new(10, 0, 10, 0), VerticalAlignment = VerticalAlignment.Top, Background = Theme.TileLine, IsHitTestVisible = false };
+                SetRow(between, i);
+                tile.Children.Add(between);
+            }
+            var around = new Border { CornerRadius = new(10), BorderThickness = new(1), BorderBrush = Theme.TileLine, IsHitTestVisible = false };
+            SetRowSpan(around, wanted.Count);
+            tile.Children.Add(around);
         }
         return tile;
+    }
+
+    /// No line beside a page that is picked out.
+    public void PaintSplit(TabRow row)
+    {
+        if (!row.InSplit || row.Parent is not Grid tile) return;
+        var pages = tile.Children.OfType<TabRow>().ToList();
+        foreach (var line in tile.Children.OfType<Border>()) if (GetRow(line) is var at and > 0) line.Opacity = pages[at - 1].Lit || pages[at].Lit ? 0 : 1;
     }
 
     /// Puts a panel's children right with as little moved as possible, so each
@@ -227,6 +273,7 @@ internal sealed partial class Sidebar : Grid
             if (at == i) continue;
             if (at >= 0) { panel.Children.Move((uint)at, (uint)i); continue; }
             SetRow((FrameworkElement)element, 0);
+            (((FrameworkElement)element).Parent as Panel)?.Children.Remove(element);
             panel.Children.Insert(i, element);
             if (element is not FrameworkElement made) continue;
             void Loaded(object s, RoutedEventArgs e)
@@ -270,7 +317,7 @@ internal sealed partial class Sidebar : Grid
     }
 
     public void Rename(Tab tab) { if (rows.TryGetValue(tab, out var row)) row.Rename(); }
-    public void Rename(Guid folder) { if (folders.TryGetValue(folder, out var row)) row.Rename(); }
+    public void Rename(Guid id) { if (folders.TryGetValue(id, out var row)) row.Rename(); else if (groups.TryGetValue(id, out var block)) block.Head.Rename(); }
 
     // MARK: the row of spaces
 
@@ -336,6 +383,8 @@ internal sealed partial class Sidebar : Grid
     {
         public required ColumnItem Item;
         public required Point From;
+        /// A group goes whole by its heading.
+        public FrameworkElement Moving => Item is GroupHead { Parent: StackPanel { Parent: GroupBlock block } } ? block : Item;
         public bool Carried;
         public Action? Drop;
     }
@@ -359,15 +408,17 @@ internal sealed partial class Sidebar : Grid
         {
             if (Math.Abs(point.X - held.From.X) + Math.Abs(point.Y - held.From.Y) < 5) return;
             held.Carried = true;
-            Canvas.SetZIndex(held.Item, 10);
-            ElementCompositionPreview.SetIsTranslationEnabled(held.Item, true);
+            // Over what it passes, the block it is in too.
+            Canvas.SetZIndex(held.Moving, 10);
+            if (held.Item.Parent is StackPanel { Parent: GroupBlock block }) Canvas.SetZIndex(block, 10);
+            ElementCompositionPreview.SetIsTranslationEnabled(held.Moving, true);
         }
         drop.Visibility = Visibility.Collapsed;
         held.Drop = null;
         Window.ShowDrop(null);
-        var away = held.Item is not Folder && point.X > ActualWidth + 8;
-        held.Item.Opacity = away ? 0.35 : 0.75;
-        Visual(held.Item).Properties.InsertVector3("Translation", away ? Vector3.Zero : new((float)(point.X - held.From.X) * 0.15f, (float)(point.Y - held.From.Y), 0));
+        var away = held.Item is not (Folder or GroupHead) && point.X > ActualWidth + 8;
+        held.Moving.Opacity = away ? 0.35 : 0.75;
+        Visual(held.Moving).Properties.InsertVector3("Translation", away ? Vector3.Zero : new((float)(point.X - held.From.X) * 0.15f, (float)(point.Y - held.From.Y), 0));
 
         var tab = (held.Item as TabRow)?.Tab ?? (held.Item as PinSquare)?.Tab;
         Window.ShowGhost(away ? tab : null, TransformToVisual(Window.Root).TransformPoint(point));
@@ -390,13 +441,38 @@ internal sealed partial class Sidebar : Grid
             return;
         }
 
+        bool Mine(FrameworkElement c) => c == held.Item || splits.Values.Contains(c) && ((Grid)c).Children.Contains(held.Item);
+        var blocks = list.Children.OfType<GroupBlock>().ToList();
+        if (held.Item is GroupHead head)
+        {
+            var after = blocks.Find(b => !Groups.Within(head.Model.Id, Browser.Row.Groups).Contains(b.Head.Model.Id) && Span(b, this) is var s && point.Y < (s.Top + s.Bottom) / 2);
+            held.Drop = () => Browser.MoveGroup(head.Model, after?.Head.Model);
+            Mark(after is not null ? Span(after, this).Top - 2 : Span(blocks[^1], this).Bottom, 6 + (after?.Margin.Left ?? 0));
+            return;
+        }
+        if (tab is not null && blocks.Find(b => Span(b, this) is var s && point.Y >= s.Top && point.Y <= s.Bottom) is { } into)
+        {
+            // On its heading, or under its last tab: last in it. Else before
+            // the tab whose middle is under the pointer.
+            var group = into.Head.Model;
+            var members = into.Lines.Children.OfType<FrameworkElement>().Where(c => c != into.Head && !Mine(c)).ToList();
+            var onHead = group.Collapsed || point.Y < Span(into.Head, this).Bottom;
+            var ahead = onHead ? null : members.Find(c => Span(c, this) is var s && point.Y < (s.Top + s.Bottom) / 2);
+            held.Drop = () => Browser.Move(tab, First(ahead), group.Id);
+            Mark(ahead is not null ? Span(ahead, this).Top - 2 : Span(into, this).Bottom - 1, into.Margin.Left + 20);
+            return;
+        }
+
         // In the list: before the first line whose middle is under the pointer.
-        var items = list.Children.OfType<FrameworkElement>().Where(c => c != held.Item && c != newTab && !(splits.Values.Contains(c) && ((Grid)c).Children.Contains(held.Item))).ToList();
+        var items = list.Children.OfType<FrameworkElement>().Where(c => c != newTab && c is not GroupBlock && !Mine(c)).ToList();
         var next = items.Find(c => Span(c, this) is var s && point.Y < (s.Top + s.Bottom) / 2);
+        // The groups lie between the pinned rows and the line over the tabs.
+        var above = blocks.Count > 0 && point.Y < Span(blocks[0], this).Top;
+        if (blocks.Count > 0 && !above && next == clear) next = items.ElementAtOrDefault(items.IndexOf(clear) + 1);
         var line = clear.Parent is null ? -1 : items.IndexOf(clear);
         var at = next is null ? items.Count : items.IndexOf(next);
-        var y = next is not null ? Span(next, this).Top - 2 : Span(newTab, this).Top - 2;
-        var inPins = line >= 0 && at <= line;
+        var y = above && next == clear ? Span(blocks[0], this).Top - 2 : next is not null ? Span(next, this).Top - 2 : Span(newTab, this).Top - 2;
+        var inPins = line >= 0 && at <= line && (blocks.Count == 0 || above);
         if (held.Item is Folder folder) { if (!inPins) return; Aim(folder.Model.Id); }
         else if (tab is not null && inPins)
         {
@@ -407,12 +483,16 @@ internal sealed partial class Sidebar : Grid
         }
         else if (tab is not null)
         {
-            var before = next switch { TabRow r => r.Tab, Grid g when splits.Values.Contains(g) => splits.First(s => s.Value == g).Key.Tabs[0], _ => null };
-            held.Drop = () => Browser.Move(tab, before);
+            held.Drop = () => Browser.Move(tab, First(next));
         }
-        if (held.Drop is null) return;
-        drop.Visibility = Visibility.Visible;
-        drop.Margin = new(6, Math.Max(0, y), 6, 0);
+        if (held.Drop is not null) Mark(y, 6);
+
+        Tab? First(FrameworkElement? c) => c switch { TabRow r => r.Tab, Grid g when splits.Values.Contains(g) => splits.First(s => s.Value == g).Key.Tabs[0], _ => null };
+        void Mark(double top, double left)
+        {
+            drop.Visibility = Visibility.Visible;
+            drop.Margin = new(left, Math.Max(0, top), 6, 0);
+        }
 
         void Aim(Guid id, Folder? onto = null) { Place(onto, out var to); held!.Drop = () => Browser.MovePin(id, to); }
         void Place(Folder? onto, out PinPlace to)
@@ -464,8 +544,9 @@ internal sealed partial class Sidebar : Grid
         drop.Visibility = Visibility.Collapsed;
         Window.ShowDrop(null);
         Window.ShowGhost(null);
-        done.Item.Opacity = 1;
-        Canvas.SetZIndex(done.Item, 0);
-        if (done.Carried) Visual(done.Item).Properties.InsertVector3("Translation", Vector3.Zero);
+        done.Moving.Opacity = 1;
+        Canvas.SetZIndex(done.Moving, 0);
+        if (done.Item.Parent is StackPanel { Parent: GroupBlock block }) Canvas.SetZIndex(block, 0);
+        if (done.Carried) Visual(done.Moving).Properties.InsertVector3("Translation", Vector3.Zero);
     }
 }

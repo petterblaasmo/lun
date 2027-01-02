@@ -53,7 +53,8 @@ internal sealed class Menus(MainWindow window)
         return Menu([Of("file.newTab"), Of("file.newWindow"), Line, Section("File"), Section("View"), Section("Tabs"), Section("Spaces"), Line,
             Sub("Appearance", Look("System", "system"), Look("Light", "light"), Look("Dark", "dark")),
             Sub("Search Engine", [.. Engine.All.Select(e => Tick(e.Name, World.Prefs.Engine == e.Id, () => World.Prefs.Engine = e.Id))]),
-            Tick("Show Pins as Rows", World.Prefs.ListsPins, () => World.Prefs.ListsPins = !World.Prefs.ListsPins), Line, Of("app.sync"), Line, Of("app.quit")]);
+            Tick("Show Pins as Rows", World.Prefs.ListsPins, () => World.Prefs.ListsPins = !World.Prefs.ListsPins),
+            Tick("Window Buttons in the Sidebar", World.Prefs.ButtonsInColumn, () => World.Prefs.ButtonsInColumn = !World.Prefs.ButtonsInColumn), Line, Of("app.sync"), Line, Of("app.quit")]);
         MenuFlyoutItemBase Look(string name, string id) => Tick(name, World.Prefs.Look == id, () => World.Prefs.Look = id);
     }
 
@@ -105,6 +106,7 @@ internal sealed class Menus(MainWindow window)
         }
         else items.Add(Ui.Item("Pin", () => Browser.Pin(tab), web));
         items.Add(Line);
+        if (!tab.IsPinned) items.Add(ToGroup(tab));
         if (!tab.IsPinned && web && World.Prefs.Spaces) items.Add(Sub("Move to Space",
             [.. World.Spaces.Where(s => s != Browser.Space).Select(s => { var item = Ui.Item(s.Name, () => Browser.Send(tab, s)); item.Icon = Symbol(s); return item; })]));
         items.Add(Splits(tab));
@@ -122,6 +124,36 @@ internal sealed class Menus(MainWindow window)
             Ui.Item("Other Tabs", () => window.Commands.CloseOthers(tab), loose.Exists(t => t != tab)),
             Ui.Item("Tabs Below", () => Browser.CloseAll(below), below.Count > 0), Line, Of("file.reopen")));
         return Menu(items);
+    }
+
+    private MenuFlyoutSubItem ToGroup(Tab tab)
+    {
+        List<MenuFlyoutItemBase> items = [Ui.Item("New Group", () => { if (Browser.NewGroup(tab) is { } made) window.DispatcherQueue.TryEnqueue(() => window.Side.Rename(made.Id)); })];
+        var all = Browser.Row.Groups;
+        if (all.Count > 0) items.Add(Line);
+        items.AddRange(all.Select(g => Ui.Item(new string(' ', 4 * Groups.Around(g.Id, all).Count) + g.Name, () => Browser.Move(tab, null, g.Id), tab.GroupID != g.Id)));
+        if (tab.GroupID is not null) items.AddRange([Line, Ui.Item("Remove from Group", () => Browser.Move(tab, Browser.Row.Tabs.Find(t => !t.IsPinned && t.GroupID is null)))]);
+        return Sub("Move to Group", [.. items]);
+    }
+
+    public MenuFlyout For(SessionGroup group, Action rename)
+    {
+        var all = Browser.Row.Groups;
+        return Menu([
+            Ui.Item("New Tab in Group", () => Browser.NewTabIn(group)),
+            Line,
+            Ui.Item("Rename Group", rename),
+            Ui.Item(group.Collapsed ? "Expand Group" : "Collapse Group", () => Browser.EditGroup(group with { Collapsed = !group.Collapsed })),
+            Sub("Colour", [.. Space.Colours.Select((c, i) => Tick(c.Name, (group.Colour ?? 0) == i, () => Browser.EditGroup(group with { Colour = i == 0 ? null : i })))]),
+            all.Count > 1 ? Sub("Move Group Into", [.. all.Where(g => g.Id != group.Id).Select(g => Ui.Item(new string(' ', 4 * Groups.Around(g.Id, all).Count) + g.Name, () => Browser.NestGroup(group, g.Id),
+                group.Parent != g.Id && !Groups.Within(group.Id, all).Contains(g.Id)))]) : null,
+            group.Parent is { } parent ? Ui.Item("Move Out of Group", () => Browser.NestGroup(group, all.Find(g => g.Id == parent)?.Parent)) : null,
+            World.Prefs.Spaces && World.Spaces.Count > 1 ? Sub("Move Group to Space", [.. World.Spaces.Where(s => s != Browser.Space).Select(s => { var item = Ui.Item(s.Name, () => Browser.SendGroup(group, s)); item.Icon = Symbol(s); return item; })]) : null,
+            Line,
+            Ui.Item("Ungroup Tabs", () => Browser.Ungroup(group)),
+            Ui.Item("Keep as Folder", () => Browser.KeepAsFolder(group)),
+            Ui.Item("Close Group", () => Browser.CloseGroup(group)),
+        ]);
     }
 
     private MenuFlyoutItemBase Splits(Tab tab)
@@ -195,6 +227,8 @@ internal sealed class Menus(MainWindow window)
                 return item;
             })]),
             Ui.Item("Colour…", () => window.DispatcherQueue.TryEnqueue(window.ChooseColour)),
+            Browser.Row.Groups.Exists(g => !g.Collapsed) ? Ui.Item("Fold All Groups", () => Browser.FoldGroups(true)) : null,
+            Browser.Row.Groups.Exists(g => g.Collapsed) ? Ui.Item("Unfold All Groups", () => Browser.FoldGroups(false)) : null,
             at > 0 ? Ui.Item("Move Left", () => World.MoveSpace(here, at - 1)) : null,
             at < World.Spaces.Count - 1 ? Ui.Item("Move Right", () => World.MoveSpace(here, at + 1)) : null]);
         if (World.Spaces.Count > 1)
