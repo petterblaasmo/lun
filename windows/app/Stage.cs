@@ -65,7 +65,10 @@ internal sealed partial class PageCard : Grid
         web.DocumentTitleChanged += (_, _) => browser.Titled(Tab, web.DocumentTitle);
         web.SourceChanged += (_, _) => browser.Arrived(Tab, web.Source);
         web.HistoryChanged += (_, _) => window.Moved(Tab);
-        web.NavigationStarting += (_, _) => browser.Look(Tab, loading: true);
+        web.NavigationStarting += (_, e) =>
+        {
+            if (App.Cloud?.Takes(Tab, e.Uri) == true) e.Cancel = true; else browser.Look(Tab, loading: true);
+        };
         web.NavigationCompleted += (_, e) => { browser.Look(Tab, loading: false); if (e.IsSuccess) browser.Finished(Tab); stage.Soon(this); };
         web.IsDocumentPlayingAudioChanged += (_, _) => browser.Look(Tab, playing: web.IsDocumentPlayingAudio);
         web.IsMutedChanged += (_, _) => browser.Look(Tab, muted: web.IsMuted);

@@ -304,14 +304,30 @@ internal sealed partial class Sidebar : Grid
     /// The card for a new space, at the foot of the column.
     public void AskForSpace()
     {
-        if (Children.OfType<SpaceCard>().Any()) return;
         var card = new SpaceCard(Window);
+        card.Closed += AtFoot(card);
+    }
+
+    public void ShowSync()
+    {
+        var card = new SyncCard(Window);
+        card.Closed += AtFoot(card);
+    }
+
+    private Action? shutCard;
+
+    /// One card at a time, in place of the tabs. What it gives takes it away.
+    private Action AtFoot(Grid card)
+    {
+        shutCard?.Invoke();
         SetRow(card, 3);
         SetRowSpan(card, 3);
-        card.Closed += () => { Children.Remove(card); scroll.Visibility = squares.Visibility = Visibility.Visible; };
+        shutCard = () => { shutCard = null; Children.Remove(card); scroll.Visibility = squares.Visibility = Visibility.Visible; };
         scroll.Visibility = squares.Visibility = Visibility.Collapsed;
         Children.Add(card);
         Ui.SlideFrom(card, ActualWidth);
+        var mine = shutCard;
+        return () => { if (shutCard == mine) mine(); };
     }
 
     // MARK: carrying

@@ -58,6 +58,18 @@ public sealed class Sync
         Say(new(true, false));
     }
 
+    /// Somebody signed in. Another person's iCloud is joined like any other,
+    /// and what the last one had is forgotten.
+    public void SignedIn(string account)
+    {
+        if (ledger.Account is { } last && last != account) { ledger = new(); Others.Clear(); refused.Clear(); }
+        ledger.Account = account;
+        Keep();
+        Say(new(State.On, ledger.Joined, State.Last));
+    }
+
+    public void Trouble(string why) => Say(State with { Problem = why });
+
     /// This device's tabs leave the others. Everything else stays, in iCloud
     /// and here.
     public async Task TurnOff()

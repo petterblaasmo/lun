@@ -82,16 +82,17 @@ internal sealed class Wire(FakeCloud cloud) : ICloud
 /// A PC with Lun's files in a folder of its own.
 internal sealed class Pc : IDisposable
 {
-    private readonly FakeCloud cloud;
     public string Folder { get; } = Directory.CreateTempSubdirectory("lun-sync").FullName;
     public World World { get; private set; }
     public Sync Sync { get; private set; }
     public Wire Wire { get; }
     public DateTimeOffset Clock { get; set; } = DateTimeOffset.FromUnixTimeSeconds(1_798_000_000);
 
-    public Pc(FakeCloud cloud, string name = "PC")
+    private readonly ICloud? other;
+
+    public Pc(FakeCloud cloud, string name = "PC", ICloud? over = null)
     {
-        this.cloud = cloud;
+        other = over;
         Name = name;
         Wire = new(cloud);
         (World, Sync) = Open();
@@ -101,7 +102,7 @@ internal sealed class Pc : IDisposable
     private (World, Sync) Open()
     {
         var world = new World(new Store(Folder), () => Clock = Clock.AddSeconds(1));
-        return (world, new Sync(world, Wire, Name));
+        return (world, new Sync(world, other ?? Wire, Name));
     }
 
     public void Restart() => (World, Sync) = Open();
@@ -569,6 +570,21 @@ public class SyncTests : IDisposable
         await a.Sync.Erase();
         Assert.False(a.Sync.State.On);
         Assert.Contains("still in iCloud", a.Sync.State.Problem);
+    }
+
+    [Fact]
+    public async Task AnotherPersonsICloudIsJoinedAndNotMistakenForALoss()
+    {
+        var (a, _) = await Two("a", "b", "c");
+        a.Sync.SignedIn("one");
+        a.Sync.SignedIn("one");
+        Assert.True(a.Sync.State.Joined);
+        cloud.Erase();
+        cloud.Put(PinsKey, Merge.Encode(new[] { new PinDef { Letter = "m", Home = "https://m.example/" } }), a.Clock);
+        a.Sync.SignedIn("two");
+        await a.Round();
+        Assert.True(a.Sync.State.On);
+        Assert.Equal(["a", "b", "c", "m"], a.Pins.Select(p => p.Letter).Order());
     }
 
     // MARK: open tabs

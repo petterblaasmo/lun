@@ -440,6 +440,7 @@ internal sealed partial class MainWindow : Window
 
     // MARK: questions
 
+    public void ShowSync() { if (Browser.Folded && !peeking) Peek(true); Side.ShowSync(); }
     public void AskForSpace() { if (Browser.Folded && !peeking) Peek(true); Side.AskForSpace(); }
 
     public void ChooseColour()

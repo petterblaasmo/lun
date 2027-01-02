@@ -5,6 +5,8 @@ namespace Lun;
 public sealed class Ledger
 {
     public Guid Device { get; init; } = Guid.NewGuid();
+    /// Whose iCloud it is.
+    public string? Account { get; set; }
     /// The first full fetch is done: from then on, what changes here goes up.
     public bool Joined { get; set; }
     public Dictionary<string, string> Values { get; init; } = [];
