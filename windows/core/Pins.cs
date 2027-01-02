@@ -160,16 +160,23 @@ public static class Folders
     /// The folder and every folder in it.
     public static HashSet<Guid> Within(Guid id, IReadOnlyList<PinFolder> folders) => [.. folders.Where(f => !CanMove(id, f.Id, folders)).Select(f => f.Id)];
 
-    /// A parent that is gone, or a ring of them, puts the folder at the top.
-    private static List<PinFolder> Sound(IReadOnlyList<PinFolder> folders)
+    /// The folders as they can be trusted: a parent that is gone, live or
+    /// the folder itself puts it at the top. In a ring only the first is cut
+    /// loose, so the others stay where they were put.
+    public static List<PinFolder> Sound(IReadOnlyList<PinFolder> folders)
     {
-        var ids = folders.Select(f => f.Id).ToHashSet();
-        return [.. folders.DistinctBy(f => f.Id).Select(f =>
+        List<PinFolder> sound = [.. folders.DistinctBy(f => f.Id)];
+        var place = sound.Select((f, i) => (f.Id, i)).ToDictionary(p => p.Id, p => p.i);
+        for (var i = 0; i < sound.Count; i++)
+            if (sound[i].Parent is { } parent && (!place.TryGetValue(parent, out var at) || at == i || sound[at].IsLive)) sound[i] = sound[i] with { Parent = null };
+        var rooted = new bool[sound.Count];
+        for (var i = 0; i < sound.Count; i++)
         {
-            var seen = new HashSet<Guid> { f.Id };
-            for (var at = f.Parent; at is { } here; at = folders.First(x => x.Id == here).Parent)
-                if (!ids.Contains(here) || !seen.Add(here)) return f with { Parent = null };
-            return f;
-        })];
+            HashSet<int> walked = [];
+            for (int? next = i; next is { } at && !rooted[at]; next = sound[at].Parent is { } parent ? place[parent] : null)
+                if (!walked.Add(at)) { sound[i] = sound[i] with { Parent = null }; walked = [i]; break; }
+            foreach (var at in walked) rooted[at] = true;
+        }
+        return sound;
     }
 }

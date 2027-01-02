@@ -14,6 +14,9 @@ public partial class App : Application
     internal static World World { get; private set; } = null!;
     internal static IconStore Icons { get; private set; } = null!;
     internal static IReadOnlyList<MainWindow> Windows => windows;
+    internal static CloudSync? Cloud { get; private set; }
+    /// One of Lun's windows is the one in front.
+    internal static bool InUse { get; private set; }
 
     public App()
     {
@@ -78,12 +81,14 @@ public partial class App : Application
         Icons = new(World.Store);
         World.Restore();
         World.Opens += browser => Show(browser);
+        World.Removed += space => { if (!World.SharesSignIns(space)) Erase(space); };
         var saving = queue.CreateTimer();
         saving.Interval = TimeSpan.FromSeconds(1.2);
         saving.IsRepeating = false;
         saving.Tick += (_, _) => Save();
         World.Dirty += () => { if (!saving.IsRunning) saving.Start(); };
         foreach (var browser in World.Windows.ToList()) Show(browser);
+        Cloud = CloudSync.Start(World, queue);
         if (bench is { } on) _ = new Bench(on).Listen();
     }
 
@@ -106,6 +111,12 @@ public partial class App : Application
     {
         var window = new MainWindow(browser);
         windows.Add(window);
+        window.Activated += (_, e) =>
+        {
+            var was = InUse;
+            InUse = e.WindowActivationState != WindowActivationState.Deactivated;
+            if (InUse && !was) Cloud?.Ask();
+        };
         window.Closed += (_, _) =>
         {
             windows.Remove(window);

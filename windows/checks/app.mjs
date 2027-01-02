@@ -7,7 +7,7 @@ import { existsSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 
-const exe = fileURLToPath(new URL("../build/Lun/x64/Release/net10.0-windows10.0.26100.0/win-x64/Lun.exe", import.meta.url));
+const exe = fileURLToPath(new URL(`../${process.env.LUN_BUILD ?? "build"}/Lun/x64/Release/net10.0-windows10.0.26100.0/win-x64/Lun.exe`, import.meta.url));
 // Each check that runs at the same time as another has a port, and with it an
 // app and a profile, of its own.
 export const port = Number(process.env.PORT ?? 9333);

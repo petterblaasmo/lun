@@ -32,6 +32,13 @@ public sealed class Space
     public double? Grain { get; set; }
     public string? Appearance { get; set; }
 
+    /// Everything but which it is, as another has it.
+    public void Take(Space other)
+    {
+        (Name, Colour, Icon, SharesSignIns, Downloads, Profile) = (other.Name, other.Colour, other.Icon, other.SharesSignIns, other.Downloads, other.Profile);
+        (Gradient, Strength, Dial, OwnColour, Grain, Appearance) = (other.Gradient, other.Strength, other.Dial, other.OwnColour, other.Grain, other.Appearance);
+    }
+
     public static readonly (string Name, string Hex)[] Colours =
         [("No colour", "#737885"), ("Blue", "#4285F5"), ("Green", "#33A873"), ("Orange", "#F59E33"), ("Red", "#E65466"), ("Violet", "#9E66E6")];
 

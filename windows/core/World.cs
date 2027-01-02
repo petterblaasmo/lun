@@ -47,7 +47,9 @@ public sealed class World
     public IReadOnlyList<PinFolder> PinFolders(Guid space) => folders.GetValueOrDefault(Key(space)) ?? [];
     public bool IsRow(PinDef pin) => Prefs.ListsPins && pin.Listed == true;
     public Space? Find(Guid id) => Spaces.Find(s => s.Id == id);
-    public bool SharesSignIns(Space space) => space == Spaces[0] || space.Id == Space.First || space.SharesSignIns == true;
+    /// Never told by its place: sync may move it, and its sign-ins stay where
+    /// they are.
+    public bool SharesSignIns(Space space) => space.Id == Space.First || space.SharesSignIns == true;
 
     public void SetPins(Guid space, List<PinDef> list, List<PinFolder>? inFolders = null)
     {
@@ -77,7 +79,13 @@ public sealed class World
     public bool DeleteSpace(Space space)
     {
         if (Spaces.Count < 2) return false;
-        var next = Spaces.First(s => s != space);
+        Remove(space, Spaces.First(s => s != space));
+        SaveSpaces();
+        return true;
+    }
+
+    private void Remove(Space space, Space next)
+    {
         foreach (var window in Windows) window.LetGo(space, next);
         Spaces.Remove(space);
         foreach (var window in Closed) window.Record.Rows.Remove(Key(space.Id));
@@ -87,9 +95,26 @@ public sealed class World
         Store.Write(PinsFile, pins);
         Store.Write(FoldersFile, folders);
         Store.Delete(SessionFile(space.Id));
-        SaveSpaces();
-        return true;
+        Removed?.Invoke(space);
     }
+
+    /// A space went, here or on another device. Its own sign-ins go too.
+    public event Action<Space>? Removed;
+
+    /// The spaces as another device left them. Those that are here stay the
+    /// same objects, so the windows that show them still do.
+    public void AdoptSpaces(IReadOnlyList<Space> list)
+    {
+        foreach (var space in list.Where(s => Find(s.Id) is null)) Spaces.Add(space);
+        foreach (var gone in Spaces.Where(s => !list.Any(l => l.Id == s.Id)).ToList()) Remove(gone, Spaces.First(s => list.Any(l => l.Id == s.Id)));
+        foreach (var space in list) Find(space.Id)!.Take(space);
+        Spaces.Sort((a, b) => list.ToList().FindIndex(l => l.Id == a.Id).CompareTo(list.ToList().FindIndex(l => l.Id == b.Id)));
+        SaveSpaces();
+        if (Spaces.Count > 1) Prefs.Spaces = true;
+    }
+
+    /// Copies of the lists before sync merges, or takes something away.
+    public bool CopyLists() => Store.Copy("synced", SpacesFile, PinsFile, FoldersFile);
 
     public void MoveSpace(Space space, int to)
     {

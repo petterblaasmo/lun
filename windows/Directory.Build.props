@@ -3,7 +3,10 @@
     <Nullable>enable</Nullable>
     <ImplicitUsings>enable</ImplicitUsings>
     <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
-    <BaseOutputPath>$(MSBuildThisFileDirectory)build\$(MSBuildProjectName)\</BaseOutputPath>
-    <BaseIntermediateOutputPath>$(MSBuildThisFileDirectory)build\obj\$(MSBuildProjectName)\</BaseIntermediateOutputPath>
+    <!-- A Lun that is open holds its own files: LUN_BUILD=build-checks builds
+         beside it. -->
+    <LUN_BUILD Condition="'$(LUN_BUILD)' == ''">build</LUN_BUILD>
+    <BaseOutputPath>$(MSBuildThisFileDirectory)$(LUN_BUILD)\$(MSBuildProjectName)\</BaseOutputPath>
+    <BaseIntermediateOutputPath>$(MSBuildThisFileDirectory)$(LUN_BUILD)\obj\$(MSBuildProjectName)\</BaseIntermediateOutputPath>
   </PropertyGroup>
 </Project>

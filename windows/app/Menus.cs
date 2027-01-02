@@ -53,7 +53,7 @@ internal sealed class Menus(MainWindow window)
         return Menu([Of("file.newTab"), Of("file.newWindow"), Line, Section("File"), Section("View"), Section("Tabs"), Section("Spaces"), Line,
             Sub("Appearance", Look("System", "system"), Look("Light", "light"), Look("Dark", "dark")),
             Sub("Search Engine", [.. Engine.All.Select(e => Tick(e.Name, World.Prefs.Engine == e.Id, () => World.Prefs.Engine = e.Id))]),
-            Tick("Show Pins as Rows", World.Prefs.ListsPins, () => World.Prefs.ListsPins = !World.Prefs.ListsPins), Line, Of("app.quit")]);
+            Tick("Show Pins as Rows", World.Prefs.ListsPins, () => World.Prefs.ListsPins = !World.Prefs.ListsPins), Line, Of("app.sync"), Line, Of("app.quit")]);
         MenuFlyoutItemBase Look(string name, string id) => Tick(name, World.Prefs.Look == id, () => World.Prefs.Look = id);
     }
 

@@ -17,6 +17,10 @@ public sealed class Store(string folder)
         Converters = { new AppleDate(), new UpperGuid() },
     };
 
+    /// Files that couldn't be read since the start: what is here instead is
+    /// older, or nothing, and nobody chose it.
+    public HashSet<string> Misread { get; } = [];
+
     public string PathTo(string name) => Path.Combine(Folder, name);
 
     /// What a file holds, or null if there is none. One that can't be read is
@@ -29,6 +33,7 @@ public sealed class Store(string folder)
         {
             try { if (JsonSerializer.Deserialize<T>(File.ReadAllBytes(path), Json) is { } value) return value; }
             catch (Exception e) when (e is JsonException or NotSupportedException or FormatException) { }
+            Misread.Add(name);
             var aside = $"{Path.GetFileNameWithoutExtension(name)}.unreadable-{DateTimeOffset.UtcNow.ToUnixTimeSeconds()}.json";
             File.Move(path, PathTo(aside), overwrite: true);
         }
@@ -57,6 +62,26 @@ public sealed class Store(string folder)
     }
 
     public void Delete(string name) { if (File.Exists(PathTo(name))) File.Delete(PathTo(name)); }
+
+    /// The files as they are, copied under the time, the last 30 of each.
+    /// False when one couldn't be.
+    public bool Copy(string into, params string[] names)
+    {
+        try
+        {
+            var folder = Directory.CreateDirectory(Path.Combine(Folder, "Backups", into)).FullName;
+            foreach (var name in names.Where(n => File.Exists(PathTo(n))))
+            {
+                var stem = Path.GetFileNameWithoutExtension(name);
+                var kept = Directory.GetFiles(folder, stem + ".*.json").Order(StringComparer.Ordinal).ToList();
+                if (kept.Count > 0 && File.ReadAllBytes(kept[^1]).AsSpan().SequenceEqual(File.ReadAllBytes(PathTo(name)))) continue;
+                File.Copy(PathTo(name), Path.Combine(folder, $"{stem}.{DateTime.UtcNow:yyyyMMdd-HHmmss-fffffff}.json"));
+                foreach (var old in kept.SkipLast(29)) File.Delete(old);
+            }
+            return true;
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException) { return false; }
+    }
 
     private string Backup(string name) => Path.Combine(Folder, "Backups", "latest", name);
 
